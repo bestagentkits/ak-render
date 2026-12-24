@@ -111,14 +111,13 @@ returns the rest.
 ### Covering
 
 Paint has a strength: its alpha through every layer around it, on steps of one twentieth, so that
-small rises cannot add up. Alpha of 0.02 or less counts as none. A change is refused (`covers`)
-when a granted or new layer newly paints, or paints more strongly, over a layer outside the grant
-below it, by growing, moving, gaining a fill, stroke or shadow, being shown, a stronger colour,
-gradient end or opacity (its own or that of a layer around it), losing its clipping or being
-restacked. This is judged in every token mode, since a token may paint in one what it leaves clear
-in another.
+small rises cannot add up. A change is judged in two ways and refused (`covers`) by either. Both are
+judged in every token mode, since a token may paint in one what it leaves clear in another.
 
-It is not new:
+**Each layer where it paints.** A granted or new layer may not newly paint, or paint more strongly,
+over a layer outside the grant below it, by growing, moving, gaining a fill, stroke or shadow, being
+shown, a stronger colour, gradient end or opacity (its own or that of a layer around it), losing its
+clipping or being restacked. Here an alpha of 0.02 or less counts as none. It is not new:
 
 - where the same layer, the source of a copy, or a granted layer around it certainly painted
   before at no less strength. Letters fill only part of their line, so they excuse only letters;
@@ -130,22 +129,41 @@ It is not new:
 - on the outermost half design unit of the outside layer. This is measured on that layer, so small
   steps cannot add up.
 
-Layers that each pass alone may still add up, so all granted and new paint is also compared as
-one. No more of an outside layer may lie under paint of any strength than did before, or, where
-paint that strong lay on it already, than half of it. A scrim cannot be made darker by copies of
-itself, nor a badge and its copy cover a photo in halves. A copy made by `variants` adds room for
-its own size, no larger than its source, so variants may fill a backdrop. Past a fixed amount of
-overlapping paint the change is refused rather than guessed.
+**All paint above an outside layer, taken together.** Layers that each pass may still add up. So
+everything painted above an outside layer, paint too faint to see alone and paint that was there
+already included, is combined over that layer's own painted area (an outline counts its stroke, not
+what it surrounds) before and after the change. A change is refused when it adds to the part that
+lies under paint of some strength and then more than half of the layer lies there, or none of it did
+before. Coverage that the change does not add to is never held against it.
+
+- An unlocked layer may also gain up to a tenth of itself, however much was covered before.
+- A locked layer has no such tenth. A copy that `variants` places adds no room over it either.
+- Over an unlocked layer, such a copy adds room for its own size, no larger than its source, so
+  variants may fill a backdrop.
+
+When more paint lies over one another than can be added up, the change is refused as too large to
+check (`too-large`), which does not say that it covers anything. Locked layers are judged first.
+Make such a change in smaller parts.
+
+### What covering does not stop
+
+The rule catches the mistakes of an agent that means well; like the grant, it is not a sandbox.
+
+- It judges one change at a time, against the file as it is. Many changes, each previewed and
+  applied on its own, can hide a layer a little at a time.
+- Within one change, layers that lie on a locked layer already, such as a badge on a photo, can
+  still be grown until half of it is under them.
+- It compares estimated areas, not pixels.
 
 So recolouring, retitling and shrinking in place stay allowed, as do edits inside a card whose soft
 shadow already reaches its neighbour.
 
-This compares boxes, not pixels, with two readings. After the change a layer counts as all it may
-paint: its fills, strokes, picture, runs of glyphs and outer shadows, cut by the clipping frames
-around it, a turned or round shape as the upright rectangle around it. Before the change it exempts
-only what it certainly painted. A round or turned shape exempts no more than a rectangle inscribed
-in it, a star, polygon or path nothing beyond the cases above, an outline only the band of its
-stroke, and a frame's shadow only the shadows of what it holds. Two consequences:
+The first judgement compares boxes, not pixels, with two readings. After the change a layer counts
+as all it may paint: its fills, strokes, picture, runs of glyphs and outer shadows, cut by the
+clipping frames around it, a turned or round shape as the upright rectangle around it. Before the
+change it exempts only what it certainly painted. A round or turned shape exempts no more than a
+rectangle inscribed in it, a star, polygon or path nothing beyond the cases above, an outline only
+the band of its stroke, and a frame's shadow only the shadows of what it holds. Two consequences:
 
 - Some changes that hide nothing are refused, such as growing or moving a round or turned shape
   over a layer it already partly covered.

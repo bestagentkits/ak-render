@@ -85,7 +85,7 @@ const lowest = (paint: ResolvedPaint): number =>
   paint.alpha * (paint.kind === 'solid' ? 1 : Math.min(1, ...paint.stops.map((s) => s.alpha)));
 const highest = (paint: ResolvedPaint): number =>
   paint.alpha * (paint.kind === 'solid' ? 1 : Math.max(0, ...paint.stops.map((s) => s.alpha)));
-const seen = (paint: ResolvedPaint): boolean => highest(paint) > FAINT;
+const seen = (paint: ResolvedPaint, floor: number): boolean => highest(paint) > floor;
 
 /** Alpha of several paints laid over each other. */
 const over = (alphas: readonly number[]): number =>
@@ -248,7 +248,7 @@ interface Local extends Piece {
 }
 
 /** The fills, strokes, picture and glyphs of one layer at `alpha`, in its own box. */
-function inked(document: DesignDocument, item: SceneItem, alpha: number): Local[] {
+function inked(document: DesignDocument, item: SceneItem, alpha: number, floor: number): Local[] {
   const { node } = item;
   if (node.type === 'group') return [];
   const { width, height } = item.shown;
@@ -281,7 +281,7 @@ function inked(document: DesignDocument, item: SceneItem, alpha: number): Local[
       : undefined;
   const found: Local[] = [];
 
-  const fills = paint.fills.filter(seen);
+  const fills = paint.fills.filter((fill) => seen(fill, floor));
   const picture = !PAINTED_BY_FIELDS.has(node.type);
   if (picture || fills.length > 0) {
     const { asset, fit, crop, ref, preview } = node as unknown as Record<string, unknown>;
@@ -309,9 +309,9 @@ function inked(document: DesignDocument, item: SceneItem, alpha: number): Local[
   let stroked = false;
   let dashed = false;
   let full = false;
-  const lines = paint.strokes.map((stroke) => stroke.paint).filter(seen);
+  const lines = paint.strokes.map((stroke) => stroke.paint).filter((line) => seen(line, floor));
   for (const { paint: colour, align, width: thick, join, cap, dash } of paint.strokes) {
-    if (!seen(colour)) continue;
+    if (!seen(colour, floor)) continue;
     stroked = true;
     dashed ||= (dash?.length ?? 0) > 0;
     full ||= lowest(colour) > FAINT;
@@ -372,7 +372,7 @@ function inked(document: DesignDocument, item: SceneItem, alpha: number): Local[
         if (!fragment.shaped || fragment.tab || fragment.gap || fragment.shaped.trim() === '')
           continue;
         const colour = parseColor(fragment.style.color ?? '#000000');
-        if (colour !== undefined && colour.alpha <= FAINT) continue;
+        if (colour !== undefined && colour.alpha <= floor) continue;
         const lean = fragment.style.italic ? fragment.style.fontSize / 4 : 0;
         const rect = {
           x: fragment.x - lean,
@@ -402,9 +402,11 @@ const cut = (rects: Rect[], by: Rect[]) =>
  * The pieces on the canvas where each layer of a scene visibly paints: its
  * fills, strokes, picture and glyphs and its outer shadows, those a box casts
  * from what it holds among them, all cut by the clipping boxes around it. A
- * layer that is hidden, or too faint to see, has none.
+ * layer that is hidden has none, and neither has one that paints at `floor` or
+ * less. A floor of 0 keeps the paint that is too faint to see alone, which
+ * still adds up with other paint.
  */
-export function visiblePieces(scene: ResolvedScene): Map<string, Piece[]> {
+export function visiblePieces(scene: ResolvedScene, floor = FAINT): Map<string, Piece[]> {
   const found = new Map<string, Piece[]>();
   /** Returns what the layer and all it holds paint. */
   const walk = (key: string, opacity: number, within: Clip | undefined): Piece[] => {
@@ -412,7 +414,7 @@ export function visiblePieces(scene: ResolvedScene): Map<string, Piece[]> {
     if (!item || item.shown.hidden) return [];
     const paint = layerPaint(scene.document, item.node);
     const alpha = opacity * paint.opacity;
-    if (alpha <= FAINT) return [];
+    if (alpha <= floor) return [];
     const { matrix, bounds, children, width, height } = item.shown;
     const straight = upright(matrix);
     let inside = within;
@@ -426,8 +428,8 @@ export function visiblePieces(scene: ResolvedScene): Map<string, Piece[]> {
       };
     }
     const held = children.flatMap((child) => walk(child, alpha, inside));
-    const own = inked(scene.document, item, alpha);
-    const shadows = paint.shadows.filter((s) => !s.inset && s.alpha * alpha > FAINT);
+    const own = inked(scene.document, item, alpha, floor);
+    const shadows = paint.shadows.filter((s) => !s.inset && s.alpha * alpha > floor);
     const cast: Local[] = [];
     if (shadows.length > 0) {
       const source = [...own];
@@ -448,7 +450,7 @@ export function visiblePieces(scene: ResolvedScene): Map<string, Piece[]> {
       for (const { alpha: dark, x, y, blur, spread } of shadows)
         for (const piece of casting) {
           const strength = dark * piece.strength;
-          if (strength <= FAINT) continue;
+          if (strength <= floor) continue;
           const by = (blur / 2) * reach(strength) + Math.max(0, spread);
           cast.push({
             box: grown(piece.box, by, x, y),

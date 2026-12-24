@@ -1,22 +1,29 @@
 /**
  * The rule: a change under a grant may not make noticeably more paint land on a
- * layer outside it that is painted below. Paint has a strength, its alpha
- * through every ancestor, on steps of one twentieth. New paint is excused where
- * the same layer certainly painted before at no less strength, and letters,
- * which fill only part of their line, excuse only letters. Moving about on a
- * backdrop the layer lay on already, no stronger than it was, is not new either.
- * Nor is paint over a part that an opaque layer between the two hides.
+ * layer outside it that is painted below. Two measures, both of one change.
  *
- * Layers that each pass may still add up, so all granted and new paint is also
- * compared as one, before and after: no more of an outside layer may lie under
- * paint of any strength than did before, or than half of it where paint that
- * strong lay on it already.
+ * Each granted or new layer is judged where it paints: paint has a strength,
+ * its alpha through every ancestor, on steps of one twentieth, and new paint is
+ * excused where the same layer certainly painted before at no less strength.
+ * Letters, which fill only part of their line, excuse only letters. Moving
+ * about on a backdrop the layer lay on already, no stronger than it was, is not
+ * new either, nor is paint over a part that an opaque layer between hides.
+ *
+ * Layers that each pass may still add up, so the paint of everything above an
+ * outside layer is also taken together, over that layer's own painted area, as
+ * it was and as it is. A change that adds to what lies under paint of some
+ * strength is refused when more than half of the layer then lies there, or when
+ * none of it did before. An unlocked layer may gain a tenth of itself
+ * regardless; a locked one has no such allowance.
  *
  * A granted component or token also changes instances and layers that no grant
  * names. What those newly hide is not refused but reported, unless it is locked.
  *
  * The outermost half unit of an outside layer is its edge, since the boxes here
  * are estimates. It is measured on that layer, so small steps cannot add up.
+ *
+ * This catches the mistakes of an agent that means well. It judges one change,
+ * so it does not stop a layer being hidden a little by each of many changes.
  */
 import { ownLocks } from '../../design/commands/locks.js';
 import { parentIndex, subtreeIds } from '../../design/tree.js';
@@ -29,11 +36,13 @@ import { CANVAS_AGENT_LIMITS } from './limits.js';
 import { looks } from './net-effect.js';
 import { paintOrder } from './paint-order.js';
 import { NOISE, noMore, type Piece, repeats, shrunk, uncovered, visiblePieces } from './pieces.js';
-import { type Coat, levelsOver, STEPS } from './stacked.js';
+import { type Coat, type Levels, levelsOver, STEPS } from './stacked.js';
 
 const EDGE = 0.5;
 /** Rectangles that may be looked at to add up paint, for one comparison. */
 const STACK_WORK = 2_000_000;
+/** The part of an unlocked layer that a change may newly leave under paint. */
+const SPARE = 0.1;
 /** An area in square units that is only the rounding of another. */
 const SLIVER = 0.01;
 /** Opaque layers of one parent that are tried as hiding what lies below them. */
@@ -47,12 +56,31 @@ const meets = (a: Rect, b: Rect) => {
   const { width, height } = overlap(a, b);
   return width > NOISE && height > NOISE;
 };
+const solid = (rect: Rect) => rect.width > 0 && rect.height > 0;
 const strongest = (pieces: readonly Piece[]) =>
   Math.max(0, ...pieces.map((piece) => piece.strength));
+const boundsOf = (rects: readonly Rect[]): Rect | undefined =>
+  rects.reduce<Rect | undefined>(union, undefined);
 const sizeOf = (rects: readonly Rect[]): number => {
   const all = rects.reduce<Rect | undefined>(union, undefined);
   return all ? all.width * all.height : 0;
 };
+
+/** Of `keys` in the order they were painted, those that changed places with another. */
+function outOfOrder(keys: readonly string[], at: (key: string) => number): Set<string> {
+  const out = new Set<string>();
+  let highest = Number.NEGATIVE_INFINITY;
+  for (const key of keys) {
+    if (at(key) < highest) out.add(key);
+    highest = Math.max(highest, at(key));
+  }
+  let lowest = Number.POSITIVE_INFINITY;
+  for (const key of [...keys].reverse()) {
+    if (at(key) > lowest) out.add(key);
+    lowest = Math.min(lowest, at(key));
+  }
+  return out;
+}
 
 /**
  * Whether a layer may go about over `under` because it lies on it: `under` is
@@ -90,8 +118,10 @@ export function checkCovers(
   judged: Pick<Judged, 'made' | 'sources'>,
   { was, now }: { was: ResolvedScene; now: ResolvedScene },
   variants: ReadonlySet<string> = new Set(),
-): { rejected: Rejection[]; hidden: string[] } {
+): { rejected: Rejection[]; hidden: string[]; unchecked?: string } {
   const scope = scopeOf(before, grant);
+  const locked = lockedIn(before);
+  // Paint too faint to see is judged only together with other paint.
   const earlier = visiblePieces(was);
   const later = visiblePieces(now);
   const boxes = (pieces: readonly Piece[]) => pieces.map((piece) => piece.box);
@@ -243,34 +273,54 @@ export function checkCovers(
   }
 
   /**
-   * Each layer that now lies under more paint than it did, or under stronger
-   * paint, when the layers of `painter` are laid over one another. `found` gets
-   * the topmost of them. A single layer is judged by `newlyOver` alone.
+   * The outside layers that now lie under noticeably more paint than they did,
+   * all paint above each taken together, faint paint too. With `shared`, what a
+   * granted component or token changed in layers no grant names is counted.
+   * `found` gets a layer of the change that is over it, and the layer. Returns
+   * a layer that was left unjudged once the work allowed had been done.
+   * Locked layers come first.
    */
-  function stacked(
-    painter: (key: string) => boolean,
+  function combined(
+    shared: boolean,
     found: (key: string, under: string) => void,
-  ): void {
-    const signature = (pieces: readonly Piece[] | undefined) =>
-      JSON.stringify((pieces ?? []).map((p) => [p.box, p.strength, p.sure]));
-    const side = (scene: ResolvedScene, pieces: Map<string, Piece[]>, at: Map<string, number>) =>
-      [...pieces]
-        .filter(([key, own]) => own.length > 0 && painter(key))
-        .map(([key, own]) => ({
-          key,
-          own,
-          at: at.get(key) ?? 0,
-          chain: new Set(around(scene, key)),
-          all: own.map((piece) => piece.box).reduce<Rect | undefined>(union, undefined) as Rect,
-        }));
-    const old = side(was, earlier, order);
-    const next = side(now, later, after);
-    const changed = new Set(
-      [...old, ...next]
-        .map(({ key }) => key)
-        .filter((key) => signature(earlier.get(key)) !== signature(later.get(key))),
+  ): { key: string; rest: string[] } | undefined {
+    const side = (scene: ResolvedScene, at: Map<string, number>) => {
+      const list = [...visiblePieces(scene, 0)].flatMap(([key, own]) => {
+        if (own.length === 0 || (!shared && moved.has(key))) return [];
+        return [
+          {
+            key,
+            own,
+            at: at.get(key) ?? 0,
+            chain: new Set(around(scene, key)),
+            all: boundsOf(boxes(own)) as Rect,
+            signature: '',
+          },
+        ];
+      });
+      return { list, by: new Map(list.map((one) => [one.key, one])) };
+    };
+    const old = side(was, order);
+    const next = side(now, after);
+    const keys = [...new Set([...old.by.keys(), ...next.by.keys()])];
+    // Only a layer that paints otherwise, or changed places, can change what
+    // lies over another.
+    const restacked = outOfOrder(
+      old.list
+        .filter(({ key }) => next.by.has(key))
+        .sort((a, b) => a.at - b.at)
+        .map(({ key }) => key),
+      (key) => next.by.get(key)?.at as number,
     );
-    if (changed.size === 0) return;
+    const signature = ({ own, chain }: (typeof old.list)[number]) =>
+      JSON.stringify([[...chain], own.map((p) => [p.box, p.strength, p.sure])]);
+    const changing = keys.filter((key) => {
+      const [then, here] = [old.by.get(key), next.by.get(key)];
+      if (!then || !here || restacked.has(key)) return true;
+      then.signature = signature(then);
+      here.signature = signature(here);
+      return then.signature !== here.signature;
+    });
     const bodies = painted.flatMap((item, at) => {
       const solid = (later.get(item.key) ?? []).filter((p) => !p.glyph && p.sure >= 1 - NOISE);
       return solid.length > 0 && outside(item.key) && !moved.has(item.key)
@@ -283,37 +333,56 @@ export function checkCovers(
       const parent = now.items.get(root)?.shown.parent;
       if (source === undefined || (parent != null && variants.has(parent))) return [];
       const extent = (document: DesignDocument, id: string, pieces: Map<string, Piece[]>) =>
-        subtreeIds(document, id)
-          .flatMap((at) => boxes(pieces.get(at) ?? []))
-          .reduce<Rect | undefined>(union, undefined);
+        boundsOf(subtreeIds(document, id).flatMap((at) => boxes(pieces.get(at) ?? [])));
       const from = extent(before, source, earlier);
       const to = extent(now.document, root, later);
       if (!from || !to) return [];
       return [{ box: to, area: Math.min(from.width * from.height, to.width * to.height) }];
     });
+    const unders = painted
+      .map((item) => item.key)
+      // A layer that only now paints had nothing to hide.
+      .filter(
+        (key) =>
+          outside(key) && (later.get(key)?.length ?? 0) > 0 && (earlier.get(key)?.length ?? 0) > 0,
+      )
+      .sort((a, b) => Number(locked(b)) - Number(locked(a)));
     const budget = { left: STACK_WORK };
-    for (const item of painted) {
-      const under = item.key;
-      if (!outside(under) || moved.has(under)) continue;
-      const pieces = later.get(under) ?? [];
-      const targets = pieces.map((piece) => within(piece.core ?? piece.box));
-      if (targets.length === 0) continue;
-      const bounds = targets.reduce<Rect | undefined>(union, undefined) as Rect;
-      const over = (list: typeof old, places: Map<string, number>) =>
-        list.filter(
-          (one) =>
-            one.at > (places.get(under) ?? Number.POSITIVE_INFINITY) &&
-            !one.chain.has(under) &&
-            meets(one.all, bounds),
-        );
-      const is = over(next, after);
+    for (const [index, under] of unders.entries()) {
+      const targets = (later.get(under) as Piece[]).map((p) => within(p.core ?? p.box));
+      const bounds = boundsOf(targets) as Rect;
+      // The content of an instance does not cover the instance's own layers.
+      const own = (key: string) => key !== under && ownerOf(key) === ownerOf(under);
+      const above = (all: typeof old, places: Map<string, number>, key: string) => {
+        const one = all.by.get(key);
+        const at = places.get(under) ?? Number.POSITIVE_INFINITY;
+        return one && one.at > at && !one.chain.has(under) && !own(key) && meets(one.all, bounds)
+          ? one
+          : undefined;
+      };
+      const differs: Rect[] = [];
+      let top: string | undefined;
+      for (const key of restacked.has(under) ? keys : changing) {
+        const then = above(old, order, key);
+        const here = above(next, after, key);
+        if (then?.signature === here?.signature && !restacked.has(under)) continue;
+        differs.push(...[then, here].flatMap((one) => (one ? [one.all] : [])));
+        if (here) top = key;
+      }
+      if (top === undefined) continue;
+      const had = keys.flatMap((key) => above(old, order, key) ?? []);
+      const is = keys.flatMap((key) => above(next, after, key) ?? []);
+      // A single layer is judged where it paints.
       if (is.length < 2) continue;
-      const had = over(old, order);
-      if (![...is, ...had].some((one) => changed.has(one.key))) continue;
-      const coats = (list: typeof old): Coat[] =>
-        list.flatMap(({ key, own }) =>
-          own
-            .filter((piece) => meets(piece.box, bounds))
+      // Only where paint differs can the levels differ.
+      const changed = overlap(boundsOf(differs) as Rect, bounds);
+      const behind = bodies
+        .filter((body) => body.at > (after.get(under) ?? 0))
+        .flatMap((body) => body.certain.filter((rect) => meets(rect, bounds)));
+      const coats = (list: typeof old.list, over: Rect): Coat[] =>
+        list.flatMap(({ key, own: pieces }) =>
+          pieces
+            .filter((piece) => meets(piece.box, over))
             .map((piece) => ({
               rect: piece.box,
               layer: key,
@@ -321,30 +390,50 @@ export function checkCovers(
               mid: (piece.strength + Math.min(piece.sure, piece.strength)) / 2,
             })),
         );
-      const behind = bodies
-        .filter((body) => body.at > (after.get(under) ?? 0))
-        .flatMap((body) => body.certain.filter((rect) => meets(rect, bounds)));
-      const a = levelsOver(coats(had), targets, behind, budget);
-      const b = a && levelsOver(coats(is), targets, behind, budget);
-      const top = is.reduce((best, one) => (one.at > best.at ? one : best));
-      // Too much paint to add up: refused rather than guessed.
-      if (!a || !b) {
-        found(top.key, under);
-        return;
-      }
+      const levels = (list: typeof old.list, over: Rect, on: readonly Rect[]) =>
+        levelsOver(coats(list, over), on, behind, budget);
+      const clipped = targets.map((target) => overlap(target, changed)).filter(solid);
+      if (clipped.length === 0) continue;
+      const unjudged = () => ({ key: under, rest: unders.slice(index) });
+      const a = levels(had, changed, clipped);
+      const b = a && levels(is, changed, clipped);
+      if (!a || !b) return unjudged();
+      const gained = (kind: keyof Levels, step: number) =>
+        (b[kind][step] as number) - (a[kind][step] as number);
+      const over = (spare: number) =>
+        (['strength', 'mid'] as const).some((kind) => {
+          for (let step = 1; step <= STEPS; step += 1)
+            if (gained(kind, step) > spare + SLIVER) return true;
+          return false;
+        });
+      if (!over(0)) continue;
+      const bare = levels([], bounds, targets);
+      if (!bare) return unjudged();
+      const area = bare.strength[0] as number;
+      const free = locked(under) ? 0 : area * SPARE;
+      if (!over(free)) continue;
+      const total = levels(had, bounds, targets);
+      if (!total) return unjudged();
       const room =
-        (bounds.width * bounds.height) / 2 +
-        brought.reduce((sum, one) => sum + (meets(one.box, bounds) ? one.area : 0), 0);
+        area / 2 +
+        (locked(under)
+          ? 0
+          : brought.reduce((sum, one) => sum + (meets(one.box, bounds) ? one.area : 0), 0));
       const more = (['strength', 'mid'] as const).some((kind) => {
         for (let step = 1; step <= STEPS; step += 1) {
-          const then = a[kind][step] as number;
-          if ((b[kind][step] as number) > Math.max(then, then > SLIVER ? room : 0) + SLIVER)
+          const then = total[kind][step] as number;
+          const gain = gained(kind, step);
+          if (
+            gain > free + SLIVER &&
+            then + gain > Math.max(then, then > SLIVER ? room : 0) + SLIVER
+          )
             return true;
         }
         return false;
       });
-      if (more) found(top.key, under);
+      if (more) found(top, under);
     }
+    return undefined;
   }
 
   const reject = (key: string, message: string) => {
@@ -354,17 +443,24 @@ export function checkCovers(
   newlyOver(false, (key, under) =>
     reject(key, `it would newly lie over ${clip(under)}, which is outside the grant`),
   );
-  if (rejected.length === 0)
-    stacked(edited, (key, under) =>
+  if (rejected.length === 0) {
+    const left = combined(false, (key, under) =>
       reject(
         key,
         `together with other layers it would newly lie over ${clip(under)}, which is outside the grant`,
       ),
     );
+    if (left && rejected.length === 0) return { rejected, hidden: [], unchecked: left.key };
+  }
   if (moved.size > 0 && rejected.length === 0) {
     const note = (_: string, under: string) => hidden.add(under);
     newlyOver(true, note);
-    stacked((key) => edited(key) || moved.has(key), note);
+    const left = combined(true, note);
+    if (left) {
+      if (locked(left.key)) return { rejected, hidden: [], unchecked: left.key };
+      // Only unlocked layers are left, which are named and not refused.
+      for (const key of left.rest) hidden.add(key);
+    }
   }
   return { rejected, hidden: [...hidden] };
 }

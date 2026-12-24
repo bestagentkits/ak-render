@@ -244,13 +244,29 @@ export function createCanvasService(options: CanvasServiceOptions): CanvasServic
       checkCovers(current, grant, judged, { was, now }, copied);
     const first = covering(scenes.was, scenes.now);
     let covered = first.rejected;
+    let unchecked = first.unchecked;
     const hidden = new Set(first.hidden);
     for (const mode of otherModes(current, next)) {
-      if (covered.length > 0) break;
+      if (covered.length > 0 || unchecked !== undefined) break;
       const found = covering(sceneOf(shownIn(current, mode)), sceneOf(shownIn(next, mode)));
       covered = found.rejected;
+      unchecked = found.unchecked;
       for (const key of found.hidden) hidden.add(key);
     }
+    if (unchecked !== undefined)
+      refuse(
+        'DOC_REJECTED',
+        'this change is too large to check for covering; nothing was written. Make it in smaller changes, with less paint laid over one another',
+        {
+          rejected: [
+            {
+              objectId: clip(unchecked),
+              reason: 'too-large',
+              message: 'more paint lies over this layer than can be added up',
+            },
+          ],
+        },
+      );
     refuseIf(
       covered,
       'this change would cover layers outside the grant; nothing was written. Move or resize what you add or change so that it lies clear of them, or ask the person to grant them',

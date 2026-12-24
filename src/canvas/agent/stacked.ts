@@ -17,7 +17,10 @@ export interface Coat {
   mid: number;
 }
 
-/** For each step `t` above 0, the area that lies under paint of step `t` or more. */
+/**
+ * For each step `t` above 0, the area that lies under paint of step `t` or
+ * more; at 0, the area under no paint that shows.
+ */
 export interface Levels {
   strength: number[];
   mid: number[];
