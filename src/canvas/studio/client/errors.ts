@@ -37,6 +37,8 @@ function keyOf({ code, detail }: Problem): MessageKey {
       return 'errMissing';
     case 'IO':
       return 'errDisk';
+    case 'TIMEOUT':
+      return 'errSlow';
     case 'STOPPED':
       return 'errStopped';
     default:

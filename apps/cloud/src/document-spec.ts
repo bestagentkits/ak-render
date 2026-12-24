@@ -85,10 +85,14 @@ export async function prepareSpec(input: {
   return { spec: result.spec, ...hashed };
 }
 
-/** The document title: the spec's own `title`, trimmed to the limit. */
+/** The document title: the spec's `title`, else its `meta.title`, trimmed to the limit. */
 export function titleOf(spec: JsonValue): string {
-  const title = isPlainObject(spec) && typeof spec.title === 'string' ? spec.title.trim() : '';
-  return title === '' ? 'Untitled' : title.slice(0, DOCUMENT_LIMITS.titleChars);
+  const meta = isPlainObject(spec) && isPlainObject(spec.meta) ? spec.meta : undefined;
+  for (const value of [isPlainObject(spec) ? spec.title : undefined, meta?.title]) {
+    const title = typeof value === 'string' ? value.trim() : '';
+    if (title !== '') return title.slice(0, DOCUMENT_LIMITS.titleChars);
+  }
+  return 'Untitled';
 }
 
 /** Whether a body is already stored, so a restore or a repeat costs no bytes. */

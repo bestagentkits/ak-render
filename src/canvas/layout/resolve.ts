@@ -9,6 +9,7 @@
 import { DESIGN_LIMITS } from '../../design/limits.js';
 import {
   type ExpandedNode,
+  type ExpansionCache,
   expandNode,
   resolveToken,
   resolveTokens,
@@ -807,7 +808,11 @@ export const sourceOf = (layout: ResolvedLayout): DesignDocument | undefined => 
  * Resolve every layer of `doc`, instances expanded. The document is read only,
  * and the same document and measurement always give the same result.
  */
-export function resolveLayout(doc: DesignDocument, measure: MeasureText): ResolvedLayout {
+export function resolveLayout(
+  doc: DesignDocument,
+  measure: MeasureText,
+  cache?: ExpansionCache,
+): ResolvedLayout {
   const resolver = new Resolver(doc, measure);
   const nodes = new Map<string, ResolvedNode>();
   const roots: string[] = [];
@@ -838,7 +843,7 @@ export function resolveLayout(doc: DesignDocument, measure: MeasureText): Resolv
       tooLarge();
       continue;
     }
-    const expanded = expandNode(doc, id);
+    const expanded = expandNode(doc, id, cache);
     if (!expanded.ok) {
       if (expanded.code === 'NOT_FOUND')
         resolver.report({

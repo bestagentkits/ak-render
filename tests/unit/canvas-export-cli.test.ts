@@ -79,18 +79,6 @@ describe('canvas export and import commands', () => {
     }
   });
 
-  it.each(['svg', 'png', 'jpeg', 'pdf', 'html'])('says %s export is unavailable', (format) => {
-    for (const flags of [
-      { json: false, format },
-      { json: false, out: at(`a.${format}`) },
-    ]) {
-      err = '';
-      expect(runExport([at('a.akdesign')], io, flags)).toBe(2);
-      expect(err).toContain('not available in this version');
-    }
-    expect(readdirSync(folder)).toEqual(['a.akdesign']);
-  });
-
   it('says image import is unavailable', () => {
     expect(runImport([at('a.svg')], io, { json: false })).toBe(2);
     expect(err).toContain('not available');

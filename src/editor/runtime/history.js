@@ -20,6 +20,7 @@ import {
   readDraft,
   restoreSnapshot,
   scanDrafts,
+  snapshotBasis,
 } from '../../document/local-history.ts';
 import { mediaUsage, reclaimMedia, reclaimMediaIfDue } from '../../document/media-reclaim.ts';
 import { specHash } from '../../spec/spec-hash.ts';
@@ -120,10 +121,17 @@ function channelFor(documentId) {
  * @param {() => void} host.onOpen The panel is opening.
  * @param {object} host.editorStrings
  * @param {boolean} [host.hosted] Another program owns the file and its history.
+ * @param {boolean} [host.remote] A service keeps the document, not a file.
+ * @param {string} [host.scope] The account there; its drafts are kept apart.
+ * @param {{ revision: () => string, from: (revision?: string) => void } | null} [host.owner]
+ *   The program that owns the document, which a save names a revision to.
  */
 export function createHistory(host) {
   const lang = uiLanguage();
-  const t = historyStringsFor(lang);
+  const worded = historyStringsFor(lang);
+  const t = host.remote === true ? { ...worded, ...worded.remote } : worded;
+  // A service's drafts are one account's: their own database and journal.
+  const database = host.remote === true ? `ak-render-cloud-${host.scope ?? ''}` : undefined;
   let origin = host.origin;
   let baseHash = specHash(origin);
   const location = window.location.pathname || '/';
@@ -147,6 +155,7 @@ export function createHistory(host) {
   /** The newest content handed to the drafts, for the journal. */
   let latest = null;
   const journal = createDraftJournal({
+    ...(host.remote === true ? { prefix: `ak-render:cloud-journal:${host.scope ?? ''}:` } : {}),
     documentId: host.documentId,
     location,
     session,
@@ -322,6 +331,7 @@ export function createHistory(host) {
         documentId: host.documentId,
         baseRevision: current.head?.id ?? null,
         spec: host.current(),
+        ...basisNow(),
         name,
         actor: ACTOR,
         at: new Date().toISOString(),
@@ -622,6 +632,7 @@ export function createHistory(host) {
     const step = await keepOpenContent(backend, {
       documentId: host.documentId,
       current: content,
+      basis: basisNow(),
       actor: ACTOR,
       at: new Date().toISOString(),
       name: t.keptName(name),
@@ -640,6 +651,7 @@ export function createHistory(host) {
         documentId: host.documentId,
         revision: meta.id,
         current: kept,
+        basis: basisNow(),
         actor: ACTOR,
         at: new Date().toISOString(),
         keptName: t.keptName(meta.name),
@@ -653,6 +665,8 @@ export function createHistory(host) {
         say(t.restoreNotKept);
         return;
       }
+      // A page on its own has no revision to conflict with.
+      builtOn(host.owner ? snapshotBasis(result.basis, fileBasis()) : undefined);
       say(t.restored(meta.name));
       await renderPanel();
     });
@@ -667,6 +681,7 @@ export function createHistory(host) {
     const step = await keepOpenContent(backend, {
       documentId: host.documentId,
       current: kept,
+      basis: basisNow(),
       actor: ACTOR,
       at,
       name: t.keptName(t.fileEntry),
@@ -683,6 +698,7 @@ export function createHistory(host) {
         documentId: host.documentId,
         baseRevision: head,
         spec: structuredClone(origin),
+        ...fileBasis(),
         name: t.restoredName(t.fileEntry),
         actor: ACTOR,
         at: new Date(Date.parse(at) + 1).toISOString(),
@@ -696,6 +712,7 @@ export function createHistory(host) {
       say(t.restoreNotKept);
       return;
     }
+    builtOn();
     say(t.restored(t.fileEntry));
     await renderPanel();
   }
@@ -706,6 +723,26 @@ export function createHistory(host) {
     const record = await backend.get('drafts', shown.key);
     const read = record === undefined ? null : await readDraft(backend, record);
     return read?.ok && read.draft.key === shown.key ? read.draft : shown;
+  }
+
+  /** Set while the editor holds content built on something older. */
+  let openBasis;
+
+  /** What a snapshot of the open content was built on. */
+  function basisNow() {
+    return openBasis ?? fileBasis();
+  }
+
+  function fileBasis() {
+    const base = host.owner?.revision();
+    return base === undefined ? { baseHash } : { baseHash, base };
+  }
+
+  /** What the content in the editor now continues; with no argument, the file as it is. */
+  function builtOn(older) {
+    openBasis = older;
+    drafts?.builtOn(older);
+    host.owner?.from(older?.base);
   }
 
   /**
@@ -719,6 +756,14 @@ export function createHistory(host) {
       const kept = host.current();
       if (!(await keep(kept))) return false;
       if (!(await restorer.load(structuredClone(draft.spec), kept, keep))) return false;
+      // Words typed on something older keep that basis, so saving them meets the
+      // newer revision as a conflict and never replaces it unasked. A draft that
+      // recorded no revision names one no owner holds.
+      builtOn(
+        draft.baseHash === baseHash
+          ? undefined
+          : { baseHash: draft.baseHash, base: draft.base ?? 'unknown' },
+      );
       drafts?.adopt(draft.key, draft);
       drafts?.change(host.current());
       return true;
@@ -1007,7 +1052,7 @@ export function createHistory(host) {
   }
 
   async function start() {
-    const opened = await openIndexedDbBackend();
+    const opened = await openIndexedDbBackend(undefined, database);
     const persistent = opened.backend;
     backend = persistent ?? createMemoryBackend();
     // Held while this tab lives, so another tab can tell its draft is in use.
@@ -1020,6 +1065,7 @@ export function createHistory(host) {
       location,
       session,
       baseHash,
+      base: host.owner?.revision(),
       name: hostDrafts()?.name,
       // Named on use: reaching for the storage can itself be refused.
       marks: {
@@ -1039,7 +1085,7 @@ export function createHistory(host) {
     const leave = () => {
       const { state } = drafts.status();
       if (latest !== null && (state === 'pending' || state === 'failed'))
-        journal.keep(latest.spec, { baseHash, invalid: latest.options?.invalid === true });
+        journal.keep(latest.spec, { ...drafts.basis(), invalid: latest.options?.invalid === true });
       void drafts.flush();
     };
     window.addEventListener('pagehide', leave);
@@ -1137,7 +1183,8 @@ export function createHistory(host) {
     rebase(spec) {
       origin = spec;
       baseHash = specHash(spec);
-      drafts?.rebase(baseHash);
+      openBasis = undefined;
+      drafts?.rebase(baseHash, host.owner?.revision());
       if (!panel.hidden) void renderPanel();
     },
     /** Every snapshot with its media, for an export that opted in. */

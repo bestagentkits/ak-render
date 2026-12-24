@@ -16,10 +16,11 @@ import {
   hasFontSignature,
   isFontWeight,
 } from './font-assets.js';
+import { createPathResolver } from './instance-paths.js';
 import { DESIGN_LIMITS } from './limits.js';
 import { measureDocument } from './measure.js';
 import { isSafeHref } from './run-links.js';
-import { childIds, subtreeIds } from './tree.js';
+import { childIds } from './tree.js';
 import {
   DESIGN_FORMAT,
   DESIGN_VERSION,
@@ -28,6 +29,7 @@ import {
   LOCK_ASPECTS,
   type OVERRIDE_FIELDS,
   type Override,
+  type PathOverride,
 } from './types.js';
 
 const ID = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}$/;
@@ -60,6 +62,8 @@ interface Context {
   unknown?: Set<string> | undefined;
   /** Literal each number token stands for, filled as it is needed. */
   numbers?: Map<string, unknown>;
+  /** Token modes named anywhere, each of which a number token may be read in. */
+  modes?: string[];
 }
 
 const fail = (at: Context, path: string, message: string) =>
@@ -114,27 +118,32 @@ function keep(at: Context, path: string, value: unknown): void {
 /** Owning node, override key, path inside them and value of a preserved field. */
 export type UnknownField = [string | null, string | null, string, string];
 
-/** The literal behind a number token; undefined when the chain is broken or loops. */
-function numberOf(at: Context, name: string): unknown {
+/** The literal behind a number token in `mode`; undefined when the chain is broken or loops. */
+function numberOf(at: Context, name: string, mode: string | undefined): unknown {
   at.numbers ??= new Map();
+  const key = (token: string) => `${mode ?? ''}/${token}`;
   const chain = new Set<string>();
   let current = name;
   let found: unknown;
   while (true) {
-    if (at.numbers.has(current)) {
-      found = at.numbers.get(current);
+    if (at.numbers.has(key(current))) {
+      found = at.numbers.get(key(current));
       break;
     }
     const token = Object.hasOwn(at.tokens, current) ? at.tokens[current] : undefined;
     if (!isPlainObject(token) || chain.has(current)) break;
     chain.add(current);
-    if (!isTokenRef(token.value)) {
-      found = token.value;
+    const value =
+      mode !== undefined && isPlainObject(token.modes) && Object.hasOwn(token.modes, mode)
+        ? token.modes[mode]
+        : token.value;
+    if (!isTokenRef(value)) {
+      found = value;
       break;
     }
-    current = token.value.token;
+    current = value.token;
   }
-  for (const link of chain) at.numbers.set(link, found);
+  for (const link of chain) at.numbers.set(key(link), found);
   return found;
 }
 
@@ -172,9 +181,11 @@ const tokenOr =
       );
     else if (token.type !== type) fail(at, path, `token "${show(value.token)}" is not a ${type}`);
     else if (type === 'number') {
-      // The range of this use applies to what the token stands for.
-      const resolved = numberOf(at, value.token);
-      if (resolved !== undefined) literal(resolved, path, at);
+      // The range of this use applies to what the token stands for, in every mode.
+      for (const mode of [undefined, ...(at.modes ?? [])]) {
+        const resolved = numberOf(at, value.token, mode);
+        if (resolved !== undefined) literal(resolved, path, at);
+      }
     }
   };
 
@@ -261,6 +272,7 @@ const idValue: Check = (value, path, at) => {
   if (!isNodeId(value)) fail(at, path, 'expected a node or asset id');
 };
 const childList = list(idValue, DESIGN_LIMITS.nodes);
+const linkList = list(object({ on: oneOf('click', 'hover'), to: idValue }), 32);
 
 const BASE: Record<string, Check> = {
   id: idValue,
@@ -298,7 +310,8 @@ const BASE: Record<string, Check> = {
     'delayMs?': num(0, 60_000),
     'durationMs?': num(0, 60_000),
   }),
-  'links?': list(object({ on: oneOf('click', 'hover'), to: idValue }), 32),
+  'links?': linkList,
+  'part?': text(DESIGN_LIMITS.nameLength),
 };
 
 const container = {
@@ -321,10 +334,68 @@ const pathPoint = object({
   'kind?': oneOf('corner', 'smooth', 'symmetric'),
 });
 
+const override = object({
+  'text?': text(),
+  'textStyle?': textStyle,
+  'runs?': runs,
+  'asset?': idValue,
+  'alt?': text(2000),
+  'fills?': list(paint, DESIGN_LIMITS.fills),
+  'strokes?': list(stroke, DESIGN_LIMITS.strokes),
+  'opacity?': unit,
+  'hidden?': bool,
+} satisfies Record<`${(typeof OVERRIDE_FIELDS)[number]}?`, Check>);
+
+/** A layer id, or ids joined by `/` through nested instances. */
+const layerPath =
+  (min: number): Check =>
+  (value, path, at) => {
+    const segments = typeof value === 'string' ? value.split('/') : [];
+    if (
+      segments.length < min ||
+      segments.length > DESIGN_LIMITS.expandedDepth ||
+      !segments.every(isNodeId)
+    )
+      fail(
+        at,
+        path,
+        min > 1
+          ? 'expected a path of layer ids through nested instances'
+          : 'expected a layer id or path',
+      );
+  };
+
+/**
+ * Overrides listed by path. A path is listed once among the applied ones; those
+ * kept aside may repeat it, so that no held value has to replace another.
+ */
+const pathOverrides = (min: number, once: boolean): Check => {
+  const entries = list(object({ at: layerPath(min), override }), DESIGN_LIMITS.pathOverrides);
+  return (value, path, at) => {
+    entries(value, path, at);
+    if (!once || !Array.isArray(value) || value.length > DESIGN_LIMITS.pathOverrides) return;
+    const seen = new Set<unknown>();
+    for (const [i, entry] of value.entries()) {
+      if (!isPlainObject(entry)) continue;
+      if (seen.has(entry.at)) fail(at, `${path}[${i}].at`, 'is listed twice');
+      seen.add(entry.at);
+    }
+  };
+};
+
+const word: Check = (value, path, at) => {
+  if (typeof value !== 'string' || !/^[\p{L}\p{M}\p{N} _.-]{1,64}$/u.test(value))
+    fail(at, path, 'expected letters, digits, spaces, "_", "." or "-"');
+};
+const variant = object({
+  set: idValue,
+  values: list(object({ axis: word, value: word }), DESIGN_LIMITS.variantAxes),
+});
+
 const NODE_FIELDS: Record<string, Record<string, Check>> = {
   artboard: container,
   frame: container,
-  component: container,
+  component: { ...container, 'variant?': variant },
   group: { children: childList },
   text: {
     text: text(),
@@ -355,20 +426,11 @@ const NODE_FIELDS: Record<string, Record<string, Check>> = {
     component: idValue,
     'overrides?': (value, path, at) => {
       if (!isPlainObject(value)) return fail(at, path, 'expected an object');
-      const override = object({
-        'text?': text(),
-        'textStyle?': textStyle,
-        'runs?': runs,
-        'asset?': idValue,
-        'alt?': text(2000),
-        'fills?': list(paint, DESIGN_LIMITS.fills),
-        'strokes?': list(stroke, DESIGN_LIMITS.strokes),
-        'opacity?': unit,
-        'hidden?': bool,
-      } satisfies Record<`${(typeof OVERRIDE_FIELDS)[number]}?`, Check>);
       for (const [key, entry] of Object.entries(value))
         override(entry, `${path}.${key}`, { ...at, overrideKey: key });
     },
+    'nested?': pathOverrides(2, true),
+    'orphaned?': pathOverrides(1, false),
   },
   widget: {
     ref: object({
@@ -636,6 +698,80 @@ function expanded(doc: DesignDocument): { count: number; depth: number } {
   return { count, depth };
 }
 
+const sha: Check = (value, path, at) => {
+  if (typeof value !== 'string' || !/^[0-9a-f]{64}$/.test(value))
+    fail(at, path, 'expected a SHA-256 in lowercase hex');
+};
+const libraryRelease: Check = (value, path, at) => {
+  if (!Number.isSafeInteger(value) || (value as number) < 1)
+    fail(at, path, 'expected a release number of 1 or more');
+};
+const libraryLicense = object({
+  'spdx?': text(100),
+  'name?': text(200),
+  'holder?': text(200),
+  'url?': linkTarget,
+});
+const libraryProvenance = object({ 'source?': text(500), 'author?': text(200) });
+const libraryNotice = object({
+  library: idValue,
+  release: libraryRelease,
+  'license?': libraryLicense,
+  'provenance?': libraryProvenance,
+  components: list(idValue, DESIGN_LIMITS.nodes),
+});
+const placedEntry = object({ id: idValue, x: num(), y: num(), 'index?': num(0) });
+const libraryUse = object({
+  id: idValue,
+  release: libraryRelease,
+  sha256: sha,
+  'name?': text(DESIGN_LIMITS.nameLength),
+  'pinned?': bool,
+  'license?': libraryLicense,
+  'provenance?': libraryProvenance,
+  'previous?': object({
+    release: libraryRelease,
+    sha256: sha,
+    'brought?': list(idValue, DESIGN_LIMITS.assets),
+    'added?': list(idValue, DESIGN_LIMITS.tokens),
+    'claimed?': list(idValue, DESIGN_LIMITS.tokens),
+    'own?': list(idValue, DESIGN_LIMITS.tokens),
+    'lost?': list(object({ id: idValue, hash: sha }), DESIGN_LIMITS.assets),
+    'restored?': list(
+      object({ id: idValue, at: layerPath(1), fields: list(text(40), 32) }),
+      DESIGN_LIMITS.nodes,
+    ),
+    'matched?': list(idValue, DESIGN_LIMITS.nodes),
+    'settled?': list(idValue, DESIGN_LIMITS.nodes),
+    'dropped?': list(idValue, DESIGN_LIMITS.tokens),
+    'replaced?': list(object({ id: idValue, hash: sha }), DESIGN_LIMITS.tokens),
+    'unlinked?': list(object({ id: idValue, links: linkList }), DESIGN_LIMITS.nodes),
+    'unplaced?': list(placedEntry, DESIGN_LIMITS.nodes),
+  }),
+  'selection?': list(idValue, DESIGN_LIMITS.nodes),
+  components: list(object({ id: idValue, hash: sha }), DESIGN_LIMITS.nodes),
+  'locks?': list(object({ id: idValue, locks }), DESIGN_LIMITS.nodes),
+  'placed?': list(placedEntry, DESIGN_LIMITS.nodes),
+  'clearedMode?': idValue,
+  'notices?': list(libraryNotice, DESIGN_LIMITS.libraries),
+  tokens: list(object({ name: idValue, hash: sha }), DESIGN_LIMITS.tokens),
+  assets: list(object({ id: idValue, hash: sha }), DESIGN_LIMITS.assets),
+});
+
+/** Fields of a design itself that this version understands. */
+export const ROOT_FIELDS: ReadonlySet<string> = new Set([
+  'format',
+  'version',
+  'id',
+  'name',
+  'children',
+  'nodes',
+  'tokens',
+  'assets',
+  'mode',
+  'libraries',
+]);
+
 export function validateDesign(
   value: unknown,
   options: { unknown?: Set<string> } = {},
@@ -664,13 +800,19 @@ export function validateDesign(
   if (!isNodeId(value.id)) fail(root, '$.id', 'expected a document id');
   if (value.name !== undefined) text(200)(value.name, '$.name', root);
   childList(value.children, '$.children', root);
-  const extra = Object.keys(value).filter(
-    (key) =>
-      !['format', 'version', 'id', 'name', 'children', 'nodes', 'tokens', 'assets'].includes(key),
-  );
+  const extra = Object.keys(value).filter((key) => !ROOT_FIELDS.has(key));
   for (const key of extra) {
     keep(root, `$.${key}`, value[key]);
     scanUnsafe({ [key]: value[key] }, '$', root);
+  }
+  if (value.mode !== undefined) idValue(value.mode, '$.mode', root);
+  if (value.libraries !== undefined) {
+    scanUnsafe({ libraries: value.libraries }, '$', root);
+    list(libraryUse, DESIGN_LIMITS.libraries)(value.libraries, '$.libraries', root);
+    const ids = Array.isArray(value.libraries)
+      ? value.libraries.map((entry) => (isPlainObject(entry) ? entry.id : undefined))
+      : [];
+    if (new Set(ids).size !== ids.length) fail(root, '$.libraries', 'lists a library twice');
   }
   if (!isPlainObject(value.nodes)) {
     report.error('DESIGN_INVALID', '$.nodes', 'expected an object keyed by node id');
@@ -695,6 +837,15 @@ export function validateDesign(
     report.error('DESIGN_BOUNDS', '$.tokens', `more than ${DESIGN_LIMITS.tokens} tokens`);
     return report.items;
   }
+  const modes = new Set<string>();
+  for (const token of Object.values(tokens))
+    if (isPlainObject(token) && isPlainObject(token.modes))
+      for (const mode of Object.keys(token.modes)) modes.add(mode);
+  if (modes.size > DESIGN_LIMITS.modes) {
+    report.error('DESIGN_BOUNDS', '$.tokens', `more than ${DESIGN_LIMITS.modes} modes`);
+    return report.items;
+  }
+  root.modes = [...modes].sort();
   for (const [name, token] of Object.entries(tokens)) {
     const path = `$.tokens.${name}`;
     if (!isNodeId(name)) fail(root, path, 'is not a valid token name');
@@ -703,7 +854,20 @@ export function validateDesign(
     const literal = type === 'color' ? colorLiteral : type === 'font' ? fontLiteral : num();
     if (type !== 'color' && type !== 'number' && type !== 'font')
       fail(root, `${path}.type`, 'expected color, number or font');
-    else object({ type: text(), value: tokenOr(type, literal) })(token, path, root);
+    else {
+      const held = tokenOr(type, literal);
+      object({
+        type: text(),
+        value: held,
+        'modes?': (map, at, context) => {
+          if (!isPlainObject(map)) return fail(context, at, 'expected an object');
+          for (const [mode, entry] of Object.entries(map)) {
+            if (!isNodeId(mode)) fail(context, `${at}.${mode}`, 'is not a valid mode name');
+            held(entry, `${at}.${mode}`, context);
+          }
+        },
+      })(token, path, root);
+    }
   }
 
   if (Object.keys(assets).length > DESIGN_LIMITS.assets)
@@ -742,8 +906,8 @@ export function validateDesign(
       `$.assets.${id}`,
       'another asset already provides this family, style and weight',
     );
-  // Listed once per component, and only when an instance overrides something.
-  const insides = new Map<string, Set<string>>();
+  // Lists each component once, and only when an instance overrides something.
+  const layerAt = createPathResolver(doc);
   for (const [id, node] of Object.entries(doc.nodes)) {
     const path = `$.nodes.${id}`;
     for (const link of node.links ?? [])
@@ -757,21 +921,21 @@ export function validateDesign(
         missing(`${path}.component`, `no component "${show(target)}"`, id);
         continue;
       }
-      const overrides = Object.entries((node.overrides ?? {}) as Record<string, Override>);
-      if (overrides.length === 0) continue;
-      let inside = insides.get(target);
-      if (!inside) {
-        inside = new Set(subtreeIds(doc, target).slice(1));
-        insides.set(target, inside);
-      }
-      for (const [key, override] of overrides) {
-        const at = `${path}.overrides.${key}`;
-        if (!inside.has(key)) {
+      const overrides = [
+        ...Object.entries((node.overrides ?? {}) as Record<string, Override>).map(
+          ([key, override]) => [key, override, `${path}.overrides.${key}`] as const,
+        ),
+        ...((node.nested ?? []) as PathOverride[]).map(
+          (entry, i) => [entry.at, entry.override, `${path}.nested[${i}]`] as const,
+        ),
+      ];
+      for (const [key, override, at] of overrides) {
+        const source = layerAt(target, key);
+        if (!source) {
           missing(at, `"${show(key)}" is not inside component "${show(target)}"`, id);
           continue;
         }
         if (override.asset !== undefined) image(`${at}.asset`, override.asset, id);
-        const source = doc.nodes[key] as DesignNode;
         if (source.type === 'text' && (override.text !== undefined || override.runs)) {
           const merged = {
             text: override.text ?? source.text,

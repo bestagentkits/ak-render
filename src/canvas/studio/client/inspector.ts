@@ -17,7 +17,7 @@ import {
 } from './actions.js';
 import type { App } from './app.js';
 import { keyed, tool } from './controls.js';
-import { button, h, morph, typed } from './dom.js';
+import { button, h, morph } from './dom.js';
 import { flatSides } from './flat-sides.js';
 import { type MessageKey, t } from './i18n.js';
 import type { IconName } from './icons.js';
@@ -44,7 +44,6 @@ export function field(
     value,
     'data-field': label,
     ...(shown === label ? {} : { 'aria-label': label }),
-    oninput: typed,
     onchange: (event: Event) => {
       const at = event.target as HTMLInputElement;
       if (at.type === 'number' && !Number.isFinite(at.valueAsNumber)) at.value = value;

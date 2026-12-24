@@ -4,13 +4,13 @@ A design file is the canonical, local source of a canvas design: JSON, no markup
 scripts. The code is in [`src/design/`](../src/design/index.ts), runs in browsers and Node, and is
 not imported by the page compiler, so ordinary pages carry none of it. The package root
 exports it, [Canvas Studio](canvas-studio.md) edits it, and
-[`canvas import` and `canvas export`](canvas-export.md) move it as a package, YAML or JSON. Why AK
-owns this model:
+[`canvas import` and `canvas export`](canvas-export.md) move it as a package, YAML or JSON, and `canvas export`
+also writes one of its frames as SVG, PNG, JPEG, PDF or HTML. Why AK owns this model:
 [ADR 0009](adr/0009-canvas-backend.md).
 
 ## Shape
 
-`{format: "akdesign", version: 1, id, name?, children, nodes, tokens?, assets?}`
+`{format: "akdesign", version: 1, id, name?, children, nodes, tokens?, assets?, mode?, libraries?}`
 
 - `nodes` is a flat map; containers list their children in paint order. Every node has exactly one
   parent. Types: `artboard` (top level only), `frame`, `group`, `component`, `text`, `shape`,
@@ -181,6 +181,9 @@ matters to `reset` by id against an older baseline.
 
 An override applies only the fields in `OVERRIDE_FIELDS`
 ([types](../src/design/types.ts)); other keys stay in the file and are covered by locks.
+`nested` overrides layers inside the instances a definition holds, and `orphaned` keeps overrides
+whose layer is gone. Those, variants, token modes and shared libraries are described in
+[canvas libraries](canvas-libraries.md).
 `expandNode(doc, id)` returns `{ok: true, root}`, or `NOT_FOUND`, or `DESIGN_BOUNDS` when the tree
 passes the expanded layer or depth limit.
 

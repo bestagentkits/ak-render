@@ -41,7 +41,7 @@ export class Shell {
   private dialog: HTMLDialogElement = h('dialog', { class: 'ask' });
   private readonly losing: HTMLDialogElement = h('dialog', { class: 'lose' });
   private shown = '';
-  private readonly held: ReturnType<typeof panelFocus>;
+  private readonly held: ReadonlyArray<ReturnType<typeof panelFocus>>;
   /** What the feature holding a mode on the canvas says and offers there. */
   private readonly bar = h('div', { class: 'mode-bar', role: 'group', hidden: true });
   private message = '';
@@ -70,13 +70,13 @@ export class Shell {
   ) {
     // Ahead of the inspector, which redraws on the same news.
     this.right = h('aside', { class: 'panel right', 'aria-label': t('properties') });
-    this.held = panelFocus(this.right);
+    this.left = h('aside', { class: 'panel left', 'aria-label': t('layers') });
+    this.held = [panelFocus(this.left), panelFocus(this.right)];
     app.on((change) => {
-      if (change !== 'view') this.held.note();
+      if (change !== 'view') for (const panel of this.held) panel.note();
     });
     this.layers = new Layers(app, stage);
     this.inspector = new Inspector(app);
-    this.left = h('aside', { class: 'panel left', 'aria-label': t('layers') });
     this.element.append(
       this.toolbar,
       this.left,
@@ -84,9 +84,14 @@ export class Shell {
         'main',
         { class: 'canvas' },
         stage.element,
-        this.start,
-        // One column, so what is said stands above the bar however tall it is.
-        h('div', { class: 'foot' }, this.bar, this.notices),
+        // The card stands above what is said, so neither covers the other.
+        h(
+          'div',
+          { class: 'over' },
+          this.start,
+          // One column, so what is said stands above the bar however tall it is.
+          h('div', { class: 'foot' }, this.bar, this.notices),
+        ),
         this.keys,
       ),
       this.right,
@@ -206,7 +211,7 @@ export class Shell {
       this.paintPanels();
       this.paintGuides();
       this.paintBar();
-      this.held.restore();
+      for (const panel of this.held) panel.restore();
       this.keepFocus();
     }
   }
@@ -514,7 +519,8 @@ export class Shell {
   private paintStart(): void {
     const { app, files, stage } = this;
     let body: HTMLElement[] = [];
-    if (app.file === '' && files.started && !files.stopped)
+    const kind = files.trouble?.kind;
+    if (app.file === '' && files.started && kind !== 'stopped' && kind !== 'unlisted')
       body = [
         h('p', {}, t(files.list.length ? 'noFileOpen' : 'noFiles')),
         button(t('newDesign'), () => void this.newFile(), {
@@ -559,6 +565,8 @@ export class Shell {
   }
 
   private async newFile(): Promise<void> {
+    // A file still waiting for this design does not follow into another.
+    this.app.stopWaiting();
     if (await this.files.leave('new')) await this.askName('newFile');
   }
 
@@ -582,10 +590,28 @@ export class Shell {
     );
     dialog.returnValue = '';
     dialog.showModal();
+    const stop = this.closeOnArrival(dialog, () => dialog.open);
     return new Promise((resolve) => {
-      dialog.addEventListener('close', () => resolve((dialog.returnValue || 'cancel') as Leave), {
-        once: true,
-      });
+      dialog.addEventListener(
+        'close',
+        () => {
+          stop();
+          resolve((dialog.returnValue || 'cancel') as Leave);
+        },
+        { once: true },
+      );
+    });
+  }
+
+  /**
+   * A question is about the design it was asked over. When another arrives it
+   * is closed, and says that it did nothing.
+   */
+  private closeOnArrival(dialog: HTMLDialogElement, asking: () => boolean): () => void {
+    return this.files.onArrival((reloaded) => {
+      if (!asking()) return;
+      dialog.close('cancel');
+      this.app.message(t(reloaded ? 'askedReloaded' : 'askedElsewhere'));
     });
   }
 
@@ -594,6 +620,7 @@ export class Shell {
    * Resolves once it closes, true when the file was written.
    */
   askName(kind: 'newFile' | 'saveAs'): Promise<boolean> {
+    this.app.stopWaiting();
     const opener = document.activeElement as HTMLElement | null;
     const action = opener?.dataset.action;
     const current = this.app.file.replace(/\.akdesign$/u, '');
@@ -617,16 +644,32 @@ export class Shell {
         h('button', { type: 'submit', class: 'primary' }, t(kind === 'saveAs' ? 'save' : 'create')),
       ),
     );
+    const wait = h('p', { class: 'note', role: 'status' });
+    problem.after(wait);
+    // Closed, or closed and asked anew: this question is over.
+    const over = () => !(this.dialog.open && form.isConnected);
+    const asking = {
+      withdrawn: over,
+      waiting: () => {
+        wait.textContent = t('askedWaiting');
+      },
+    };
     let written = false;
+    let sending = false;
     form.addEventListener('submit', (event) => {
       event.preventDefault();
       const name = input.value.trim();
-      if (!name) return;
+      // One attempt at a time: a second press would ask for the same file again.
+      if (!name || sending) return;
+      sending = true;
       // Only what this attempt ran into is said.
       const before = this.files.problem;
       problem.replaceChildren();
-      const done = kind === 'saveAs' ? this.files.saveAs(name) : this.files.create(name);
+      const done =
+        kind === 'saveAs' ? this.files.saveAs(name, asking) : this.files.create(name, asking);
       void done.then((ok) => {
+        sending = false;
+        wait.textContent = '';
         if (!ok) {
           if (kind === 'saveAs' && this.app.draft?.open())
             problem.replaceChildren(
@@ -643,7 +686,7 @@ export class Shell {
           return;
         }
         written = true;
-        this.dialog.close();
+        if (form.isConnected) this.dialog.close();
         if (kind === 'newFile') this.stage.fitAll();
       });
     });
@@ -651,10 +694,13 @@ export class Shell {
     this.dialog.replaceChildren(form);
     this.dialog.showModal();
     input.select();
+    // A new design takes nothing from the one open, so it waits for a read instead.
+    const stop = kind === 'saveAs' ? this.closeOnArrival(this.dialog, () => !over()) : undefined;
     return new Promise((resolve) => {
       this.dialog.addEventListener(
         'close',
         () => {
+          stop?.();
           // Back to where it was opened from, which a redraw may have replaced.
           const back = opener?.isConnected
             ? opener
@@ -680,8 +726,28 @@ export class Shell {
     ];
   }
 
-  private notice(kind: string, text: string, ...actions: HTMLElement[]): HTMLElement {
-    return h('div', { class: `notice ${kind}` }, h('span', {}, text), ...actions);
+  /** `about` names what the notice is for, whatever its wording is at the time. */
+  private notice(
+    about: string,
+    tone: string,
+    text: string,
+    ...actions: HTMLElement[]
+  ): HTMLElement {
+    return h(
+      'div',
+      { class: `notice ${tone}`, 'data-about': about },
+      h('span', {}, text),
+      ...actions,
+    );
+  }
+
+  /** Try again when the Studio could not be reached, and fit what that opened. */
+  private retryButton(): HTMLButtonElement {
+    return button(t('retry'), () => {
+      void this.files.retry().then((opened) => {
+        if (opened) this.stage.fitAll();
+      });
+    });
   }
 
   /** The state in a few words; a notice carries the explanation. */
@@ -700,12 +766,9 @@ export class Shell {
     const list = this.notices.querySelector('.list');
     if (list) list.scrollTop = read;
     if (!held) return;
-    // A control is told apart by what its notice says and by its own name.
-    const role = (node: HTMLElement) => {
-      const box = node.closest('.notice');
-      const about = box?.querySelector(':scope > span')?.textContent;
-      return `${box?.className}|${about}|${node.getAttribute('aria-label') ?? node.textContent}`;
-    };
+    // A control is told apart by what its notice is for and by its own name.
+    const role = (node: HTMLElement) =>
+      `${node.closest<HTMLElement>('.notice')?.dataset.about}|${node.getAttribute('aria-label') ?? node.textContent}`;
     const was = role(held);
     const same = [
       ...this.notices.querySelectorAll<HTMLElement>('button, summary, [tabindex]'),
@@ -716,23 +779,38 @@ export class Shell {
   private paintNotices(): void {
     const { files, app } = this;
     const out: HTMLElement[] = [];
-    if (files.stopped) {
-      const kept = files.draftsUnavailable ? 'stoppedNoDrafts' : 'stopped';
+    const trouble = files.trouble;
+    // With nothing open, whatever failed stands in one place: focus on its
+    // Retry goes to the next one, whatever kind that is.
+    const about = (own: string) => (app.file === '' ? 'away' : own);
+    if (trouble?.kind === 'stopped') {
+      const drafts = !files.draftsUnavailable;
+      const command = files.restart;
+      const text = command
+        ? t(drafts ? 'stopped' : 'stoppedNoDrafts')
+        : t(drafts ? 'stoppedNoCommand' : 'stoppedNoDraftsNoCommand');
       out.push(
         h(
           'div',
-          { class: 'notice bad' },
-          h('span', {}, t(kept), ' ', h('code', {}, files.restart)),
-          button(t('retry'), () => {
-            void files.retry().then((opened) => {
-              if (opened) this.stage.fitAll();
-            });
-          }),
+          { class: 'notice bad', 'data-about': about('stopped') },
+          h('span', {}, text, ...(command ? [' ', h('code', {}, command)] : [])),
+          this.retryButton(),
         ),
       );
-    } else if (files.state === 'failed')
+    } else if (trouble?.kind === 'unlisted')
       out.push(
         this.notice(
+          about('unlisted'),
+          'bad',
+          t('cannotList'),
+          ...this.explain(trouble.problem).slice(1),
+          this.retryButton(),
+        ),
+      );
+    else if (files.state === 'failed')
+      out.push(
+        this.notice(
+          'failed',
           'bad',
           t('saveFailed'),
           ...(files.problem ? this.explain(files.problem) : []),
@@ -743,6 +821,7 @@ export class Shell {
     else if (files.state === 'conflict')
       out.push(
         this.notice(
+          'conflict',
           'bad',
           t(files.draftsUnavailable ? 'conflictNoDraft' : 'conflict'),
           button(t('saveAs'), () => void this.askName('saveAs')),
@@ -753,19 +832,26 @@ export class Shell {
     if (files.held)
       out.push(
         this.notice(
+          'held',
           'bad',
           t(HELD[files.held]),
           button(t('giveUpPath'), () => app.draft?.discard()),
         ),
       );
-    const failure = files.openFailure;
-    if (failure)
+    if (trouble?.kind === 'unopened')
       out.push(
         this.notice(
+          about('open'),
           'bad',
-          t('cannotOpen', { file: failure.file }),
-          ...this.explain(failure),
-          button(t('close'), () => files.dismissOpenFailure()),
+          t('cannotOpen', { file: trouble.problem.file }),
+          ...this.explain(trouble.problem),
+          // With nothing open, closing this would leave no way to try again.
+          app.file === ''
+            ? this.retryButton()
+            : button(t('close'), () => {
+                files.dismissOpenFailure();
+                app.emit('selection');
+              }),
         ),
       );
     const draft = files.offered;
@@ -778,6 +864,7 @@ export class Shell {
           : t('draftOfCopy', { file: from, time });
       out.push(
         this.notice(
+          'draft',
           'warn',
           text,
           button(t(from === undefined ? 'restore' : 'copyHere'), () => files.restore()),
@@ -785,15 +872,25 @@ export class Shell {
         ),
       );
     }
-    if (files.draftsUnavailable) out.push(this.notice('warn', t('noDrafts')));
-    if (files.truncated) out.push(this.notice('info', t('truncated')));
-    if (this.message) out.push(this.notice('warn', this.message));
+    if (files.draftsUnavailable) out.push(this.notice('noDrafts', 'warn', t('noDrafts')));
+    if (files.slow) out.push(this.notice('working', 'info', t('working')));
+    if (app.slowWait)
+      out.push(
+        this.notice(
+          'waiting',
+          'info',
+          t('askedWaiting'),
+          button(t('cancel'), () => app.stopWaiting()),
+        ),
+      );
+    if (files.truncated) out.push(this.notice('truncated', 'info', t('truncated')));
+    if (this.message) out.push(this.notice('message', 'warn', this.message));
     if (app.refused)
       out.push(
         // The list scrolls by itself, so that Close stays in reach.
         h(
           'div',
-          { class: 'notice warn refused' },
+          { class: 'notice warn refused', 'data-about': 'refused' },
           h(
             'div',
             { class: 'list', role: 'region', tabindex: '0', 'aria-label': t('refusedFiles') },

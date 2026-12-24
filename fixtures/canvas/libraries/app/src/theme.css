@@ -1,0 +1,18 @@
+/* App theme. A brace in a comment } changes nothing. */
+:root {
+  --color-brand: #0a58ca;
+  --color-link: var(--color-brand);
+  --space-md: 16px;
+  --font-body: "Be Vietnam Pro", system-ui, sans-serif;
+  --color-evil: url(javascript:alert(1));
+  --font-evil: expression(alert(1));
+  --color-calc: color-mix(in srgb, red 50%, blue);
+}
+
+.dark {
+  --color-brand: #6ea8fe;
+}
+
+.card {
+  --color-local: #111111;
+}

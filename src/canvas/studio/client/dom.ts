@@ -7,8 +7,23 @@ type Child = Node | string | null | undefined | false;
  * on. An element hears each type once; a type it no longer wants stays empty.
  */
 const handlers = new WeakMap<Element, Map<string, EventListener | undefined>>();
-/** Controls holding what was typed and not yet committed. */
+/** Controls typed into since they last committed or were drawn afresh. */
 const typing = new WeakSet<Element>();
+
+/**
+ * Whether a control shows something other than what is stored. Typing a value
+ * back leaves nothing to commit, and half a number reads as empty but is bad
+ * input. A colour input reads in small letters however the colour is stored. A
+ * choice commits as it is made, so for one the note is enough.
+ */
+const holds = (element: Element): boolean =>
+  typing.has(element) &&
+  !(
+    element instanceof HTMLInputElement &&
+    element.value ===
+      (element.type === 'color' ? element.defaultValue.toLowerCase() : element.defaultValue) &&
+    !element.validity.badInput
+  );
 
 function listen(element: Element, type: string, listener: EventListener): void {
   let own = handlers.get(element);
@@ -16,6 +31,9 @@ function listen(element: Element, type: string, listener: EventListener): void {
     own = new Map();
     handlers.set(element, own);
   }
+  // A control that commits on change holds uncommitted input until then.
+  if (type === 'change' && !own.has(type))
+    element.addEventListener('input', () => typing.add(element));
   if (!own.has(type))
     element.addEventListener(type, (event) => {
       if (type === 'change') typing.delete(element);
@@ -79,17 +97,19 @@ function update(old: Node, next: Node): void {
     if (old.nodeValue !== next.nodeValue) old.nodeValue = next.nodeValue;
     return;
   }
+  // Asked before the new attributes change what counts as stored.
+  const kept = old === document.activeElement && holds(old);
   for (const { name } of [...old.attributes])
     if (!next.hasAttribute(name)) old.removeAttribute(name);
   for (const { name, value } of next.attributes)
     if (old.getAttribute(name) !== value) old.setAttribute(name, value);
-  const kept = handlers.get(old);
-  for (const type of kept?.keys() ?? []) kept?.set(type, undefined);
+  const own = handlers.get(old);
+  for (const type of own?.keys() ?? []) own?.set(type, undefined);
   for (const [type, listener] of handlers.get(next) ?? [])
     if (listener) listen(old, type, listener);
   morph(old, [...next.childNodes]);
   if (!isControl(old) || !isControl(next) || old.type === 'file') return;
-  if (old === document.activeElement && typing.has(old)) return;
+  if (kept) return;
   if (old.value !== next.value) old.value = next.value;
   typing.delete(old);
 }
@@ -120,10 +140,9 @@ export function morph(parent: Node, next: ReadonlyArray<Node | string>): void {
   while (parent.childNodes.length > wanted.length) parent.lastChild?.remove();
 }
 
-/** Note what is being typed, so that a render in the meantime leaves it alone. */
-export const typed = (event: Event): void => {
-  typing.add(event.target as Element);
-};
+/** Whether the focused control holds what was typed and not yet committed. */
+export const uncommitted = (): boolean =>
+  document.activeElement !== null && holds(document.activeElement);
 
 /** Whether a key press belongs to a field rather than to the canvas. */
 export const inField = (target: EventTarget | null): boolean =>

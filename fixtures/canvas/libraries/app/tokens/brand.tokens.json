@@ -1,0 +1,8 @@
+{
+  "brand": {
+    "$type": "color",
+    "accent": { "$value": "#d63384" },
+    "cta": { "$value": "{brand.accent}" }
+  },
+  "radius": { "$type": "dimension", "md": { "$value": { "value": 8, "unit": "px" } } }
+}

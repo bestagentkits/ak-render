@@ -41,6 +41,20 @@ const messages = {
     'The Studio is still stopped (try {count}).',
     'Studio vẫn đang dừng (lần thử {count}).',
   ],
+  cannotList: ['The list of designs could not be read.', 'Không đọc được danh sách bản thiết kế.'],
+  stillUnlisted: [
+    'The list of designs still cannot be read.',
+    'Vẫn chưa đọc được danh sách bản thiết kế.',
+  ],
+  stillUnlistedAgain: [
+    'The list of designs still cannot be read (try {count}).',
+    'Vẫn chưa đọc được danh sách bản thiết kế (lần thử {count}).',
+  ],
+  stillUnopened: ['{file} still cannot be opened.', 'Vẫn không mở được {file}.'],
+  stillUnopenedAgain: [
+    '{file} still cannot be opened (try {count}).',
+    'Vẫn không mở được {file} (lần thử {count}).',
+  ],
   refusedFiles: ['Files not added', 'Tệp chưa được thêm'],
   stopped: [
     'The Studio was stopped or restarted. Your unsaved changes are kept as a draft: start it again, open the address it prints and restore them. The command:',
@@ -50,6 +64,15 @@ const messages = {
     'The Studio was stopped or restarted, and this browser cannot keep a draft: unsaved changes are lost when this page closes. To start it again:',
     'Studio đã dừng hoặc được khởi động lại, và trình duyệt này không giữ được bản nháp: thay đổi chưa lưu sẽ mất khi đóng trang này. Để khởi động lại:',
   ],
+  stoppedNoCommand: [
+    'The Studio was stopped or restarted. Your unsaved changes are kept as a draft. Start it again the way you started it, then open the address it prints.',
+    'Studio đã dừng hoặc được khởi động lại. Thay đổi chưa lưu được giữ thành bản nháp. Hãy khởi động lại như lần trước, rồi mở địa chỉ được in ra.',
+  ],
+  stoppedNoDraftsNoCommand: [
+    'The Studio was stopped or restarted, and this browser cannot keep a draft: unsaved changes are lost when this page closes. Start it again the way you started it.',
+    'Studio đã dừng hoặc được khởi động lại, và trình duyệt này không giữ được bản nháp: thay đổi chưa lưu sẽ mất khi đóng trang này. Hãy khởi động lại như lần trước.',
+  ],
+  working: ['Reaching the Studio…', 'Đang kết nối với Studio…'],
   draftFound: [
     'Unsaved changes from {time} were kept.',
     'Đã giữ lại thay đổi chưa lưu lúc {time}.',
@@ -169,6 +192,10 @@ const messages = {
   errStopped: [
     'The Studio is not running. Start it again, then try once more.',
     'Studio không còn chạy. Hãy khởi động lại rồi thử lại.',
+  ],
+  errSlow: [
+    'The Studio took too long to answer. Try again.',
+    'Studio trả lời quá lâu. Hãy thử lại.',
   ],
   errOther: [
     'Something went wrong with {file}. Try again, or save under another name.',
@@ -373,11 +400,28 @@ const messages = {
   refusedThree: ['Select three or more layers.', 'Hãy chọn từ ba lớp trở lên.'],
   place: ['Add to design', 'Thêm vào thiết kế'],
   placeFile: ['Picture or SVG…', 'Ảnh hoặc SVG…'],
+  askedElsewhere: [
+    'Another design was opened, so nothing was done.',
+    'Một bản thiết kế khác đã được mở nên chưa thực hiện thao tác nào.',
+  ],
+  askedReloaded: [
+    'The design was reloaded, so nothing was done.',
+    'Bản thiết kế đã được tải lại nên chưa thực hiện thao tác nào.',
+  ],
+  askedWaiting: [
+    'Waiting for a design to finish loading or saving. Cancel to stop.',
+    'Đang chờ tải hoặc lưu xong bản thiết kế. Bấm Hủy để dừng.',
+  ],
   importFailed: ['{name} was not added: {message}', 'Chưa thêm được {name}: {message}'],
   importElsewhere: [
-    'another design was opened while it was being read',
-    'một bản thiết kế khác đã được mở trong lúc đang đọc tệp',
+    'another design was opened in the meantime',
+    'trong lúc đó một bản thiết kế khác đã được mở',
   ],
+  importReloaded: [
+    'the design was reloaded, so nothing was done',
+    'bản thiết kế đã được tải lại nên chưa thực hiện thao tác nào',
+  ],
+  importStopped: ['waiting for the design was stopped', 'đã dừng chờ bản thiết kế'],
   importUnread: [
     'the file could not be read. Check that it is still there, then choose it again',
     'không đọc được tệp. Hãy kiểm tra tệp còn đó rồi chọn lại',

@@ -27,6 +27,7 @@ export function runImport(args: string[], io: CanvasIoCliIo, flags: CanvasIoCliF
     const { input, options } = readArgs(args, ['--force']);
     if (flags.format !== undefined)
       throw usage('canvas import takes no --format; the input name says what it is');
+    if (flags.frame !== undefined) throw usage('canvas import takes no --frame');
     if (NOT_YET.test(input))
       throw new CommandFailure(
         2,

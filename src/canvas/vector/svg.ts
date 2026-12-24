@@ -31,6 +31,16 @@ export interface SvgOptions {
    * and not by the outline.
    */
   castByPixels?: boolean;
+  /**
+   * Cast shadows from a second use of the paint, so that the paint itself is
+   * under no filter. A PDF keeps what is under no filter as text and vectors.
+   */
+  apart?: boolean;
+  /**
+   * Where the content paints, when it can leave the box. A filter cuts what is
+   * outside its region, so the region of the shadows takes all of it in.
+   */
+  holds?: Region | undefined;
 }
 
 /** An id that is safe in `url(#...)`, distinct for distinct input. */
@@ -74,6 +84,42 @@ function paintAttributes(
 export const PICTURE_SPREAD_LIMIT = 64;
 const spreadOf = (s: ResolvedShadow) => Math.min(Math.abs(s.spread), SHADOW_SPREAD_LIMIT);
 
+/** How far the shadows reach from what casts them. `drawn` as in `reach`. */
+const shadowReach = (shadows: ResolvedShadow[], drawn?: number) =>
+  Math.max(
+    0,
+    ...shadows.map(
+      (s) =>
+        Math.max(Math.abs(s.x), Math.abs(s.y)) +
+        s.blur * 1.5 +
+        (drawn === undefined ? spreadOf(s) : 0),
+    ),
+  );
+
+/** For boxes that meet exactly. */
+const SLACK = 0.01;
+
+/** `region`, grown where `holds` or a shadow cast by it would fall outside. */
+function around(region: Region, holds: Region, shadows: ResolvedShadow[]): Region {
+  // The same room is asked for on both sides of the test, so that an inner
+  // shadow does not come and go with the width of what leaves the box.
+  const margin = shadowReach(shadows) + 1;
+  const fits =
+    holds.x - margin >= region.x - SLACK &&
+    holds.y - margin >= region.y - SLACK &&
+    holds.x + holds.width + margin <= region.x + region.width + SLACK &&
+    holds.y + holds.height + margin <= region.y + region.height + SLACK;
+  if (fits) return region;
+  const x = Math.min(region.x, holds.x - margin);
+  const y = Math.min(region.y, holds.y - margin);
+  return {
+    x,
+    y,
+    width: Math.max(region.x + region.width, holds.x + holds.width + margin) - x,
+    height: Math.max(region.y + region.height, holds.y + holds.height + margin) - y,
+  };
+}
+
 /**
  * Everything the strokes and shadows of an outline can reach. `drawn` is how
  * far a silhouette paints, which then holds the spread.
@@ -82,16 +128,7 @@ function reach(outline: Outline, size: Size, paint: LayerPaint, drawn?: number):
   const box = pathBounds(outline.subpaths) ?? { x: 0, y: 0, ...size };
   // Miter joins reach up to four half widths past the outline.
   const stroke = Math.max(drawn ?? 0, ...paint.strokes.map((s) => s.width * 4));
-  const shadow = Math.max(
-    0,
-    ...paint.shadows.map(
-      (s) =>
-        Math.max(Math.abs(s.x), Math.abs(s.y)) +
-        s.blur * 1.5 +
-        (drawn === undefined ? spreadOf(s) : 0),
-    ),
-  );
-  const margin = stroke + shadow + 1;
+  const margin = stroke + shadowReach(paint.shadows, drawn) + 1;
   return {
     x: box.x - margin,
     y: box.y - margin,
@@ -106,7 +143,12 @@ function reach(outline: Outline, size: Size, paint: LayerPaint, drawn?: number):
  * inwards from its edge and lie over it. A picture's spread is applied here
  * and grows with square corners (a morphology limit).
  */
-function shadowFilter(shadows: ResolvedShadow[], id: string, region: Region): string {
+function shadowFilter(
+  shadows: ResolvedShadow[],
+  id: string,
+  region: Region,
+  graphic = true,
+): string {
   const parts: string[] = [];
   const results = shadows.map((s, i) => {
     let from = 'SourceAlpha';
@@ -138,11 +180,30 @@ function shadowFilter(shadows: ResolvedShadow[], id: string, region: Region): st
   });
   const order = [
     ...results.filter((r) => !r.inset).map((r) => r.name),
-    'SourceGraphic',
+    ...(graphic ? ['SourceGraphic'] : []),
     ...results.filter((r) => r.inset).map((r) => r.name),
   ];
   const merge = order.map((name) => `<feMergeNode in="${name}"/>`).join('');
   return `<filter id="${id}" filterUnits="userSpaceOnUse" ${rect(region)} color-interpolation-filters="sRGB">${parts.join('')}<feMerge>${merge}</feMerge></filter>`;
+}
+
+/** The same shadows cast by a copy of the paint, which is left under no filter. */
+function shadowsApart(
+  shadows: ResolvedShadow[],
+  prefix: string,
+  region: Region,
+  markup: string,
+  defs: string[],
+): string {
+  const body = `${prefix}-body`;
+  const cast = (inset: boolean) => {
+    const own = shadows.filter((s) => s.inset === inset);
+    if (!own.length) return '';
+    const id = `${prefix}-fx${inset ? '-in' : ''}`;
+    defs.push(shadowFilter(own, id, region, false));
+    return `<g data-ak-cast="shadow" filter="url(#${id})"><use href="#${body}"/></g>`;
+  };
+  return `${cast(false)}<g id="${body}">${markup}</g>${cast(true)}`;
 }
 
 /**
@@ -157,7 +218,20 @@ function spreadShadows(
   markup: string,
   defs: string[],
   facts: ReturnType<typeof measure>,
+  holds?: Region,
 ): string {
+  // Only content that leaves the outline asks for more room than the outline.
+  const box = pathBounds(outline.subpaths) ?? { x: 0, y: 0, ...size };
+  const leaves =
+    holds &&
+    (holds.x < box.x - SLACK ||
+      holds.y < box.y - SLACK ||
+      holds.x + holds.width > box.x + box.width + SLACK ||
+      holds.y + holds.height > box.y + box.height + SLACK)
+      ? holds
+      : undefined;
+  const roomFor = (region: Region, shadows: ResolvedShadow[]) =>
+    leaves ? around(region, leaves, shadows) : region;
   const under: string[] = [];
   const over: string[] = [];
   const closed = isClosedOutline(outline);
@@ -179,6 +253,9 @@ function spreadShadows(
       // would lose a shadow that covers everything.
       source = drawn.source || `<rect ${rect(region)} fill-opacity="0"/>`;
     }
+    // An inner shadow lies over the content, and a shadow with no spread is
+    // cast by it, so either one needs the room the content takes.
+    if (s.inset || !spread) region = roomFor(region, [s]);
     defs.push(castFilter(s, `${prefix}-fx${i}`, region));
     // Marked, so that a reader without the filter drops it instead of painting it.
     const cast = `<g data-ak-cast="shadow" filter="url(#${prefix}-fx${i})">${source}</g>`;
@@ -187,7 +264,7 @@ function spreadShadows(
   });
   if (over.length)
     defs.push(
-      `<mask id="${painted}" mask-type="alpha" maskUnits="userSpaceOnUse" ${rect(reach(outline, size, paint))}><use href="#${body}"/></mask>`,
+      `<mask id="${painted}" mask-type="alpha" maskUnits="userSpaceOnUse" ${rect(roomFor(reach(outline, size, paint), paint.shadows))}><use href="#${body}"/></mask>`,
     );
   const inner = over.length ? `<g mask="url(#${painted})">${over.join('')}</g>` : '';
   return `${under.join('')}<g id="${body}">${markup}</g>${inner}`;
@@ -245,12 +322,15 @@ export function outlineSvg(
     body.push(`<path d="${d}" fill="none" ${attributes.filter(Boolean).join(' ')}/>`);
   });
   let markup = body.join('');
+  const filtered = options.holds ? around(region, options.holds, paint.shadows) : region;
   const own = paint.fills.length > 0 || paint.strokes.length > 0;
   const byOutline = !options.castByPixels && (!content || own);
   if (markup && byOutline && paint.shadows.some((shadow) => shadow.spread))
-    markup = spreadShadows(outline, paint, size, prefix, markup, defs, facts);
+    markup = spreadShadows(outline, paint, size, prefix, markup, defs, facts, options.holds);
+  else if (paint.shadows.length && markup && options.apart)
+    markup = shadowsApart(paint.shadows, prefix, filtered, markup, defs);
   else if (paint.shadows.length && markup) {
-    defs.push(shadowFilter(paint.shadows, `${prefix}-fx`, region));
+    defs.push(shadowFilter(paint.shadows, `${prefix}-fx`, filtered));
     markup = `<g filter="url(#${prefix}-fx)">${markup}</g>`;
   }
   return { defs: defs.join(''), body: markup };

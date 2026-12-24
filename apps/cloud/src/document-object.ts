@@ -28,6 +28,7 @@
  * bodies `softDeleteDays` after the delete, unless it was undone.
  */
 
+import { assignBlockIds } from '../../../src/document/block-ids.js';
 import { sha256Hex } from '../../../src/hash.js';
 import { canonicalStringify, type JsonValue } from '../../../src/json.js';
 import { outlineOf } from '../../../src/live/live-outline.js';
@@ -438,7 +439,9 @@ export class DocumentObject {
       );
     }
     if (isDocRefusal(prepared)) return refuse(prepared);
-    if (prepared.specHash === head.record.specHash) {
+    // Block ids the compiler derives are not content: an editor writes them in.
+    const content = (spec: JsonValue) => canonicalStringify(assignBlockIds(spec));
+    if (prepared.specHash === head.record.specHash || content(prepared.spec) === content(head.spec)) {
       // Nothing changed: no revision is appended, so Undo stays meaningful.
       const answer = { ok: true, unchanged: true, document: viewOf(meta), revision: publicRevision(head.record) };
       await this.state.storage.put(await this.remembered(idem.key, fingerprint, 200, answer));

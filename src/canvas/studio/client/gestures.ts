@@ -495,6 +495,7 @@ export function guideFrame(app: App): string {
 
 export function attachPointer(app: App, stage: Stage, spaceHeld: () => boolean): void {
   let active: { gesture: Gesture; from: Point; dragging: boolean; id: number } | undefined;
+  app.pointing = () => active !== undefined;
   const element = stage.element;
 
   const panGesture = (start: PointerEvent): Gesture => {

@@ -3,6 +3,7 @@ import { App, type Workspace } from './app.js';
 import { imageFeature } from './features/image.js';
 import { importFeature } from './features/import.js';
 import { layoutFeature } from './features/layout.js';
+import { libraryFeature } from './features/library.js';
 import { textFeature } from './features/text.js';
 import { vectorFeature } from './features/vector.js';
 import { Files } from './files.js';
@@ -28,7 +29,14 @@ async function boot(): Promise<void> {
   const app = new App();
   app.workspace = (remembered('ak-canvas-workspace') as Workspace | null) ?? 'design';
   if (app.workspace !== 'graphics') app.workspace = 'design';
-  for (const feature of [layoutFeature, textFeature, vectorFeature, imageFeature, importFeature])
+  for (const feature of [
+    layoutFeature,
+    textFeature,
+    vectorFeature,
+    imageFeature,
+    importFeature,
+    libraryFeature,
+  ])
     registerFeature(feature);
   const stage = new Stage(app);
   for (const feature of features()) feature.mount?.(app, stage);
@@ -36,9 +44,7 @@ async function boot(): Promise<void> {
   const shell = new Shell(app, stage, files);
   document.getElementById('app')?.replaceChildren(shell.element);
   attachPointer(app, stage, attachKeyboard(app, stage, files));
-  const first = await files.start();
-  app.emit('ui');
-  if (first !== undefined && (await files.openFirst(first))) stage.fitAll();
+  if (await files.begin()) stage.fitAll();
   files.started = true;
   app.emit('selection');
   document.body.dataset.ready = 'true';

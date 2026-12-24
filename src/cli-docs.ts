@@ -34,6 +34,21 @@ import { isPipeOrDevice, isStandardOutput } from './write-whole.js';
 
 export const DEFAULT_DOCS_PORT = 4873;
 
+/** The arguments of each `docs cloud` action, shown by help and usage errors. */
+export const CLOUD_DOCS_USAGE = {
+  studio: 'studio [--port <n>]',
+  list: 'list',
+  push: 'push <spec> [--new | --to <id> --base <revision>]',
+  pull: 'pull <id> --out <spec.json> [--overwrite]',
+  history: 'history <id>',
+  diff: 'diff <id> <from> [<to>]',
+  restore: 'restore <id> <revision>',
+  export: 'export <id> --out <file.html> [--overwrite] [--editable [--history <all|rev,...>]]',
+} as const;
+
+export const cloudDocsForm = (action: keyof typeof CLOUD_DOCS_USAGE) =>
+  `ak-render docs cloud ${CLOUD_DOCS_USAGE[action]} [--workspace <id>] [--json]`;
+
 export const DOCS_USAGE = [
   'ak-render docs studio [folder|file] [--port <n>] [--json]',
   'ak-render docs list [--root <folder>] [--query <text>] [--json]',
@@ -43,6 +58,7 @@ export const DOCS_USAGE = [
   'ak-render docs restore <path|id> <revision> [--root <folder>] [--overwrite] [--json]',
   'ak-render docs recover <path|id> [--root <folder>] [--json]',
   'ak-render docs export <path|id> --out <file.html> [--root <folder>] [--revision <id>] [--editable [--history <all|rev,...>]] [--json]',
+  ...(Object.keys(CLOUD_DOCS_USAGE) as (keyof typeof CLOUD_DOCS_USAGE)[]).map(cloudDocsForm),
 ].join('\n  ');
 
 const VALUES = ['root', 'query', 'from', 'title', 'port', 'out', 'history', 'revision'] as const;
@@ -460,6 +476,7 @@ const ACTIONS: Record<string, (args: Args, io: CliIo) => Promise<number>> = {
 
 export async function runDocsCommand(argv: readonly string[], io: CliIo): Promise<number> {
   const [name, ...rest] = argv;
+  if (name === 'cloud') return (await import('./cli-docs-cloud.js')).runDocsCloudCommand(rest, io);
   const fail = (code: string, message: string, exit: number, next?: string) => {
     if (argv.includes('--json')) {
       io.stdout(

@@ -17,7 +17,7 @@ import {
   type UnknownField,
   validateDesign,
 } from '../validate.js';
-import { lockChanges, lockViolations } from './locks.js';
+import { lockChanges, lockViolations, withoutLibraryLocks } from './locks.js';
 import type { ApplyResult, Change, Command, CommandError, LockViolation } from './types.js';
 
 class Refusal extends Error {}
@@ -61,9 +61,28 @@ class Batch {
   private index: Map<string, string | null> | undefined;
   /** Child lists this batch has already copied and may change in place. */
   private readonly owned = new WeakSet<string[]>();
+  /** Token and asset maps this batch has already copied. */
+  private readonly maps = new Map<'tokens' | 'assets', Record<string, unknown>>();
 
   constructor(readonly doc: Draft) {
     this.owned.add(doc.children);
+  }
+
+  /** The token or asset map to write to, copied once for the whole batch. */
+  section(section: 'tokens' | 'assets'): Record<string, unknown> {
+    let map = this.maps.get(section);
+    if (!map) {
+      map = { ...this.doc[section] } as Record<string, unknown>;
+      this.maps.set(section, map);
+      (this.doc as unknown as Record<string, unknown>)[section] = map;
+    }
+    return map;
+  }
+
+  /** Leave out a map the batch wrote to and left empty. */
+  prune(): void {
+    for (const [section, map] of this.maps)
+      if (Object.keys(map).length === 0) delete this.doc[section];
   }
 
   get parents(): Map<string, string | null> {
@@ -206,17 +225,35 @@ function run(batch: Batch, command: Command, copies: Map<string, string>): void 
       const key = command.type === 'setToken' ? command.name : command.id;
       const value = command.type === 'setToken' ? command.token : command.asset;
       if (!isNodeId(key)) refuse(`"${show(key)}" is not a valid name`);
-      const map = { ...doc[section] } as Record<string, unknown>;
+      const map = batch.section(section);
       if (value === null) delete map[key];
       else put(map, key, json(value as unknown as JsonValue));
-      if (Object.keys(map).length === 0) delete doc[section];
-      else (doc as unknown as Record<string, unknown>)[section] = map;
       return;
     }
     case 'setName':
       if (typeof command.name !== 'string') refuse('a name is text');
       doc.name = command.name;
       return;
+    case 'setMode':
+      if (command.mode === null) delete doc.mode;
+      else if (isNodeId(command.mode)) doc.mode = command.mode;
+      else refuse('a mode is a short name, or null');
+      return;
+    case 'setLibrary': {
+      const value = command.library === null ? null : json(command.library as unknown as JsonValue);
+      if (value !== null && (value as { id?: unknown }).id !== command.id)
+        refuse('the library entry must carry the id it is stored under');
+      const list = [...(doc.libraries ?? [])];
+      const at = list.findIndex((entry) => entry.id === command.id);
+      if (value === null) {
+        if (at >= 0) list.splice(at, 1);
+      } else if (at >= 0) list[at] = value as unknown as (typeof list)[number];
+      else list.push(value as unknown as (typeof list)[number]);
+      list.sort((a, b) => (a.id < b.id ? -1 : 1));
+      if (list.length === 0) delete doc.libraries;
+      else doc.libraries = list;
+      return;
+    }
     default:
       refuse(`unknown command "${show((command as { type?: unknown }).type)}"`);
   }
@@ -379,6 +416,7 @@ export function runCommands(
       return { ok: false, code: 'INVALID_COMMAND', message: error.message, index };
     }
   }
+  batch.prune();
   const unknown = new Set<string>();
   const errors = validateDesign(draft, { unknown }).filter((d) => d.severity === 'error');
   if (errors.length > 0)
@@ -411,7 +449,12 @@ export function runCommands(
     );
   // Setting locks changes no layer, so whoever may set them can always unlock.
   const onlyLocks = permitted && commands.every((command) => command.type === 'setLocks');
-  const locked = onlyLocks ? [] : lockViolations(lockBase, draft, { mayDeleteUnknown: permitted });
+  // A batch that moves a library to another release is that library speaking.
+  const moving = new Set(
+    commands.flatMap((command) => (command.type === 'setLibrary' ? [command.id] : [])),
+  );
+  const base = permitted && moving.size > 0 ? withoutLibraryLocks(lockBase, moving) : lockBase;
+  const locked = onlyLocks ? [] : lockViolations(base, draft, { mayDeleteUnknown: permitted });
   if (locked.length > 0) return lockedError(locked);
   const changes = changesBetween(document, draft);
   // Rebuilt from the changes so untouched entries stay the same objects as before.
