@@ -2332,6 +2332,8 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
         ownedDirectory(join(root, dirname(path), HISTORY_DIR));
         // What a killed create left there would be in the history's way.
         if (statOf(folderOf(path)) !== undefined) retire(folderOf(path));
+        // Something may have taken the file's name since it was first looked at.
+        refuseBlocked(entry, writable);
         // Noted first: a stop between the two renames is finished on next open.
         writeDurably(moveJournal, JSON.stringify({ from: entry.path, to: path }));
         try {

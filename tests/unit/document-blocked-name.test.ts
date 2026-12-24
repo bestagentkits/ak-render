@@ -146,6 +146,87 @@ describe.each(KINDS)('%s where the file was', (kind) => {
   });
 });
 
+async function cli(argv: string[]) {
+  let out = '';
+  const write = (text: string) => {
+    out += text;
+  };
+  const io = { stdout: write, stderr: write };
+  const code = await runDocsCommand([...argv, '--root', root, '--json'], io);
+  return { code, out };
+}
+
+describe.skipIf(links.length === 0)('a link that appears while a rename records an edit', () => {
+  it('is not moved', async () => {
+    const made = await createFileDocumentStore({ root }).create({
+      path: 'a.yaml',
+      spec,
+      actor: person,
+    });
+    if (!made.ok) throw new Error(made.message);
+    writeFileSync(
+      at('a.yaml'),
+      readFileSync(at('a.yaml'), 'utf8').replace(/title: A/u, 'title: B'),
+    );
+    let swapped = false;
+    const store = createFileDocumentStore({
+      root,
+      clock: () => {
+        if (!swapped) {
+          swapped = true;
+          unlinkSync(at('a.yaml'));
+          symlinkSync('gone', at('a.yaml'));
+        }
+        return new Date().toISOString();
+      },
+    });
+    await expect(store.rename(made.document.id, 'z.yaml')).rejects.toMatchObject(REFUSED);
+    expect(swapped).toBe(true);
+    expect(readlinkSync(at('a.yaml'))).toBe('gone');
+    expect(existsSync(at('.ak-docs/a.yaml/revisions'))).toBe(true);
+    expect(() => lstatSync(at('z.yaml'))).toThrow();
+    expect(existsSync(at('.ak-docs/z.yaml'))).toBe(false);
+  });
+});
+
+describe('export of a damaged document with something in its file’s place', () => {
+  const step = /[Rr]emove or move it, then recreate a\.yaml and recover the history/u;
+
+  it('names the step that works, with no revision to offer', async () => {
+    const { untouched } = await blocked('a folder', true);
+    const { code, out } = await cli(['export', 'a.yaml', '--out', at('out.html')]);
+    expect(code).not.toBe(0);
+    expect(out).toMatch(step);
+    expect(out).not.toContain('last good one');
+    expect(existsSync(at('out.html'))).toBe(false);
+    untouched();
+  });
+
+  it('offers the older revision that is still readable', async () => {
+    const store = createFileDocumentStore({ root });
+    const made = await store.create({ path: 'a.yaml', spec, actor: person });
+    if (!made.ok) throw new Error(made.message);
+    const { id, revision } = made.document;
+    const next = { ...spec, meta: { title: 'B' } };
+    const saved = await store.save({ id, spec: next, baseRevision: revision.id, actor: person });
+    if (!saved.ok) throw new Error(saved.message);
+    unlinkSync(at('a.yaml'));
+    mkdirSync(at('a.yaml'));
+    const records = at('.ak-docs/a.yaml/revisions');
+    const newest = readdirSync(records).find((name) => name.includes(saved.document.revision.id));
+    writeFileSync(join(records, newest as string), '{');
+
+    const refused = await cli(['export', 'a.yaml', '--out', at('out.html')]);
+    expect(refused.code).not.toBe(0);
+    expect(refused.out).toMatch(step);
+    expect(refused.out).toContain(`--revision`);
+    expect(refused.out).toContain(revision.id);
+    const argv = ['export', 'a.yaml', '--out', at('out.html'), '--revision', revision.id];
+    expect((await cli(argv)).code).toBe(0);
+    expect(existsSync(at('out.html'))).toBe(true);
+  });
+});
+
 describe('Docs Studio and what stands in a file’s place', () => {
   let bundle: string;
   beforeAll(async () => {
