@@ -140,6 +140,33 @@ describe('PNG stitching when a write fails', () => {
     expect(unhandled).toEqual([]);
   });
 
+  it('a browser that closes while a band is stitched fails the capture, not the process', async () => {
+    const out = join(dir, 'closed.png');
+    const page = fakePage(400, 1200);
+    let shots = 0;
+    const closing: CapturePage = {
+      ...page,
+      screenshot: (options) => {
+        shots += 1;
+        // Rejects at once, long before the first band is on disk.
+        return shots === 1 ? page.screenshot(options) : Promise.reject(new Error('page closed'));
+      },
+    };
+    await expect(
+      capturePng(closing, {
+        out,
+        scale: 1,
+        maxPixels: 400 * 300,
+        remaining: () => 10_000,
+      }),
+    ).rejects.toThrow('page closed');
+    expect(shots).toBe(2);
+    expect(existsSync(`${out}.partial`)).toBe(false);
+    expect(existsSync(out)).toBe(false);
+    await tick();
+    expect(unhandled).toEqual([]);
+  });
+
   it('add() rejects instead of waiting for a drain that never comes', async () => {
     const out = join(dir, 'drain.png');
     const { io } = fullDisk(50_000);

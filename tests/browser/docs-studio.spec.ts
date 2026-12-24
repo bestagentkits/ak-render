@@ -5,9 +5,14 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
+  renameSync,
   rmSync,
+  statSync,
+  symlinkSync,
+  utimesSync,
   writeFileSync,
 } from 'node:fs';
+import { createRequire, syncBuiltinESMExports } from 'node:module';
 import { join } from 'node:path';
 import { AxeBuilder } from '@axe-core/playwright';
 import { expect, type Page, test } from '@playwright/test';
@@ -22,6 +27,7 @@ import { compileEditable } from '../../src/editor/editable-compiler.js';
 import type { JsonValue } from '../../src/json.js';
 import { type DocsStudio, startDocsStudio } from '../../src/studio/docs/docs-studio-server.js';
 import { STUDIO_STRINGS } from '../../src/studio/docs/docs-studio-strings.js';
+import { refuseEntries } from '../unit/read-only-folder.js';
 import { browserWorkspace } from './browser-workspace.js';
 
 const workspace = browserWorkspace('docs-studio');
@@ -211,7 +217,7 @@ test('an outside edit turns Save into an explicit choice, and keys drive the lis
       await expect(question).toBeVisible();
       await question.getByRole('button', { name: 'Cancel' }).click();
       expect(readFileSync(file, 'utf8')).toBe(outside);
-      await expect(page.locator('#banner')).toBeVisible();
+      await expect(page.locator('#banner')).toBeVisible(soon);
 
       await editor(page).getByRole('button', { name: 'Save', exact: true }).click();
       await question.getByRole('button', { name: 'Overwrite' }).click();
@@ -953,7 +959,7 @@ for (const { locale, exportLabel, lastGood, invalid, folder } of [
         const chooser = page.locator('#export-from');
 
         writeFileSync(file, 'version: 1\nblocks:\n  - type: nope\n');
-        await expect(page.locator('#banner')).toBeVisible();
+        await expect(page.locator('#banner')).toBeVisible(soon);
         await exportButton.focus();
         await page.keyboard.press('Enter');
         await expect(chooser).toBeVisible();
@@ -977,7 +983,7 @@ for (const { locale, exportLabel, lastGood, invalid, folder } of [
 
         rmSync(file);
         mkdirSync(file);
-        await expect(page.locator('#banner-text')).toContainText(folder);
+        await expect(page.locator('#banner-text')).toContainText(folder, soon);
         await expect(page.locator('#replace')).toBeHidden();
         await exportButton.focus();
         await page.keyboard.press('Enter');
@@ -1047,6 +1053,8 @@ test('on a phone the open list shows several documents', async ({ page }) => {
   );
 });
 
+// A local file is looked at every three seconds: room for several looks.
+const soon = { timeout: 15_000 };
 const shell = STUDIO_STRINGS.en;
 
 /** Holds the first request matching `url` until it is released. */
@@ -1122,14 +1130,14 @@ async function alphaAndBeta(page: Page, root: string) {
       page.locator('#revisions .rev')[which]().getByRole('button', { name }),
     breakAlpha: async () => {
       writeFileSync(alpha, 'version: 1\nblocks: [\n');
-      await expect(page.locator('#replace')).toBeVisible();
+      await expect(page.locator('#replace')).toBeVisible(soon);
     },
     damageAlpha: async () => {
       const revisions = join(root, '.ak-docs/alpha.yaml/revisions');
       const newest = readdirSync(revisions).sort().at(-1) as string;
       writeFileSync(join(revisions, newest), '{');
       writeFileSync(alpha, named('Alpha', 'Third words.'));
-      await expect(page.locator('#recover')).toBeVisible();
+      await expect(page.locator('#recover')).toBeVisible(soon);
     },
     onBeta: async () => {
       await ready('Beta');
@@ -1415,5 +1423,909 @@ for (const { name, prepare, open } of DIALOGS) {
       },
       page,
     );
+  });
+}
+
+/** Alpha renamed, with words typed before the rename was answered: its reload is owed. */
+async function renamedWhileTyping(page: Page, root: string) {
+  const two = await alphaAndBeta(page, root);
+  const rename = await holdFirst(page, /api\/rename/);
+  await page.locator('#rename').click();
+  await page.locator('#name-form input[name="path"]').fill('gamma.yaml');
+  await page.locator('#name-submit').click();
+  await rename.waiting;
+  await page.keyboard.press('Escape');
+  await page.locator('#write').click();
+  await editor(page).locator('.ak-ed-doc [data-block-id="intro"]').click();
+  await page.keyboard.press('End');
+  await page.keyboard.type(' TYPED.');
+  await expect(editor(page).locator('.ak-ed-doc')).toContainText('TYPED.');
+  return { two, rename, offer: shell.bannerDone.replace('{0}', 'Alpha') };
+}
+
+const typed = (page: Page) => expect(editor(page).locator('.ak-ed-doc')).toContainText('TYPED.');
+
+test('a file renamed outside while a reload waits is followed, and the reload works', async ({
+  page,
+}) => {
+  await withStudio(
+    'owed-renamed',
+    async ({ root }) => {
+      const { rename, offer } = await renamedWhileTyping(page, root);
+      rename.release();
+      await expect(page.locator('#banner-text')).toHaveText(offer);
+      renameSync(join(root, 'gamma.yaml'), join(root, 'delta.yaml'));
+      await expect(page.locator('#path')).toHaveText('delta.yaml', soon);
+      await expect(page.locator('#banner-text')).toHaveText(
+        shell.bannerRenamed.replace('{0}', 'gamma.yaml').replace('{1}', 'delta.yaml'),
+      );
+      await typed(page);
+      await page.locator('#reload').click();
+      await expect(page.locator('#banner')).toBeHidden();
+      await expect(page.locator('#path')).toHaveText('delta.yaml');
+      // The words are offered again, and saving them writes the renamed file.
+      await editor(page).getByRole('button', { name: 'Restore draft' }).click();
+      await typed(page);
+      await save(page);
+      await expect.poll(() => readFileSync(join(root, 'delta.yaml'), 'utf8')).toContain('TYPED.');
+      expect(existsSync(join(root, 'gamma.yaml'))).toBe(false);
+    },
+    page,
+  );
+});
+
+for (const [what, spoil, banner] of [
+  ['deleted', (file: string) => rmSync(file), shell.bannerMissing],
+  ['broken', (file: string) => writeFileSync(file, 'version: 1\nblocks: [\n'), shell.bannerInvalid],
+] as const) {
+  test(`a file ${what} while a reload waits offers Replace and keeps the words`, async ({
+    page,
+  }) => {
+    await withStudio(
+      `owed-${what}`,
+      async ({ root }) => {
+        const { rename, offer } = await renamedWhileTyping(page, root);
+        rename.release();
+        await expect(page.locator('#banner-text')).toHaveText(offer);
+        spoil(join(root, 'gamma.yaml'));
+        await expect(page.locator('#replace')).toBeVisible(soon);
+        await expect(page.locator('#banner-text')).toContainText(
+          banner.replace('{0}', 'gamma.yaml'),
+        );
+        await typed(page);
+      },
+      page,
+    );
+  });
+}
+
+test('the reload offered again and again leaves a message to run out', async ({ page }) => {
+  await withStudio(
+    'owed-toast',
+    async ({ root }) => {
+      const { rename, offer } = await renamedWhileTyping(page, root);
+      rename.release();
+      await expect(page.locator('#banner-text')).toHaveText(offer);
+      await page.locator('#rename').click();
+      await expect(page.locator('#toast')).toHaveText(shell.saveBeforeRename);
+      // It lasts 5 seconds; a look at the file every 3 must not keep it up. The
+      // limit only bounds the failure.
+      await expect(page.locator('#toast')).toBeHidden({ timeout: 20_000 });
+      await expect(page.locator('#reload')).toBeVisible();
+    },
+    page,
+  );
+});
+
+test('a new file asked for while the renamed one reloads is opened', async ({ page }) => {
+  await withStudio(
+    'new-after-rename',
+    async ({ root }) => {
+      await alphaAndBeta(page, root);
+      await holdFirst(page, /\/page\//);
+      await page.locator('#rename').click();
+      await page.locator('#name-form input[name="path"]').fill('gamma.yaml');
+      const reload = page.waitForRequest(/\/page\//);
+      await page.locator('#name-submit').click();
+      await reload;
+      await page.locator('#new').click();
+      await page.locator('#name-form input[name="title"]').fill('Delta');
+      await page.locator('#name-submit').click();
+      await expect(page.locator('#title')).toHaveText('Delta');
+      await expect(editor(page).locator('h1').first()).toHaveText('Delta');
+    },
+    page,
+  );
+});
+
+/** How each way of spoiling gamma.yaml outside must end up being shown. */
+const OUTSIDE = [
+  {
+    what: 'renamed',
+    spoil: (root: string) => renameSync(join(root, 'gamma.yaml'), join(root, 'delta.yaml')),
+    shown: async (page: Page) => {
+      await expect(page.locator('#path')).toHaveText('delta.yaml', soon);
+      await expect(page.locator('#frame-host iframe')).toHaveCount(1);
+    },
+  },
+  {
+    what: 'deleted',
+    spoil: (root: string) => rmSync(join(root, 'gamma.yaml')),
+    shown: (page: Page) => expect(page.locator('#replace')).toBeVisible(soon),
+  },
+  {
+    what: 'broken',
+    spoil: (root: string) => writeFileSync(join(root, 'gamma.yaml'), 'version: 1\nblocks: [\n'),
+    shown: (page: Page) => expect(page.locator('#replace')).toBeVisible(soon),
+  },
+] as const;
+
+/**
+ * Requests stay few over more than one look at the file. A reload that asked
+ * again as soon as it failed made hundreds in this time.
+ */
+async function asksLittle(page: Page): Promise<void> {
+  let count = 0;
+  const seen = (request: { url(): string }) => {
+    if (request.url().includes('/api/')) count += 1;
+  };
+  page.on('request', seen);
+  await page.waitForTimeout(4000);
+  page.off('request', seen);
+  expect(count).toBeLessThan(20);
+}
+
+for (const outside of OUTSIDE) {
+  for (const width of [1440, 390]) {
+    test(`a file ${outside.what} while a dialog holds the reload back, ${width}`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: width < 800 ? 844 : 900 });
+      await withStudio(
+        `dialog-${outside.what}-${width}`,
+        async ({ root }) => {
+          writeFileSync(join(root, 'alpha.yaml'), named('Alpha', 'First words.'));
+          writeFileSync(join(root, 'beta.yaml'), named('Beta', 'Beta words.'));
+          await page.reload();
+          if (width < 800) await page.locator('#list-toggle').click();
+          await page.locator('.doc', { hasText: 'Alpha' }).click();
+          await expect(page.locator('#write')).toBeVisible();
+          const rename = await holdFirst(page, /api\/rename/);
+          await page.locator('#rename').click();
+          await page.locator('#name-form input[name="path"]').fill('gamma.yaml');
+          await page.locator('#name-submit').click();
+          await rename.waiting;
+          await page.keyboard.press('Escape');
+          await page.locator('#export').click();
+          await expect(page.locator('#export-dialog')).toBeVisible();
+          const answered = rename.answered();
+          rename.release();
+          await (await answered).finished();
+          await expect(page.locator('#path')).toHaveText('gamma.yaml');
+          outside.spoil(root);
+          await page.keyboard.press('Escape');
+          await asksLittle(page);
+          await outside.shown(page);
+          if (width < 800) {
+            await page.locator('#list-toggle').click();
+            await expect(page.locator('#list-toggle')).toHaveAttribute('aria-expanded', 'true');
+            await asksLittle(page);
+            await expect(page.locator('#list-toggle')).toHaveAttribute('aria-expanded', 'true');
+          }
+        },
+        page,
+      );
+    });
+  }
+
+  test(`a file ${outside.what} after the typed words are undone`, async ({ page }) => {
+    await withStudio(
+      `undone-${outside.what}`,
+      async ({ root }) => {
+        const { rename, offer } = await renamedWhileTyping(page, root);
+        rename.release();
+        await expect(page.locator('#banner-text')).toHaveText(offer, soon);
+        outside.spoil(root);
+        const words = editor(page).locator('.ak-ed-doc');
+        await expect(async () => {
+          await page.keyboard.press('Control+z');
+          await expect(words).not.toContainText('TYPED', { timeout: 100 });
+        }).toPass();
+        await asksLittle(page);
+        await outside.shown(page);
+      },
+      page,
+    );
+  });
+}
+
+for (const outside of OUTSIDE.slice(1)) {
+  test(`Reload on a file ${outside.what} outside offers the typed words back`, async ({ page }) => {
+    await withStudio(
+      `reload-${outside.what}`,
+      async ({ root }) => {
+        const { rename, offer } = await renamedWhileTyping(page, root);
+        rename.release();
+        await expect(page.locator('#banner-text')).toHaveText(offer, soon);
+        outside.spoil(root);
+        await outside.shown(page);
+        await page.locator('#reload').click();
+        await editor(page).getByRole('button', { name: 'Restore draft' }).click();
+        await typed(page);
+      },
+      page,
+    );
+  });
+}
+
+test('a reload that keeps failing is tried once for each look', async ({ page }) => {
+  await withStudio(
+    'reload-fails',
+    async ({ root }) => {
+      await alphaAndBeta(page, root);
+      // Every second answer about the file is refused: a look succeeds, and the
+      // reload it starts does not.
+      let asked = 0;
+      await page.route(/api\/document\?/, async (route) => {
+        asked += 1;
+        if (asked % 2 === 0) await route.abort();
+        else await route.continue();
+      });
+      await page.locator('#rename').click();
+      await page.locator('#name-form input[name="path"]').fill('gamma.yaml');
+      await page.locator('#name-submit').click();
+      await expect(page.locator('#path')).toHaveText('gamma.yaml');
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.locator('#list-toggle').click();
+      await asksLittle(page);
+      await expect(page.locator('#list-toggle')).toHaveAttribute('aria-expanded', 'true');
+    },
+    page,
+  );
+});
+
+/** Every answer about the open file arrives later than the next look is due. */
+async function slowLooks(page: Page, ms = 4000) {
+  await page.route(/api\/document\?/, async (route) => {
+    const response = await route.fetch();
+    await new Promise((resolve) => setTimeout(resolve, ms));
+    await route.fulfill({ response }).catch(() => {});
+  });
+}
+
+test('answers slower than the looks still follow the file and settle a reload', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await withStudio(
+    'slow-looks',
+    async ({ root }) => {
+      const two = await alphaAndBeta(page, root);
+      await slowLooks(page);
+      const delta = join(root, 'delta.yaml');
+      renameSync(two.alpha, delta);
+      await expect(page.locator('#path')).toHaveText('delta.yaml', { timeout: 20_000 });
+      writeFileSync(delta, 'version: 1\nblocks: [\n');
+      await expect(page.locator('#replace')).toBeVisible({ timeout: 20_000 });
+      // Replacing the file owes the page a reload, which the next look takes.
+      await page.locator('#replace').click();
+      await page.locator('#confirm-yes').click();
+      await expect(page.locator('#banner')).toBeHidden({ timeout: 30_000 });
+      await expect(page.locator('#title')).toHaveText('Alpha');
+      await expect(page.locator('#path')).toHaveText('delta.yaml');
+      expect(readFileSync(delta, 'utf8')).toContain('Second words.');
+    },
+    page,
+  );
+});
+
+test('a look that is never answered does not stop the next ones', async ({ page }) => {
+  test.setTimeout(120_000);
+  await withStudio(
+    'silent-look',
+    async ({ root }) => {
+      const two = await alphaAndBeta(page, root);
+      const silent = await holdFirst(page, /api\/document\?/);
+      await silent.waiting;
+      renameSync(two.alpha, join(root, 'delta.yaml'));
+      await expect(page.locator('#path')).toHaveText('delta.yaml', { timeout: 45_000 });
+      silent.release();
+    },
+    page,
+  );
+});
+
+test('an answer from before a rename does not undo it', async ({ page }) => {
+  await withStudio(
+    'overtaken-look',
+    async ({ root }) => {
+      await alphaAndBeta(page, root);
+      // Answered before the rename, delivered after it.
+      let release = () => {};
+      const open = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      let reached = () => {};
+      const waiting = new Promise<void>((resolve) => {
+        reached = resolve;
+      });
+      let used = false;
+      await page.route(/api\/document\?/, async (route) => {
+        if (used) return route.fallback();
+        used = true;
+        const response = await route.fetch();
+        reached();
+        await open;
+        await route.fulfill({ response });
+      });
+      await waiting;
+      await page.locator('#rename').click();
+      await page.locator('#name-form input[name="path"]').fill('gamma.yaml');
+      await page.locator('#name-submit').click();
+      await expect(page.locator('#path')).toHaveText('gamma.yaml');
+      release();
+      await page.waitForTimeout(4000);
+      await expect(page.locator('#path')).toHaveText('gamma.yaml');
+      await expect(page.locator('#banner')).toBeHidden();
+    },
+    page,
+  );
+});
+
+/** Alpha is being saved, with its file spoilt, while Beta is chosen. */
+const SPOILT = [
+  {
+    what: 'broken',
+    why: 'fileInvalid',
+    step: 'notSavedFix',
+    spoil: (file: string) => writeFileSync(file, 'version: 1\nblocks: [\n'),
+    clear: () => {},
+  },
+  {
+    what: 'deleted',
+    why: 'fileMissing',
+    step: 'notSavedReplace',
+    spoil: (file: string) => rmSync(file),
+    clear: () => {},
+  },
+  {
+    what: 'replaced by a folder',
+    why: 'fileBlocked',
+    step: 'notSavedClear',
+    spoil: (file: string) => {
+      rmSync(file);
+      mkdirSync(file);
+    },
+    clear: (file: string) => rmSync(file, { recursive: true }),
+  },
+  {
+    what: 'broken and large',
+    why: 'fileInvalid',
+    step: 'notSavedFix',
+    spoil: (file: string) =>
+      writeFileSync(file, `version: 1\nblocks: [\n${'# padding\n'.repeat(8000)}`),
+    clear: () => {},
+  },
+  {
+    what: 'replaced by a link',
+    why: 'fileBlocked',
+    step: 'notSavedClear',
+    spoil: (file: string) => {
+      writeFileSync(`${file}.other`, 'elsewhere');
+      rmSync(file);
+      symlinkSync(`${file}.other`, file);
+    },
+    clear: (file: string) => rmSync(file),
+  },
+  {
+    what: 'replaced by a dead link',
+    why: 'fileBlocked',
+    step: 'notSavedClear',
+    spoil: (file: string) => {
+      rmSync(file);
+      symlinkSync(`${file}.gone`, file);
+    },
+    clear: (file: string) => rmSync(file),
+  },
+] as const;
+
+async function saveBehindBeta(page: Page, two: Two, meanwhile: () => void) {
+  await page.locator('#write').click();
+  await editor(page).locator('.ak-ed-doc [data-block-id="intro"]').click();
+  await page.keyboard.press('End');
+  await page.keyboard.type(' TYPED.');
+  const request = await holdFirst(page, /api\/save/);
+  await save(page);
+  await request.waiting;
+  await two.choose('Beta');
+  await page.locator('#confirm-yes').click();
+  await two.onBeta();
+  meanwhile();
+  request.release();
+}
+
+for (const spoilt of SPOILT) {
+  for (const lang of ['en', 'vi'] as const) {
+    test(`a save refused because the file was ${spoilt.what} says so, ${lang}`, async ({
+      page,
+    }) => {
+      await withStudio(
+        `refused-${spoilt.what.replaceAll(' ', '-')}-${lang}`,
+        async ({ root }) => {
+          const two = await alphaAndBeta(page, root);
+          if (lang === 'vi') {
+            await page.evaluate(() => localStorage.setItem('ak-docs-lang', 'vi'));
+            await page.reload();
+            await expect(page.locator('#title')).toHaveText('Alpha');
+          }
+          const words = STUDIO_STRINGS[lang];
+          await saveBehindBeta(page, two, () => spoilt.spoil(two.alpha));
+          const said = words.notSavedDoc.replace('{0}', 'Alpha').replace('{1}', words[spoilt.why]);
+          await expect(page.locator('#said-text')).toHaveText(
+            `${said} ${words[spoilt.step].replace('{0}', 'Alpha')}`,
+          );
+          // The step named is one that works.
+          spoilt.clear(two.alpha);
+          await two.choose('Alpha');
+          await page.locator('#replace').click(soon);
+          await page.locator('#confirm-yes').click();
+          await expect
+            .poll(() =>
+              statSync(two.alpha, { throwIfNoEntry: false })?.isFile()
+                ? readFileSync(two.alpha, 'utf8')
+                : '',
+            )
+            .toContain('Second words.');
+        },
+        page,
+      );
+    });
+  }
+}
+
+test('a save that fails without a code does not say Studio stopped', async ({ page }) => {
+  await withStudio(
+    'uncoded-500',
+    async ({ root }) => {
+      const two = await alphaAndBeta(page, root);
+      await page.route(/api\/save/, (route) =>
+        route.fulfill({ status: 500, json: { status: 'error', message: 'boom' } }),
+      );
+      await saveBehindBeta(page, two, () => {});
+      await expect(page.locator('#said-text')).toHaveText(
+        shell.notSavedDoc.replace('{0}', 'Alpha').replace('{1}', shell.requestFailed),
+      );
+    },
+    page,
+  );
+});
+
+/**
+ * Makes `root` refuse every new or replaced entry in this process, which is the
+ * one the Studio serves from. Mode bits would not stop a test run as root.
+ */
+function folderThatRefuses(root: string) {
+  const fs = createRequire(import.meta.url)('node:fs') as typeof import('node:fs');
+  const real = { ...fs };
+  let refusing = true;
+  const wrapped = refuseEntries(real, () => (refusing ? [root, join(root, '.ak-docs')] : []));
+  const names = Object.keys(wrapped) as (keyof typeof fs)[];
+  Object.assign(fs, wrapped);
+  syncBuiltinESMExports();
+  return {
+    allow: () => {
+      refusing = false;
+    },
+    refuse: () => {
+      refusing = true;
+    },
+    restore: () => {
+      for (const name of names) Object.assign(fs, { [name]: real[name] });
+      syncBuiltinESMExports();
+    },
+  };
+}
+
+for (const language of ['en', 'vi'] as const) {
+  test(`a folder that cannot be written says so and keeps what is typed, ${language}`, async ({
+    browser,
+  }) => {
+    test.setTimeout(90_000);
+    const context = await browser.newContext({ locale: language === 'vi' ? 'vi-VN' : 'en-US' });
+    const page = await context.newPage();
+    const words = STUDIO_STRINGS[language];
+    const said = (text: string) => text.replace('{0}', 'a.yaml');
+    const root = join(workspace.dir(), `unwritable-${language}`);
+    const file = join(root, 'a.yaml');
+    const spec = report('First.');
+    // The page speaks the document's language.
+    const original = JSON.stringify({ ...spec, meta: { ...spec.meta, locale: language } });
+    const shoot = async (name: string) => {
+      if (SHOTS === undefined) return;
+      for (const width of [1280, 390]) {
+        await page.setViewportSize({ width, height: 844 });
+        await page.screenshot({ path: join(SHOTS, `unwritable-${name}-${language}-${width}.png`) });
+      }
+      await page.setViewportSize({ width: 1280, height: 720 });
+    };
+    let folder: ReturnType<typeof folderThatRefuses> | undefined;
+    try {
+      await withStudio(
+        `unwritable-${language}`,
+        async () => {
+          writeFileSync(file, original);
+          folder = folderThatRefuses(root);
+          await page.reload();
+          const banner = page.locator('#banner-text');
+          await expect(banner).toHaveText(said(words.bannerUnrecorded));
+          await expect(page.locator('#reload')).toBeHidden();
+          await expect(page.locator('#write')).toBeVisible();
+          await shoot('open');
+
+          await page.locator('#history-toggle').click();
+          await expect(page.locator('#revisions li b')).toHaveText([words.vUnrecorded]);
+          await shoot('history');
+          await page.locator('#history-toggle').click();
+
+          await editor(page).locator('.ProseMirror [data-block-id="intro"]').click();
+          await page.keyboard.press('End');
+          await page.keyboard.type(' Typed words.');
+          await editor(page)
+            .getByRole('button', { name: language === 'vi' ? 'Lưu' : 'Save', exact: true })
+            .click();
+          await expect(page.locator('body')).toContainText(words.errorDenied);
+          // Two looks at the file later the banner still says the same.
+          await page.waitForTimeout(6500);
+          await expect(banner).toHaveText(said(words.bannerUnrecorded));
+          await expect(page.locator('#reload')).toBeHidden();
+          await expect(editor(page).locator('.ProseMirror')).toContainText('First. Typed words.');
+          expect(readFileSync(file, 'utf8')).toBe(original);
+          expect(existsSync(join(root, '.ak-docs', 'a.yaml'))).toBe(false);
+          await shoot('typed');
+
+          folder.allow();
+          await expect(banner).toHaveText(said(words.bannerWritable), soon);
+          await shoot('writable');
+          await page.locator('#reload').click();
+          await editor(page)
+            .getByRole('button', {
+              name: language === 'vi' ? 'Khôi phục bản nháp' : 'Restore draft',
+            })
+            .click();
+          await expect(editor(page).locator('.ProseMirror')).toContainText('First. Typed words.');
+          await expect(page.locator('#banner')).toBeHidden();
+          await editor(page)
+            .getByRole('button', { name: language === 'vi' ? 'Lưu' : 'Save', exact: true })
+            .click();
+          await expect.poll(() => readFileSync(file, 'utf8')).toContain('Typed words.');
+        },
+        page,
+      );
+    } finally {
+      folder?.restore();
+      await context.close();
+    }
+  });
+}
+
+test('an unrecorded file that is really changed offers Reload', async ({ page }) => {
+  const root = join(workspace.dir(), 'unwritable-changed');
+  const file = join(root, 'a.yaml');
+  let folder: ReturnType<typeof folderThatRefuses> | undefined;
+  try {
+    await withStudio(
+      'unwritable-changed',
+      async () => {
+        writeFileSync(file, JSON.stringify(report('First.')));
+        folder = folderThatRefuses(root);
+        await page.reload();
+        await expect(page.locator('#banner-text')).toHaveText(
+          shell.bannerUnrecorded.replace('{0}', 'a.yaml'),
+        );
+        writeFileSync(file, JSON.stringify(report('Changed outside.')));
+        await expect(page.locator('#banner-text')).toHaveText(
+          shell.bannerChanged.replace('{0}', 'a.yaml'),
+          soon,
+        );
+        await page.locator('#reload').click();
+        await expect(editor(page).getByText('Changed outside.')).toBeVisible();
+        await expect(page.locator('#banner-text')).toHaveText(
+          shell.bannerUnrecorded.replace('{0}', 'a.yaml'),
+          soon,
+        );
+      },
+      page,
+    );
+  } finally {
+    folder?.restore();
+  }
+});
+
+/** A page on the Studio whose `root/a.yaml` was written in a refusing folder. */
+async function inRefusingFolder(
+  page: Page,
+  name: string,
+  steps: (given: {
+    file: string;
+    original: string;
+    allow: () => void;
+    remove: () => void;
+    type: () => Promise<void>;
+    save: () => Promise<void>;
+  }) => Promise<void>,
+  recorded = false,
+) {
+  const root = join(workspace.dir(), name);
+  const file = join(root, 'a.yaml');
+  const original = JSON.stringify(report('First.'));
+  let folder: ReturnType<typeof folderThatRefuses> | undefined;
+  try {
+    await withStudio(
+      name,
+      async () => {
+        writeFileSync(file, original);
+        if (recorded) {
+          await page.reload();
+          await expect(editor(page).locator('.ProseMirror')).toContainText('First.');
+          await expect.poll(() => existsSync(join(root, '.ak-docs', 'a.yaml'))).toBe(true);
+        }
+        folder = folderThatRefuses(root);
+        await page.reload();
+        await steps({
+          file,
+          original,
+          allow: () => folder?.allow(),
+          // Somebody who may write there takes the file away.
+          remove: () => {
+            folder?.allow();
+            rmSync(file);
+            folder?.refuse();
+          },
+          type: async () => {
+            await editor(page).locator('.ProseMirror [data-block-id="intro"]').click();
+            await page.keyboard.press('End');
+            await page.keyboard.type(' Typed words.');
+          },
+          save: () => editor(page).getByRole('button', { name: 'Save', exact: true }).click(),
+        });
+      },
+      page,
+    );
+  } finally {
+    folder?.restore();
+  }
+}
+
+const about = (text: string) => text.replace('{0}', 'a.yaml');
+const shootSizes = async (page: Page, name: string) => {
+  if (SHOTS === undefined) return;
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.screenshot({ path: join(SHOTS, `${name}-${width}.png`) });
+  }
+  await page.setViewportSize({ width: 1280, height: 720 });
+};
+const draftState = (page: Page) =>
+  page.evaluate(() => {
+    const frame = document.querySelector('iframe') as HTMLIFrameElement;
+    return (frame.contentWindow as any).akEditor.history().draft?.state as string | undefined;
+  });
+
+test('once the folder is writable, Save writes without asking', async ({ page }) => {
+  test.setTimeout(90_000);
+  await inRefusingFolder(page, 'save-after-unlock', async ({ file, allow, type, save }) => {
+    await expect(page.locator('#banner-text')).toHaveText(about(shell.bannerUnrecorded));
+    // The words can be carried elsewhere, and the list does not call it unopened.
+    await expect(page.locator('#keep-text')).toBeVisible();
+    await expect(page.locator('#docs')).toContainText(shell.statusUnrecorded);
+    await expect(page.locator('#docs')).not.toContainText(shell.statusUntracked);
+    await type();
+    await shootSizes(page, 'unrecorded-open');
+    allow();
+    await expect(page.locator('#banner-text')).toHaveText(about(shell.bannerWritable), soon);
+    await save();
+    await expect.poll(() => readFileSync(file, 'utf8')).toContain('Typed words.');
+    await expect(page.locator('#banner')).toBeHidden(soon);
+    await expect(editor(page).getByText('changed on disk')).toBeHidden();
+  });
+});
+
+test('touching an unrecorded file without changing it is no change', async ({ page }) => {
+  test.setTimeout(90_000);
+  await inRefusingFolder(page, 'touch-unrecorded', async ({ file, allow, type }) => {
+    await expect(page.locator('#banner-text')).toHaveText(about(shell.bannerUnrecorded));
+    await type();
+    const earlier = new Date(Date.now() - 3_600_000);
+    utimesSync(file, earlier, earlier);
+    // Two looks, so that one of them was sent after the touch and has been acted on.
+    for (let look = 0; look < 2; look++) {
+      await page.waitForResponse((reply) => reply.url().includes('api/document?'), soon);
+    }
+    await expect(page.locator('#banner-text')).toHaveText(about(shell.bannerUnrecorded));
+    allow();
+    await expect(page.locator('#banner-text')).toHaveText(about(shell.bannerWritable), soon);
+  });
+});
+
+test('once the folder is writable, Save still asks about a changed file', async ({ page }) => {
+  test.setTimeout(90_000);
+  await inRefusingFolder(page, 'save-after-change', async ({ file, allow, type, save }) => {
+    await type();
+    const outside = JSON.stringify(report('Changed outside.'));
+    writeFileSync(file, outside);
+    allow();
+    await save();
+    await expect(page.locator('body')).toContainText('changed on disk');
+    expect(readFileSync(file, 'utf8')).toBe(outside);
+  });
+});
+
+test('words typed on an unrecorded file are offered after the page is loaded again', async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  await inRefusingFolder(page, 'draft-after-unlock', async ({ allow, type }) => {
+    await type();
+    await expect.poll(() => draftState(page)).toBe('saved');
+    allow();
+    await page.reload();
+    await editor(page).getByRole('button', { name: 'Restore draft' }).click();
+    await expect(editor(page).locator('.ProseMirror')).toContainText('First. Typed words.');
+  });
+});
+
+test('no draft is promised where the browser cannot keep one', async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.addInitScript(() => {
+    Object.defineProperty(window, 'indexedDB', { value: undefined, configurable: true });
+    Storage.prototype.setItem = () => {
+      throw new DOMException('refused', 'QuotaExceededError');
+    };
+  });
+  await inRefusingFolder(page, 'no-draft', async ({ allow, type }) => {
+    // Before anything is typed.
+    await expect(page.locator('#banner-text')).toHaveText(about(shell.bannerUnrecordedNoDraft));
+    await type();
+    allow();
+    await expect(page.locator('#banner-text')).toHaveText(about(shell.bannerWritableNoDraft), soon);
+    await expect(page.locator('#keep-text')).toBeVisible();
+    await shootSizes(page, 'writable-no-draft');
+  });
+});
+
+test('a recorded file in a folder that cannot be written offers what works', async ({ page }) => {
+  test.setTimeout(90_000);
+  await inRefusingFolder(
+    page,
+    'recorded-sealed',
+    async ({ remove, type, save }) => {
+      await expect(page.locator('#banner-text')).toHaveText(about(shell.bannerUnrecorded));
+      await expect(page.locator('#keep-text')).toBeVisible();
+      await type();
+      await save();
+      await expect(page.locator('body')).toContainText(shell.errorDenied);
+      await shootSizes(page, 'recorded-sealed');
+      remove();
+      await expect(page.locator('#banner-text')).toHaveText(about(shell.bannerMissingSealed), soon);
+      await expect(page.locator('#replace')).toBeHidden();
+      // There is nothing to reload.
+      await expect(page.locator('#reload')).toBeHidden();
+      await expect(page.locator('#keep-text')).toBeVisible();
+      await shootSizes(page, 'missing-sealed');
+    },
+    true,
+  );
+});
+
+for (const lang of ['en', 'vi'] as const) {
+  test(`a restore over a link says what stands there, ${lang}`, async ({ page }) => {
+    await withStudio(
+      `restore-link-${lang}`,
+      async ({ root }) => {
+        const two = await alphaAndBeta(page, root);
+        if (lang === 'vi') {
+          await page.evaluate(() => localStorage.setItem('ak-docs-lang', 'vi'));
+          await page.reload();
+          await expect(page.locator('#title')).toHaveText('Alpha');
+        }
+        // A list already open keeps its Restore buttons.
+        await two.history();
+        rmSync(two.alpha);
+        symlinkSync(join(root, 'gone'), two.alpha);
+        await expect(page.locator('#banner')).toBeVisible(soon);
+        await expect(page.locator('#replace')).toBeHidden();
+        await two.row('last', STUDIO_STRINGS[lang].restore).click();
+        await page.locator('#confirm-yes').click();
+        await expect(page.locator('#toast')).toContainText(STUDIO_STRINGS[lang].errorBlocked);
+        // The technical detail names the file, never where the folder is.
+        await expect(page.locator('#toast')).not.toContainText(root);
+      },
+      page,
+    );
+  });
+}
+
+test('a rename of a document whose place is taken explains itself', async ({ page }) => {
+  await withStudio(
+    'rename-blocked',
+    async ({ root }) => {
+      const two = await alphaAndBeta(page, root);
+      await page.locator('#rename').click();
+      rmSync(two.alpha);
+      mkdirSync(two.alpha);
+      await page.locator('#name-form input[name="path"]').fill('moved.yaml');
+      await page.locator('#name-submit').click();
+      await expect(page.locator('#name-error')).toContainText(STUDIO_STRINGS.en.errorBlocked);
+      expect(existsSync(join(root, 'moved.yaml'))).toBe(false);
+      expect(statSync(two.alpha).isDirectory()).toBe(true);
+      // With a damaged history too, recovering is not offered until the place is clear.
+      const records = join(root, '.ak-docs', 'alpha.yaml', 'revisions');
+      for (const name of readdirSync(records)) writeFileSync(join(records, name), '{');
+      await page.locator('#name-dialog').press('Escape');
+      await expect(page.locator('#banner')).toContainText('Remove or move it', soon);
+      await expect(page.locator('#recover')).toBeHidden();
+      await page.locator('#rename').click();
+      await page.locator('#name-form input[name="path"]').fill('moved.yaml');
+      await page.locator('#name-submit').click();
+      await expect(page.locator('#name-error')).toContainText(STUDIO_STRINGS.en.errorBlockedLost);
+    },
+    page,
+  );
+});
+
+test('a replaced file is loaded at once while an earlier look is unanswered', async ({ page }) => {
+  await withStudio(
+    'replace-hung-look',
+    async ({ root }) => {
+      const two = await alphaAndBeta(page, root);
+      await two.breakAlpha();
+      const silent = await holdFirst(page, /api\/document\?/);
+      await silent.waiting;
+      await page.locator('#replace').click();
+      await page.locator('#confirm-yes').click();
+      // Well inside the half minute an unanswered look holds the next back.
+      await expect(page.locator('#banner')).toBeHidden({ timeout: 10_000 });
+      silent.release();
+    },
+    page,
+  );
+});
+
+for (const lang of ['en', 'vi'] as const) {
+  test(`a folder in the file's place, in a folder that cannot be written, ${lang}`, async ({
+    page,
+  }) => {
+    const words = STUDIO_STRINGS[lang];
+    const root = join(workspace.dir(), `blocked-sealed-${lang}`);
+    const file = join(root, 'a.yaml');
+    let folder: ReturnType<typeof folderThatRefuses> | undefined;
+    try {
+      await withStudio(
+        `blocked-sealed-${lang}`,
+        async () => {
+          writeFileSync(file, JSON.stringify(report('First.')));
+          await page.evaluate((value) => localStorage.setItem('ak-docs-lang', value), lang);
+          await page.reload();
+          await expect(editor(page).locator('.ProseMirror')).toContainText('First.');
+          await expect.poll(() => existsSync(join(root, '.ak-docs', 'a.yaml'))).toBe(true);
+          rmSync(file);
+          mkdirSync(file);
+          folder = folderThatRefuses(root);
+          const said = (text: string) =>
+            text.replace('{0}', 'a.yaml').replace('{1}', words.blockedFolder);
+          const banner = page.locator('#banner-text');
+          await expect(banner).toHaveText(said(words.bannerBlockedSealed), soon);
+          for (const id of ['#replace', '#recover', '#reload']) {
+            await expect(page.locator(id)).toBeHidden();
+          }
+          folder.allow();
+          // Once the folder can be written, the usual step is named.
+          await expect(banner).toHaveText(said(words.bannerBlocked), soon);
+        },
+        page,
+      );
+    } finally {
+      folder?.restore();
+    }
   });
 }

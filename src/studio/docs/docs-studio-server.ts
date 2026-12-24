@@ -12,6 +12,7 @@
  */
 
 import { randomBytes } from 'node:crypto';
+import { lstatSync, readFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
@@ -21,6 +22,7 @@ import {
   type FileSaveResult,
   FileStoreError,
 } from '../../document/file-store.js';
+import { fileSha, oneOperation } from '../../document/file-store-fs.js';
 import { isRenderError } from '../../errors.js';
 import { serializeJsonForScript } from '../../render/escape.js';
 import {
@@ -233,6 +235,39 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
     });
   let store: ReturnType<typeof open>;
   let problems: ProblemChecker;
+  /** Documents whose page was built from a file the folder would not record. */
+  const unrecorded = new Set<string>();
+
+  /**
+   * The document as `info` describes it, or as it is shown when its folder
+   * cannot be written. Only such a document is asked again, so that looking at
+   * a document never records an outside change.
+   */
+  async function standing(id: string, info: FileDocumentInfo) {
+    if (!unrecorded.has(id) || (info.status !== 'untracked' && info.status !== 'changed')) {
+      return info;
+    }
+    const loaded = await store.load(id);
+    if (!loaded.ok) return info;
+    if (loaded.document.revision.unrecorded) {
+      return { ...info, revision: loaded.document.revision, unrecorded: true as const };
+    }
+    unrecorded.delete(id);
+    return (await opened(id)) ?? info;
+  }
+
+  /**
+   * A hash of the file's bytes, or nothing when it cannot be read. A link is
+   * not followed: it can lead out of the folder, or to a pipe that never ends.
+   */
+  function contentOf(path: string): string | undefined {
+    const file = join(store.root, path);
+    try {
+      return lstatSync(file).isFile() ? fileSha(readFileSync(file)) : undefined;
+    } catch {
+      return undefined;
+    }
+  }
 
   async function fromBackend(
     response: ServerResponse,
@@ -316,6 +351,8 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
   ): Promise<string> {
     await assertOpened(id, path);
     const loaded = await loadDocument(store, id);
+    if (loaded.document.revision.unrecorded) unrecorded.add(id);
+    else unrecorded.delete(id);
     const html = await compileEditableDocument(store, loaded, {
       ...options,
       documentId: await draftKeyFor(store, id),
@@ -438,10 +475,14 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
         found.status === 'damaged'
           ? await problems.check(found.path).wait
           : undefined;
-      const info = judged(found, wrong);
+      const info = await standing(found.id, judged(found, wrong));
       sendJson(response, 200, {
         ...info,
         stamp,
+        // What an unrecorded view is held to: its name and stamp move with the file's time.
+        ...(('unrecorded' in info && info.unrecorded) || query.get('content')
+          ? { content: contentOf(info.path) }
+          : {}),
         ...(wrong?.total ? { problems: wrong.list, total: wrong.total } : {}),
       });
     },
@@ -467,6 +508,14 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
     },
     'api/export': exportFile,
   };
+
+  /** Says when a save was refused over the file itself, not over a newer revision. */
+  async function wrongFile(id: string) {
+    // Judged as opening it does, so a large file has been read too.
+    const found = await opened(id);
+    if (found?.status !== 'invalid' && found?.status !== 'missing') return {};
+    return { file: found.blocked === undefined ? found.status : 'blocked' };
+  }
 
   async function post(route: string, body: Record<string, unknown>) {
     if (route === 'api/create') {
@@ -505,6 +554,18 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
     const refused = await misdirected(id, requiredText(body.opened, 'opened'));
     if (refused) return refused;
     if (route === 'api/copy') return saveCopy(id, body.spec);
+    if (['api/save', 'api/restore', 'api/recover', 'api/rename'].includes(route)) {
+      // Nothing is written over, or moved with, what only stands in a file's place.
+      const found = await store.find(id);
+      if (found?.blocked !== undefined) {
+        const message = `${String(body.opened)} is ${found.blocked}; nothing was written`;
+        // A damaged history needs its file back, and then recovering.
+        const lost = found.status === 'damaged' ? 'lost' : 'blocked';
+        // In a folder that cannot be written, that comes before either.
+        const file = found.unwritable ? 'sealed' : lost;
+        return { status: 'error', code: 'FILE_BLOCKED', file, message };
+      }
+    }
     if (route === 'api/rename') {
       const deep = tooDeep(requiredText(body.path, 'path'));
       if (deep) return deep;
@@ -517,9 +578,15 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
     const consent = body.overwrite === true ? { overwriteExternal: true } : {};
     const base = requiredText(body.base, 'base');
     if (route === 'api/save') {
-      return saveReply(
-        await store.save({ id, spec: body.spec, baseRevision: base, actor: ACTOR, ...consent }),
-      );
+      const saved = await store.save({
+        id,
+        spec: body.spec,
+        baseRevision: base,
+        actor: ACTOR,
+        ...consent,
+      });
+      const reply = saveReply(saved);
+      return reply.status === 'conflict' ? { ...reply, ...(await wrongFile(id)) } : reply;
     }
     if (route === 'api/restore') {
       return saveReply(
@@ -584,7 +651,7 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
   };
 
   const server: Server = createServer((request, response) => {
-    handle(request, response).catch((error: unknown) => {
+    oneOperation(() => handle(request, response)).catch((error: unknown) => {
       const own = backend?.errorStatus(error);
       if (own) {
         const message = error instanceof Error ? error.message : String(error);
@@ -595,9 +662,13 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
         error instanceof HttpError
           ? error.status
           : error instanceof FileStoreError
-            ? ({ PERMISSION_DENIED: 403, ALREADY_EXISTS: 409, LOCKED: 423, PATH_NOT_ALLOWED: 400 }[
-                error.code as string
-              ] ?? 500)
+            ? ({
+                PERMISSION_DENIED: 403,
+                ALREADY_EXISTS: 409,
+                LOCKED: 423,
+                PATH_NOT_ALLOWED: 400,
+                FILE_BLOCKED: 409,
+              }[error.code as string] ?? 500)
             : isRenderError(error)
               ? 422
               : 500;
@@ -607,9 +678,12 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
         error instanceof FileStoreError || error instanceof HttpError || isRenderError(error)
           ? error.code
           : undefined;
+      // A file that cannot be read is not a folder that cannot be written.
+      const unreadable =
+        error instanceof FileStoreError && code === 'PERMISSION_DENIED' && !error.refusedWrite;
       sendJson(response, status, {
         status: 'error',
-        code: held === undefined ? code : 'NAME_HELD',
+        code: held !== undefined ? 'NAME_HELD' : unreadable ? 'READ_DENIED' : code,
         ...(held === undefined ? {} : { held }),
         message: error instanceof Error ? error.message : String(error),
       });

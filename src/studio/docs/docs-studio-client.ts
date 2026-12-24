@@ -18,13 +18,13 @@ var cloud = document.body.classList.contains('cloud');
 function t(name, value, second) {
   return ((cloud && STRINGS[lang]['cloud_' + name]) || STRINGS[lang][name]).replace('{0}', function () { return value; }).replace('{1}', function () { return second; });
 }
-var ERRORS = { REVISION_CONFLICT: 'errorConflict', PERMISSION_DENIED: 'errorDenied', ALREADY_EXISTS: 'errorExists', NAME_HELD: 'errorHeld', LOCKED: 'errorLocked', PATH_NOT_ALLOWED: 'errorPath', WRONG_DOCUMENT: 'errorWrong', TOO_DEEP: 'errorDeep', INVALID_DOCUMENT: 'errorInvalid', SPEC_VALIDATION_ERROR: 'errorInvalid', DOCUMENT_NOT_FOUND: 'errorGone', IO_ERROR: 'errorIo', TOO_LARGE: 'problemLarge', TOO_MANY_COPIES: 'errorCopies', NETWORK: 'errorOffline', REDIRECT: 'errorOffline', DOC_UNAVAILABLE: 'errorUnavailable', RATE_LIMITED: 'errorBusy', UNAUTHENTICATED: 'errorSignIn', DOC_FORBIDDEN: 'errorNotAllowed', DOC_QUOTA: 'errorQuota', BAD_RESPONSE: 'errorAnswer', DOC_NOT_FOUND: 'errorGone', DOC_REJECTED: 'errorInvalid', DOC_CONFLICT: 'errorConflict' };
+var ERRORS = { REVISION_CONFLICT: 'errorConflict', PERMISSION_DENIED: 'errorDenied', READ_DENIED: 'errorUnreadable', ALREADY_EXISTS: 'errorExists', NAME_HELD: 'errorHeld', LOCKED: 'errorLocked', PATH_NOT_ALLOWED: 'errorPath', WRONG_DOCUMENT: 'errorWrong', TOO_DEEP: 'errorDeep', FILE_BLOCKED: 'errorBlocked', INVALID_DOCUMENT: 'errorInvalid', SPEC_VALIDATION_ERROR: 'errorInvalid', DOCUMENT_NOT_FOUND: 'errorGone', IO_ERROR: 'errorIo', TOO_LARGE: 'problemLarge', TOO_MANY_COPIES: 'errorCopies', NETWORK: 'errorOffline', REDIRECT: 'errorOffline', DOC_UNAVAILABLE: 'errorUnavailable', RATE_LIMITED: 'errorBusy', UNAUTHENTICATED: 'errorSignIn', DOC_FORBIDDEN: 'errorNotAllowed', DOC_QUOTA: 'errorQuota', BAD_RESPONSE: 'errorAnswer', DOC_NOT_FOUND: 'errorGone', DOC_REJECTED: 'errorInvalid', DOC_CONFLICT: 'errorConflict' };
 // Cloud did not answer usefully; asking again later may work.
 var AWAY = { NETWORK: true, REDIRECT: true, DOC_UNAVAILABLE: true, BAD_RESPONSE: true };
 // A refusal in the person's language. The server's own English is never part of
 // the sentence; it travels as the technical detail.
 function reason(value) {
-  return t(ERRORS[value.code] || 'requestFailed', value.held);
+  return t({ lost: 'errorBlockedLost', sealed: 'errorBlockedSealed' }[value.file] || ERRORS[value.code] || 'requestFailed', value.held);
 }
 function refusal(value) {
   var error = new Error(reason(value));
@@ -54,6 +54,7 @@ var DIALOGS = ['confirm-dialog', 'name-dialog', 'export-dialog', 'preview-dialog
 function asked() { return DIALOGS.some(function (name) { return $(name).open; }); }
 var docs = [];
 var toastTimer = 0;
+var toastUntil = 0;
 
 function el(tag, className, text) {
   var node = document.createElement(tag);
@@ -67,18 +68,31 @@ function button(label, onClick, className) {
   node.addEventListener('click', onClick);
   return node;
 }
-function api(path, body) {
+// Counts what this page has asked Studio to change, when asked and when
+// answered: what a look at the file found before either is out of date.
+var changes = 0;
+function api(path, body, signal) {
   var init = body === undefined ? {} : {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'x-ak-docs': session },
     body: JSON.stringify(body)
   };
+  if (signal) init.signal = signal;
+  var change = body === undefined ? 0 : 1;
+  changes += change;
   return fetch(path, init).then(function (response) {
+    changes += change;
     return response.json().then(function (value) {
       if (!response.ok) throw refusal(value);
       return value;
     });
-  }, function () { throw new Error(t('notRunning')); });
+  }, function () {
+    changes += change;
+    var error = new Error(t('notRunning'));
+    // Nothing answered at all.
+    error.stopped = true;
+    throw error;
+  });
 }
 // The folded-away English under a plain sentence.
 function technical(detail) {
@@ -99,7 +113,9 @@ function toast(text, action, detail) {
     node.append(more);
   }
   node.hidden = false;
-  toastTimer = setTimeout(hide, action || detail ? 12000 : 5000);
+  var time = action || detail ? 12000 : 5000;
+  toastUntil = Date.now() + time;
+  toastTimer = setTimeout(hide, time);
 }
 // With documents in Cloud a failure is said in the banner, in the flow of the
 // page, so it neither covers a control nor says the same thing twice.
@@ -176,7 +192,7 @@ function dirty() {
 }
 
 function statusLabel(status) {
-  var key = { untracked: 'statusUntracked', changed: 'statusChanged', invalid: 'statusInvalid', missing: 'statusMissing', damaged: 'statusDamaged', unreadable: 'statusUnreadable' }[status];
+  var key = { untracked: 'statusUntracked', changed: 'statusChanged', invalid: 'statusInvalid', missing: 'statusMissing', damaged: 'statusDamaged', unreadable: 'statusUnreadable', unrecorded: 'statusUnrecorded' }[status];
   return key && t(key);
 }
 // The document an action was pressed on. Its request and its answer use this
@@ -207,31 +223,44 @@ function refusedFor(h, reply) {
 function words() {
   try { return JSON.stringify(editor().spec()); } catch (error) { return ''; }
 }
-// Shows what an action wrote. \`agreed\` is the words the person was asked about.
-function reopen(h, agreed) {
+// Shows what an action wrote. \`agreed\` is the words the person was asked about,
+// and \`revision\` the one the action made.
+function reopen(h, agreed, revision) {
   if (!onScreen(h)) return null;
+  current.own = { revision: revision || current.base };
   current.due = true;
   current.agreed = agreed;
-  return takeDue();
+  takeDue();
 }
 function reloadable() {
   return !dirty() || (Boolean(current.agreed) && words() === current.agreed);
 }
-// Takes the reload the shown document is owed, when that takes no question.
-// Behind an open question it waits; over unsaved words it is only offered.
-function takeDue(path) {
-  if (!current || !current.due || pending() || discarding || asked()) return null;
-  if (!reloadable()) { offerReload(); return null; }
-  return open(current.id, true, path, true, true);
+// A reload the shown document is owed is settled in one place, a look at the
+// file, which first takes in how the file now stands. So a reload that fails is
+// tried again no sooner than the next look.
+function takeDue() {
+  if (current && current.due) poll();
 }
-// What an action has just said stays up beside the offer.
+// Behind an open question or a choice on its way, the reload goes on waiting.
+function takeOwed() {
+  if (!pending() && !asked()) open(current.id, true, '', true, true);
+}
+// Nothing stands in the file's place, so its page can be loaded again.
+function sound(info) {
+  return !info.blocked && ['invalid', 'missing', 'damaged', 'unreadable'].indexOf(info.status) < 0;
+}
+// What an action has just said stays up beside the offer, for no longer than it
+// would have. A way out already offered for the file is left standing.
 function offerReload() {
+  var text = current.own ? t('bannerDone', (current.info && current.info.title) || current.path) : t('bannerChanged', current.path);
+  if (!$('banner').hidden && (!$('replace').hidden || !$('recover').hidden)) return;
+  if (!$('banner').hidden && !$('reload').hidden && $('banner-text').textContent === text) return;
   var node = $('toast');
   var up = !node.hidden;
-  notice(t('bannerChanged', current.path), '', 'reload');
+  notice(text, '', 'reload');
   if (!up) return;
   node.hidden = false;
-  toastTimer = setTimeout(function () { node.hidden = true; }, 5000);
+  toastTimer = setTimeout(function () { node.hidden = true; }, Math.max(0, toastUntil - Date.now()));
 }
 // A dialog belongs to the document it was opened on.
 function belong(dialog, id) {
@@ -265,7 +294,7 @@ function renderList() {
     node.dataset.id = info.id;
     if (current && current.id === info.id) node.setAttribute('aria-current', 'true');
     node.append(el('b', '', info.title), el('span', 'eyebrow', line(info)));
-    var label = statusLabel(info.status);
+    var label = statusLabel(info.status === 'untracked' && info.unwritable ? 'unrecorded' : info.status);
     if (label) node.append(el('span', 'pill', label));
     if (info.unversioned) node.append(el('span', 'eyebrow', t('unversioned')));
     node.addEventListener('click', function () { open(info.id, false, info.path); });
@@ -493,8 +522,7 @@ function putBack(failed) {
   if (frame) frame.inert = false;
   // A reload this interrupted, or a language changed meanwhile, is finished now.
   var owed = failed !== current.id;
-  if (owed && current.due && reloadable() && takeDue()) return;
-  if (owed && outdated(frame) && !dirty() && !asked()) {
+  if (owed && !current.due && outdated(frame) && !dirty() && !asked()) {
     open(current.id, true, undefined, true, true);
     return;
   }
@@ -502,10 +530,10 @@ function putBack(failed) {
     if (frame.akUnready && current.writable && editor()) { frame.akUnready = false; standBy(); }
     else $('write').hidden = !current.writable;
   }
-  if (owed && current.due) takeDue();
   keepFocus();
   refreshList().then(renderHistory);
-  poll();
+  // Not after its own reload failed: that waits for the next look.
+  if (owed) poll();
 }
 // Leaves the choice in flight for the document that is on screen.
 function stay() {
@@ -520,7 +548,9 @@ function stay() {
 // it never asks anything, and it leaves what was said standing.
 function open(id, force, path, consented, quiet) {
   if (quiet && (pending() || asked())) return null;
-  if (path === undefined) path = current && current.id === id ? current.path : '';
+  // A reload follows the file wherever it now is.
+  if (quiet) path = '';
+  else if (path === undefined) path = current && current.id === id ? current.path : '';
   var pick = quiet ? picks : ++picks;
   // An earlier choice must not arrive behind the question about this one.
   var dropped = Boolean(choice);
@@ -565,7 +595,8 @@ function open(id, force, path, consented, quiet) {
       if (!quiet) unsay();
       $('write').hidden = true;
       // Closed on choosing, not on arrival: a list opened while loading stays.
-      showList(false);
+      // A reload Studio owes was not chosen, so it leaves the list alone.
+      if (!quiet) showList(false);
       keepFocus();
       moved = null;
       announceOpening();
@@ -618,7 +649,8 @@ function open(id, force, path, consented, quiet) {
         // A history damaged meanwhile has its own banner and way out.
         if (broken !== null && openable(info)) showPanel(info.path, t('requestFailed'), t('nextRetry'), broken);
         // A document opens ready to write in, with nothing taking keystrokes yet.
-        current.writable = Boolean(editor()) && info.status === 'clean';
+        // What cannot be saved can still be typed: it stays as a draft.
+        current.writable = Boolean(editor()) && (info.status === 'clean' || Boolean(info.unrecorded));
         if (page) page.akUnready = false;
         var ready = current.writable ? standBy() : Promise.resolve(keepFocus());
         return ready.then(refreshList).then(renderHistory);
@@ -644,7 +676,7 @@ function open(id, force, path, consented, quiet) {
     if (quiet && current) return;
     if (cloud) openFailed(error, name);
     else fail(error);
-  });
+  }).finally(sendQueued);
 }
 // The one moment the document on screen changes, with all that belonged to it.
 function accept(info, page, broken, down) {
@@ -669,6 +701,8 @@ function accept(info, page, broken, down) {
   current.blocked = info.blocked;
   current.reason = info.reason;
   current.stamp = info.stamp;
+  current.content = info.content;
+  current.unrecorded = Boolean(info.unrecorded);
   current.broken = down ? null : broken;
   setHead(info);
   document.body.classList.add('doc-open');
@@ -763,7 +797,7 @@ function showPanel(path, text, next, detail) {
 // to show, a banner above the page otherwise.
 function report(info) {
   if (info.unopened || info.status === 'unreadable') showProblem(info);
-  else if (info.status !== 'clean' || current.renamed) showBanner(info);
+  else if (info.status !== 'clean' || current.renamed || info.unwritable) showBanner(info);
 }
 // Why the store did not take the likely file for this document, in the person's words.
 function noteReason(note) {
@@ -780,16 +814,24 @@ function showBanner(info) {
   current.blocked = info.blocked;
   var key = { invalid: 'bannerInvalid', missing: 'bannerMissing', damaged: 'bannerDamaged' }[info.status] || 'bannerChanged';
   var found = info.problems || info.reason ? explain(info) : null;
-  var renamed = current.renamed && info.status === 'clean' && info.revision && info.revision.id === current.base;
+  var made = current.own ? current.own.revision : current.base;
+  var renamed = current.renamed && info.status === 'clean' && info.revision && info.revision.id === made;
+  // Shown as it is, and nothing has happened to the file since.
+  var unwritable = info.unrecorded && !current.renamed && info.revision.id === made;
+  // Nothing has happened to the file, and nothing can be saved to it.
+  var sealed = unwritable || Boolean(info.unwritable && info.status === 'clean' && !current.renamed && info.revision && info.revision.id === made);
+  // What would be written over the file, or its history, cannot be.
+  var stuck = info.unwritable && { invalid: 'bannerInvalidSealed', missing: 'bannerMissingSealed', damaged: 'bannerDamagedSealed' }[info.status];
   // A file that may be this one under another name is offered before writing
   // over. Of several, all are named and none is singled out.
   var others = info.status === 'missing' && !info.blocked && info.noteFiles || [];
   var likely = others.length === 1 && others[0];
   var names = others.slice(0, 3).join(', ') + (others.length > 3 ? ' ' + t('andMore', others.length - 3) : '');
-  var text = info.blocked ? t('bannerBlocked', info.path, standing(info.blocked))
+  var text = info.blocked ? t(info.unwritable ? 'bannerBlockedSealed' : 'bannerBlocked', info.path, standing(info.blocked))
     : renamed ? t('bannerRenamed', current.renamed, info.path)
     : others.length ? t(likely ? 'bannerMoved' : 'bannerSeveral', info.path, names) + ' ' + t(noteReason(info.note))
-    : t(key, info.path) + (found ? ' ' + found.text : '');
+    : sealed ? t(current.draftLost ? 'bannerUnrecordedNoDraft' : 'bannerUnrecorded', info.path)
+    : t(stuck || key, info.path) + (found ? ' ' + found.text : '');
   var other = $('open-likely');
   other.hidden = !likely;
   other.textContent = likely ? t('openFile', likely) : '';
@@ -800,12 +842,27 @@ function showBanner(info) {
   if ($('banner-detail').textContent !== detail) $('banner-detail').textContent = detail;
   $('banner-more').hidden = !detail;
   // Nothing can be written while something else stands in the file's place.
-  $('replace').hidden = info.blocked !== undefined || (info.status !== 'invalid' && info.status !== 'missing');
-  $('recover').hidden = info.status !== 'damaged';
-  $('reload').hidden = renamed || info.status === 'damaged';
-  $('keep-text').hidden = true;
+  $('replace').hidden = info.blocked !== undefined || Boolean(info.unwritable) || (info.status !== 'invalid' && info.status !== 'missing');
+  $('recover').hidden = Boolean(info.unwritable) || info.status !== 'damaged' || info.blocked !== undefined;
+  // A rename needs no reload of its own; one already owed is still offered.
+  $('reload').hidden = (renamed && !current.due) || (sealed && !current.due) || info.status === 'damaged' || Boolean(stuck && info.status === 'missing');
+  $('keep-text').hidden = !((sealed || (stuck && !info.blocked)) && editor());
   $('retry').hidden = true;
   $('banner').hidden = false;
+  if (sealed) checkDraft(info);
+}
+// The banner promises a draft only while one can be read back, and says so
+// before anything is typed where the browser keeps drafts for this tab only.
+function checkDraft(info) {
+  var doc = current;
+  var page = editor();
+  unstored().then(function (lost) {
+    var kept = page && page.history && page.history();
+    lost = lost || Boolean(kept && kept.ready && kept.backend !== 'indexeddb');
+    if (current !== doc || doc.draftLost === lost) return;
+    doc.draftLost = lost;
+    showBanner(info);
+  });
 }
 function replaceFile() {
   if (!current || !editor()) return;
@@ -818,7 +875,7 @@ function replaceFile() {
       if (reply.status !== 'saved') { refusedFor(h, reply); return null; }
       if (live(h)) toast(t('replaced'));
       else outcome(h, t('replaced'));
-      return reopen(h, JSON.stringify(spec));
+      return reopen(h, JSON.stringify(spec), reply.revision);
     });
   }).catch(function (error) { failFor(h, error); });
 }
@@ -831,7 +888,7 @@ function recoverHistory() {
       if (reply.status !== 'saved') { refusedFor(h, reply); return null; }
       if (live(h)) toast(t('recovered'));
       else outcome(h, t('recovered'));
-      return reopen(h);
+      return reopen(h, '', reply.revision);
     });
   }).catch(function (error) { failFor(h, error); });
 }
@@ -848,6 +905,14 @@ function follow(id, path) {
     return info.id;
   });
 }
+// One look at the open file is out at a time, and what asks for another
+// meanwhile gets it when that one is back. One silent for half a minute no
+// longer holds the next back; its answer still counts if it arrives first. One
+// sent before a change can count no more, so it is given up at once.
+var looking = null;
+var lookAgain = false;
+var looks = 0;
+var heeded = 0;
 function poll() {
   if (Date.now() < busyUntil || discarding) return;
   if (cloud && (listDown || wanted || (current && !frame)) && document.visibilityState === 'visible') { retry(); return; }
@@ -860,12 +925,38 @@ function poll() {
     }).catch(function () {});
     return;
   }
-  if (!current || !current.base || !frame || document.visibilityState !== 'visible') return;
+  // A reload owed by a document with no page to follow is simply taken.
+  if (current && current.due && (!frame || !current.base)) { takeOwed(); return; }
+  // One owed by the person's own action is not left waiting for a hidden tab.
+  if (!current || !current.base || !frame || (document.visibilityState !== 'visible' && !current.due)) return;
+  if (looking && looking.doc === current) {
+    if (looking.before !== changes) looking.stop.abort();
+    else if (Date.now() - looking.at < 30000) { lookAgain = true; return; }
+  }
+  var doc = current;
   var id = current.id;
-  api('api/document?id=' + encodeURIComponent(id)).then(function (info) {
-    if (!current || current.id !== id || pending()) return;
-    // An owed reload is taken, or offered, once Cloud answers.
-    if (current.due) { takeDue(); return; }
+  var stop = new AbortController();
+  var timer = setTimeout(function () { stop.abort(); }, 120000);
+  var mine = looking = { doc: doc, at: Date.now(), before: changes, stop: stop };
+  lookAgain = false;
+  var look = ++looks;
+  // Out of date once a later look was acted on, another page was accepted, or
+  // something was changed since it was sent; after a change it is asked again.
+  var overtaken = function () {
+    if (stop.signal.aborted || look < heeded || current !== doc || current.id !== id) return true;
+    // A change, or a choice on its way, holds the answer off: it is asked again.
+    if (pending() || changes !== mine.before) { lookAgain = true; return true; }
+    heeded = look;
+    return false;
+  };
+  api('api/document?id=' + encodeURIComponent(id) + (doc.unrecorded ? '&content=1' : ''), undefined, stop.signal).then(function (info) {
+    if (overtaken()) return;
+    // A file never recorded is named after its time: with the same bytes it is
+    // the revision and the file already open.
+    if (current.unrecorded && current.content && info.content === current.content) {
+      info.stamp = current.stamp;
+      if (info.unrecorded && info.revision) info.revision.id = current.base;
+    }
     current.status = info.status;
     // A promised check only runs when the list is asked for.
     if (info.note && noteReason(info.note) === 'noteChecking') refreshList();
@@ -876,13 +967,29 @@ function poll() {
       setHead(info);
       refreshList();
     }
+    // The folder can be written again and the file is as it was: the page is
+    // loaded afresh, which records it. Unsaved words are asked about first.
+    if (current.unrecorded && !info.unrecorded && info.status === 'clean' && info.stamp === current.stamp) {
+      if (!dirty()) { current.due = true; takeOwed(); return; }
+      notice(t(current.draftLost ? 'bannerWritableNoDraft' : 'bannerWritable', info.path), '', current.draftLost ? 'keep-text' : 'reload');
+      return;
+    }
+    // Taken once nothing stands in the way. While unsaved words or the state of
+    // the file hold it back, what that state is gets said instead.
+    if (current.due && sound(info) && reloadable()) { takeOwed(); return; }
     // The conflict panel already says that there is a newer revision.
-    var changed = $('conflict').hidden && (info.status !== 'clean' || current.renamed || (info.revision && info.revision.id !== current.base));
-    if (changed) showBanner(info);
+    var made = current.own ? current.own.revision : current.base;
+    var newer = info.revision && info.revision.id !== made;
+    var changed = $('conflict').hidden && (info.status !== 'clean' || current.renamed || newer || info.unwritable);
+    if (current.due && $('conflict').hidden && info.status === 'clean' && !current.renamed && !newer) {
+      hide('replace');
+      hide('recover');
+      offerReload();
+    } else if (changed) showBanner(info);
     else dismiss();
     if (historyDown) renderHistory();
   }).catch(function (error) {
-    if (!current || current.id !== id || pending()) return;
+    if (overtaken()) return;
     if (cloud && AWAY[error.code]) { showOffline(); return; }
     if (cloud && error.code === 'DOC_NOT_FOUND') { gone(); return; }
     if (cloud && error.code === 'UNAUTHENTICATED') { signedOut(error.detail); return; }
@@ -892,7 +999,18 @@ function poll() {
       notice(t('bannerGone', current.path));
       refreshList();
     });
+  }).finally(function () {
+    clearTimeout(timer);
+    if (looking !== mine) return;
+    looking = null;
+    sendQueued();
   });
+}
+// A look asked for while nothing could be done with it goes out once that ends.
+function sendQueued() {
+  if (!lookAgain || pending()) return;
+  lookAgain = false;
+  poll();
 }
 // How the open document or Cloud stands, with at most one button that answers
 // it. The next good answer clears it.
@@ -959,6 +1077,22 @@ function renderConflict() {
   $('conflict-theirs').replaceChildren(changesList(shown.theirs));
   $('conflict-mine').replaceChildren(changesList(shown.mine));
 }
+// Why a save behind another document wrote nothing, and what to do about it.
+function notSaved(title, reply, cause, stopped) {
+  // The file itself is what stands in the way, not a newer revision of it.
+  var wrong = { invalid: ['fileInvalid', 'notSavedFix'], missing: ['fileMissing', 'notSavedReplace'], blocked: ['fileBlocked', 'notSavedClear'] }[reply.file];
+  if (wrong) return t('notSavedDoc', title, t(wrong[0])) + ' ' + t(wrong[1], title);
+  if (reply.status === 'conflict' || cause === 'REVISION_CONFLICT' || cause === 'DOC_CONFLICT') return t('notSavedConflict', title);
+  var why = cause || stopped || reply.message === t('copyCancelled') ? reply.message : t('requestFailed');
+  var said = t('notSavedDoc', title, why.replace(/\\.$/, ''));
+  // A next step is given only where taking it can work. A document that is gone
+  // cannot be opened again, and most refusals would only be met again.
+  var step = stopped ? 'notSavedStopped'
+    : cause === 'DOC_QUOTA' ? 'notSavedRoom'
+    : AWAY[cause] || cause === 'RATE_LIMITED' || cause === 'LOCKED' || cause === 'IO_ERROR' ? 'notSavedRetry'
+    : '';
+  return step ? said + ' ' + t(step, title) : said;
+}
 // Saves that wrote, or met a newer revision: each settles the question before it.
 var answeredSaves = 0;
 function showConflict(id, base, head, spec) {
@@ -1023,12 +1157,17 @@ window.addEventListener('message', function (event) {
     // No answer at all: the page leads this with "Not saved".
     .catch(function (error) {
       if (inFront()) fail(error, 'save');
-      return { status: 'failed', message: error.message, lost: error.detail || String(error) };
+      return { status: 'failed', message: error.message, lost: error.detail || String(error), cause: error.code, stopped: error.stopped };
     })
     .then(function (reply) {
       var shown = inFront();
       var raw = reply.lost || reply.message;
+      // A refusal that came back as an error keeps what caused it.
+      var stopped = Boolean(reply.stopped);
+      var cause = reply.cause || reply.code;
       delete reply.lost;
+      delete reply.cause;
+      delete reply.stopped;
       // The page shows one sentence; the server's words stay in the shell.
       if (reply.status !== 'saved' && reply.code) {
         var detail = reply.message;
@@ -1041,7 +1180,7 @@ window.addEventListener('message', function (event) {
         }
       }
       // Whoever has moved on still learns that nothing was written, and where.
-      if (reply.status !== 'saved' && !shown) say(t('notSavedDoc', h.title, h.title), raw, 'outcome');
+      if (reply.status !== 'saved' && !shown) say(notSaved(h.title, reply, cause, stopped), raw, 'outcome');
       // Not the page failing to build: nothing was written, and this says why.
       if (['saved', 'conflict', 'failed'].indexOf(reply.status) < 0) reply.status = 'refused';
       reply.type = 'ak-render:saved';
@@ -1060,6 +1199,7 @@ window.addEventListener('message', function (event) {
         // Another page of this document is up, loaded without what was written.
         if (page !== frame) {
           done('save');
+          current.own = { revision: reply.revision };
           current.due = true;
           takeDue();
           refreshList().then(renderHistory);
@@ -1069,7 +1209,11 @@ window.addEventListener('message', function (event) {
         hideConflict();
         done('save');
         current.base = reply.revision;
+        current.unrecorded = false;
         current.renamed = '';
+        // The page on screen is what was written: nothing is left to reload.
+        current.due = false;
+        current.own = null;
         dismiss();
         if (shown) unsay();
         if (reply.preserved === false) toast(t('savedRewritten', reply.backup));
@@ -1086,6 +1230,7 @@ window.addEventListener('message', function (event) {
 function revisionName(revision, index, total) {
   var message = revision.message || '';
   if (/^restored (r-|\\d+$)/.test(message)) return t('vRestored');
+  if (revision.unrecorded) return t(/^edited outside AK Render/.test(message) ? 'vOutsideUnrecorded' : 'vUnrecorded');
   if (message === 'edited outside AK Render') return t('vOutside');
   if (/^copy of /.test(message)) return t('vCopy', message.slice(8));
   if (message === 'history recovered from the file') return t('vRecovered');
@@ -1134,7 +1279,7 @@ function restore(h, revision) {
         var told = reply.preserved === false ? t('savedRewritten', reply.backup) : t('restored', when(revision.at));
         if (live(h)) toast(told);
         else outcome(h, told);
-        return reopen(h, agreed);
+        return reopen(h, agreed, reply.revision);
       });
   }).catch(function (error) { failFor(h, error); });
 }
@@ -1294,11 +1439,13 @@ $('name-form').addEventListener('submit', function (event) {
     current.path = path;
     // The head line names the file as it is now, whether or not it is reloaded yet.
     if (current.info) setHead(Object.assign({}, current.info, { id: reply.id, path: path }));
+    current.own = { revision: current.base };
     current.due = true;
     current.agreed = '';
     // Words typed meanwhile are saved to the name the file has now.
     if (frame) frame.akDoc = { id: reply.id, path: path };
-    return takeDue('') || refreshList();
+    takeDue();
+    return refreshList();
   }).catch(function (error) {
     if (asking()) { $('name-dialog').akBusy = false; nameError(error.message, error.detail); }
     else if (h) failFor(h, error);
@@ -1308,7 +1455,8 @@ $('name-form').addEventListener('submit', function (event) {
 // Opens what a reply names, unless the person has since asked for something else
 // or leaving would have to be asked: then it is offered.
 function openMade(id, made, said, path) {
-  if (made === picks && !pending() && !asked() && !dirty()) return open(id, false, path || '');
+  // A reload Studio owes is on its way for itself, not because the person chose.
+  if (made === picks && !intent && !asked() && !dirty()) return open(id, false, path || '');
   toast(said, button(t('open'), function () { open(id); }));
   return refreshList();
 }
@@ -1472,7 +1620,7 @@ $('rename').addEventListener('click', function () {
   if (dirty()) { toast(t('saveBeforeRename')); return; }
   nameDialog('rename', handle());
 });
-$('reload').addEventListener('click', function () { if (current) open(current.id, true); });
+$('reload').addEventListener('click', function () { if (current) open(current.id, true, ''); });
 $('replace').addEventListener('click', replaceFile);
 $('open-likely').addEventListener('click', function () {
   var made = picks;

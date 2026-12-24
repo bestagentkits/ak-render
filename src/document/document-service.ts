@@ -23,12 +23,14 @@ import { diffSpecs, type SpecDiff } from './block-diff.js';
 import { assignBlockIds } from './block-ids.js';
 import { documentIdFrom, isDocumentId } from './document-identity.js';
 import { UNNAMED_TITLE } from './document-spec.js';
-import type {
-  DocumentActor,
-  DocumentStore,
-  RevisionMeta,
-  SaveResult,
-  StoreError,
+import {
+  type DocumentActor,
+  type DocumentStore,
+  type ListRevisionsResult,
+  NOT_WRITABLE_NEXT,
+  type RevisionMeta,
+  type SaveResult,
+  type StoreError,
 } from './document-types.js';
 import { keepStandIn, showTitle } from './stand-in-title.js';
 
@@ -114,6 +116,15 @@ export interface DocumentServiceOptions {
    * no longer read. Without it numbers are positions in an unbroken history.
    */
   sequences?: (documentId: string) => Promise<ReadonlyMap<string, number>>;
+  /**
+   * The revisions, their numbers and `damaged`, read in one step. Separate
+   * reads of a folder can see different things and pass for damage.
+   */
+  snapshot?: (documentId: string) => Promise<{
+    list: ListRevisionsResult;
+    sequences: ReadonlyMap<string, number>;
+    damaged: boolean;
+  }>;
   /** The revision a save made under this key, for a store that keeps keys. */
   findKey?: (
     documentId: string,
@@ -143,6 +154,8 @@ export interface DocumentServiceOptions {
         blocked?: string;
         /** With `damaged`: what also stops a recovery. */
         file?: 'missing' | 'invalid';
+        /** The file cannot be written where it is. */
+        unwritable?: true;
       }
     | undefined
   >;
@@ -296,11 +309,13 @@ async function historyOf(
   options: DocumentServiceOptions,
   reference: string,
 ): Promise<History | DocRefusal> {
-  const found = await allRevisions(options.store, reference);
+  const shot = await options.snapshot?.(reference);
+  if (shot !== undefined && !shot.list.ok) return fromStore(shot.list);
+  const found = shot?.list.ok ? shot.list.revisions : await allRevisions(options.store, reference);
   if (isRefusal(found)) return found;
   const documentId = found[0]?.documentId ?? reference;
   const metas = new Map<number, RevisionMeta>();
-  const sequences = await options.sequences?.(documentId);
+  const sequences = shot?.sequences ?? (await options.sequences?.(documentId));
   if (sequences === undefined || sequences.size === 0) {
     const oldestFirst = [...found].reverse();
     for (const [index, meta] of oldestFirst.entries()) {
@@ -317,10 +332,13 @@ async function historyOf(
     metas.set(number, meta);
   }
   const last = Math.max(0, ...sequences.values());
+  // What a store shows without recording it is numbered 0: once it can be
+  // recorded it gets a real number, and a save based on 0 is refused.
+  if (metas.has(0)) return { documentId, head: 0, last, metas };
   // An unreadable newest record only matters if the file moved on from the one
   // before it; otherwise that one is what the document holds.
   const current =
-    metas.has(last) || ((await options.damaged?.(documentId)) ?? true)
+    metas.has(last) || (shot?.damaged ?? (await options.damaged?.(documentId)) ?? true)
       ? last
       : Math.max(0, ...metas.keys());
   return { documentId, head: current, last, metas };
@@ -328,12 +346,13 @@ async function historyOf(
 
 function numberOf(history: History, value: unknown): number | undefined {
   if (typeof value === 'number') {
+    if (value === 0) return history.metas.has(0) ? 0 : undefined;
     return Number.isSafeInteger(value) && value >= 1 && value <= history.last ? value : undefined;
   }
   if (typeof value !== 'string') return undefined;
   for (const [number, meta] of history.metas) if (meta.id === value) return number;
   // The CLI passes numbers as text.
-  return /^[1-9][0-9]*$/u.test(value) ? numberOf(history, Number(value)) : undefined;
+  return /^(?:0|[1-9][0-9]*)$/u.test(value) ? numberOf(history, Number(value)) : undefined;
 }
 
 function publicRevision(meta: RevisionMeta, revision: number): Record<string, unknown> {
@@ -342,6 +361,7 @@ function publicRevision(meta: RevisionMeta, revision: number): Record<string, un
     id: meta.id,
     at: meta.at,
     actor: meta.actor,
+    ...(meta.unrecorded ? { unrecorded: true } : {}),
     ...(meta.message === undefined ? {} : { summary: meta.message }),
   };
 }
@@ -584,12 +604,15 @@ export function createDocumentService(options: DocumentServiceOptions): Document
     const refused = damaged(`revision ${head}, the newest, cannot be read`);
     if (options.recover === undefined) return refused;
     const info = await options.fileState?.(documentId);
+    const openFirst = info?.unwritable ? 'make the folder writable, then ' : '';
     if (info?.file !== undefined) {
       // Recovering records the file, so there is nothing to suggest it for yet.
       const fix =
-        info.file === 'missing'
-          ? `${info.path} is missing too: recreate ${info.path}`
-          : `${info.path} does not validate either: fix ${info.path}`;
+        info.blocked !== undefined
+          ? `${info.path} is ${info.blocked}, not a file: ${openFirst}remove or move it, then recreate ${info.path}`
+          : info.file === 'missing'
+            ? `${info.path} is missing too: ${openFirst}recreate ${info.path}`
+            : `${info.path} does not validate either: ${openFirst}fix ${info.path}`;
       const readable = Math.max(0, ...metas.keys());
       const export_ =
         readable === 0
@@ -598,6 +621,14 @@ export function createDocumentService(options: DocumentServiceOptions): Document
       return {
         ...refused,
         message: `${refused.message}. ${fix} first, then recover${export_}`,
+        next: { action: 'history', documentId },
+      };
+    }
+    if (info?.unwritable) {
+      // Recovering writes, so it is not the next call yet.
+      return {
+        ...refused,
+        message: `${refused.message}. Make the folder writable, then recover: that sets the record aside and records the file as a new revision; ask the person first`,
         next: { action: 'history', documentId },
       };
     }
@@ -835,15 +866,24 @@ export function createDocumentService(options: DocumentServiceOptions): Document
     overwrite = false,
   ): Promise<DocAnswer> {
     const { head, documentId: id } = history;
-    const saved = await store.save({
-      id,
-      spec,
-      baseRevision: history.metas.get(head)?.id as string,
-      actor,
-      ...(parsed.summary === undefined ? {} : { message: parsed.summary }),
-      ...(parsed.stamp === undefined ? {} : { idempotency: parsed.stamp }),
-      ...(overwrite ? { overwriteExternal: true } : {}),
-    });
+    let saved: Awaited<ReturnType<typeof store.save>>;
+    try {
+      saved = await store.save({
+        id,
+        spec,
+        baseRevision: history.metas.get(head)?.id as string,
+        actor,
+        ...(parsed.summary === undefined ? {} : { message: parsed.summary }),
+        ...(parsed.stamp === undefined ? {} : { idempotency: parsed.stamp }),
+        ...(overwrite ? { overwriteExternal: true } : {}),
+      });
+    } catch (error) {
+      // Said with what the person has to do, as a restore says it.
+      const blocked = (error as { code?: unknown }).code === 'FILE_BLOCKED';
+      const refused = blocked ? await unusable(id, head) : undefined;
+      if (refused === undefined) throw error;
+      return refused;
+    }
     if (!saved.ok) {
       // Another writer saved between the read and this save.
       if (saved.code !== 'REVISION_CONFLICT') return fromStore(saved);
@@ -885,17 +925,19 @@ export function createDocumentService(options: DocumentServiceOptions): Document
     const info = await options.fileState?.(reference);
     if (info === undefined) return undefined;
     const { status, path, note } = info;
-    const { blocked } = info;
+    const { blocked, unwritable: kept } = info;
+    // A damaged history needs its file back too.
+    const then = status === 'damaged' ? `, then recreate ${path} and recover the history` : '';
     const why =
-      status === 'invalid'
-        ? `${path} was edited by hand and does not validate`
-        : status !== 'missing'
-          ? undefined
-          : blocked === undefined
+      blocked !== undefined
+        ? `${path} is ${blocked}, not a file; ${kept ? 'make the folder writable, then ' : ''}remove or move it${then}`
+        : status === 'invalid'
+          ? `${path} was edited by hand and does not validate`
+          : status === 'missing'
             ? `${path} was deleted outside AK Render`
-            : `${path} is ${blocked}, not a file; remove or move it`;
+            : undefined;
     const code: DocErrorCode = status === 'invalid' ? 'DOC_FILE_INVALID' : 'DOC_FILE_MISSING';
-    return { status, path, why, note, blocked, code };
+    return { status, path, why, note, blocked, code, unwritable: kept };
   }
 
   /** What an answer from the history says of a file that cannot be used. */
@@ -913,9 +955,11 @@ export function createDocumentService(options: DocumentServiceOptions): Document
     const problem = await fileProblem(documentId);
     if (problem?.why === undefined) return undefined;
     const also = problem.note === undefined ? '' : ` (${problem.note})`;
-    // Nothing can be written through a link or a folder, a restore included.
-    if (problem.blocked !== undefined) {
-      return refusal(problem.code, `${problem.why}; nothing was written${also}`, {
+    // Nothing can be written through a link or a folder, a restore included,
+    // nor over any file in a folder that cannot be written.
+    if (problem.blocked !== undefined || problem.unwritable) {
+      const first = problem.blocked === undefined ? `. Make the folder writable first` : '';
+      return refusal(problem.code, `${problem.why}; nothing was written${first}${also}`, {
         currentRevision: head,
         next: { action: 'get', documentId },
       });
@@ -930,6 +974,23 @@ export function createDocumentService(options: DocumentServiceOptions): Document
     );
   }
 
+  /** A file the folder would not let be recorded: no base can change it. */
+  const notRecorded = () =>
+    refusal(
+      'DOC_REJECTED',
+      `permission denied: the documents folder is not writable; ${NOT_WRITABLE_NEXT}`,
+    );
+
+  /**
+   * That refusal, ahead of asking a person to confirm what cannot be done.
+   * Asking records nothing: the answer comes from the file's state, not from
+   * opening its history.
+   */
+  async function unwritable(documentId: string): Promise<DocRefusal | undefined> {
+    const info = await options.fileState?.(documentId);
+    return info?.unwritable ? notRecorded() : undefined;
+  }
+
   /** The head, or a conflict when `baseRevision` is older than it. */
   async function atBase(
     parsed: WriteArgs,
@@ -938,6 +999,7 @@ export function createDocumentService(options: DocumentServiceOptions): Document
     const history = await open({ documentId: parsed.documentId });
     if (isRefusal(history)) return history;
     const { head } = history;
+    if (head === 0) return notRecorded();
     const base = numberOf(history, parsed.baseRevision);
     if (base === undefined) {
       return refusal(
@@ -969,7 +1031,10 @@ export function createDocumentService(options: DocumentServiceOptions): Document
         problem?.why === undefined
           ? `${action} brings back an earlier revision and`
           : `${problem.why}. ${action} writes over it, keeping what it holds as a backup, and`;
-      return confirmRequired(what, { action: 'history', documentId: parsed.documentId });
+      return (
+        (await unwritable(parsed.documentId)) ??
+        confirmRequired(what, { action: 'history', documentId: parsed.documentId })
+      );
     }
     return once(parsed, parsed.documentId, { ...args, action }, async (keyed) => {
       const current = await atBase(keyed, undefined);
@@ -1073,6 +1138,8 @@ export function createDocumentService(options: DocumentServiceOptions): Document
         ok: true as const,
         ...fileWarning(problem, at.revision),
         ...(problem?.note === undefined ? {} : { note: problem.note }),
+        // Why revision 0 is shown, where a reader of `note` sees it.
+        ...(at.revision === 0 ? { note: at.history.metas.get(0)?.message } : {}),
         document: await documentView(at.history.documentId, at.spec, at.history.head),
         revision: publicRevision(at.history.metas.get(at.revision) as RevisionMeta, at.revision),
       };
@@ -1113,10 +1180,13 @@ export function createDocumentService(options: DocumentServiceOptions): Document
         return refusal('DOC_BAD_REQUEST', 'send exactly one of ops or spec');
       }
       if (args.confirm !== true && replacesAll(ops, spec)) {
-        return confirmRequired('replacing the whole document', {
-          action: 'get',
-          documentId: parsed.documentId,
-        });
+        return (
+          (await unwritable(parsed.documentId)) ??
+          confirmRequired('replacing the whole document', {
+            action: 'get',
+            documentId: parsed.documentId,
+          })
+        );
       }
       return once(parsed, parsed.documentId, { ...args, action: 'patch' }, async (keyed) => {
         const current = await atBase(keyed, ops);
@@ -1140,12 +1210,16 @@ export function createDocumentService(options: DocumentServiceOptions): Document
         return refusal('DOC_BAD_REQUEST', 'limit must be at least 1');
       }
       const { head, documentId } = history;
-      const cursor = args.cursor === undefined ? head + 1 : Number(args.cursor);
+      // With the head not recorded (0), the records follow it.
+      const newest = head === 0 ? history.last : head;
+      const cursor = args.cursor === undefined ? newest + 1 : Number(args.cursor);
       if (!Number.isSafeInteger(cursor)) {
         return refusal('DOC_BAD_REQUEST', 'cursor must come from a previous history answer');
       }
       const revisions: Record<string, unknown>[] = [];
-      let revision = Math.min(cursor - 1, head);
+      const unrecorded = args.cursor === undefined ? history.metas.get(0) : undefined;
+      if (unrecorded !== undefined) revisions.push(publicRevision(unrecorded, 0));
+      let revision = Math.min(cursor - 1, newest);
       for (; revision >= 1 && revisions.length < Math.min(limit, pageMax); revision -= 1) {
         const meta = history.metas.get(revision);
         if (meta !== undefined) revisions.push(publicRevision(meta, revision));
@@ -1162,8 +1236,8 @@ export function createDocumentService(options: DocumentServiceOptions): Document
     async diff(args) {
       const to = await read(args, 'to');
       if (isRefusal(to)) return to;
-      const from =
-        args.from === undefined ? Math.max(1, to.revision - 1) : numberOf(to.history, args.from);
+      const previous = to.revision === 0 ? to.history.last : Math.max(1, to.revision - 1);
+      const from = args.from === undefined ? previous : numberOf(to.history, args.from);
       if (from === undefined) {
         return refusal('DOC_NOT_FOUND', `no revision ${String(args.from)}`);
       }
@@ -1188,7 +1262,10 @@ export function createDocumentService(options: DocumentServiceOptions): Document
         return refusal('DOC_BAD_REQUEST', 'this store cannot recover a document');
       }
       if (args.confirm !== true) {
-        return confirmRequired('recover sets aside the unreadable record and', { action: 'list' });
+        return (
+          (await unwritable(documentId)) ??
+          confirmRequired('recover sets aside the unreadable record and', { action: 'list' })
+        );
       }
       const recovered = await options.recover(documentId, actor);
       if (!recovered.ok) return fromStore(recovered);

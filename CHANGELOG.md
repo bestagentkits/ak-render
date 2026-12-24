@@ -20,6 +20,46 @@ Release mechanics and the compatibility contract live in
 - PowerPoint export: `ak-render export <deck> --format pptx` writes native
   slides, with chart alt text taken from the data. Content that does not fit is
   refused unless `--allow-overflow`, and is then reported as a major loss. (#233)
+
+### Changed
+
+- `compile`, `compose`, `publish` and `export` refuse an output path that is the
+  input file, and `compose` refuses `--spec-out` and the page both on standard
+  output. PNG and PDF export keep a symbolic link and the mode of the file they
+  replace.
+- When `--out` is standard output, such as `/dev/stdout`, receipts are written to
+  standard error, so the output stays the file alone.
+
+## [0.6.0] - 2026-12-24
+
+This release adds Docs and Canvas Studio. Slide decks are only a document format
+with validation so far, with no web player and no PowerPoint export yet.
+`validate` and compiling or rendering a deck file say so. Hosted
+(cloud) documents run in staging only and are off in production.
+
+### Added
+
+- The `attachment` block offers a file embedded in the page for download, with
+  its type, size and caption.
+- Embedded files: a root `assets` map holds allowlisted files as base64, checked
+  by their bytes, and `asset:<id>` puts one in an `image`, `video`, `audio` or
+  `attachment` block without any network request.
+- Prose props also take a list of spans, `{text, marks?, href?}`, with the marks
+  `strong`, `em` and `code`. `describe --json` marks these props `inline: true`.
+- `image` and `video` take an optional `width` and `height`, set together, so the
+  page reserves the box before the file loads.
+- `ak-render patch --stable-ids` (`stableIds: true` in the MCP `patch` tool)
+  writes derived block ids into the spec before a structural edit, so blocks keep
+  their ids. The package exports `materializeIds`, `copyWithFreshIds` and
+  `brokenReferences`.
+- With `AK_RENDER_MCP_APPS=1`, the local MCP server shows a `render` result as an
+  MCP App view in a client that supports it.
+- The package also exports `compileEditable`, the in-memory document store
+  `createMemoryDocumentStore`, the editor projection `applyProjection` and
+  `authoringCatalog`.
+- Hosted live sessions, where hosted media is bound (staging only): `probe`,
+  `thumbnail` and `transcode` jobs on uploaded files. Thumbnail and transcode
+  answer "unsupported" unless the deployment has an adapter for them.
 - Canvas libraries: share components, tokens and assets between designs at a
   chosen release, preview an update before applying it, keep nested overrides,
   switch variants and token modes, and import tokens from a codebase without
@@ -103,8 +143,37 @@ Release mechanics and the compatibility contract live in
   a portable `.akdesign.zip`, YAML or JSON, checking the file as untrusted input. See
   [docs/canvas-export.md](./docs/canvas-export.md). (#255)
 
+### Changed
+
+- Emitted bytes: a spec that 0.5.0 accepted compiles to the same page, apart from
+  the version the page names (and so its artifact hash), except as the next two
+  entries say. This was checked on the repository's fixture pages and theme
+  snapshots.
+- Any URL that contains a raw control character, such as a tab or a trailing line
+  break, is now refused at its JSON path; 0.5.0 compiled it. This includes the
+  `src` of images and other media. Remove the character or percent-encode it.
+- `assets` is now a root field. 0.5.0 ignored it with a warning; it is now
+  checked, and a value that is not a map of embedded files is an error. If your
+  spec used a root `assets` key for anything else, remove or rename it.
+
 ### Fixed
 
+- Exporting a tall page to PNG no longer ends the whole process when the browser
+  closes, or time runs out, while a band is being written. It fails with its own error.
+- Renaming a document whose place is taken by a folder or a link no longer moves
+  that folder or link; the refusal names the step that works. (#374)
+- A document in a folder that can be read but not written no longer answers
+  that its revision history is damaged: it is shown as it is (revision 0, not
+  recorded), nothing is written, a change says the folder is not writable, and
+  Docs Studio says the same while keeping typed words as a draft.
+- Docs Studio no longer misses a change after a reload, and shows your own
+  restore, rename or replacement without waiting for an earlier check to answer.
+  A large broken file, and a link or folder standing in a file's place, are named
+  with the step that works. (#373)
+- Docs Studio no longer reloads over and over when a file is changed, renamed or
+  broken from outside while a reload waits, and it keeps following the file on a
+  slow disk. A refused save says whether the file is invalid, deleted or replaced
+  by a folder, and what to do. (#368)
 - Several programs saving to one documents folder on Windows no longer make a save
   fail with "the documents folder is not writable" when a lock file is still being
   removed; the save waits for it.
@@ -152,15 +221,6 @@ Release mechanics and the compatibility contract live in
   again instead of reporting success for a record that cannot be loaded. (#355)
   A restore now does the same for the open content before replacing it, and
   stops with the storage message if it cannot.
-
-### Changed
-
-- `compile`, `compose`, `publish` and `export` refuse an output path that is the
-  input file, and `compose` refuses `--spec-out` and the page both on standard
-  output. PNG and PDF export keep a symbolic link and the mode of the file they
-  replace.
-- When `--out` is standard output, such as `/dev/stdout`, receipts are written to
-  standard error, so the output stays the file alone.
 
 ## [0.5.0] - 2026-12-16
 

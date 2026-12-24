@@ -2648,7 +2648,89 @@ for (const width of [390, 1440]) {
   });
 }
 
+const notSavedFor = (lang: Lang, why: string) =>
+  STUDIO_STRINGS[lang].notSavedDoc
+    .replace('{0}', 'Shared notes')
+    .replace('{1}', why.replace(/\.$/, ''));
+
 for (const lang of LANGS) {
+  const words = STUDIO_STRINGS[lang];
+  const retry = words.notSavedRetry.replace('{0}', 'Shared notes');
+  const room = words.notSavedRoom.replace('{0}', 'Shared notes');
+  for (const [status, code, why, next] of [
+    [401, 'UNAUTHENTICATED', words.errorSignIn, ''],
+    [403, 'DOC_FORBIDDEN', words.errorNotAllowed, ''],
+    [413, 'DOC_QUOTA', words.errorQuota, ` ${room}`],
+    [503, 'DOC_UNAVAILABLE', words.errorUnavailable, ` ${retry}`],
+    // A document that is gone cannot be opened again: no step is given.
+    [404, 'DOC_NOT_FOUND', words.cloud_errorGone, ''],
+  ] as const) {
+    test(`a save refused behind another document says why, ${code}, ${lang}`, async ({
+      browser,
+    }) => {
+      const two = await twoDocuments(browser, lang);
+      const { page } = two.it;
+      try {
+        const save = await gate(page, /api\/save/);
+        await typeInto(page, lang, 'Mine.');
+        await pressSave(page, lang);
+        await save.waiting;
+        await two.choose('Doc B');
+        await page.locator('#confirm-yes').click();
+        await two.onB();
+        two.it.network.answer = () => refusing(status, code);
+        await answer(page, save);
+        await expect(page.locator('#said-text')).toHaveText(`${notSavedFor(lang, why)}${next}`);
+      } finally {
+        await two.it.close();
+      }
+    });
+  }
+
+  for (const width of [390, 768, 1440]) {
+    test(`the opening bar leaves the banners and their buttons clear, ${width}, ${lang}`, async ({
+      browser,
+    }) => {
+      const two = await twoDocuments(browser, lang, width);
+      const { page } = two.it;
+      try {
+        await two.write(two.it.id, 'Theirs.');
+        await lookedAgain(page);
+        await expect(page.locator('#reload')).toBeVisible();
+        const save = await gate(page, /api\/save/);
+        await typeInto(page, lang, 'Mine.');
+        await pressSave(page, lang);
+        await save.waiting;
+        await gate(page, /\/page\/doc-/);
+        if (width < 800) await page.locator('#list-toggle').click();
+        await two.choose('Doc B');
+        await page.locator('#confirm-yes').click();
+        await expect(page.locator('#opening')).toBeVisible();
+        const host = await page.locator('#frame-host').boundingBox();
+        await answer(page, save);
+        await expect(page.locator('#said')).toBeVisible();
+        await expect(page.locator('#opening')).toBeVisible();
+        const bar = await page.locator('#opening').boundingBox();
+        for (const box of ['#banner', '#said']) {
+          const above = await page.locator(box).boundingBox();
+          if (!above || !bar) throw new Error('not shown');
+          expect(above.y + above.height).toBeLessThanOrEqual(bar.y + 1);
+        }
+        await page.locator('#reload').click({ trial: true });
+        await page.locator('#said-close').click({ trial: true });
+        // The bar takes no room: the page starts where the banners end.
+        const now = await page.locator('#frame-host').boundingBox();
+        expect(bar?.y).toBeCloseTo(now?.y ?? 0, 0);
+        expect((now?.y ?? 0) + (now?.height ?? 0)).toBeCloseTo(
+          (host?.y ?? 0) + (host?.height ?? 0),
+          0,
+        );
+      } finally {
+        await two.it.close();
+      }
+    });
+  }
+
   for (const why of ['conflict', 'no answer'] as const) {
     test(`a save refused behind another document says it was not saved, ${why}, ${lang}`, async ({
       browser,
@@ -2674,10 +2756,11 @@ for (const lang of LANGS) {
         await page.locator('#confirm-yes').click();
         await two.onB();
         release();
+        const words = STUDIO_STRINGS[lang];
         await expect(page.locator('#said-text')).toHaveText(
-          STUDIO_STRINGS[lang].notSavedDoc
-            .replace('{0}', 'Shared notes')
-            .replace('{1}', 'Shared notes'),
+          why === 'conflict'
+            ? words.notSavedConflict.replace('{0}', 'Shared notes')
+            : `${notSavedFor(lang, words.notRunning)} ${words.notSavedStopped.replace('{0}', 'Shared notes')}`,
         );
       } finally {
         await two.it.close();
@@ -2743,6 +2826,286 @@ test('an opening bar that was up is still read after a quick arrival', async ({ 
     await expect(page.locator('#opening')).toBeVisible();
     await page.clock.runFor(500);
     await expect(page.locator('#opening')).toBeHidden();
+  } finally {
+    await two.it.close();
+  }
+});
+
+test('the reload offered after a restore says so, and the typed words come back', async ({
+  browser,
+}) => {
+  const two = await restoringWhileTyping(browser, false);
+  const { page } = two.it;
+  try {
+    await answer(page, two.restore);
+    await expect(page.locator('#banner-text')).toHaveText(
+      english.bannerDone.replace('{0}', 'Shared notes'),
+    );
+    // Later looks at Cloud leave the offer as it is.
+    await lookedAgain(page);
+    await expect(page.locator('#banner-text')).toHaveText(
+      english.bannerDone.replace('{0}', 'Shared notes'),
+    );
+    await page.locator('#reload').click();
+    await expect(page.locator('#banner')).toBeHidden();
+    await restoreDraft(page, 'en');
+    await expect(editor(page).locator('.ak-ed-doc')).toContainText('TYPED.');
+  } finally {
+    await two.it.close();
+  }
+});
+
+test('a newer revision from elsewhere is what an owed reload then says', async ({ browser }) => {
+  const two = await restoringWhileTyping(browser, false);
+  const { page } = two.it;
+  try {
+    await answer(page, two.restore);
+    await expect(page.locator('#reload')).toBeVisible();
+    await two.write(two.it.id, 'Theirs.');
+    await lookedAgain(page);
+    await expect(page.locator('#banner-text')).toHaveText(english.cloud_bannerChanged);
+    await expect(editor(page).locator('.ak-ed-doc')).toContainText('TYPED.');
+  } finally {
+    await two.it.close();
+  }
+});
+
+test('a newer revision once said stays said through a dialog', async ({ browser }) => {
+  const two = await restoringWhileTyping(browser, false);
+  const { page } = two.it;
+  try {
+    await answer(page, two.restore);
+    await expect(page.locator('#reload')).toBeVisible();
+    await two.write(two.it.id, 'Theirs.');
+    await lookedAgain(page);
+    await expect(page.locator('#banner-text')).toHaveText(english.cloud_bannerChanged);
+    // Every change of the banner is announced, so there must be none.
+    await page.evaluate(() => {
+      const said: string[] = [];
+      Object.assign(window, { said });
+      const node = document.getElementById('banner-text') as HTMLElement;
+      new MutationObserver(() => said.push(node.textContent ?? '')).observe(node, {
+        childList: true,
+      });
+    });
+    await page.locator('#export').click();
+    await expect(page.locator('#export-dialog')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await lookedAgain(page);
+    expect(await page.evaluate(() => (window as unknown as { said: string[] }).said)).toEqual([]);
+    await expect(page.locator('#banner-text')).toHaveText(english.cloud_bannerChanged);
+  } finally {
+    await two.it.close();
+  }
+});
+
+/** Requests stay few, and the deletion is said, over more than one look. */
+async function saysGoneQuietly(page: Page, narrow: boolean, act: () => Promise<unknown>) {
+  let count = 0;
+  page.on('request', (request) => {
+    if (request.url().includes('/api/')) count += 1;
+  });
+  await act();
+  await lookedAgain(page);
+  await expect(page.locator('#banner-text')).toContainText('not available to you');
+  if (narrow) await page.locator('#list-toggle').click();
+  await page.waitForTimeout(2000);
+  expect(count).toBeLessThan(12);
+  if (narrow) {
+    await expect(page.locator('#list-toggle')).toHaveAttribute('aria-expanded', 'true');
+  }
+}
+
+for (const width of [1440, 390]) {
+  test(`a document deleted while a dialog holds the reload back is asked for little, ${width}`, async ({
+    browser,
+  }) => {
+    const two = await twoDocuments(browser, 'en', width);
+    const { page } = two.it;
+    try {
+      const restore = await gate(page, /api\/restore/);
+      await two.history();
+      await two.pressRestore();
+      await page.locator('#confirm-yes').click();
+      await restore.waiting;
+      // On a phone History is a sheet over the toolbar.
+      if (width < 800) await page.getByRole('button', { name: english.close }).first().click();
+      await page.locator('#export').click();
+      await expect(page.locator('#export-dialog')).toBeVisible();
+      await answer(page, restore);
+      await deleteDocument(two.it.send, two.it.id);
+      await saysGoneQuietly(page, width < 800, () => page.keyboard.press('Escape'));
+    } finally {
+      await two.it.close();
+    }
+  });
+}
+
+test('a document deleted before the typed words are undone is asked for little', async ({
+  browser,
+}) => {
+  const two = await restoringWhileTyping(browser, false);
+  const { page } = two.it;
+  try {
+    await answer(page, two.restore);
+    await expect(page.locator('#reload')).toBeVisible();
+    await deleteDocument(two.it.send, two.it.id);
+    const words = editor(page).locator('.ak-ed-doc');
+    await saysGoneQuietly(page, false, async () => {
+      await expect(async () => {
+        await page.keyboard.press('Control+z');
+        await expect(words).not.toContainText('TYPED', { timeout: 100 });
+      }).toPass();
+    });
+  } finally {
+    await two.it.close();
+  }
+});
+
+/**
+ * A reload is owed behind Export. The look that will start it is answered but
+ * not yet delivered.
+ */
+async function lookAboutToReload(browser: Browser, width: number) {
+  const two = await twoDocuments(browser, 'en', width);
+  const { page } = two.it;
+  // Lets a test stop the page looking when its window takes focus back.
+  await page.addInitScript(() => {
+    const real = window.addEventListener.bind(window);
+    window.addEventListener = ((type: string, listener: EventListener) =>
+      real(type, (event) => {
+        if (type !== 'focus' || !('noFocusLooks' in window)) listener(event);
+      })) as typeof window.addEventListener;
+  });
+  await page.reload();
+  await expect(page.locator('#write')).toBeVisible();
+  const restore = await gate(page, /api\/restore/);
+  await two.history();
+  await two.pressRestore();
+  await page.locator('#confirm-yes').click();
+  await restore.waiting;
+  // An open History would say on its own that the document is gone.
+  await page.locator('#history-close').click();
+  await page.locator('#export').click();
+  await expect(page.locator('#export-dialog')).toBeVisible();
+  let deliver = () => {};
+  const held = new Promise<void>((resolve) => {
+    deliver = resolve;
+  });
+  let reached = () => {};
+  const answered = new Promise<void>((resolve) => {
+    reached = resolve;
+  });
+  let used = false;
+  await page.route(/api\/document\?/, async (route) => {
+    if (used) return route.fallback();
+    used = true;
+    const response = await route.fetch();
+    reached();
+    await held;
+    await route.fulfill({ response }).catch(() => {});
+  });
+  // The restore's own look is the one held.
+  await answer(page, restore);
+  await answered;
+  await page.keyboard.press('Escape');
+  return { ...two, deliver: () => deliver() };
+}
+
+const lookedFor = (page: Page) =>
+  page.evaluate(() => {
+    window.dispatchEvent(new Event('focus'));
+  });
+
+for (const width of [1440, 390]) {
+  test(`a look queued behind a reload that fails is still sent, ${width}`, async ({ browser }) => {
+    const two = await lookAboutToReload(browser, width);
+    const { page } = two.it;
+    try {
+      await deleteDocument(two.it.send, two.it.id);
+      await lookedFor(page);
+      two.deliver();
+      // Cloud is otherwise looked at every half minute.
+      await expect(page.locator('#banner-text')).toContainText('not available to you', {
+        timeout: 10_000,
+      });
+    } finally {
+      await two.it.close();
+    }
+  });
+}
+
+test('a look queued behind a reload that succeeds is sent after it', async ({ browser }) => {
+  const two = await lookAboutToReload(browser, 1440);
+  const { page } = two.it;
+  try {
+    let looks = 0;
+    page.on('request', (request) => {
+      if (/api\/document\?/.test(request.url())) looks += 1;
+    });
+    await lookedFor(page);
+    // The editor taking focus after the reload would look on its own.
+    await page.evaluate(() => Object.assign(window, { noFocusLooks: true }));
+    two.deliver();
+    // The reload asks twice; the queued look is the third.
+    await expect.poll(() => looks, { timeout: 10_000 }).toBe(3);
+    await page.waitForTimeout(2000);
+    expect(looks).toBe(3);
+  } finally {
+    await two.it.close();
+  }
+});
+
+test('a look answered while a reload is on its way is asked again', async ({ browser }) => {
+  const two = await lookAboutToReload(browser, 1440);
+  const { page } = two.it;
+  try {
+    let fail = () => {};
+    const held = new Promise<void>((resolve) => {
+      fail = resolve;
+    });
+    let reached = () => {};
+    const reloading = new Promise<void>((resolve) => {
+      reached = resolve;
+    });
+    let used = false;
+    // The first question the reload asks is held, then meets a deleted document.
+    await page.route(/api\/document\?/, async (route) => {
+      if (used) return route.fallback();
+      used = true;
+      reached();
+      await held;
+      await route.fallback();
+    });
+    two.deliver();
+    await reloading;
+    const other = page.waitForResponse(/api\/document\?/);
+    await lookedFor(page);
+    await (await other).finished();
+    await deleteDocument(two.it.send, two.it.id);
+    fail();
+    await expect(page.locator('#banner-text')).toContainText('not available to you', {
+      timeout: 10_000,
+    });
+  } finally {
+    await two.it.close();
+  }
+});
+
+test('a restore is shown at once while an earlier look is unanswered', async ({ browser }) => {
+  const two = await twoDocuments(browser, 'en');
+  const { page } = two.it;
+  try {
+    const silent = await gate(page, /api\/document\?/);
+    await lookedFor(page);
+    await silent.waiting;
+    await two.history();
+    await two.pressRestore();
+    await page.locator('#confirm-yes').click();
+    await expect(editor(page).locator('.ak-ed-doc')).not.toContainText('X second words.', {
+      timeout: 10_000,
+    });
+    silent.release();
   } finally {
     await two.it.close();
   }
