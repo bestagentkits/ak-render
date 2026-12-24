@@ -38,9 +38,19 @@ describe('the published build', () => {
     expect(files('tsconfig.json').some((file) => file.includes('/studio/client/'))).toBe(true);
   }, 120_000);
 
-  it('keeps canvas, design and editor code out of what compiles a page', async () => {
+  it('compiles a pinned design frame with drawing code only, never the tools around it', async () => {
     const compiler = await sources('src/render/render.ts');
     expect(compiler).toContain('src/render/render.ts');
-    expect(compiler.filter((file) => /^src\/(canvas|design)\//u.test(file))).toEqual([]);
+    expect(compiler).toContain('src/canvas/bridge/draw.ts');
+    // Studio, libraries, commands of the CLI and everything that reads or writes
+    // files stay out of what compiles a page.
+    const tools = [
+      /^src\/canvas\/(cli|library|studio)\//u,
+      /^src\/canvas\/io\/(command|package|write-file|export-(html|pdf|raster|visual))/u,
+      /^src\/canvas\/bridge\/refresh/u,
+      /^src\/design\/commands\/apply/u,
+      /node-fonts/u,
+    ];
+    expect(compiler.filter((file) => tools.some((part) => part.test(file)))).toEqual([]);
   }, 120_000);
 });

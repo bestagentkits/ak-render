@@ -23,8 +23,12 @@ import {
   txt,
   urlProp,
 } from '../../registry/define-helpers.js';
-import { figureCaption, nodeAttributes, stringProp } from '../../render/block-helpers.js';
-import { sectionAnchor } from '../../render/blocks.js';
+import {
+  figureCaption,
+  nodeAttributes,
+  sectionAnchor,
+  stringProp,
+} from '../../render/block-helpers.js';
 import { escapeAttribute, escapeText, escapeUrl, renderAttributes } from '../../render/escape.js';
 import type { RenderContext } from '../../render/render-context.js';
 import { assetReferenceId, type EmbeddedAsset } from '../../spec/embedded-assets.js';

@@ -27,6 +27,7 @@ import {
   str,
   stringProp,
   titleHeader,
+  sectionAnchor,
 } from './block-helpers.js';
 import { citationLinks, citeIds } from './citations.js';
 import { renderDiagramFallback } from './diagram-fallback.js';
@@ -49,12 +50,9 @@ export type { RenderContext } from './render-context.js';
 
 type Renderer = (node: IrNode, context: RenderContext) => string;
 
-const NO_OP_RENDERER: Renderer = () => '';
+export { sectionAnchor };
 
-/** Fragment id of a section, shared by the section renderer and the page outline. */
-export function sectionAnchor(nodeId: string): string {
-  return `ak-sec-${nodeId}`;
-}
+const NO_OP_RENDERER: Renderer = () => '';
 
 /** `data-ak-on-click` for a control, when the node binds a click action. */
 function clickAttribute(bindings: Record<string, unknown>): AttributeValue {
