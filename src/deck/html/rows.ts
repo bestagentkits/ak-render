@@ -170,6 +170,11 @@ function textHeight(
         height += stacked.headGap * size + (stacked.headGap > 0 ? COMPARISON.headRule : 0);
     }
   });
+  // Under the last listed row there is no rule, and its padding holds no text,
+  // so neither can be cut. Counted only where the question is what would be.
+  if (count !== 'most' && box.item !== undefined && text.paragraphs.at(-1)?.level !== undefined) {
+    height -= box.item.px + (box.item.em / 2) * size;
+  }
   return height;
 }
 
