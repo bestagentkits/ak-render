@@ -259,3 +259,37 @@ it('offers a whole embed command for a page with no drawing', () => {
   );
   expect(dir.cli(...args).err).toBe('');
 });
+
+describe('a command in backticks', () => {
+  const offered = (said: string) => {
+    const command = /`(ak-render canvas frame [^`]*)`/u.exec(said)?.[1];
+    expect(command, said).toBeDefined();
+    const [, ...args] = words(
+      (command as string)
+        .replace('<spec>', dir.at('page.yaml'))
+        .replace('<design.akdesign>', dir.at('design.akdesign')),
+    );
+    return dir.cli(...args);
+  };
+
+  it('pins again a block with no id whose copy cannot be drawn', () => {
+    expect(embed().err).toBe('');
+    const page = parse(dir.read('page.yaml'));
+    const [asset] = Object.values(page.assets) as Record<string, string>[];
+    const bad = Buffer.from('{}');
+    Object.assign(asset as object, {
+      data: bad.toString('base64'),
+      sha256: createHash('sha256').update(bad).digest('hex'),
+    });
+    for (const block of page.blocks) if (block.type === 'canvas-frame') delete block.id;
+    dir.write('page.yaml', stringify(page, { lineWidth: 0 }));
+    const refused = dir.cli('validate', dir.at('page.yaml'));
+    expect(offered(refused.out + refused.err).err).toBe('');
+    expect(dir.cli('validate', dir.at('page.yaml')).code).toBe(0);
+  });
+
+  it('updates the drawing whose block id an embed would take', () => {
+    expect(embed().err).toBe('');
+    expect(offered(embed('--block', 'design-board').err).err).toBe('');
+  });
+});
