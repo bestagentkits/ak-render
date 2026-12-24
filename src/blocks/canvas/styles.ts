@@ -10,5 +10,5 @@ export const CANVAS_FRAME_CSS = [
   `.ak-canvas-art .ak-text{${TEXT_RENDERING_CSS}}`,
   '.ak-canvas-links{display:flex;flex-wrap:wrap;justify-content:center;gap:calc(var(--ak-space-unit)) calc(var(--ak-space-unit) * 3);margin:calc(var(--ak-space-unit) * 1.5) 0 0;padding:0;list-style:none;overflow-wrap:anywhere}',
   '.ak-canvas-links a{display:inline-block;min-height:24px}',
-  '.ak-canvas figcaption{text-align:center;margin-top:calc(var(--ak-space-unit) * 1.5);color:var(--ak-color-text-muted)}',
+  '.ak-canvas figcaption{text-align:center;font-size:.84rem;margin-top:calc(var(--ak-space-unit) * 1.5);color:var(--ak-color-text-muted)}',
 ].join('\n');

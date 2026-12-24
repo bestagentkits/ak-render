@@ -10,9 +10,11 @@
 import { loadSnapshot, readSnapshotAsset } from '../../canvas/bridge/asset.js';
 import { runtimeDecompressors } from '../../canvas/bridge/decompress.js';
 import { type DrawnFrame, drawSnapshot } from '../../canvas/bridge/draw.js';
+import { mergeFontFaces } from '../../canvas/bridge/font-faces.js';
 import { pathKey } from '../../diagnostics.js';
+import { derivedNodeId } from '../../hash.js';
 import type { IrNode } from '../../ir.js';
-import type { BlockModule, BlockRegistry, CheckContext } from '../../registry/block-module.js';
+import type { BlockModule, CheckContext } from '../../registry/block-module.js';
 import {
   anchorProps,
   bool,
@@ -49,13 +51,12 @@ function draw(
   node: IrNode,
   assets: ReadonlyMap<string, EmbeddedAsset> | undefined,
   blockById: (id: string) => IrNode | undefined,
-  registry: BlockRegistry,
 ): DrawnFrame {
   const asset = readSnapshotAsset(stringProp(node, 'snapshot'), assets);
   const labels = new Map(
     widgetLinks(node).flatMap(({ layer, block }) => {
       const target = blockById(block);
-      return target ? [[layer, titleOf(target, registry)] as const] : [];
+      return target ? [[layer, titleOf(target, block)] as const] : [];
     }),
   );
   const key = JSON.stringify([node.id, ...labels]);
@@ -75,19 +76,34 @@ function draw(
 const assetMap = (assets: Record<string, EmbeddedAsset> | undefined) =>
   new Map(Object.entries(assets ?? {}));
 
-const titleOf = (block: IrNode, registry: BlockRegistry): string => {
+/** What a mapped layer is called: the block's title, else the id that names it. */
+const titleOf = (block: IrNode, id: string): string => {
   const title = block.props.title;
-  return typeof title === 'string' && title.trim() !== ''
-    ? title
-    : (registry.modules.get(block.type)?.definition.type ?? block.type);
+  return typeof title === 'string' && title.trim() !== '' ? title : id;
 };
+
+/**
+ * How to get a readable copy back. A command names the block by its id, or by
+ * its place when the author gave it none or an unusable one.
+ */
+function pinAgain(node: IrNode): string {
+  const derived = derivedNodeId(node.type, node.path);
+  const block =
+    node.id === derived || node.id.startsWith(`${derived}-`)
+      ? `/${node.path.replace(/\[(\d+)\]/g, '/$1').replaceAll('.', '/')}`
+      : node.id;
+  const source = node.props.source as { frame?: string } | undefined;
+  return source?.frame === undefined
+    ? 'delete this block and pin the frame again with `ak-render canvas frame embed <spec> <design.akdesign> --frame <id> --alt <text>`'
+    : `pin it again with \`ak-render canvas frame refresh <spec> --block ${block} --source <design.akdesign>\``;
+}
 
 /** A widget layer the page maps to one of its own blocks is named after it. */
 function related(node: IrNode, context: RenderContext) {
   return widgetLinks(node).flatMap(({ block }) => {
     const target = context.byId(block);
     if (!target) return [];
-    const text = titleOf(target, context.registry);
+    const text = titleOf(target, block);
     // Only sections carry an anchor a link can go to.
     const href = target.type === 'section' ? `#${sectionAnchor(target.id)}` : undefined;
     return [{ text, href }];
@@ -95,8 +111,8 @@ function related(node: IrNode, context: RenderContext) {
 }
 
 function render(node: IrNode, context: RenderContext): string {
-  const drawn = draw(node, assetMap(context.ir.assets), context.byId, context.registry);
-  for (const [family, rules] of drawn.faces) context.fontFaces?.set(family, rules);
+  const drawn = draw(node, assetMap(context.ir.assets), context.byId);
+  if (context.fontFaces) mergeFontFaces(context.fontFaces, drawn.faces);
   const alt = stringProp(node, 'alt');
   // A mapped widget layer already reads as the title of its block.
   const words = drawn.text.map((entry) => `<li>${escapeText(entry.text)}</li>`);
@@ -125,7 +141,7 @@ function render(node: IrNode, context: RenderContext): string {
   ].join('');
 }
 
-function check(node: IrNode, { bag, byId, assets, registry }: CheckContext): void {
+function check(node: IrNode, { bag, byId, assets }: CheckContext): void {
   const refuse = (field: string, message: string): void =>
     bag.add({
       code: 'SPEC_VALIDATION_ERROR',
@@ -146,7 +162,7 @@ function check(node: IrNode, { bag, byId, assets, registry }: CheckContext): voi
   let drawn: DrawnFrame;
   let layers: ReadonlySet<string>;
   try {
-    drawn = draw(node, assets, (id) => byId.get(id), registry);
+    drawn = draw(node, assets, (id) => byId.get(id));
     layers = new Set(
       Object.entries(loadSnapshot(readSnapshotAsset(reference, assets)).document.nodes)
         .filter(([, layer]) => layer.type === 'widget')
@@ -155,7 +171,7 @@ function check(node: IrNode, { bag, byId, assets, registry }: CheckContext): voi
   } catch (error) {
     refuse(
       'snapshot',
-      `${error instanceof Error ? error.message : 'the pinned copy could not be drawn'}; pin it again with \`ak-render canvas frame refresh <spec> --block ${node.id}\``,
+      `${error instanceof Error ? error.message : 'the pinned copy could not be drawn'}; ${pinAgain(node)}`,
     );
     return;
   }
@@ -170,9 +186,15 @@ function check(node: IrNode, { bag, byId, assets, registry }: CheckContext): voi
       (entry) => entry.kind === 'widget' && entry.layer.split('/').at(-1) === layer,
     );
     if (!layers.has(layer) || !shown)
-      refuse(at, `the pinned frame shows no widget layer "${layer.slice(0, 64)}"`);
+      refuse(
+        at,
+        `the pinned frame shows no widget layer "${layer.slice(0, 64)}"; remove this entry from widgets, or show that layer in the design and refresh`,
+      );
     if (!byId.has(block) || block === node.id)
-      refuse(at, `this page has no other block with the id "${block.slice(0, 64)}"`);
+      refuse(
+        at,
+        `this page has no other block with the id "${block.slice(0, 64)}"; restore that block, or remove this entry from widgets`,
+      );
   }
 }
 

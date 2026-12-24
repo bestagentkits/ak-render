@@ -5,6 +5,7 @@
 
 import { embedFrame, frameStatus, recoverFrame, refreshFrame } from '../bridge/refresh.js';
 import { BridgeError } from '../bridge/snapshot.js';
+import { printable } from '../library/printable.js';
 import type { CanvasCliFlags, CanvasCliIo } from './index.js';
 
 export const FRAME_USAGE = [
@@ -45,7 +46,8 @@ export function runFrame(args: string[], io: CanvasCliIo, flags: CanvasCliFlags)
     io.stdout(
       flags.json
         ? `${JSON.stringify({ ok: true, action: verb, ...report }, null, 2)}\n`
-        : `${lines.join('\n')}\n`,
+        : // A line can hold names and paths from the page and the design.
+          `${lines.map(printable).join('\n')}\n`,
     );
   try {
     const known = Object.hasOwn(VERBS, verb) ? VERBS[verb] : undefined;
@@ -86,9 +88,10 @@ export function runFrame(args: string[], io: CanvasCliIo, flags: CanvasCliFlags)
         { frames },
         frames.length === 0
           ? [`${spec} has no canvas-frame block`]
-          : frames.map(
-              (f) => `${f.block}: ${f.status}: ${f.message}${f.next ? `\n  next: ${f.next}` : ''}`,
-            ),
+          : frames.flatMap((f) => [
+              `${f.block}: ${f.status}: ${f.message}`,
+              ...(f.next ? [`  next: ${f.next}`] : []),
+            ]),
       );
       return frames.every((f) => f.status === 'current' || f.status === 'changed') ? 0 : 1;
     }
@@ -111,7 +114,10 @@ export function runFrame(args: string[], io: CanvasCliIo, flags: CanvasCliFlags)
     const message = error instanceof Error ? error.message : String(error);
     if (flags.json)
       io.stdout(`${JSON.stringify({ ok: false, error: { code, message } }, null, 2)}\n`);
-    else io.stderr(`ak-render: canvas frame: ${message}${usage ? `\n  ${FRAME_USAGE}` : ''}\n`);
+    else
+      io.stderr(
+        `ak-render: canvas frame: ${printable(message)}${usage ? `\n  ${FRAME_USAGE}` : ''}\n`,
+      );
     return usage ? 2 : 1;
   }
 }

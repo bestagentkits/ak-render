@@ -1,6 +1,6 @@
 /**
- * A pinned copy of one frame, as a small `.akdesign` of its own: the frame, the
- * definitions its instances use, and only the tokens and assets those name.
+ * A pinned copy of one frame, as a small `.akdesign` of its own: what the frame
+ * draws, the definitions its drawn instances use and the assets those name.
  * Layer ids are the source's, so a copy reopens in the Studio as the same
  * layers. Its canonical text is what a page carries and what "has the source
  * changed" compares. Browser-safe.
@@ -10,10 +10,14 @@ import { parseDesign } from '../../design/parse.js';
 import { serializeDesign } from '../../design/serialize.js';
 import { nodeOf, subtreeIds } from '../../design/tree.js';
 import type { DesignDocument, DesignNode } from '../../design/types.js';
+import { decodeBase64 } from '../../spec/embedded-assets.js';
+import { sha256Bytes } from '../../spec/sha256.js';
 import { withoutUnusedAssets } from '../io/unused-assets.js';
 import { resolveScene } from '../render/resolved.js';
 import type { FontDecompressors } from '../text/font-container.js';
 import { createFontRegistry, documentFonts } from '../text/fonts.js';
+import { drawnNodes } from './drawn-only.js';
+import { storedFont } from './stored-fonts.js';
 
 /** The media type of a pinned copy among a page's embedded assets. */
 export const SNAPSHOT_TYPE = 'application/vnd.akdesign+json';
@@ -60,23 +64,31 @@ function closure(doc: DesignDocument, frameId: string): { ids: Set<string>; root
   return { ids, roots: [frameId, ...[...extra].sort()] };
 }
 
-function tokenNames(value: unknown, into: Set<string>): void {
-  if (Array.isArray(value)) for (const item of value) tokenNames(item, into);
-  else if (value !== null && typeof value === 'object') {
-    const { token } = value as { token?: unknown };
-    if (typeof token === 'string') into.add(token);
-    for (const item of Object.values(value)) tokenNames(item, into);
-  }
+/** The assets as a page carries them: no file names, and no compressed fonts. */
+function carried(assets: NonNullable<DesignDocument['assets']>, decompress: FontDecompressors) {
+  return Object.fromEntries(
+    Object.entries(assets).map(([id, asset]) => {
+      if (asset.data === undefined)
+        throw new BridgeError(
+          'SNAPSHOT_ASSET_MISSING',
+          `asset "${id}" has no bytes in the design file, so a page could not carry it`,
+        );
+      const { name: _name, ...kept } = asset;
+      if (!asset.mime.startsWith('font/')) return [id, kept];
+      const bytes = storedFont(decodeBase64(asset.data), decompress);
+      return [
+        id,
+        { ...kept, data: encodeBase64(bytes), size: bytes.length, sha256: sha256Bytes(bytes) },
+      ];
+    }),
+  );
 }
 
-function usedTokens(doc: DesignDocument, nodes: DesignDocument['nodes']) {
-  const names = new Set<string>();
-  tokenNames(nodes, names);
-  // A set visits what is added while it is walked, which follows token chains.
-  for (const name of names) tokenNames(doc.tokens?.[name], names);
-  return Object.fromEntries(
-    Object.entries(doc.tokens ?? {}).filter(([name]) => names.has(name)),
-  ) as NonNullable<DesignDocument['tokens']>;
+function encodeBase64(bytes: Uint8Array): string {
+  let binary = '';
+  for (let at = 0; at < bytes.length; at += 32_768)
+    binary += String.fromCharCode(...bytes.subarray(at, at + 32_768));
+  return btoa(binary);
 }
 
 export interface Snapshot {
@@ -94,18 +106,27 @@ export function extractSnapshot(
   frameId: string,
   decompress: FontDecompressors,
 ): Snapshot {
-  if (!isFrame(nodeOf(source, frameId)))
+  const frame = nodeOf(source, frameId);
+  if (!isFrame(frame))
     throw new BridgeError('FRAME_GONE', `the design has no artboard or frame "${frameId}"`);
+  if (frame?.hidden === true || frame?.opacity === 0)
+    throw new BridgeError('FRAME_HIDDEN', `frame "${frameId}" is hidden, so it draws nothing`);
   const scene = resolveScene(source, createFontRegistry(documentFonts(source, decompress).faces));
   const shown = scene.items.get(frameId)?.shown;
   if (!shown) throw new BridgeError('FRAME_GONE', 'the layout did not place that frame');
-  const { ids, roots } = closure(source, frameId);
+  const drawn = drawnNodes(
+    source,
+    frameId,
+    closure(source, frameId).ids,
+    (key) => scene.items.get(key)?.shown,
+  );
+  if (!drawn) throw new BridgeError('SNAPSHOT_INVALID', 'the frame holds too many layers to pin');
+  // What is left may use fewer definitions than the frame in the design did.
+  const { ids, roots } = closure({ ...source, nodes: drawn }, frameId);
   const nodes: DesignDocument['nodes'] = {};
   for (const id of [...ids].sort()) {
-    const node = structuredClone(nodeOf(source, id) as DesignNode);
-    const links = node.links?.filter((link) => ids.has(link.to));
-    if (links?.length) node.links = links;
-    else delete node.links;
+    const node = drawn[id];
+    if (!node) continue;
     if (roots.includes(id)) {
       node.x = 0;
       node.y = 0;
@@ -117,24 +138,16 @@ export function extractSnapshot(
   const root = nodes[frameId] as DesignNode;
   root.width = shown.width;
   root.height = shown.height;
-  const tokens = usedTokens(source, nodes);
   const cut: DesignDocument = {
     format: source.format,
     version: source.version,
     id: source.id,
     children: roots,
     nodes,
-    ...(Object.keys(tokens).length ? { tokens } : {}),
     ...(source.assets ? { assets: source.assets } : {}),
-    ...(source.mode === undefined ? {} : { mode: source.mode }),
   };
   const { document } = withoutUnusedAssets(cut);
-  for (const [id, asset] of Object.entries(document.assets ?? {}))
-    if (asset.data === undefined)
-      throw new BridgeError(
-        'SNAPSHOT_ASSET_MISSING',
-        `asset "${id}" has no bytes in the design file, so a page could not carry it`,
-      );
+  if (document.assets) document.assets = carried(document.assets, decompress);
   const text = serializeDesign(document);
   return { document: parseSnapshot(text).document, text };
 }

@@ -42,15 +42,21 @@ describe('the published build', () => {
     const compiler = await sources('src/render/render.ts');
     expect(compiler).toContain('src/render/render.ts');
     expect(compiler).toContain('src/canvas/bridge/draw.ts');
-    // Studio, libraries, commands of the CLI and everything that reads or writes
-    // files stay out of what compiles a page.
-    const tools = [
-      /^src\/canvas\/(cli|library|studio)\//u,
-      /^src\/canvas\/io\/(command|package|write-file|export-(html|pdf|raster|visual))/u,
-      /^src\/canvas\/bridge\/refresh/u,
-      /^src\/design\/commands\/apply/u,
-      /node-fonts/u,
+    // Of the canvas and the design model only what draws a frame, so that the
+    // Studio, libraries, commands and everything that reads or writes files
+    // stay out, including files that do not exist yet.
+    const drawing = [
+      /^src\/canvas\/bridge\/(asset|decompress|draw|drawn-only|font-faces|reading-order|snapshot|stored-fonts)\.ts$/u,
+      /^src\/canvas\/io\/(diagnostics|export-frame|export-svg|limits|unused-assets)\.ts$/u,
+      /^src\/canvas\/(geometry|image|layout|render|vector)\//u,
+      /^src\/canvas\/text\/(?!node-fonts)/u,
+      /^src\/design\/commands\/(aspects|font-order|locks)\.ts$/u,
+      /^src\/design\/[^/]+\.ts$/u,
     ];
-    expect(compiler.filter((file) => tools.some((part) => part.test(file)))).toEqual([]);
+    expect(
+      compiler.filter(
+        (file) => /^src\/(canvas|design)\//u.test(file) && !drawing.some((part) => part.test(file)),
+      ),
+    ).toEqual([]);
   }, 120_000);
 });

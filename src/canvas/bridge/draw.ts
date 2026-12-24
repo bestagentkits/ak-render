@@ -71,8 +71,11 @@ export function drawSnapshot(
   // A font file of the design is given a name of its own, so that it cannot
   // change how the rest of the page is set.
   const own = new Map<string, string[]>();
-  for (const asset of Object.values(document.assets ?? {}))
-    if (asset.family) own.set(asset.family, [...(own.get(asset.family) ?? []), asset.sha256]);
+  // The alias names the files and what each is declared as, so two designs
+  // share one only when their rules for a face are the same.
+  for (const { family, sha256, weight, fontStyle } of Object.values(document.assets ?? {}))
+    if (family)
+      own.set(family, [...(own.get(family) ?? []), JSON.stringify([sha256, weight, fontStyle])]);
   const used = new Set(frame.faces.map((face) => face.family));
   const bundled = [...used].filter((family) => !own.has(family)).sort();
   const faces = new Map<string, string>();
@@ -87,9 +90,9 @@ export function drawSnapshot(
   }
   const shipped = new Set(canvasFontFaceCss(bundled).split('\n'));
   const assetRules = frame.fontCss.split('\n').filter((rule) => rule && !shipped.has(rule));
-  for (const [family, hashes] of own) {
+  for (const [family, files] of own) {
     if (!used.has(family)) continue;
-    const alias = `AKC ${sha256Bytes(new TextEncoder().encode(hashes.sort().join())).slice(0, 12)}`;
+    const alias = `AKC ${sha256Bytes(new TextEncoder().encode(files.sort().join())).slice(0, 12)}`;
     const declared = `font-family:${cssName(family)};`;
     const rules = assetRules
       .filter((rule) => rule.includes(declared))

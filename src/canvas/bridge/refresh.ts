@@ -9,12 +9,14 @@ import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
 import type { DesignDocument } from '../../design/types.js';
 import { isPlainObject } from '../../json.js';
+import { NODE_ID_PATTERN } from '../../registry/prop-schema.js';
 import { toPointer } from '../../spec/json-patch.js';
 import { parseSpec } from '../../spec/parse.js';
 import { type PatchFileResult, patchSpecFile } from '../../spec/patch-file.js';
 import { sha256Bytes } from '../../spec/sha256.js';
 import { kindOf, loadInput } from '../io/command.js';
 import { writeOutput } from '../io/write-file.js';
+import { printable } from '../library/printable.js';
 import { nodeDecompressors } from '../text/node-fonts.js';
 import { loadSnapshot, readSnapshotAsset } from './asset.js';
 import { BridgeError, extractSnapshot, SNAPSHOT_TYPE, type Snapshot } from './snapshot.js';
@@ -30,12 +32,21 @@ interface Source {
 }
 
 export interface FrameBlock {
-  /** The block's id, or its position when it has none. */
+  /** The block's id, or its position when it has no usable one. */
   block: string;
+  /** The id as written, when it is text. */
+  id?: string;
+  /** The block has an id that is not one, so no command is built for it. */
+  badId: boolean;
   path: Segment[];
   snapshot: string;
+  /** Only the parts of `source` that are text. */
   source: Source;
+  /** The first part of `source` that is not what it must be. */
+  badSource?: string;
   locks: { content?: boolean; geometry?: boolean };
+  /** `locks` says something this cannot read, so it is taken to lock. */
+  badLocks: boolean;
 }
 
 interface Page {
@@ -44,7 +55,9 @@ interface Page {
   spec: Record<string, unknown>;
   assets: Record<string, Record<string, string>>;
   frames: FrameBlock[];
-  ids: Set<string>;
+  ids: Map<string, number>;
+  /** Where a YAML alias contains itself; such a page cannot be rewritten. */
+  cycle?: string;
 }
 
 export type FrameStatus =
@@ -65,17 +78,49 @@ export interface FrameState {
   source?: string;
 }
 
+/** Every map in a value, once per place; a value inside itself is not entered. */
 function walk(
   value: unknown,
   path: Segment[],
   visit: (node: Record<string, unknown>, path: Segment[]) => void,
+  cycle: (path: Segment[]) => void = () => {},
+  above: Set<unknown> = new Set(),
 ): void {
-  if (Array.isArray(value)) {
-    for (const [i, item] of value.entries()) walk(item, [...path, i], visit);
-  } else if (isPlainObject(value)) {
-    visit(value as Record<string, unknown>, path);
-    for (const [key, child] of Object.entries(value)) walk(child, [...path, key], visit);
+  if (!Array.isArray(value) && !isPlainObject(value)) return;
+  if (above.has(value)) {
+    cycle(path);
+    return;
   }
+  above.add(value);
+  if (!Array.isArray(value)) visit(value as Record<string, unknown>, path);
+  const entries: Array<[Segment, unknown]> = Array.isArray(value)
+    ? [...value.entries()]
+    : Object.entries(value as Record<string, unknown>);
+  for (const [key, child] of entries) walk(child, [...path, key], visit, cycle, above);
+  above.delete(value);
+}
+
+function readSource(value: unknown): Pick<FrameBlock, 'source' | 'badSource'> {
+  if (value === undefined) return { source: {} };
+  if (!isPlainObject(value)) return { source: {}, badSource: 'source' };
+  const source: Source = {};
+  let badSource: string | undefined;
+  for (const key of ['document', 'documentId', 'frame'] as const) {
+    const part = (value as Record<string, unknown>)[key];
+    if (typeof part === 'string') source[key] = part;
+    else if (part !== undefined) badSource ??= `source.${key}`;
+  }
+  return { source, ...(badSource ? { badSource } : {}) };
+}
+
+function readLocks(value: unknown): Pick<FrameBlock, 'locks' | 'badLocks'> {
+  const locks = (isPlainObject(value) ? value : {}) as Record<string, unknown>;
+  const badLocks =
+    (value !== undefined && !isPlainObject(value)) ||
+    Object.entries(locks).some(
+      ([key, flag]) => (key !== 'content' && key !== 'geometry') || typeof flag !== 'boolean',
+    );
+  return { locks: locks as FrameBlock['locks'], badLocks };
 }
 
 function readPage(file: string): Page {
@@ -92,20 +137,40 @@ function readPage(file: string): Page {
   if (!isPlainObject(spec) || !Array.isArray(spec.blocks))
     throw new BridgeError('NOT_A_SPEC', `${file} is not a Page Spec`);
   const frames: FrameBlock[] = [];
-  const ids = new Set<string>();
-  walk(spec.blocks, ['blocks'], (node, path) => {
-    if (typeof node.id === 'string') ids.add(node.id);
-    if (node.type !== BLOCK) return;
-    frames.push({
-      block: typeof node.id === 'string' ? node.id : toPointer(path),
-      path,
-      snapshot: typeof node.snapshot === 'string' ? node.snapshot : '',
-      source: isPlainObject(node.source) ? (node.source as Source) : {},
-      locks: isPlainObject(node.locks) ? (node.locks as FrameBlock['locks']) : {},
-    });
-  });
+  const ids = new Map<string, number>();
+  let cycle: string | undefined;
+  walk(
+    spec.blocks,
+    ['blocks'],
+    (node, path) => {
+      const id = typeof node.id === 'string' ? node.id : undefined;
+      if (id !== undefined) ids.set(id, (ids.get(id) ?? 0) + 1);
+      if (node.type !== BLOCK) return;
+      const usable = id !== undefined && NODE_ID_PATTERN.test(id);
+      frames.push({
+        block: usable ? id : toPointer(path),
+        ...(id === undefined ? {} : { id }),
+        badId: node.id !== undefined && !usable,
+        path,
+        snapshot: typeof node.snapshot === 'string' ? node.snapshot : '',
+        ...readSource(node.source),
+        ...readLocks(node.locks),
+      });
+    },
+    (path) => {
+      cycle ??= toPointer(path);
+    },
+  );
   const assets = (isPlainObject(spec.assets) ? spec.assets : {}) as Page['assets'];
-  return { file, text, spec: spec as Record<string, unknown>, assets, frames, ids };
+  return {
+    file,
+    text,
+    spec: spec as Record<string, unknown>,
+    assets,
+    frames,
+    ids,
+    ...(cycle ? { cycle } : {}),
+  };
 }
 
 function chosen(page: Page, block: string | undefined): FrameBlock {
@@ -119,7 +184,7 @@ function chosen(page: Page, block: string | undefined): FrameBlock {
         : `${page.file} has several canvas frames; name one with --block (${names})`,
     );
   }
-  const found = page.frames.find((frame) => frame.block === block);
+  const found = page.frames.find((frame) => frame.block === block || frame.id === block);
   if (!found)
     throw new BridgeError(
       'NO_SUCH_BLOCK',
@@ -188,8 +253,11 @@ function loadDesign(path: string): DesignDocument {
   }
 }
 
+/** One word for a POSIX shell, in which nothing is run or expanded. */
 const shellWord = (value: string): string =>
-  /^[\w./:@-]+$/u.test(value) ? value : `"${value.replaceAll('"', '\\"')}"`;
+  (process.platform === 'win32' ? /^[\w./:@\\-]+$/u : /^[\w./:@-]+$/u).test(value)
+    ? value
+    : `'${value.replaceAll("'", `'\\''`)}'`;
 
 interface Compared {
   state: FrameState;
@@ -197,10 +265,26 @@ interface Compared {
   file?: string;
 }
 
+const sizeOf = (doc: DesignDocument) => {
+  const root = doc.nodes[doc.children[0] as string];
+  return `${root?.width} × ${root?.height}`;
+};
+
 function compare(page: Page, frame: FrameBlock, override: string | undefined): Compared {
   const spec = shellWord(page.file);
+  const name = `block "${frame.block}"`;
+  // A command is only offered when everything in it can be typed safely.
+  const unusable =
+    printable(page.file) !== page.file
+      ? 'give the page file a name without control characters, then run the status check again'
+      : frame.badId
+        ? `give the block at ${toPointer(frame.path)} a valid id (lowercase letters, digits and dashes) in ${page.file}, then run the status check again`
+        : undefined;
   const at = `${spec} --block ${shellWord(frame.block)}`;
-  const recover = `ak-render canvas frame recover ${at} --out <new.akdesign>`;
+  const command = (verb: string, more = '') =>
+    unusable ?? `ak-render canvas frame ${verb} ${at}${more}`;
+  const recover = command('recover', ' --out <new.akdesign>');
+  const orRecover = unusable ?? recover;
   const state = (status: FrameStatus, message: string, next?: string): Compared => ({
     state: {
       block: frame.block,
@@ -210,6 +294,17 @@ function compare(page: Page, frame: FrameBlock, override: string | undefined): C
       ...(frame.source.document ? { source: frame.source.document } : {}),
     },
   });
+  /** What has to go first when a lock would refuse the refresh. */
+  const unlocked = (next: string, resized: boolean): string => {
+    const lock = frame.badLocks
+      ? `correct locks of ${name} in ${page.file} (only content and geometry, each true or false)`
+      : frame.locks.content
+        ? `remove locks.content from ${name} in ${page.file}`
+        : frame.locks.geometry && resized
+          ? `remove locks.geometry from ${name} in ${page.file}`
+          : undefined;
+    return lock && !unusable ? `${lock}, then run ${next}` : next;
+  };
   let pin: ReturnType<typeof pinned>;
   try {
     pin = pinned(page, frame);
@@ -217,9 +312,17 @@ function compare(page: Page, frame: FrameBlock, override: string | undefined): C
     return state(
       'pin-invalid',
       `the pinned copy cannot be read: ${(error as Error).message}`,
-      `ak-render canvas frame refresh ${at} --source <design.akdesign>`,
+      frame.source.frame === undefined
+        ? `delete ${name} from ${page.file}, then run ak-render canvas frame embed ${spec} <design.akdesign> --frame <id> --alt <text>`
+        : unlocked(command('refresh', ' --source <design.akdesign>'), true),
     );
   }
+  if (frame.badSource && !(frame.badSource === 'source.document' && override !== undefined))
+    return state(
+      'source-unreadable',
+      `${name}: ${frame.badSource} is not ${frame.badSource === 'source' ? 'a map' : 'text'}; the page still shows the pinned copy`,
+      `correct or remove ${frame.badSource} of that block in ${page.file}, then run the status check again`,
+    );
   let file: string;
   let design: DesignDocument;
   try {
@@ -227,14 +330,14 @@ function compare(page: Page, frame: FrameBlock, override: string | undefined): C
       return state(
         'source-missing',
         'the block records no design file; the page shows the pinned copy',
-        `ak-render canvas frame status ${at} --source <design.akdesign>, or ${recover}`,
+        unusable ?? `${command('status', ' --source <design.akdesign>')}, or ${recover}`,
       );
     file = override ?? recorded(page.file, frame.source.document as string);
     if (!existsSync(file) || !statSync(file).isFile())
       return state(
         'source-missing',
         `${frame.source.document ?? file} is not there; the page still shows the pinned copy`,
-        `put the file back, name its new place with --source, or run ${recover}`,
+        `put the file back, name its new place with --source, or run ${orRecover}`,
       );
     design = loadDesign(file);
   } catch (error) {
@@ -242,7 +345,7 @@ function compare(page: Page, frame: FrameBlock, override: string | undefined): C
     return state(
       'source-unreadable',
       `${error.message}; the page still shows the pinned copy`,
-      `repair the file, name another with --source, or run ${recover}`,
+      `repair the file, name another with --source, or run ${orRecover}`,
     );
   }
   const expected = frame.source.documentId ?? pin.document.id;
@@ -260,17 +363,18 @@ function compare(page: Page, frame: FrameBlock, override: string | undefined): C
     return state(
       error.code === 'FRAME_GONE' ? 'frame-gone' : 'source-unreadable',
       `${error.message}; the page still shows the pinned copy`,
-      `undo that change in the design, or run ${recover}`,
+      `undo that change in the design, or run ${orRecover}`,
     );
   }
   const same = fresh.text === pin.text;
+  const resized = sizeOf(pin.document) !== sizeOf(fresh.document);
   return {
     ...state(
       same ? 'current' : 'changed',
       same
         ? 'the pinned copy matches the design'
         : 'the design has changed since this copy was pinned',
-      same ? undefined : `ak-render canvas frame refresh ${at}`,
+      same ? undefined : unlocked(command('refresh'), resized),
     ),
     fresh,
     file,
@@ -299,16 +403,26 @@ function assetOf(snapshot: Snapshot) {
 }
 
 function apply(page: Page, ops: unknown[], dryRun: boolean): PatchFileResult {
-  const result = patchSpecFile(page.file, ops, { dryRun });
-  if (!result.applied || result.errors > result.baseErrors) {
-    const first = result.diagnostics.find((d) => d.severity === 'error');
+  if (page.cycle)
     throw new BridgeError(
       'PAGE_REFUSED',
-      `nothing was written: ${first?.path ?? '$'}: ${first?.message ?? 'the page would not build'}`,
+      `nothing was written: a YAML alias in ${page.file} contains itself at ${page.cycle}; remove that alias`,
+    );
+  // The ops were worked out from the text as read, and mean nothing elsewhere.
+  const result = patchSpecFile(page.file, ops, { dryRun, expect: page.text });
+  if (result.diagnostics[0]?.code === 'SPEC_PATCH_CONFLICT')
+    throw new BridgeError(
+      'PAGE_CHANGED',
+      `${page.file} changed while the frame was being prepared; nothing was written; run the command again`,
+    );
+  if (!result.applied || result.errors > result.baseErrors) {
+    const first = result.diagnostics.find((d) => d.severity === 'error');
+    const message = first?.message ?? 'the page would not build';
+    throw new BridgeError(
+      'PAGE_REFUSED',
+      `nothing was written: ${first?.path ?? '$'}: ${message}${message.includes('a patched spec holds at most') ? '; use smaller pictures or fonts in that frame' : ''}`,
     );
   }
-  if (!dryRun && !result.written)
-    throw new BridgeError('PAGE_REFUSED', result.diagnostics[0]?.message ?? 'nothing was written');
   return result;
 }
 
@@ -372,6 +486,11 @@ export function refreshFrame(
 ) {
   const page = readPage(specFile);
   const frame = chosen(page, options.block);
+  if (frame.badLocks)
+    throw new BridgeError(
+      'LOCKED',
+      `block "${frame.block}": locks must hold only content and geometry, each true or false; correct it in ${page.file} before refreshing`,
+    );
   if (frame.locks.content)
     throw new BridgeError(
       'LOCKED',
@@ -379,10 +498,15 @@ export function refreshFrame(
     );
   // A pin that cannot be read is replaced from the design it names.
   let compared = compare(page, frame, options.source);
-  if (compared.state.status === 'pin-invalid' && options.source) {
+  if (
+    compared.state.status === 'pin-invalid' &&
+    options.source &&
+    frame.source.frame !== undefined &&
+    !frame.badSource
+  ) {
     const design = loadDesign(options.source);
     const id = frame.source.frame;
-    if (!id || (frame.source.documentId && design.id !== frame.source.documentId))
+    if (frame.source.documentId && design.id !== frame.source.documentId)
       throw new BridgeError('SOURCE_MISMATCH', 'that design is not the one this block records');
     compared = {
       state: { ...compared.state, status: 'changed' },
@@ -401,34 +525,40 @@ export function refreshFrame(
   if (state.status === 'current' && (moved === undefined || moved === frame.source.document))
     return { block: frame.block, changed: false, written: false, layers: [] as string[] };
 
-  const size = (doc: DesignDocument) => {
-    const root = doc.nodes[doc.children[0] as string];
-    return `${root?.width} × ${root?.height}`;
-  };
   let before: DesignDocument | undefined;
   try {
     before = pinned(page, frame).document;
   } catch {
     before = undefined;
   }
-  if (frame.locks.geometry && before && size(before) !== size(fresh.document))
+  if (frame.locks.geometry && !before)
     throw new BridgeError(
       'LOCKED',
-      `block "${frame.block}" has a geometry lock and the frame changed from ${size(before)} to ${size(fresh.document)}; remove locks.geometry to take it`,
+      `block "${frame.block}" has a geometry lock and its pinned copy cannot be read to compare sizes; remove locks.geometry to take the new size`,
+    );
+  if (frame.locks.geometry && before && sizeOf(before) !== sizeOf(fresh.document))
+    throw new BridgeError(
+      'LOCKED',
+      `block "${frame.block}" has a geometry lock and the frame changed from ${sizeOf(before)} to ${sizeOf(fresh.document)}; remove locks.geometry to take it`,
     );
   const old = frame.snapshot.slice('asset:'.length);
   let users = 0;
   walk(page.spec.blocks, [], (node) => {
     for (const value of Object.values(node)) if (value === frame.snapshot) users += 1;
   });
-  const at = toPointer(frame.path);
+  // By id where it names one block, so the ops cannot land on a neighbour.
+  const at =
+    !frame.badId && frame.id !== undefined && page.ids.get(frame.id) === 1
+      ? `/blocks/@${frame.id}`
+      : toPointer(frame.path);
   const ops = [
     ...(page.spec.assets === undefined ? [{ op: 'add', path: '/assets', value: {} }] : []),
-    { op: 'add', path: `/assets/${id}`, value: entry },
-    { op: 'add', path: `${at}/snapshot`, value: `asset:${id}` },
+    // The old copy goes first, so that it does not count against the page's size.
     ...(users === 1 && old !== id && Object.hasOwn(page.assets, old)
       ? [{ op: 'remove', path: `/assets/${old}` }]
       : []),
+    { op: 'add', path: `/assets/${id}`, value: entry },
+    { op: 'add', path: `${at}/snapshot`, value: `asset:${id}` },
     ...(moved === undefined
       ? []
       : [{ op: 'add', path: `${at}/source`, value: { ...frame.source, document: moved } }]),

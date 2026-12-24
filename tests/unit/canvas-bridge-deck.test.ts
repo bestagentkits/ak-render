@@ -66,6 +66,43 @@ describe('a design frame on a slide', () => {
     expect(JSON.stringify(copy)).not.toContain('art.akdesign');
   });
 
+  it('carries no hidden layer or private name into the audience deck', () => {
+    const source = full('Slide headline');
+    Object.assign(source.nodes['dot-1'] as object, { hidden: true, name: 'NAME-OF-HIDDEN' });
+    dir.write('secret.akdesign', designText(source));
+    dir.write('other.yaml', PAGE);
+    dir.cli(
+      'canvas',
+      'frame',
+      'embed',
+      dir.at('other.yaml'),
+      dir.at('secret.akdesign'),
+      '--frame',
+      'board',
+      '--alt',
+      'Plan',
+    );
+    const pinned = parse(dir.read('other.yaml'));
+    const copy = audienceDeck({
+      ...deck(),
+      assets: pinned.assets,
+      slides: [
+        {
+          layout: 'blank',
+          objects: [
+            { type: 'block', frame: { x: 0, y: 0, w: 640, h: 200 }, block: pinned.blocks.at(-1) },
+          ],
+        },
+      ],
+    });
+    const carried = Object.values(copy.assets ?? {})
+      .map((asset) => Buffer.from((asset as { data: string }).data, 'base64').toString())
+      .join();
+    expect(carried).toContain('Slide headline');
+    for (const secret of ['NAME-OF-HIDDEN', 'SECRET-LAYER-NAME', '"plan"', '"dot-1"'])
+      expect(carried).not.toContain(secret);
+  });
+
   it('fits the frame into its box, centred and in proportion', () => {
     // A 320 by 200 frame in a 640 by 200 box keeps its height.
     const placed = resolveCanvasFrame(block, assets, { x: 100, y: 100, w: 640, h: 200 }, 's1-');

@@ -205,3 +205,51 @@ describe('a design frame pinned in a page', () => {
     expect(plain).not.toContain('AK Geist');
   });
 });
+
+describe('what a page says about a pinned frame', () => {
+  const messages = () => {
+    try {
+      compile(spec());
+    } catch (error) {
+      return (error as Error).message;
+    }
+    return '';
+  };
+  const rewrite = (change: (page: ReturnType<typeof spec>) => void) => {
+    const page = spec();
+    change(page);
+    dir.write('page.yaml', JSON.stringify(page));
+  };
+
+  it('gives a command that works for a copy that cannot be read', () => {
+    embed();
+    rewrite((page) => {
+      const asset = Object.values(page.assets)[0] as { data: string; sha256?: string };
+      delete asset.sha256;
+      asset.data = Buffer.from('{}').toString('base64');
+    });
+    expect(messages()).toContain('--block design-board --source <design.akdesign>');
+  });
+
+  it('says what to do when a mapped block has been deleted', () => {
+    embed();
+    rewrite((page) => {
+      page.blocks.at(-1).widgets = [{ layer: 'numbers', block: 'nowhere' }];
+    });
+    expect(messages()).toMatch(/restore that block[\s\S]*remove[\s\S]*widgets/);
+  });
+
+  it('names a mapped block without a title by its id', () => {
+    embed();
+    rewrite((page) => {
+      page.blocks.unshift({ type: 'text', id: 'plain-words', text: 'Up.' });
+      page.blocks.at(-1).widgets = [{ layer: 'numbers', block: 'plain-words' }];
+    });
+    expect(html()).toContain('<li>plain-words</li>');
+  });
+
+  it('sets its caption like the captions beside it', () => {
+    embed();
+    expect(html()).toMatch(/\.ak-canvas figcaption\{[^}]*font-size:\.84rem/);
+  });
+});

@@ -12,6 +12,11 @@ export function readSnapshotAsset(
   const asset = id === undefined ? undefined : assets?.get(id);
   if (!asset)
     throw new BridgeError('SNAPSHOT_MISSING', `the spec holds no pinned copy "${reference}"`);
+  if (typeof asset.type !== 'string' || typeof asset.data !== 'string')
+    throw new BridgeError(
+      'SNAPSHOT_INVALID',
+      `asset "${asset.id}" needs a type and base64 data, both text`,
+    );
   if (asset.type !== SNAPSHOT_TYPE)
     throw new BridgeError(
       'SNAPSHOT_INVALID',
@@ -23,7 +28,12 @@ export function readSnapshotAsset(
 export function loadSnapshot(asset: EmbeddedAsset): ReturnType<typeof parseSnapshot> & {
   text: string;
 } {
-  const bytes = decodeBase64(asset.data);
+  let bytes: Uint8Array;
+  try {
+    bytes = decodeBase64(asset.data);
+  } catch {
+    throw new BridgeError('SNAPSHOT_INVALID', `asset "${asset.id}" does not hold base64 data`);
+  }
   if (asset.sha256 !== undefined && sha256Bytes(bytes) !== asset.sha256)
     throw new BridgeError(
       'SNAPSHOT_INVALID',
