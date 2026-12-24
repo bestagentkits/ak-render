@@ -76,7 +76,7 @@ export function allowedHref(href) {
 }
 
 /** Code that can sit inside strong, as a spec span can. */
-const AkCode = Mark.create({
+export const AkCode = Mark.create({
   name: 'code',
   excludes: '',
   code: true,

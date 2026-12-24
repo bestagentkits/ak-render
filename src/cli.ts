@@ -385,9 +385,12 @@ function compileCommand(args: string[], io: CliIo, flags: Flags): number {
   const text = staged(flags, 'read', () => readSpecFile(file, io));
   if (text === undefined) return 2;
   if (isDeckSource(text)) {
-    const options = ['out', 'theme', 'json', 'allowOverflow', 'strict'];
+    const options = ['out', 'theme', 'json', 'editable', 'allowOverflow', 'strict'];
     if (deckText(text, io, flags, options) === undefined) return 2;
-    return renderDeckCommand(deckContext(file, text, io, flags));
+    return renderDeckCommand({
+      ...deckContext(file, text, io, flags),
+      ...(flags.editable === true ? { editable: true } : {}),
+    });
   }
 
   if (flags.strict === true) return refuseOutput(STRICT_SCOPE, flags, io);

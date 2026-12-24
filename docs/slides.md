@@ -72,6 +72,48 @@ fullscreen, the deck hides its own chrome and says so.
 - **Widgets** (page blocks on a slide) appear in their static form; 3D shows a
   still picture with its description.
 
+## Editing a deck in the file
+
+```bash
+ak-render deck.yaml --editable --out deck-editable.html
+```
+
+The file opens from disk, offline, in an editor built on the same
+[deck operations](./deck-agent.md) an agent uses: a slide list with thumbnails
+(reorder by dragging or with buttons, duplicate, hide, delete), a canvas for
+selecting, moving, resizing and typing, an inspector (layout, background,
+position, chart and table data, picture replacement, locks) and speaker notes.
+Keys: arrows move the selection (Shift for 10 px, Alt to restack), Enter edits
+text, Delete removes, Ctrl or Command with C, X, V, D, G, Z and S copy, cut,
+paste, duplicate, group, undo and save. The editor speaks English, or Vietnamese
+for a deck with `meta.lang: vi`.
+
+Every change goes through the deck operations, so a lock refuses typing,
+moving, deleting and restoring over it. Unlock the object first.
+
+- **Save** writes the file you confirm and says so only after the write
+  completed. A refused or interrupted write leaves the deck unsaved.
+- **Draft**: changes are also kept in this browser and offered again on the next
+  opening. A draft is not the file. If the browser denies storage, the editor
+  says so and warns before the page is left.
+- **Save as a new deck** and **Export editable deck** write another copy;
+  exporting does not mark the open deck as saved. **Download source** writes the
+  deck as `.deck.json`.
+- **Export published deck** is the deck to present: the same bytes
+  `ak-render deck.json` writes, with no notes, hidden slides or objects, locks,
+  history or editor. It is refused for content that would be cut off, although
+  the editable file is always saved.
+- **History** holds named snapshots with compare and restore, as on
+  [editable pages](./editable-html.md).
+
+The editable file holds the private source, so share it only with people who may
+read notes and hidden slides. Without script, and on paper, it shows the
+audience copy only. It has no player: present from a published export.
+`ak-render docs` (Docs Studio) does not open decks.
+
+Fixture and browser checks: `tests/browser/deck-editor-fixture.ts` and
+`tests/browser/deck-editor.spec.ts`.
+
 ## Fitting content
 
 The stage is 1280 x 720 and scales to the window. Comparison, process and

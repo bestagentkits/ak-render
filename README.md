@@ -633,6 +633,7 @@ PowerPoint or Keynote).
 ```bash
 ak-render page.yaml --out page.html
 ak-render deck.yaml --out deck.html       # web deck (docs/slides.md)
+ak-render deck.yaml --editable --out edit.html  # offline deck editor
 ak-render - --out page.html < page.yaml   # read the spec from stdin
 ak-render validate page.json [--suggest]
 ak-render compose <input|-> [--out <file.html>] [--spec-out <spec.yaml>] [--dry-run]

@@ -24,6 +24,7 @@ import { verifyDocument } from '../../render/verify.js';
 import { parseEmbeddedAssets } from '../../spec/embedded-assets.js';
 import { VERSION } from '../../version.js';
 import { audienceDeck } from '../audience.js';
+import { type EditableDeckOptions, editableParts } from '../editor/editable-page.js';
 import { likelyCutText, type ResolvedDeck, resolveDeck, resolveDeckTheme } from '../geometry.js';
 import { seriesCss } from '../series-colors.js';
 import { STAGE } from '../stage.js';
@@ -54,11 +55,21 @@ import { LABEL_FLOOR } from './type-floor.js';
 
 export interface CompileDeckOptions
   extends ValidateDeckOptions,
+    EditableDeckOptions,
     Pick<RenderOptions, 'modelResolver' | 'pointCloudResolver' | 'localAssetCheck'> {
   /** Write the deck although content will be clipped; the findings become warnings. */
   allowOverflow?: boolean;
   /** How the caller spells `allowOverflow`, to suggest it; unset, none is named. */
   overflowOption?: string;
+  /** Also return the stylesheet and each slide's markup, for the editor's canvas. */
+  parts?: boolean;
+}
+
+export interface DeckParts {
+  css: string;
+  sprite: string;
+  /** Markup of each slide in the file, by slide id. */
+  sections: Record<string, string>;
 }
 
 export interface CompileDeckResult {
@@ -70,6 +81,7 @@ export interface CompileDeckResult {
   /** Slides in the output; hidden ones are not counted. */
   slides: number;
   diagnostics: Diagnostic[];
+  parts?: DeckParts;
 }
 
 /** Findings that mean the audience will not see all of the content. */
@@ -554,6 +566,8 @@ export function compileDeck(input: unknown, options: CompileDeckOptions = {}): C
     );
   }
   const themed = new Set(embeddedFamilies(theme).map((font) => font.family));
+  const editor = options.editable === true ? editableParts(deck, options) : undefined;
+  const script = editor?.runtime ?? DECK_RUNTIME;
   const css = [
     embeddedFontCss(theme, markup),
     ...[...faces.keys()]
@@ -562,11 +576,12 @@ export function compileDeck(input: unknown, options: CompileDeckOptions = {}): C
       .map((family) => faces.get(family) as string),
     rendered.css === '' ? theme.css : rendered.css,
     sheet,
+    editor?.css ?? '',
   ]
     .filter((part) => part !== '')
     .join('\n');
   const styleNonce = `ak${stableHash(css).slice(0, 16)}`;
-  const scriptNonce = `ak${stableHash(DECK_RUNTIME).slice(0, 16)}`;
+  const scriptNonce = `ak${stableHash(script).slice(0, 16)}`;
   const csp = [
     "default-src 'none'",
     "base-uri 'none'",
@@ -601,9 +616,8 @@ export function compileDeck(input: unknown, options: CompileDeckOptions = {}): C
     '<body>',
     `<main class="ak-doc">${markup}</main>`,
     rendered.sprite,
-    CONTROLS,
-    OVERLAYS,
-    `<script nonce="${scriptNonce}">${DECK_RUNTIME}</script>`,
+    ...(editor === undefined ? [CONTROLS, OVERLAYS] : [editor.data]),
+    `<script nonce="${scriptNonce}">${script}</script>`,
     '</body>',
     '</html>',
     '',
@@ -659,17 +673,21 @@ export function compileDeck(input: unknown, options: CompileDeckOptions = {}): C
     );
   }
 
-  const [broken] = verifyDocument({
-    html,
-    ir: { policy: { network: 'deny' } as IrDocument['policy'] },
-    csp,
-    styleNonce,
-    scriptNonce,
-    features: new Set(),
-    css,
-    js: DECK_RUNTIME,
-    deck: true,
-  });
+  // The verifier reads an audience file; an editable one carries its source.
+  const [broken] =
+    editor !== undefined
+      ? []
+      : verifyDocument({
+          html,
+          ir: { policy: { network: 'deny' } as IrDocument['policy'] },
+          csp,
+          styleNonce,
+          scriptNonce,
+          features: new Set(),
+          css,
+          js: DECK_RUNTIME,
+          deck: true,
+        });
   if (broken !== undefined) {
     throw new RenderError(broken.code, `emitted deck failed verification: ${broken.message}`, {
       path: '$',
@@ -684,5 +702,16 @@ export function compileDeck(input: unknown, options: CompileDeckOptions = {}): C
     theme: theme.name,
     slides: slides.length,
     diagnostics,
+    ...(options.parts === true
+      ? {
+          parts: {
+            css,
+            sprite: rendered.sprite,
+            sections: Object.fromEntries(
+              slides.map((slide, i) => [slide.id, linked.body[i] as string]),
+            ),
+          },
+        }
+      : {}),
   };
 }
