@@ -230,8 +230,10 @@ function tableHeight(head: readonly string[], rows: readonly string[][], width: 
   );
   const whole = natural.reduce((a, b) => a + b, 0);
   const widths = natural.map((n) => (width * n) / whole - 28);
-  // More columns than the words in them can be told apart in: never fits.
-  if (width / count < 80) return Number.POSITIVE_INFINITY;
+  // More columns than the words in them can be told apart in. Up to four give up
+  // the page's minimum width and may still be drawn whole with short words, so
+  // only the longest words below can refuse those.
+  if (width / count < 80 && (bound === 'high' || count > 4)) return Number.POSITIVE_INFINITY;
   // Nor when the longest words side by side are wider than the frame.
   const narrowest = sum(head, (label, c) =>
     Math.max(longestWord(label) * 1.1, ...rows.map((row) => longestWord(str(row[c])))),
