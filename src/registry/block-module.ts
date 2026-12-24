@@ -12,6 +12,7 @@ import type { DiagnosticBag } from '../diagnostics.js';
 import type { IrNode } from '../ir.js';
 import type { JsonValue } from '../json.js';
 import type { RenderContext } from '../render/render-context.js';
+import type { EmbeddedAsset } from '../spec/embedded-assets.js';
 import type { BlockDefinition } from './roster.js';
 
 /** Catalog grouping for discovery. Every block has exactly one category. */
@@ -43,6 +44,8 @@ export interface CheckContext {
   state: Record<string, JsonValue>;
   datasets: Record<string, DataRow[]>;
   registry: BlockRegistry;
+  /** The spec's embedded files, for a block whose file must be valid to build. */
+  assets: ReadonlyMap<string, EmbeddedAsset>;
 }
 
 /**

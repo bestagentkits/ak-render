@@ -418,14 +418,16 @@ interface NodeIdResolution {
 /** The string `id` of every block-shaped object (one with a string `type`) at any depth. */
 function authorIdsOf(blocks: readonly unknown[]): Set<string> {
   const ids = new Set<string>();
+  // A YAML alias can put a value inside itself.
+  const above = new Set<unknown>();
   const walk = (value: unknown): void => {
-    if (Array.isArray(value)) {
-      for (const item of value) walk(item);
-      return;
-    }
-    if (!isPlainObject(value)) return;
-    if (typeof value.type === 'string' && typeof value.id === 'string') ids.add(value.id);
+    if (above.has(value)) return;
+    if (!Array.isArray(value) && !isPlainObject(value)) return;
+    above.add(value);
+    if (!Array.isArray(value) && typeof value.type === 'string' && typeof value.id === 'string')
+      ids.add(value.id);
     for (const child of Object.values(value)) walk(child);
+    above.delete(value);
   };
   walk(blocks);
   return ids;
@@ -1231,7 +1233,11 @@ export function normalizeSpec(input: unknown, options: NormalizeOptions = {}): N
   for (const { code, severity, path, message, details } of embedded.diagnostics) {
     bag.add({ code, severity, path, message, ...(details === undefined ? {} : { details }) });
   }
-  const usedAssets = resolveEmbeddedAssets(context.nodes, registry, embedded.assets, bag);
+  const declared =
+    isPlainObject(migrated.document) && isPlainObject(migrated.document.assets)
+      ? new Set(Object.keys(migrated.document.assets))
+      : new Set<string>();
+  const usedAssets = resolveEmbeddedAssets(context.nodes, registry, embedded.assets, bag, declared);
   for (const id of embedded.assets.keys()) {
     if (usedAssets.has(id)) continue;
     bag.add({
@@ -1249,6 +1255,7 @@ export function normalizeSpec(input: unknown, options: NormalizeOptions = {}): N
     state: context.state,
     datasets: context.datasets,
     registry,
+    assets: embedded.assets,
   });
 
   const ir: IrDocument = {

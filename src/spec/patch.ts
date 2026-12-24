@@ -332,9 +332,13 @@ function applyOperations(
         change.path = format(target.path);
         break;
       }
-      case 'remove':
+      case 'remove': {
+        // What leaves makes room for what later ops put in.
+        const removed = read(doc, path, `${at}.path`);
         doc = remove(doc, path, `${at}.path`).doc;
+        size -= JSON.stringify(removed).length;
         break;
+      }
       case 'replace':
         read(doc, path, `${at}.path`);
         doc = path.length === 0 ? structuredClone(op.value) : set(doc, path, op.value);

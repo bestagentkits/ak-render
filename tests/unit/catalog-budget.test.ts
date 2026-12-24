@@ -17,8 +17,9 @@ const BUDGET = {
   catalogText: 9_000,
   // 3D blocks are listed by name under one `3d` family (~15 bytes per added block),
   // so the planned 3D roster fits without raising this. Raised from 20,000 for the
-  // attachment block, the one new block a document editor needs for files.
-  catalogJson: 20_100,
+  // attachment block, the one new block a document editor needs for files, and
+  // to 20,300 for canvas-frame, the one block that shows design work.
+  catalogJson: 20_300,
   categoryText: 3_000,
   compactDescribe: 1_500,
   summaryLength: 110,
