@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { linkSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { buildSync } from 'esbuild';
@@ -48,6 +48,15 @@ describe.skipIf(process.platform === 'win32')('pptx written to standard output',
     expect(piped.status).toBe(0);
     expect(readFileSync(join(dir, 'piped.pptx'))).toEqual(readFileSync(join(dir, 'file.pptx')));
     expect(String(piped.stderr)).toContain(json === '' ? 'wrote ' : '"ok": true');
+  });
+
+  // A rename over the name would leave the stream's own file without the slides.
+  it('--out /dev/stdout redirected to a file writes into that file', () => {
+    writeFileSync(join(dir, 'redirected.pptx'), '');
+    linkSync(join(dir, 'redirected.pptx'), join(dir, 'same-file.pptx'));
+    const done = shell(`${cli} --out /dev/stdout > redirected.pptx`);
+    expect(done.status, String(done.stderr)).toBe(0);
+    expect(readFileSync(join(dir, 'same-file.pptx')).subarray(0, 2).toString()).toBe('PK');
   });
 });
 
