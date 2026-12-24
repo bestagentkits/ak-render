@@ -516,8 +516,8 @@ function deck(lang) {
     list(
       'broken-list-body',
       'body',
-      Array.from({ length: 6 }, (_, item) =>
-        lines(4, (line) => t(`City ${item + 1}, note ${line}`, `Thành phố ${item + 1}, ý ${line}`)),
+      Array.from({ length: 5 }, (_, item) =>
+        lines(3, (line) => t(`City ${item + 1}, note ${line}`, `Thành phố ${item + 1}, ý ${line}`)),
       ),
     ),
   ]);
@@ -529,7 +529,7 @@ function deck(lang) {
       columns: [t('Team', 'Đội'), t('Duties', 'Công việc')],
       rows: Array.from({ length: 4 }, (_, row) => [
         t(`Team ${row + 1}`, `Đội ${row + 1}`),
-        lines(5, (line) => t(`Duty ${row + 1}.${line}`, `Việc ${row + 1}.${line}`)),
+        lines(4, (line) => t(`Duty ${row + 1}.${line}`, `Việc ${row + 1}.${line}`)),
       ]),
       alt: t('Duties of four teams', 'Công việc của bốn đội'),
     },
