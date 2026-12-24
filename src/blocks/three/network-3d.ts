@@ -6,6 +6,7 @@
  * gets a static SVG plan and a full node and edge table.
  */
 
+import { type NumberMarks, numberMarks } from '../../data/number-marks.js';
 import { pathIndex, pathKey } from '../../diagnostics.js';
 import type { IrNode } from '../../ir.js';
 import { isPlainObject, type JsonValue } from '../../json.js';
@@ -375,7 +376,7 @@ function legend(p: Prepared, filterable: boolean): string {
 }
 
 /** Every node with its group and links: the graph in full for no-JS, print and assistive tech. */
-function nodeTable(p: Prepared, directed: boolean, selected: string): string {
+function nodeTable(p: Prepared, directed: boolean, selected: string, marks: NumberMarks): string {
   const outs = p.ids.map(() => [] as number[]);
   const ins = p.ids.map(() => [] as number[]);
   for (const [a, b] of p.edges) {
@@ -401,7 +402,7 @@ function nodeTable(p: Prepared, directed: boolean, selected: string): string {
       id === selected ? 'true' : 'false'
     }"><span class="ak-3d-name">${escapeText(p.labels[i] ?? id)}</span>${description}</button></th><td><span class="ak-net-swatch"${toneAttrs(group)}></span>${escapeText(group?.label ?? '')}</td><td>${p.degree[i] ?? 0}</td>${links}</tr>`;
   });
-  return `<div class="ak-net-table" tabindex="0" role="region" aria-label="Nodes and links"><table><caption>${p.ids.length} nodes, ${p.edges.length} links</caption><thead><tr>${head}</tr></thead><tbody>${foldRows(body)}</tbody></table></div>${foldDisclosure(body.length)}`;
+  return `<div class="ak-net-table" tabindex="0" role="region" aria-label="Nodes and links"><table><caption>${p.ids.length} nodes, ${p.edges.length} links</caption><thead><tr>${head}</tr></thead><tbody>${foldRows(body)}</tbody></table></div>${foldDisclosure(body.length, marks)}`;
 }
 
 export function renderNetwork(node: IrNode, context: RenderContext): string {
@@ -423,7 +424,7 @@ export function renderNetwork(node: IrNode, context: RenderContext): string {
       `<div class="ak-3d-stage">${networkPoster(p, summary)}</div>`,
       `<figcaption class="ak-3d-caption">${escapeText(summary)}</figcaption>`,
       legend(p, typeof node.props.filterBind === 'string'),
-      nodeTable(p, node.props.directed === true, selected),
+      nodeTable(p, node.props.directed === true, selected, numberMarks(context.ir.meta.locale)),
     ].join(''),
   );
 }

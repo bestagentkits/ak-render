@@ -3,13 +3,15 @@
  *
  * Every data-bound block formats numbers, dates and units through this one
  * function, so a value reads the same in a table cell, a chart label and a
- * metric. Nothing here consults `Intl`, the host locale, or the clock: grouping
- * uses a fixed comma, months use fixed English names, and rounding uses
- * `toFixed`, which is specified exactly by ECMAScript.
+ * metric. Nothing here consults `Intl`, the host locale, or the clock: the
+ * group and decimal marks come from the document language through a fixed table,
+ * months use fixed English names, and rounding uses `toFixed`, which is
+ * specified exactly by ECMAScript.
  */
 
 import type { PropSchema } from '../registry/prop-schema.js';
 import type { DataScalar } from './dataset-types.js';
+import { type NumberMarks, withMarks } from './number-marks.js';
 
 export const VALUE_FORMATS = [
   'text',
@@ -49,6 +51,8 @@ export interface FormatSpec {
   decimals?: number;
   /** Prefix a positive value with `+`, for deltas and changes. */
   signed?: boolean;
+  /** The document language's marks, set by the compiler. Omitted: English. */
+  marks?: NumberMarks | undefined;
 }
 
 /** Prop-schema fields to spread into a column or axis schema. */
@@ -109,7 +113,12 @@ const PLAIN_NUMBER = /^-?\d+(?:\.\d+)?$/u;
  * A number with grouped digits. With `fixed`, exactly that many decimals;
  * otherwise rounded to `maxDecimals` with trailing zeros trimmed.
  */
-export function groupedNumber(value: number, maxDecimals: number, fixed?: number): string {
+export function groupedNumber(
+  value: number,
+  maxDecimals: number,
+  fixed?: number,
+  marks?: NumberMarks,
+): string {
   if (!Number.isFinite(value)) return String(value);
   if (Math.abs(value) >= 1e21) return String(value);
   const places = fixed ?? maxDecimals;
@@ -120,7 +129,7 @@ export function groupedNumber(value: number, maxDecimals: number, fixed?: number
   const body = fraction === undefined ? grouped : `${grouped}.${fraction}`;
   // A value that rounds to zero carries no sign.
   const negative = value < 0 && /[1-9]/u.test(body);
-  return `${negative ? '-' : ''}${body}`;
+  return `${negative ? '-' : ''}${withMarks(body, marks)}`;
 }
 
 function withUnit(text: string, unit: string | undefined): string {
@@ -133,6 +142,7 @@ function scaled(
   ladder: readonly { factor: number; suffix: string }[],
   decimals: number | undefined,
   defaultDecimals: number,
+  marks: NumberMarks | undefined,
 ): { amount: number; text: string; suffix: string } {
   const magnitude = Math.abs(value);
   let step = 0;
@@ -152,7 +162,7 @@ function scaled(
       step += 1;
       continue;
     }
-    return { amount, text, suffix: entry.suffix };
+    return { amount, text: withMarks(text, marks), suffix: entry.suffix };
   }
 }
 
@@ -200,35 +210,35 @@ function formatNumber(value: number, spec: FormatSpec, format: ValueFormat): str
 }
 
 function formatMagnitude(value: number, spec: FormatSpec, format: ValueFormat): string {
-  const { decimals, unit } = spec;
+  const { decimals, unit, marks } = spec;
   switch (format) {
     case 'integer':
-      return withUnit(groupedNumber(Math.round(value), 0, 0), unit);
+      return withUnit(groupedNumber(Math.round(value), 0, 0, marks), unit);
     case 'compact': {
-      const result = scaled(value, COMPACT_LADDER, decimals, 1);
+      const result = scaled(value, COMPACT_LADDER, decimals, 1, marks);
       return withUnit(`${result.text}${result.suffix}`, unit);
     }
     case 'percent':
-      return `${groupedNumber(value, 1, decimals)}%`;
+      return `${groupedNumber(value, 1, decimals, marks)}%`;
     case 'currency': {
       const code = (CURRENCIES as readonly string[]).includes(spec.currency ?? '')
         ? (spec.currency as Currency)
         : 'USD';
       const { symbol, decimals: places } = CURRENCY_SYMBOLS[code];
-      const text = groupedNumber(Math.abs(value), places, decimals ?? places);
+      const text = groupedNumber(Math.abs(value), places, decimals ?? places, marks);
       const negative = value < 0 && /[1-9]/u.test(text);
       return `${negative ? '-' : ''}${symbol}${text}`;
     }
     case 'duration': {
-      const result = scaled(value, DURATION_LADDER, decimals, 1);
+      const result = scaled(value, DURATION_LADDER, decimals, 1, marks);
       return `${result.text}${result.suffix}`;
     }
     case 'bytes': {
-      const result = scaled(value, BYTES_LADDER, decimals, 1);
+      const result = scaled(value, BYTES_LADDER, decimals, 1, marks);
       return `${result.text}${result.suffix}`;
     }
     default:
-      return withUnit(groupedNumber(value, 2, decimals), unit);
+      return withUnit(groupedNumber(value, 2, decimals, marks), unit);
   }
 }
 
@@ -244,7 +254,7 @@ export function formatValue(value: DataScalar, spec: FormatSpec = {}): string {
   if (format === 'date') return typeof value === 'string' ? formatDate(value) : String(value);
   if (format === 'text') {
     return typeof value === 'number'
-      ? withSign(withUnit(String(value), spec.unit), value, spec)
+      ? withSign(withUnit(withMarks(String(value), spec.marks), spec.unit), value, spec)
       : value;
   }
   if (typeof value === 'string') {
