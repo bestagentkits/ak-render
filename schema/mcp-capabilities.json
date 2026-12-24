@@ -6,7 +6,7 @@
   },
   "surfaces": {
     "stdio": {
-      "hash": "sha256:11a85bb2a4b2fa8aec995406f9ef135cfe3b7f3edd74d45b2ee5ab06fbb1f311",
+      "hash": "sha256:bf105c01971676e09e068e5792b019ddd61c57493ae7850a094ff91b2f99cf67",
       "protocolVersions": [
         "2026-07-28",
         "2025-11-25",
@@ -39,7 +39,7 @@
         },
         {
           "name": "describe",
-          "inputSchemaHash": "sha256:079245f01b22378fd77ff36046e2d83efea39e092868ba0f25a3989e7b5166c8",
+          "inputSchemaHash": "sha256:187a5e1b1d161226dcda577b1071a4f8ae1c47253c0d629ed30821b8507bd46e",
           "resultContract": 1,
           "auth": "none",
           "annotations": {
@@ -116,7 +116,7 @@
         },
         {
           "name": "validate",
-          "inputSchemaHash": "sha256:2a568c28d39f2bfaa36e536e05b849b2a4b9eeb34099699ea3a990dc55048269",
+          "inputSchemaHash": "sha256:42ddb26d39abc8debff40d73f4a9cd0d039c598b19fbecd729a37c038aab26b8",
           "resultContract": 1,
           "auth": "none",
           "annotations": {
@@ -138,7 +138,7 @@
         },
         {
           "name": "patch",
-          "inputSchemaHash": "sha256:fd8375595b4438f480a0e8f58cc43a6b9172fe9e348756737cc0717192862c6a",
+          "inputSchemaHash": "sha256:0094470a5252447f3af9a8b3a24c64e8d5d8662a9544d437603c10d47149efc3",
           "resultContract": 1,
           "auth": "none",
           "annotations": {
@@ -171,7 +171,7 @@
         },
         {
           "name": "compose",
-          "inputSchemaHash": "sha256:d33dc21f3d671eefca59e90ab3980b681882ffd6f5399a51790e8de711dca431",
+          "inputSchemaHash": "sha256:3f663a520873c0bb704598b916ee90feb7e3d91766475d16dcc6878c880a27eb",
           "resultContract": 1,
           "auth": "none",
           "annotations": {
@@ -193,7 +193,7 @@
         },
         {
           "name": "render",
-          "inputSchemaHash": "sha256:0edd2a8437fb1a5ae256999042de55428e227fc6e373ee6eb2ebb0b375b8415b",
+          "inputSchemaHash": "sha256:ddd7d64d259466c6723b6c8991b1c030b6f3ccd96ae0e6b9154df7a4cf8bc307",
           "resultContract": 1,
           "auth": "none",
           "annotations": {
@@ -217,7 +217,7 @@
       "skills": [
         {
           "uri": "skill://ak-render/SKILL.md",
-          "entryHash": "sha256:fe5a81630652ee39d7f4a4d5bad6e40997a25aa2725efdace590a405878e573a"
+          "entryHash": "sha256:220cbfd058cfd8b660dd45777ac5dda480adffd39ede87fc5611429475f89a2f"
         }
       ],
       "views": [
@@ -237,7 +237,7 @@
       ]
     },
     "remote": {
-      "hash": "sha256:7a155b0767253d68868bf423859da08dc4c0ed5ccfe5b65cb3819732673463f1",
+      "hash": "sha256:07e7b18d39a53ecf79a9f5edccacfa3f05770f650ae4603e635d4d730344ae1a",
       "protocolVersions": [
         "2026-07-28",
         "2025-11-25",
@@ -369,7 +369,7 @@
         },
         {
           "name": "patch",
-          "inputSchemaHash": "sha256:19b659801296e55f93e37b8e34c1c39d490d9a78d72ade9c452a972c36dd658b",
+          "inputSchemaHash": "sha256:486bee241280f1d8ceada55c8352b32b3cf9595aa7194fe804e5f4b14b9a33e8",
           "resultContract": 1,
           "auth": "render",
           "annotations": {
@@ -470,12 +470,12 @@
       "skills": [
         {
           "uri": "skill://ak-render/SKILL.md",
-          "entryHash": "sha256:fe5a81630652ee39d7f4a4d5bad6e40997a25aa2725efdace590a405878e573a"
+          "entryHash": "sha256:220cbfd058cfd8b660dd45777ac5dda480adffd39ede87fc5611429475f89a2f"
         }
       ]
     },
     "remoteDocuments": {
-      "hash": "sha256:63a9fd3b455844daca971a98361d6b3cb2111ebf7d077a3449b663eb6619cab4",
+      "hash": "sha256:03a895ee5d3c1957c71ca7af45ea69338e2effe7b13d245cee98615a8f176a73",
       "protocolVersions": [
         "2026-07-28",
         "2025-11-25",
@@ -607,7 +607,7 @@
         },
         {
           "name": "patch",
-          "inputSchemaHash": "sha256:19b659801296e55f93e37b8e34c1c39d490d9a78d72ade9c452a972c36dd658b",
+          "inputSchemaHash": "sha256:486bee241280f1d8ceada55c8352b32b3cf9595aa7194fe804e5f4b14b9a33e8",
           "resultContract": 1,
           "auth": "render",
           "annotations": {
@@ -719,7 +719,7 @@
       "skills": [
         {
           "uri": "skill://ak-render/SKILL.md",
-          "entryHash": "sha256:fe5a81630652ee39d7f4a4d5bad6e40997a25aa2725efdace590a405878e573a"
+          "entryHash": "sha256:220cbfd058cfd8b660dd45777ac5dda480adffd39ede87fc5611429475f89a2f"
         }
       ]
     }

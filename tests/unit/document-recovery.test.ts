@@ -300,6 +300,14 @@ describe('a newest record that cannot be read', () => {
     expect(await plain(setA(3, 'D'))).toMatchObject({ code: 'DOC_REJECTED' });
   });
 
+  it('answers with the document it recovered', async () => {
+    writeFileSync(revisionFile(3), '{');
+    expect(await plain({ action: 'recover', confirm: true })).toMatchObject({
+      ok: true,
+      document: { documentId: expect.any(String), title: expect.any(String) },
+    });
+  });
+
   it('stays writable when the file is still the revision before it', async () => {
     const two = readFileSync(join(root, 'r.yaml'), 'utf8').replace('text: C', 'text: B');
     writeFileSync(join(root, 'r.yaml'), two);

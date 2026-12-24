@@ -11,6 +11,7 @@ import { createModelResolver } from '../../assets/model-assets.js';
 import { createPointCloudResolver } from '../../assets/point-cloud-assets.js';
 import { diffSpecs } from '../../document/block-diff.js';
 import { identifiedPair } from '../../document/block-ids.js';
+import { namedLocks, overriddenLocks } from '../../document/document-kind.js';
 import { UNNAMED_TITLE } from '../../document/document-spec.js';
 import type {
   DocumentActor,
@@ -206,19 +207,58 @@ export async function compileEditableDocument(
   return html.replace(`<title>${UNNAMED_TITLE}</title>`, () => title);
 }
 
-/** Save an earlier revision again on top of `baseRevision`; history is never rewritten. */
+/** The deck locks that saving `revision` again over `base` would override. */
+export async function locksOverridden(
+  store: Pick<DocumentStore, 'load'>,
+  id: string,
+  base: string,
+  revision: string,
+) {
+  const [now, then] = [
+    await store.load(id, { revision: base }),
+    await store.load(id, { revision }),
+  ];
+  // A revision that cannot be read is for the write to refuse.
+  return now.ok && then.ok ? overriddenLocks(now.document.spec, then.document.spec) : [];
+}
+
+export type RestoreResult =
+  | (FileSaveResult & { overriddenLocks?: ReturnType<typeof overriddenLocks> })
+  | {
+      ok: false;
+      code: 'LOCKED_OBJECTS';
+      message: string;
+      locks: ReturnType<typeof overriddenLocks>;
+    };
+
+/**
+ * Save an earlier revision again on top of `baseRevision`; history is never
+ * rewritten. One that overrides a deck lock needs `overrideLocks`.
+ */
 export async function restoreRevision(
   store: FileDocumentStore,
   id: string,
   revision: string,
-  request: { baseRevision: string; actor: DocumentActor; overwriteExternal?: boolean },
-): Promise<FileSaveResult> {
+  request: {
+    baseRevision: string;
+    actor: DocumentActor;
+    overwriteExternal?: boolean;
+    overrideLocks?: boolean;
+  },
+): Promise<RestoreResult> {
   const stored = await store.load(id, { revision });
   if (!stored.ok) return stored;
-  return store.save({
+  const { overrideLocks, ...write } = request;
+  const locks = await locksOverridden(store, id, request.baseRevision, revision);
+  if (locks.length > 0 && !overrideLocks) {
+    const message = `restoring ${revision} overrides ${namedLocks(locks)}; nothing was written`;
+    return { ok: false, code: 'LOCKED_OBJECTS', message, locks };
+  }
+  const saved = await store.save({
     id: stored.document.id,
     spec: stored.document.spec,
     message: `restored ${revision}`,
-    ...request,
+    ...write,
   });
+  return saved.ok && locks.length > 0 ? { ...saved, overriddenLocks: locks } : saved;
 }

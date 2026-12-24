@@ -13,16 +13,25 @@
  * whole edit applies and validates.
  */
 
+import type { LockOverride } from '../deck/agent/scoped-edit.js';
+import { deckNodes, deckOutline, deckTargets } from '../deck/outline.js';
 import type { Diagnostic } from '../diagnostics.js';
 import { canonicalStringify, isPlainObject, type JsonValue } from '../json.js';
 import { blockSites, materializeIds } from '../spec/block-identity.js';
 import { parseSpec } from '../spec/parse.js';
 import { patch } from '../spec/patch.js';
 import { specHash } from '../spec/spec-hash.js';
-import { diffSpecs, type SpecDiff } from './block-diff.js';
-import { assignBlockIds } from './block-ids.js';
+import type { SpecDiff } from './block-diff.js';
 import { documentIdFrom, isDocumentId } from './document-identity.js';
-import { UNNAMED_TITLE } from './document-spec.js';
+import {
+  diffByKind,
+  isDeckSpec,
+  lockedChanges,
+  nameDocumentIds,
+  namedLocks,
+  overriddenLocks,
+} from './document-kind.js';
+import { prepareDocumentSpec, UNNAMED_TITLE } from './document-spec.js';
 import {
   type DocumentActor,
   type DocumentStore,
@@ -54,10 +63,14 @@ export interface DocRefusal {
   currentRevision?: number;
   changedBlocks?: string[];
   changedDatasets?: string[];
+  /** Deck slides and objects the write took away. */
+  removedBlocks?: string[];
   changedFrame?: boolean;
   /** DOC_CONFLICT: blocks the refused edit targets that also changed. */
   overlap?: string[];
   diagnostics?: Diagnostic[];
+  /** A restore or undo to be confirmed: the locks it would override. */
+  overriddenLocks?: LockOverride[];
   next?: NextCall;
 }
 
@@ -156,6 +169,8 @@ export interface DocumentServiceOptions {
         file?: 'missing' | 'invalid';
         /** The file cannot be written where it is. */
         unwritable?: true;
+        /** A slide deck, the only kind with locks. */
+        deck?: true;
       }
     | undefined
   >;
@@ -376,10 +391,13 @@ function isBlock(value: unknown): value is Record<string, JsonValue> & {
 interface FoundBlock {
   block: Record<string, JsonValue> & { id: string; type: string };
   parent?: string;
+  /** What a read returns when that is not `block` itself. */
+  value?: Record<string, JsonValue>;
 }
 
 /** Every id-bearing block in reading order, nested ones after their parent. */
 function blocksOf(spec: JsonValue): FoundBlock[] {
+  if (isDeckSpec(spec)) return deckNodes(spec);
   const found: FoundBlock[] = [];
   const walk = (value: unknown, parent: string | undefined): void => {
     if (Array.isArray(value)) {
@@ -403,6 +421,7 @@ function plain(value: unknown): string | undefined {
 }
 
 export function outline(spec: JsonValue): OutlineEntry[] {
+  if (isDeckSpec(spec)) return deckOutline(spec);
   return blocksOf(spec).map(({ block, parent }) => {
     const text = plain(block.title) ?? plain(block.text) ?? plain(block.label);
     const max = DOCUMENT_SERVICE_LIMITS.outlineTextChars;
@@ -424,11 +443,22 @@ function titleOf(spec: JsonValue): string {
 
 /** Give every block an id, so later edits and conflicts can name it. */
 function withIds(spec: unknown): { spec: JsonValue } | DocRefusal {
+  const parsed = readSpec(spec);
+  if (isDeckSpec(parsed)) return { spec: nameDocumentIds(parsed as JsonValue) };
   const result = materializeIds(spec);
   if (result.ok) return { spec: result.spec };
   return refusal('DOC_REJECTED', 'the spec could not be read', {
     diagnostics: capped(result.diagnostics),
   });
+}
+
+/** Parsed text or data; unreadable input is passed on for the store to report. */
+function readSpec(spec: unknown): unknown {
+  try {
+    return parseSpec(spec);
+  } catch {
+    return spec;
+  }
 }
 
 /** Give each added block an id that no revision of the document had. */
@@ -482,11 +512,12 @@ function blocksAt(spec: JsonValue, pointer: string): string[] {
 function targetsOf(spec: JsonValue, ops: unknown): string[] {
   if (!Array.isArray(ops)) return [];
   const ids = new Set<string>();
+  const reached = isDeckSpec(spec) ? deckTargets : blocksAt;
   for (const op of ops) {
     if (!isPlainObject(op)) continue;
     for (const pointer of [op.path, op.from]) {
       if (typeof pointer !== 'string') continue;
-      for (const id of blocksAt(spec, pointer)) ids.add(id);
+      for (const id of reached(spec, pointer)) ids.add(id);
     }
   }
   return [...ids];
@@ -511,6 +542,7 @@ const datasetsOf = (spec: JsonValue): Record<string, JsonValue> =>
   isPlainObject(spec) && isPlainObject(spec.datasets) ? spec.datasets : {};
 
 interface Changes {
+  removedBlocks?: string[];
   changedBlocks: string[];
   changedDatasets?: string[];
   changedFrame?: boolean;
@@ -527,8 +559,13 @@ function changesBetween(before: JsonValue, after: JsonValue, diff: SpecDiff): Ch
     ...readersOf(before, datasets),
     ...readersOf(after, datasets),
   ]);
+  // A deck says what an edit took away, above all when it replaces the deck.
+  const removed = isDeckSpec(before)
+    ? diff.blocks.filter((change) => change.kind === 'removed').map((change) => change.id)
+    : [];
   return {
     changedBlocks: [...blocks],
+    ...(removed.length > 0 ? { removedBlocks: removed } : {}),
     ...(datasets.length > 0 ? { changedDatasets: datasets } : {}),
     ...(diff.document.length > 0 ? { changedFrame: true } : {}),
   };
@@ -540,7 +577,10 @@ function replacesAll(ops: unknown, spec: unknown): boolean {
   return (
     Array.isArray(ops) &&
     ops.some(
-      (op) => isPlainObject(op) && op.op !== 'test' && (op.path === '' || op.path === '/blocks'),
+      (op) =>
+        isPlainObject(op) &&
+        op.op !== 'test' &&
+        (op.path === '' || op.path === '/blocks' || op.path === '/slides'),
     )
   );
 }
@@ -663,7 +703,7 @@ export function createDocumentService(options: DocumentServiceOptions): Document
     let reread: string[] = [];
     // A damaged record still conflicts; only the list of changes is lost.
     if (!isRefusal(before) && !isRefusal(after)) {
-      changes = changesBetween(before, after, diffSpecs(before, after));
+      changes = changesBetween(before, after, diffByKind(before, after));
       const changed = changes.changedBlocks;
       const targets = targetsOf(before, ops);
       overlap = targets.filter((target) => changed.includes(target));
@@ -712,7 +752,11 @@ export function createDocumentService(options: DocumentServiceOptions): Document
    * The answer of the revision that holds this key. It outlives a caller that
    * died before logging the outcome, and reaches one racing the first.
    */
-  async function replayed(reference: string, stamp: RequestStamp): Promise<DocAnswer | undefined> {
+  async function replayed(
+    reference: string,
+    stamp: RequestStamp,
+    action: unknown,
+  ): Promise<DocAnswer | undefined> {
     const found = await options.findKey?.(reference, stamp.key);
     if (found === undefined) return undefined;
     if (found.fingerprint !== stamp.fingerprint) return keyReused(reference);
@@ -726,7 +770,13 @@ export function createDocumentService(options: DocumentServiceOptions): Document
     const moved = history.head !== number;
     const view = await documentView(history.documentId, spec, number);
     const { headRevision: _, ...saved } = view;
+    // A restore or undo went over the revision before it: what it overrode can be told again.
+    const overridden =
+      (action === 'restore' || action === 'undo') && !isRefusal(before)
+        ? overriddenLocks(before, spec)
+        : [];
     return {
+      ...(overridden.length > 0 ? { overriddenLocks: overridden } : {}),
       ok: true,
       replay: true,
       ...fileWarning(problem, history.head),
@@ -743,7 +793,7 @@ export function createDocumentService(options: DocumentServiceOptions): Document
         : { document: view }),
       revision: {
         ...publicRevision(found.revision, number),
-        ...(isRefusal(before) ? {} : changesBetween(before, spec, diffSpecs(before, spec))),
+        ...(isRefusal(before) ? {} : changesBetween(before, spec, diffByKind(before, spec))),
       },
       ...(number === 1 ? { outline: outline(spec) } : {}),
       ...(found.layout === undefined ? {} : { layout: layoutLost(found.layout.backup) }),
@@ -783,6 +833,8 @@ export function createDocumentService(options: DocumentServiceOptions): Document
   /** Every block id any revision ever had, so that none is given out again. */
   async function idsEverUsed(history: History): Promise<ReadonlySet<string>> {
     if (options.usedIds !== undefined) return options.usedIds(history.documentId);
+    const kept = await store.usedIds?.(history.documentId);
+    if (kept !== undefined) return kept;
     const used = new Set<string>();
     for (const revision of history.metas.keys()) {
       const spec = await load(history, revision);
@@ -799,28 +851,32 @@ export function createDocumentService(options: DocumentServiceOptions): Document
     spec: unknown,
   ): Promise<JsonValue | DocRefusal> {
     if (ops !== undefined) {
-      const result = patch(base, ops, { stableIds: true });
+      const used = new Set(await idsEverUsed(history));
+      // A copy is named by the patch itself, so it is told the spent ids.
+      const result = patch(base, ops, { stableIds: true, used });
       if (!result.ok) {
         return refusal('DOC_REJECTED', 'nothing was written: the edit does not apply cleanly', {
           diagnostics: capped(result.diagnostics.filter((d) => d.severity === 'error')),
         });
       }
-      // An operation that adds a block means a new block.
-      const used = new Set(await idsEverUsed(history));
+      // An operation that adds a node means a new node.
+      if (isDeckSpec(base)) {
+        return nameDocumentIds(result.spec as JsonValue, base, { used, carry: false });
+      }
       for (const { block } of blocksOf(base)) used.add(block.id);
       return nameAddedBlocks(keepStandIn(result.spec, base) as JsonValue, used);
     }
-    let whole: unknown = spec;
-    try {
-      whole = parseSpec(spec);
-    } catch {
-      // The store reports the parse error with its path.
-    }
-    // A block sent without an id keeps the one of the block it continues. A
-    // spec that cannot be read passes through for the store to report.
+    // A node sent without an id keeps the one of the node it continues. A spec
+    // that cannot be read passes through for the store to report.
     const title = await nameOf(history.documentId, base);
-    const kept = keepStandIn(whole, base, title) as JsonValue;
-    return assignBlockIds(kept, base, await idsEverUsed(history));
+    const kept = keepStandIn(readSpec(spec), base, title) as JsonValue;
+    const next = nameDocumentIds(kept, base, { used: await idsEverUsed(history) });
+    const locked = lockedChanges(base, next);
+    return locked.length === 0
+      ? next
+      : refusal('DOC_REJECTED', 'nothing was written: the change breaks a lock', {
+          diagnostics: capped(locked),
+        });
   }
 
   /** Replay a keyed write; only successful outcomes are remembered. */
@@ -840,11 +896,11 @@ export function createDocumentService(options: DocumentServiceOptions): Document
       return { ...known.answer, ...fileWarning(problem, 0) } as DocAnswer;
     }
     const stamp = { key, fingerprint };
-    let answer = await replayed(documentId, stamp);
+    let answer = await replayed(documentId, stamp, request.action);
     if (answer === undefined) {
       answer = await write({ ...parsed, stamp });
       // The same request may have been saved by another caller meanwhile.
-      if (!answer.ok) answer = (await replayed(documentId, stamp)) ?? answer;
+      if (!answer.ok) answer = (await replayed(documentId, stamp, request.action)) ?? answer;
     }
     if (answer.ok) {
       try {
@@ -914,7 +970,7 @@ export function createDocumentService(options: DocumentServiceOptions): Document
       document: await documentView(id, saved.document.spec, revision),
       revision: {
         ...publicRevision(saved.document.revision, revision),
-        ...changesBetween(before, saved.document.spec, diffSpecs(before, saved.document.spec)),
+        ...changesBetween(before, saved.document.spec, diffByKind(before, saved.document.spec)),
       },
       ...(saved.diagnostics.length > 0 ? { diagnostics: capped(saved.diagnostics) } : {}),
     };
@@ -1014,6 +1070,57 @@ export function createDocumentService(options: DocumentServiceOptions): Document
     return isRefusal(spec) ? spec : { history, spec };
   }
 
+  /** What a patch would change, with its diagnostics; nothing is stored. */
+  async function preview(parsed: WriteArgs, ops: unknown, spec: unknown): Promise<DocAnswer> {
+    const current = await atBase(parsed, ops);
+    if (isRefusal(current)) return current;
+    const { head, documentId } = current.history;
+    if (!isDeckSpec(current.spec)) {
+      return refusal('DOC_BAD_REQUEST', 'dryRun previews an edit of a deck; nothing was done', {
+        next: { action: 'get', documentId },
+      });
+    }
+    const next = await edited(current.history, current.spec, ops, spec);
+    if (isRefusal(next)) return { ...next, currentRevision: head };
+    const { ok, diagnostics } = prepareDocumentSpec(next);
+    if (!ok) {
+      return refusal('DOC_REJECTED', 'nothing was written: the edit would not validate', {
+        currentRevision: head,
+        diagnostics: capped(diagnostics.filter((d) => d.severity === 'error')),
+      });
+    }
+    return {
+      ok: true,
+      dryRun: true,
+      document: await documentView(documentId, next, head),
+      ...changesBetween(current.spec, next, diffByKind(current.spec, next)),
+      ...(diagnostics.length > 0 ? { diagnostics: capped(diagnostics) } : {}),
+    };
+  }
+
+  const restoreTarget = (history: History, args: Record<string, unknown>, action: string) =>
+    action === 'undo' ? history.head - 1 : numberOf(history, args.revision);
+
+  /** The locks a restore or undo would override; none when it cannot be told yet. */
+  async function locksAtStake(
+    documentId: string,
+    args: Record<string, unknown>,
+    action: string,
+  ): Promise<LockOverride[]> {
+    // Opening a history records the file, and a question records nothing that
+    // it need not: only a deck has locks, and a file never recorded has no
+    // earlier revision.
+    const info = await options.fileState?.(documentId);
+    if (info !== undefined && (info.deck !== true || info.status === 'untracked')) return [];
+    const history = await open({ documentId });
+    if (isRefusal(history)) return [];
+    const target = restoreTarget(history, args, action);
+    if (target === undefined || target < 1) return [];
+    const head = await load(history, history.head);
+    const wanted = await load(history, target);
+    return isRefusal(head) || isRefusal(wanted) ? [] : overriddenLocks(head, wanted);
+  }
+
   async function restoreTo(
     args: Record<string, unknown>,
     action: 'restore' | 'undo',
@@ -1027,14 +1134,16 @@ export function createDocumentService(options: DocumentServiceOptions): Document
       return (await unusable(history.documentId, history.head)) as DocRefusal;
     }
     if (args.confirm !== true) {
+      const locks = await locksAtStake(parsed.documentId, args, action);
+      const overriding = locks.length === 0 ? '' : `, overrides ${namedLocks(locks)},`;
       const what =
         problem?.why === undefined
-          ? `${action} brings back an earlier revision and`
-          : `${problem.why}. ${action} writes over it, keeping what it holds as a backup, and`;
-      return (
-        (await unwritable(parsed.documentId)) ??
-        confirmRequired(what, { action: 'history', documentId: parsed.documentId })
-      );
+          ? `${action} brings back an earlier revision${overriding} and`
+          : `${problem.why}. ${action} writes over it, keeping what it holds as a backup${overriding}, and`;
+      const kept = await unwritable(parsed.documentId);
+      if (kept !== undefined) return kept;
+      const refused = confirmRequired(what, { action: 'history', documentId: parsed.documentId });
+      return locks.length === 0 ? refused : { ...refused, overriddenLocks: locks };
     }
     return once(parsed, parsed.documentId, { ...args, action }, async (keyed) => {
       const current = await atBase(keyed, undefined);
@@ -1048,7 +1157,7 @@ export function createDocumentService(options: DocumentServiceOptions): Document
       const refused = await unusable(documentId, head);
       // Only a confirmed restore replaces a file that cannot be used.
       if (refused !== undefined && action === 'undo') return refused;
-      const target = action === 'undo' ? head - 1 : numberOf(current.history, args.revision);
+      const target = restoreTarget(current.history, args, action);
       if (target === undefined || target < 1) {
         return refusal(
           'DOC_BAD_REQUEST',
@@ -1062,9 +1171,13 @@ export function createDocumentService(options: DocumentServiceOptions): Document
       const summary =
         parsed.summary ??
         (action === 'undo' ? `Undo revision ${head}` : `Restore revision ${target}`);
+      const overridden = overriddenLocks(current.spec, spec);
       const next = { ...keyed, summary };
       const overwrite = refused !== undefined;
-      return commit(next, current.history, current.spec, spec, undefined, overwrite);
+      const answer = await commit(next, current.history, current.spec, spec, undefined, overwrite);
+      return answer.ok && overridden.length > 0
+        ? { ...answer, overriddenLocks: overridden }
+        : answer;
     });
   }
 
@@ -1160,7 +1273,7 @@ export function createDocumentService(options: DocumentServiceOptions): Document
             next: { action: 'get', documentId: at.history.documentId },
           });
         }
-        wanted.push(found.block);
+        wanted.push(found.value ?? found.block);
         for (const [name, rows] of Object.entries(shared)) {
           if (binds(found.block, [name])) datasets[name] = rows;
         }
@@ -1188,6 +1301,7 @@ export function createDocumentService(options: DocumentServiceOptions): Document
           })
         );
       }
+      if (args.dryRun === true) return preview(parsed, ops, spec);
       return once(parsed, parsed.documentId, { ...args, action: 'patch' }, async (keyed) => {
         const current = await atBase(keyed, ops);
         if (isRefusal(current)) {
@@ -1243,7 +1357,7 @@ export function createDocumentService(options: DocumentServiceOptions): Document
       }
       const before = await load(to.history, from);
       if (isRefusal(before)) return before;
-      const diff = diffSpecs(before, to.spec);
+      const diff = diffByKind(before, to.spec);
       return {
         ok: true,
         from,
@@ -1275,7 +1389,7 @@ export function createDocumentService(options: DocumentServiceOptions): Document
       const number = [...history.metas].find(([, meta]) => meta.id === id)?.[0] ?? history.head;
       return {
         ok: true,
-        document: documentView(history.documentId, recovered.document.spec, history.head),
+        document: await documentView(history.documentId, recovered.document.spec, history.head),
         revision: publicRevision(recovered.document.revision, number),
       };
     },

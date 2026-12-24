@@ -7,6 +7,7 @@ import { diffOperations, fileText } from '../../src/document/file-text.js';
 import { createFileDocumentStore } from '../../src/index.js';
 import type { JsonValue } from '../../src/json.js';
 import { startDocsStudio } from '../../src/studio/docs/docs-studio-server.js';
+import { asLf, ENDINGS, withEnding } from './line-endings.js';
 
 const SOURCE = `# Quarterly report: keep this comment
 version: 1
@@ -32,15 +33,15 @@ afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
-async function opened() {
+async function opened(eol: string) {
   const root = mkdtempSync(join(tmpdir(), 'ak-docs-text-'));
   roots.push(root);
-  writeFileSync(join(root, 'report.yaml'), SOURCE);
+  writeFileSync(join(root, 'report.yaml'), withEnding(SOURCE, eol));
   const store = createFileDocumentStore({ root });
   const [info] = await store.list();
   const loaded = await store.load(info?.id ?? '');
   if (!loaded.ok) throw new Error(loaded.message);
-  const read = () => readFileSync(join(root, 'report.yaml'), 'utf8');
+  const read = () => asLf(readFileSync(join(root, 'report.yaml'), 'utf8'), eol);
   return { root, store, loaded, read };
 }
 
@@ -59,9 +60,9 @@ const expectAuthored = (text: string) => {
   }
 };
 
-describe('saving into the file as written', () => {
+describe.each(ENDINGS)('saving into the file as written, with %s', (_, eol) => {
   it('keeps comments, key order and quoting through a save and a restore', async () => {
-    const { store, loaded, read } = await opened();
+    const { store, loaded, read } = await opened(eol);
     const id = loaded.document.id;
     const next = structuredClone(loaded.document.spec) as unknown as Spec;
     (next.blocks[2] as Record<string, JsonValue>).text = 'Supply has eased.';
@@ -90,7 +91,7 @@ describe('saving into the file as written', () => {
   });
 
   it('keeps them through a Studio save', async () => {
-    const { root, loaded, read } = await opened();
+    const { root, loaded, read } = await opened(eol);
     const studio = await startDocsStudio({ root });
     try {
       const next = structuredClone(loaded.document.spec) as unknown as Spec;
@@ -118,10 +119,12 @@ describe('saving into the file as written', () => {
     const before = parse(SOURCE) as Spec;
     const next = structuredClone(before);
     next.blocks.reverse();
-    const written = fileText('report.yaml', next as unknown as JsonValue, SOURCE);
+    const written = fileText('report.yaml', next as unknown as JsonValue, withEnding(SOURCE, eol));
     expect(written.preserved).toBe(true);
     expect(parse(written.text)).toEqual(next);
-    expect(written.text).toMatch(/# keep the risks last\n\s+- type: text\n\s+id: risks/u);
+    expect(asLf(written.text, eol)).toMatch(
+      /# keep the risks last\n\s+- type: text\n\s+id: risks/u,
+    );
   });
 
   it('keeps JSON indentation and key order, and reports a layout it cannot keep', () => {
@@ -143,7 +146,7 @@ describe('saving into the file as written', () => {
   });
 });
 
-describe('anchors and reported rewrites', () => {
+describe.each(ENDINGS)('anchors and reported rewrites, with %s', (_, eol) => {
   it('keeps comments when the edit stays clear of aliased values', async () => {
     const source = `# kept
 version: 1
@@ -165,18 +168,20 @@ blocks:
           blocks: [{ type: 'text', id: 'intro', text: 'new' }],
         }),
       ),
-      source,
+      withEnding(source, eol),
     );
     expect(written.preserved).toBe(true);
-    expect(written.text).toContain('# shared');
+    expect(asLf(written.text, eol)).toContain('# shared');
     expect(written.text).toContain('*rows');
   });
 
   it('says where the earlier text went when it could not', async () => {
     const root = mkdtempSync(join(tmpdir(), 'ak-docs-alias-'));
     roots.push(root);
-    const source =
-      '# why\nversion: 1\nmeta: &m { title: a }\nblocks:\n  - { type: text, id: t, text: x }\ncopy: *m\n';
+    const source = withEnding(
+      '# why\nversion: 1\nmeta: &m { title: a }\nblocks:\n  - { type: text, id: t, text: x }\ncopy: *m\n',
+      eol,
+    );
     writeFileSync(join(root, 'a.yaml'), source);
     const store = createFileDocumentStore({ root });
     const id = (await store.list())[0]?.id as string;

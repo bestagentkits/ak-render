@@ -185,10 +185,9 @@ lists. Don't try to restyle the page.
   the box before the file loads, so nothing below it jumps. Give them only
   when the real size is known; one without the other fails validation at its
   path.
-- **A deck is not a page.** A `kind: deck` file is not a page spec, and the MCP
-  tools read pages only. On the command line, `ak-render validate <deck>`,
-  `ak-render <deck> --out deck.html` and
-  `ak-render export <deck> --format pptx --out deck.pptx` take decks.
+- **No slide decks in 0.6.0.** A `kind: deck` file is not a page spec, and
+  0.6.0 neither renders nor exports one. Newer releases do: see
+  [Newer than 0.6.0](#newer-than-060).
 - **Never invent data.** Every number, date, name, path, and finding must come
   from the conversation, the repository, or tool output. If a value is
   unknown, leave the block out or ask. Don't fill it with a plausible guess.
@@ -306,4 +305,15 @@ These go beyond the core loop above. Reach for one when it saves a round trip.
 
 ## Newer than 0.6.0
 
-Nothing yet: every command in this guide works with 0.6.0.
+- **Slide decks.** For a talk, `compose` with `intent: deck-outline` and
+  `content: {reportFile, durationMinutes}` (MCP: `report` as text) drafts a deck
+  (`kind: deck`) with timings, speaker notes and sources. Read
+  `describe deck-outline` and `describe deck` first, and the warning that counts
+  what was left out. Edit by id with `patch` or `document`
+  (`/slides/@<slide>/objects/@<object>`).
+- **Deliver a deck.** `ak-render validate talk.yaml --strict` also fails on text
+  likely to be cut, `ak-render talk.yaml --out talk.html` compiles the player and
+  `ak-render export talk.yaml --format pptx --out talk.pptx` writes PowerPoint.
+  Content that would be cut off is refused unless `--allow-overflow`. `audit-ui`
+  gives a static review. MCP `validate`, `audit-ui` and `render` take a deck;
+  `--strict` and PowerPoint export are command line only.

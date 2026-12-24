@@ -207,6 +207,7 @@ body.cloud :is(#new, #import, #rename) { display: none; }
 .welcome p { color: var(--muted); }
 #problem { max-width: 46ch; overflow-wrap: anywhere; }
 #problem h2 { font-size: 24px; }
+#problem-next { white-space: pre-wrap; }
 .technical summary { cursor: pointer; font-size: 12px; opacity: 0.8; }
 .technical pre { margin: 4px 0 0; max-height: 30dvh; overflow: auto; text-align: left; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; }
 .banner .technical { flex-basis: 100%; }

@@ -93,6 +93,7 @@ face any of them needs.
 A deck takes the same block as a `block` object, with its copy in the deck's `assets`; deck
 validation checks it. The audience copy drops where the copy came from and the locks; the pinned copy already holds only
 what is drawn. Widget
-mappings need a page, so a deck refuses them. A renderer places the drawing with
+mappings need a page, so a deck refuses them. Neither the web deck nor the PowerPoint export draws
+the frame yet: both refuse the slide and say so. A renderer places the drawing with
 `resolveCanvasFrame(block, deck.assets, box, idPrefix)` from `src/canvas/bridge/resolve.ts`.
 `canvas frame` works on Page Specs only.
