@@ -468,6 +468,13 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
     'api/export': exportFile,
   };
 
+  /** Says when a save was refused over the file itself, not over a newer revision. */
+  async function wrongFile(id: string) {
+    const found = await store.find(id);
+    if (found?.status !== 'invalid' && found?.status !== 'missing') return {};
+    return { file: found.blocked === undefined ? found.status : 'blocked' };
+  }
+
   async function post(route: string, body: Record<string, unknown>) {
     if (route === 'api/create') {
       const path = requiredText(body.path, 'path');
@@ -517,9 +524,15 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
     const consent = body.overwrite === true ? { overwriteExternal: true } : {};
     const base = requiredText(body.base, 'base');
     if (route === 'api/save') {
-      return saveReply(
-        await store.save({ id, spec: body.spec, baseRevision: base, actor: ACTOR, ...consent }),
-      );
+      const saved = await store.save({
+        id,
+        spec: body.spec,
+        baseRevision: base,
+        actor: ACTOR,
+        ...consent,
+      });
+      const reply = saveReply(saved);
+      return reply.status === 'conflict' ? { ...reply, ...(await wrongFile(id)) } : reply;
     }
     if (route === 'api/restore') {
       return saveReply(

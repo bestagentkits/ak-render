@@ -215,6 +215,12 @@ const EN = {
   notSavedConflict:
     'The change to “{0}” was not saved: it changed meanwhile. Open it and make the change again.',
   notSavedRetry: 'Open “{0}” again.',
+  fileInvalid: 'its file was edited outside and is not valid',
+  fileMissing: 'its file was deleted outside',
+  fileBlocked: 'something else stands where its file was',
+  notSavedFix: 'Fix the file, or open “{0}” and press “Replace file”, then make the change again.',
+  notSavedReplace: 'Open “{0}” and press “Replace file”, then make the change again.',
+  notSavedClear: 'Remove or move it, then open “{0}” and press “Replace file”.',
   notSavedStopped: 'Start Studio again, then open “{0}” and make the change again.',
   notSavedRoom: 'Make it smaller or free up room, then open “{0}” and make the change again.',
   bannerDone:
@@ -465,6 +471,12 @@ const VI: typeof EN = {
   notSavedConflict:
     'Thay đổi cho “{0}” chưa được lưu: tài liệu vừa thay đổi. Hãy mở lại và sửa lại.',
   notSavedRetry: 'Hãy mở lại “{0}”.',
+  fileInvalid: 'tệp đã bị sửa bên ngoài và không hợp lệ',
+  fileMissing: 'tệp đã bị xoá bên ngoài',
+  fileBlocked: 'có thứ khác đang nằm ở chỗ của tệp',
+  notSavedFix: 'Hãy sửa tệp, hoặc mở “{0}” và chọn “Ghi đè tệp”, rồi sửa lại.',
+  notSavedReplace: 'Hãy mở “{0}” và chọn “Ghi đè tệp”, rồi sửa lại.',
+  notSavedClear: 'Hãy xoá hoặc chuyển nó đi, rồi mở “{0}” và chọn “Ghi đè tệp”.',
   notSavedStopped: 'Hãy mở lại Studio, rồi mở “{0}” và sửa lại.',
   notSavedRoom: 'Hãy làm nhỏ lại hoặc giải phóng dung lượng, rồi mở “{0}” và sửa lại.',
   bannerDone:

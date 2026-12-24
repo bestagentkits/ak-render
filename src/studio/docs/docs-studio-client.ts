@@ -68,18 +68,31 @@ function button(label, onClick, className) {
   node.addEventListener('click', onClick);
   return node;
 }
-function api(path, body) {
+// Counts what this page has asked Studio to change, when asked and when
+// answered: what a look at the file found before either is out of date.
+var changes = 0;
+function api(path, body, signal) {
   var init = body === undefined ? {} : {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'x-ak-docs': session },
     body: JSON.stringify(body)
   };
+  if (signal) init.signal = signal;
+  var change = body === undefined ? 0 : 1;
+  changes += change;
   return fetch(path, init).then(function (response) {
+    changes += change;
     return response.json().then(function (value) {
       if (!response.ok) throw refusal(value);
       return value;
     });
-  }, function () { throw new Error(t('notRunning')); });
+  }, function () {
+    changes += change;
+    var error = new Error(t('notRunning'));
+    // Nothing answered at all.
+    error.stopped = true;
+    throw error;
+  });
 }
 // The folded-away English under a plain sentence.
 function technical(detail) {
@@ -868,8 +881,13 @@ function follow(id, path) {
     return info.id;
   });
 }
-// Only the latest look at the file is acted on.
+// One look at the open file is out at a time, and what asks for another
+// meanwhile gets it when that one is back. One silent for half a minute no
+// longer holds the next back; its answer still counts if it arrives first.
+var looking = null;
+var lookAgain = false;
 var looks = 0;
+var heeded = 0;
 function poll() {
   if (Date.now() < busyUntil || discarding) return;
   if (cloud && (listDown || wanted || (current && !frame)) && document.visibilityState === 'visible') { retry(); return; }
@@ -886,10 +904,23 @@ function poll() {
   if (current && current.due && (!frame || !current.base)) { takeOwed(); return; }
   // One owed by the person's own action is not left waiting for a hidden tab.
   if (!current || !current.base || !frame || (document.visibilityState !== 'visible' && !current.due)) return;
+  if (looking && looking.doc === current && Date.now() - looking.at < 30000) { lookAgain = true; return; }
+  var doc = current;
   var id = current.id;
+  var mine = looking = { doc: doc, at: Date.now() };
+  lookAgain = false;
   var look = ++looks;
-  api('api/document?id=' + encodeURIComponent(id)).then(function (info) {
-    if (look !== looks || !current || current.id !== id || pending()) return;
+  var before = changes;
+  // Out of date once a later look was acted on, another page was accepted, or
+  // something was changed since it was sent; after a change it is asked again.
+  var overtaken = function () {
+    if (look < heeded || current !== doc || current.id !== id || pending()) return true;
+    if (changes !== before) { lookAgain = true; return true; }
+    heeded = look;
+    return false;
+  };
+  api('api/document?id=' + encodeURIComponent(id), undefined, AbortSignal.timeout(120000)).then(function (info) {
+    if (overtaken()) return;
     current.status = info.status;
     // A promised check only runs when the list is asked for.
     if (info.note && noteReason(info.note) === 'noteChecking') refreshList();
@@ -915,7 +946,7 @@ function poll() {
     else dismiss();
     if (historyDown) renderHistory();
   }).catch(function (error) {
-    if (look !== looks || !current || current.id !== id || pending()) return;
+    if (overtaken()) return;
     if (cloud && AWAY[error.code]) { showOffline(); return; }
     if (cloud && error.code === 'DOC_NOT_FOUND') { gone(); return; }
     if (cloud && error.code === 'UNAUTHENTICATED') { signedOut(error.detail); return; }
@@ -925,6 +956,10 @@ function poll() {
       notice(t('bannerGone', current.path));
       refreshList();
     });
+  }).finally(function () {
+    if (looking !== mine) return;
+    looking = null;
+    if (lookAgain && !pending()) poll();
   });
 }
 // How the open document or Cloud stands, with at most one button that answers
@@ -993,11 +1028,12 @@ function renderConflict() {
   $('conflict-mine').replaceChildren(changesList(shown.mine));
 }
 // Why a save behind another document wrote nothing, and what to do about it.
-function notSaved(title, reply, cause, thrown) {
+function notSaved(title, reply, cause, stopped) {
+  // The file itself is what stands in the way, not a newer revision of it.
+  var wrong = { invalid: ['fileInvalid', 'notSavedFix'], missing: ['fileMissing', 'notSavedReplace'], blocked: ['fileBlocked', 'notSavedClear'] }[reply.file];
+  if (wrong) return t('notSavedDoc', title, t(wrong[0])) + ' ' + t(wrong[1], title);
   if (reply.status === 'conflict' || cause === 'REVISION_CONFLICT' || cause === 'DOC_CONFLICT') return t('notSavedConflict', title);
-  // Nobody answered at all: Studio itself is gone.
-  var stopped = thrown && !cause;
-  var why = cause || thrown || reply.message === t('copyCancelled') ? reply.message : t('requestFailed');
+  var why = cause || stopped || reply.message === t('copyCancelled') ? reply.message : t('requestFailed');
   var said = t('notSavedDoc', title, why.replace(/\\.$/, ''));
   // A next step is given only where taking it can work. A document that is gone
   // cannot be opened again, and most refusals would only be met again.
@@ -1071,16 +1107,17 @@ window.addEventListener('message', function (event) {
     // No answer at all: the page leads this with "Not saved".
     .catch(function (error) {
       if (inFront()) fail(error, 'save');
-      return { status: 'failed', message: error.message, lost: error.detail || String(error), cause: error.code };
+      return { status: 'failed', message: error.message, lost: error.detail || String(error), cause: error.code, stopped: error.stopped };
     })
     .then(function (reply) {
       var shown = inFront();
       var raw = reply.lost || reply.message;
       // A refusal that came back as an error keeps what caused it.
-      var thrown = Boolean(reply.lost);
+      var stopped = Boolean(reply.stopped);
       var cause = reply.cause || reply.code;
       delete reply.lost;
       delete reply.cause;
+      delete reply.stopped;
       // The page shows one sentence; the server's words stay in the shell.
       if (reply.status !== 'saved' && reply.code) {
         var detail = reply.message;
@@ -1093,7 +1130,7 @@ window.addEventListener('message', function (event) {
         }
       }
       // Whoever has moved on still learns that nothing was written, and where.
-      if (reply.status !== 'saved' && !shown) say(notSaved(h.title, reply, cause, thrown), raw, 'outcome');
+      if (reply.status !== 'saved' && !shown) say(notSaved(h.title, reply, cause, stopped), raw, 'outcome');
       // Not the page failing to build: nothing was written, and this says why.
       if (['saved', 'conflict', 'failed'].indexOf(reply.status) < 0) reply.status = 'refused';
       reply.type = 'ak-render:saved';

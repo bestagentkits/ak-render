@@ -7,6 +7,7 @@ import {
   readFileSync,
   renameSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from 'node:fs';
 import { join } from 'node:path';
@@ -1674,6 +1675,193 @@ test('a reload that keeps failing is tried once for each look', async ({ page })
       await page.locator('#list-toggle').click();
       await asksLittle(page);
       await expect(page.locator('#list-toggle')).toHaveAttribute('aria-expanded', 'true');
+    },
+    page,
+  );
+});
+
+/** Every answer about the open file arrives later than the next look is due. */
+async function slowLooks(page: Page, ms = 4000) {
+  await page.route(/api\/document\?/, async (route) => {
+    const response = await route.fetch();
+    await new Promise((resolve) => setTimeout(resolve, ms));
+    await route.fulfill({ response }).catch(() => {});
+  });
+}
+
+test('answers slower than the looks still follow the file and settle a reload', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await withStudio(
+    'slow-looks',
+    async ({ root }) => {
+      const two = await alphaAndBeta(page, root);
+      await slowLooks(page);
+      const delta = join(root, 'delta.yaml');
+      renameSync(two.alpha, delta);
+      await expect(page.locator('#path')).toHaveText('delta.yaml', { timeout: 20_000 });
+      writeFileSync(delta, 'version: 1\nblocks: [\n');
+      await expect(page.locator('#replace')).toBeVisible({ timeout: 20_000 });
+      // Replacing the file owes the page a reload, which the next look takes.
+      await page.locator('#replace').click();
+      await page.locator('#confirm-yes').click();
+      await expect(page.locator('#banner')).toBeHidden({ timeout: 30_000 });
+      await expect(page.locator('#title')).toHaveText('Alpha');
+      await expect(page.locator('#path')).toHaveText('delta.yaml');
+      expect(readFileSync(delta, 'utf8')).toContain('Second words.');
+    },
+    page,
+  );
+});
+
+test('a look that is never answered does not stop the next ones', async ({ page }) => {
+  test.setTimeout(120_000);
+  await withStudio(
+    'silent-look',
+    async ({ root }) => {
+      const two = await alphaAndBeta(page, root);
+      const silent = await holdFirst(page, /api\/document\?/);
+      await silent.waiting;
+      renameSync(two.alpha, join(root, 'delta.yaml'));
+      await expect(page.locator('#path')).toHaveText('delta.yaml', { timeout: 45_000 });
+      silent.release();
+    },
+    page,
+  );
+});
+
+test('an answer from before a rename does not undo it', async ({ page }) => {
+  await withStudio(
+    'overtaken-look',
+    async ({ root }) => {
+      await alphaAndBeta(page, root);
+      // Answered before the rename, delivered after it.
+      let release = () => {};
+      const open = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      let reached = () => {};
+      const waiting = new Promise<void>((resolve) => {
+        reached = resolve;
+      });
+      let used = false;
+      await page.route(/api\/document\?/, async (route) => {
+        if (used) return route.fallback();
+        used = true;
+        const response = await route.fetch();
+        reached();
+        await open;
+        await route.fulfill({ response });
+      });
+      await waiting;
+      await page.locator('#rename').click();
+      await page.locator('#name-form input[name="path"]').fill('gamma.yaml');
+      await page.locator('#name-submit').click();
+      await expect(page.locator('#path')).toHaveText('gamma.yaml');
+      release();
+      await page.waitForTimeout(4000);
+      await expect(page.locator('#path')).toHaveText('gamma.yaml');
+      await expect(page.locator('#banner')).toBeHidden();
+    },
+    page,
+  );
+});
+
+/** Alpha is being saved, with its file spoilt, while Beta is chosen. */
+const SPOILT = [
+  {
+    what: 'broken',
+    why: 'fileInvalid',
+    step: 'notSavedFix',
+    spoil: (file: string) => writeFileSync(file, 'version: 1\nblocks: [\n'),
+    clear: () => {},
+  },
+  {
+    what: 'deleted',
+    why: 'fileMissing',
+    step: 'notSavedReplace',
+    spoil: (file: string) => rmSync(file),
+    clear: () => {},
+  },
+  {
+    what: 'replaced by a folder',
+    why: 'fileBlocked',
+    step: 'notSavedClear',
+    spoil: (file: string) => {
+      rmSync(file);
+      mkdirSync(file);
+    },
+    clear: (file: string) => rmSync(file, { recursive: true }),
+  },
+] as const;
+
+async function saveBehindBeta(page: Page, two: Two, meanwhile: () => void) {
+  await page.locator('#write').click();
+  await editor(page).locator('.ak-ed-doc [data-block-id="intro"]').click();
+  await page.keyboard.press('End');
+  await page.keyboard.type(' TYPED.');
+  const request = await holdFirst(page, /api\/save/);
+  await save(page);
+  await request.waiting;
+  await two.choose('Beta');
+  await page.locator('#confirm-yes').click();
+  await two.onBeta();
+  meanwhile();
+  request.release();
+}
+
+for (const spoilt of SPOILT) {
+  for (const lang of ['en', 'vi'] as const) {
+    test(`a save refused because the file was ${spoilt.what} says so, ${lang}`, async ({
+      page,
+    }) => {
+      await withStudio(
+        `refused-${spoilt.what.replaceAll(' ', '-')}-${lang}`,
+        async ({ root }) => {
+          const two = await alphaAndBeta(page, root);
+          if (lang === 'vi') {
+            await page.evaluate(() => localStorage.setItem('ak-docs-lang', 'vi'));
+            await page.reload();
+            await expect(page.locator('#title')).toHaveText('Alpha');
+          }
+          const words = STUDIO_STRINGS[lang];
+          await saveBehindBeta(page, two, () => spoilt.spoil(two.alpha));
+          const said = words.notSavedDoc.replace('{0}', 'Alpha').replace('{1}', words[spoilt.why]);
+          await expect(page.locator('#said-text')).toHaveText(
+            `${said} ${words[spoilt.step].replace('{0}', 'Alpha')}`,
+          );
+          // The step named is one that works.
+          spoilt.clear(two.alpha);
+          await two.choose('Alpha');
+          await page.locator('#replace').click(soon);
+          await page.locator('#confirm-yes').click();
+          await expect
+            .poll(() =>
+              statSync(two.alpha, { throwIfNoEntry: false })?.isFile()
+                ? readFileSync(two.alpha, 'utf8')
+                : '',
+            )
+            .toContain('Second words.');
+        },
+        page,
+      );
+    });
+  }
+}
+
+test('a save that fails without a code does not say Studio stopped', async ({ page }) => {
+  await withStudio(
+    'uncoded-500',
+    async ({ root }) => {
+      const two = await alphaAndBeta(page, root);
+      await page.route(/api\/save/, (route) =>
+        route.fulfill({ status: 500, json: { status: 'error', message: 'boom' } }),
+      );
+      await saveBehindBeta(page, two, () => {});
+      await expect(page.locator('#said-text')).toHaveText(
+        shell.notSavedDoc.replace('{0}', 'Alpha').replace('{1}', shell.requestFailed),
+      );
     },
     page,
   );
