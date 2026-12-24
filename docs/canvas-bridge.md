@@ -26,7 +26,13 @@ A design is found by the path recorded in `source.document`, which is relative t
 and never leaves it. A design outside that folder is not recorded; name it with `--source`.
 
 `locks.content: true` refuses a refresh. `locks.geometry: true` refuses one that changes the size of
-the frame. Remove the lock to take the change.
+the frame, or one whose pinned copy cannot be read to compare sizes. Remove the lock to take the
+change. A `locks` value that is not understood also refuses a refresh. `status` names the lock to
+remove before the command it suggests.
+
+A refresh or embed writes only over the page text it read. If the file changed in between, nothing is
+written and you run the command again. A suggested command is quoted for a POSIX shell; none is
+offered for a block id that is not a valid id.
 
 ## What the reader gets
 
@@ -47,19 +53,32 @@ widgets:
 ```
 
 The layer then reads as that block's title, and links to it when the block is a section. A layer
-with no mapping reads as the block id it refers to. The layer's own name is never published.
+with no mapping, or whose block has no title, reads as that block id. The layer's own name is never published.
 
 ## What is in the copy
 
-The frame and its layers, the component definitions its instances use, and only the tokens and
-assets those name. Hidden layers of the frame are part of the copy (so `recover` can return them)
-and are not drawn, so a compiled page does not contain them. The page's source and an
-[editable HTML](editable-html.md) export do. A copy holds at most 2 MiB.
+A page goes to other people, so the copy holds only what the frame draws: the visible layers, the
+component definitions they use, the images and fonts they show, and tokens already resolved to their
+values. It does not hold hidden layers, layer names, links between layers, motion, unused or
+orphaned overrides, unknown keys or which document a widget came from. A fully transparent layer is
+kept as an empty box, so the layout does not move. Layers that are cropped, clipped or covered by
+another layer are still part of the copy. So `recover` returns the drawing, not the design: keep the
+`.akdesign` to go on working.
+
+The copy is the same for every reader, the page's source and an [editable HTML](editable-html.md)
+export included. It is stripped when it is pinned, not when a page is shared, so there is nothing
+left to strip later.
+
+WOFF and WOFF2 fonts are stored uncompressed, so a page builds where there is no zlib, such as in a
+browser. A copy holds at most 2 MiB and a patched page 4 MiB; use smaller pictures or fonts in the
+frame if a refresh says it is too large. When several frames use one font, the page declares every
+face any of them needs.
 
 ## Slide decks
 
 A deck takes the same block as a `block` object, with its copy in the deck's `assets`; deck
-validation checks it. The audience copy drops where the copy came from and the locks. Widget
+validation checks it. The audience copy drops where the copy came from and the locks; the pinned copy already holds only
+what is drawn. Widget
 mappings need a page, so a deck refuses them. A renderer places the drawing with
 `resolveCanvasFrame(block, deck.assets, box, idPrefix)` from `src/canvas/bridge/resolve.ts`.
 `canvas frame` works on Page Specs only.
