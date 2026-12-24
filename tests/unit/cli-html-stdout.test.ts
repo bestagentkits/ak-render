@@ -1,5 +1,12 @@
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  copyFileSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { buildSync } from 'esbuild';
@@ -39,10 +46,10 @@ afterAll(() => {
 });
 
 /** What a pipe receives and what standard error says. */
-function piped(args: string): { stdout: string; stderr: string } {
+function piped(args: string, node = ''): { stdout: string; stderr: string } {
   const done = spawnSync(
     'sh',
-    ['-c', `"${process.execPath}" "${built}" ${args} | cat > piped.out`],
+    ['-c', `"${process.execPath}" ${node} "${built}" ${args} | cat > piped.out`],
     { cwd: dir, encoding: 'utf8', timeout: 60_000 },
   );
   expect(done.status, done.stderr).toBe(0);
@@ -65,6 +72,44 @@ describe.skipIf(process.platform === 'win32')('a page written to standard output
     expect(stdout.slice(0, 15).toLowerCase()).toBe('<!doctype html>');
     expect(stdout.trimEnd().endsWith('</html>')).toBe(true);
     expect(stderr).toContain(receipt);
+  });
+
+  // macOS: what `stat` says of /dev/stdout is not what the stream says of itself.
+  it.each(['/dev/stdout', '/dev/fd/1', 'stdout-link'])(
+    '%s is standard output even where its name has its own identity',
+    (name) => {
+      writeFileSync(
+        join(dir, 'own-identity.cjs'),
+        `const fs = require('node:fs'); const real = fs.statSync;
+        fs.statSync = (path, options) => {
+          const found = real(path, options);
+          if (found && /stdout|fd\\/1$/.test(String(path))) found.ino += 1;
+          return found;
+        };
+        require('node:module').syncBuiltinESMExports();`,
+      );
+      rmSync(join(dir, 'stdout-link'), { force: true });
+      symlinkSync('/dev/stdout', join(dir, 'stdout-link'));
+      const { stdout, stderr } = piped(`compile page.json --out ${name}`, '-r ./own-identity.cjs');
+      expect(stdout.trimEnd().endsWith('</html>')).toBe(true);
+      expect(stderr).toContain('wrote ');
+    },
+  );
+
+  // A rename over the name would leave the redirected file without the page.
+  it('--out /dev/stdout redirected to a file writes into the stream', () => {
+    const done = spawnSync(
+      'sh',
+      [
+        '-c',
+        `"${process.execPath}" "${built}" compile page.json --out /dev/stdout > redirected.html`,
+      ],
+      { cwd: dir, encoding: 'utf8', timeout: 60_000 },
+    );
+    expect(done.status, done.stderr).toBe(0);
+    const html = readFileSync(join(dir, 'redirected.html'), 'utf8');
+    expect(html.trimEnd().endsWith('</html>')).toBe(true);
+    expect(done.stderr).toContain('wrote ');
   });
 
   it.each(['compile page.json', 'compose input.yaml', 'deck.json'])(
