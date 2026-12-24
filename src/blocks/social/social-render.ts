@@ -8,6 +8,7 @@
  */
 
 import { formatValue } from '../../data/format-value.js';
+import { numberMarks } from '../../data/number-marks.js';
 import { renderIcon } from '../../icons/icon-render.js';
 import type { IrNode } from '../../ir.js';
 import { isPlainObject, type JsonValue } from '../../json.js';
@@ -127,12 +128,15 @@ export function metricNoun(platform: Platform, metric: Metric, count: number): s
   return count === 1 ? one : many;
 }
 
-function metricsMarkup(post: Post, platform: Platform): string {
+function metricsMarkup(post: Post, platform: Platform, context: RenderContext): string {
   const metrics = record(post.metrics);
   const items = METRICS.flatMap((metric) => {
     const value = metrics[metric];
     if (typeof value !== 'number') return [];
-    const shown = formatValue(value, { format: 'compact' });
+    const shown = formatValue(value, {
+      format: 'compact',
+      marks: numberMarks(context.ir.meta.locale),
+    });
     return [
       `<li><data value="${value}">${escapeText(shown)}</data> ${metricNoun(platform, metric, value)}</li>`,
     ];
@@ -297,7 +301,7 @@ export function renderPost(post: Post, context: RenderContext, options: PostRend
     : '';
   const linkLabel =
     platform === 'other' ? 'Open the original post' : `Open on ${PLATFORM_LABELS[platform]}`;
-  const footer = `<footer class="ak-social-foot">${metricsMarkup(post, platform)}${authoredLink(
+  const footer = `<footer class="ak-social-foot">${metricsMarkup(post, platform, context)}${authoredLink(
     url,
     escapeText(linkLabel),
     ' class="ak-social-link"',

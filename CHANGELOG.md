@@ -34,6 +34,13 @@ Release mechanics and the compatibility contract live in
 
 - A file tree writes a folder's slash after its name in right-to-left web decks,
   and after a folder name in a right-to-left script on pages. (#382)
+- Numbers the compiler writes follow the document language: charts, data tables,
+  filled KPI values and the other blocks that share their formatter now write
+  `1.480,5` under `locale: vi` or `lang: de`, on pages, web decks and in the text
+  PowerPoint export draws. Output changes for existing documents whose language
+  is in [the table](./src/data/number-marks.ts); English and unlisted languages
+  are byte-identical. Native PowerPoint chart labels follow the reader's Office
+  locale. (#385)
 
 ## [0.6.0] - 2026-12-24
 

@@ -13,6 +13,7 @@
  */
 
 import { CAROUSEL, TABS } from '../blocks/composition/composition-runtime.js';
+import { ENGLISH_MARKS, type NumberMarks } from '../data/number-marks.js';
 import { LIVE_MOTION_RUNTIME } from '../motion/live-motion-runtime.js';
 import { MOTION_DIALOG, motionRuntime } from '../motion/motion-runtime.js';
 import type { FeatureModule } from '../registry/block-module.js';
@@ -44,6 +45,8 @@ export interface RuntimeOptions {
    * choreographer, which owns every block's arrival in that frame.
    */
   livePreview?: boolean;
+  /** The page language's marks, for the figures the runtime rolls. */
+  marks?: NumberMarks;
 }
 
 const PLAIN_QA =
@@ -585,6 +588,31 @@ doc.addEventListener('keydown', function (event) {
 const BOOT = `
 syncBindings();`;
 
+/**
+ * The runtime reads and writes figures the English way. A page in a language
+ * with other marks translates each figure on the way in and out; an English page
+ * ships the script as written.
+ */
+function withFigureMarks(script: string, marks: NumberMarks): string {
+  if (marks === ENGLISH_MARKS) return script;
+  const rewritten = script
+    .replaceAll('.exec(text.trim())', '.exec(akEnglish(text.trim()))')
+    .replaceAll('.exec(String(text).trim())', '.exec(akEnglish(String(text).trim()))')
+    .replaceAll('+ fixed +', '+ akOwn(fixed) +');
+  const group = marks.group === '\u00a0' ? '[ \\u00a0\\u202f]' : `\\${marks.group}`;
+  return `
+function akEnglish(text) {
+  return text
+    .replace(/(\\d)${group}(?=\\d{3}(?!\\d))/g, '$1\\u0000')
+    .replace(/(\\d)\\${marks.decimal}(?=\\d)/g, '$1.')
+    .replace(/\\u0000/g, ',');
+}
+function akOwn(figure) {
+  return figure.replace(/[,.]/g, function (mark) { return mark === ',' ? ${JSON.stringify(marks.group)} : ${JSON.stringify(marks.decimal)}; });
+}
+${rewritten}`;
+}
+
 /** Build the emitted runtime for the features a page actually uses. */
 export function buildRuntime(options: RuntimeOptions): string {
   const { features } = options;
@@ -594,6 +622,7 @@ export function buildRuntime(options: RuntimeOptions): string {
   const motion = options.motion ?? new Set<string>();
   const lifecycle = motionRuntime(motion);
   const theme = features.has('theme') || options.themeAction === true;
+  const marks = options.marks ?? ENGLISH_MARKS;
 
   if (conditions) parts.push(STATE);
   if (theme) parts.push(THEME);
@@ -618,10 +647,14 @@ export function buildRuntime(options: RuntimeOptions): string {
   }
   parts.push(...lifecycle.code);
   if (options.livePreview === true) {
-    parts.push(LIVE_MOTION_RUNTIME, LIVE_RECONCILE_RUNTIME, LIVE_MEDIA_RUNTIME);
+    parts.push(
+      LIVE_MOTION_RUNTIME,
+      withFigureMarks(LIVE_RECONCILE_RUNTIME, marks),
+      LIVE_MEDIA_RUNTIME,
+    );
     // In a live frame the choreographer presents arrivals; no block counts up again.
-    parts.push(EFFECTS.replace(LIVE_OBSERVE_ALL, LIVE_OBSERVE_FREE));
-  } else parts.push(EFFECTS);
+    parts.push(withFigureMarks(EFFECTS.replace(LIVE_OBSERVE_ALL, LIVE_OBSERVE_FREE), marks));
+  } else parts.push(withFigureMarks(EFFECTS, marks));
 
   const wiring: string[] = [];
   if (features.has('tabs')) wiring.push('wireTabs();');

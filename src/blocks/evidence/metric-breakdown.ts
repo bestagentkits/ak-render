@@ -4,6 +4,7 @@
  * list alone carries everything the bar shows.
  */
 
+import { numberMarks } from '../../data/number-marks.js';
 import { pathKey } from '../../diagnostics.js';
 import type { IrNode } from '../../ir.js';
 import { isPlainObject, type JsonValue } from '../../json.js';
@@ -28,6 +29,7 @@ import {
   titleHeader,
 } from '../../render/block-helpers.js';
 import { escapeText } from '../../render/escape.js';
+import type { RenderContext } from '../../render/render-context.js';
 import {
   checkFieldMap,
   dataBindingFailed,
@@ -182,8 +184,8 @@ function check(node: IrNode, context: CheckContext): void {
   }
 }
 
-function render(node: IrNode): string {
-  const format = formatSpecOf(node.props);
+function render(node: IrNode, context: RenderContext): string {
+  const format = formatSpecOf(node.props, numberMarks(context.ir.meta.locale));
   const parts = readParts(node);
   const sum = parts.reduce((acc, part) => acc + part.value, 0);
   const authored = authoredTotal(node);

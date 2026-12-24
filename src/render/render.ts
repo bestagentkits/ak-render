@@ -11,6 +11,7 @@
 
 import type { ModelAssetResult, ResolvedModelAsset } from '../assets/model-assets.js';
 import type { PointCloudColumns, PointCloudResolver } from '../assets/point-cloud-assets.js';
+import { numberMarks } from '../data/number-marks.js';
 import { type Diagnostic, DiagnosticBag, pathKey } from '../diagnostics.js';
 import type { DiagramAdapter } from '../diagram/adapter.js';
 import { documentIdFrom, isDocumentId } from '../document/document-identity.js';
@@ -812,6 +813,7 @@ export function compile(spec: unknown, options: RenderOptions = {}): CompileResu
           motion: motionUsed,
           themeAction: usesThemeAction(ir),
           livePreview: live,
+          marks: numberMarks(ir.meta.locale),
         })
       : '',
   );
