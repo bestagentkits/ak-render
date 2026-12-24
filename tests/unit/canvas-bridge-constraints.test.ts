@@ -174,3 +174,73 @@ describe('an override on a layer hidden in that place', () => {
     expect(document.assets).toBeUndefined();
   });
 });
+
+describe('a layer that fills a root that hugs', () => {
+  const root = (
+    mode: string,
+    item: Record<string, string>,
+    ...layers: Record<string, unknown>[]
+  ) => {
+    const document = board(
+      [box('tall', { x: 0, y: 0, width: 98, height: 29 }), ...(layers as never[])],
+      {},
+      { width: 320, height: 180 },
+    ) as DesignDocument;
+    Object.assign(document.nodes.board as object, { layout: { mode }, layoutItem: item });
+    return document;
+  };
+
+  it.each([
+    ['across a row', 'row', { height: 'hug' }, { height: 'fill' }],
+    ['across a column', 'column', { width: 'hug' }, { width: 'fill' }],
+    ['along a row', 'row', { width: 'hug' }, { width: 'fill' }],
+  ])('keeps the size it is drawn at, %s', (_name, mode, item, fill) => {
+    const layer = box('filler', { x: 0, y: 0, width: 24, height: 12, layoutItem: fill });
+    pinnedAsDrawn(root(mode, item, layer));
+  });
+
+  it('keeps what is placed inside such a layer where it is drawn', () => {
+    const holder = {
+      id: 'holder',
+      type: 'frame',
+      x: 0,
+      y: 0,
+      width: 77,
+      height: 30,
+      layoutItem: { height: 'fill', minHeight: 58 },
+      children: ['pin'],
+    };
+    const constraints = { horizontal: 'left', vertical: 'bottom' };
+    const inside = box('pin', { x: 0, y: 10, constraints });
+    const document = root('row', { height: 'hug' }, holder, inside);
+    pinnedAsDrawn(document);
+  });
+
+  it('keeps it when the fill comes from the definition of an instance', () => {
+    const document = board(
+      [box('tall', { x: 0, y: 0, width: 98, height: 29 })],
+      {},
+      { width: 320, height: 180 },
+    ) as DesignDocument;
+    Object.assign(document.nodes.board as object, {
+      layout: { mode: 'row' },
+      layoutItem: { height: 'hug' },
+    });
+    (document.nodes as Record<string, unknown>).chip = {
+      id: 'chip',
+      type: 'component',
+      x: 600,
+      y: 0,
+      width: 40,
+      height: 12,
+      layoutItem: { height: 'fill' },
+      fills: [{ kind: 'solid', color: '#dc2626' }],
+      children: [],
+    };
+    const use = { id: 'use', type: 'instance', component: 'chip' };
+    (document.nodes as Record<string, unknown>).use = { ...use, x: 0, y: 0, width: 40, height: 12 };
+    (document.nodes.board as { children: string[] }).children.push('use');
+    document.children.push('chip');
+    pinnedAsDrawn(document);
+  });
+});

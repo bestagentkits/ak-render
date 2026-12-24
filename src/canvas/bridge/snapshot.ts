@@ -10,7 +10,7 @@ import { DEFAULT_FONT_FAMILY } from '../../design/default-font.js';
 import { parseDesign } from '../../design/parse.js';
 import { serializeDesign } from '../../design/serialize.js';
 import { nodeOf, subtreeIds } from '../../design/tree.js';
-import type { DesignDocument, DesignNode } from '../../design/types.js';
+import type { DesignDocument, DesignNode, InstanceNode, LayoutItem } from '../../design/types.js';
 import { decodeBase64 } from '../../spec/embedded-assets.js';
 import { sha256Bytes } from '../../spec/sha256.js';
 import { referencedAssets } from '../library/references.js';
@@ -142,6 +142,34 @@ function keepPlaces(
   }
 }
 
+/**
+ * A root that hugs is stored at a fixed size, against which a layer that fills
+ * it would grow. Such a layer keeps the size it is drawn at.
+ */
+function keepFills(
+  nodes: DesignDocument['nodes'],
+  items: ReturnType<typeof resolveScene>['items'],
+  frameId: string,
+  hugs: LayoutItem,
+) {
+  const axes = (['width', 'height'] as const).filter((axis) => hugs[axis] === 'hug');
+  if (axes.length === 0) return;
+  for (const childKey of items.get(frameId)?.shown.children ?? []) {
+    const shown = items.get(childKey)?.shown;
+    const node = nodes[childKey.split('/').at(-1) as string];
+    if (!shown?.inFlow || !node) continue;
+    const definition =
+      node.type === 'instance' ? nodes[(node as InstanceNode).component] : undefined;
+    const fills = axes.filter(
+      (axis) => (node.layoutItem?.[axis] ?? definition?.layoutItem?.[axis]) === 'fill',
+    );
+    if (fills.length === 0) continue;
+    for (const axis of fills) node.layoutItem = { ...node.layoutItem, [axis]: 'fixed' };
+    Object.assign(node, { width: shown.width, height: shown.height });
+    if (node.type !== 'instance') keepPlaces(nodes, items, childKey);
+  }
+}
+
 /** The frame cut out of `source`, with only what it draws. */
 function cutOut(source: DesignDocument, frameId: string, decompress: FontDecompressors): Snapshot {
   const scene = resolveScene(source, createFontRegistry(documentFonts(source, decompress).faces));
@@ -157,6 +185,7 @@ function cutOut(source: DesignDocument, frameId: string, decompress: FontDecompr
   // What is left may use fewer definitions than the frame in the design did.
   const { ids, roots } = closure({ ...source, nodes: drawn }, frameId);
   const nodes: DesignDocument['nodes'] = {};
+  const hugs = drawn[frameId]?.layoutItem ?? {};
   for (const id of [...ids].sort()) {
     const node = drawn[id];
     if (!node) continue;
@@ -177,6 +206,7 @@ function cutOut(source: DesignDocument, frameId: string, decompress: FontDecompr
     root.height = shown.height;
     keepPlaces(nodes, scene.items, frameId);
   }
+  keepFills(nodes, scene.items, frameId, hugs);
   const assets = used(source, nodes);
   const document: DesignDocument = {
     format: source.format,
