@@ -25,6 +25,7 @@ import { isLocalAssetReference } from './spec/local-asset-references.js';
 import { normalizeSpec } from './spec/normalize.js';
 import { cloudPages, createCloudBackend } from './studio/docs/docs-cloud-backend.js';
 import { startDocsStudio } from './studio/docs/docs-studio-server.js';
+import { isPipeOrDevice, isStandardOutput, takesStandardError, writeNamed } from './write-whole.js';
 
 const VALUES = ['workspace', 'port', 'out', 'history', 'to', 'base'] as const;
 const SWITCHES = ['json', 'overwrite', 'editable', 'new'] as const;
@@ -133,9 +134,19 @@ function print(
   return 0;
 }
 
-function write(path: string, content: string, overwrite: boolean): void {
+/**
+ * Write the output, and say where the receipt then goes: after content on
+ * standard output it goes to standard error, or nowhere when that is the same
+ * stream.
+ */
+function write(path: string, content: string, overwrite: boolean, io: CliIo): CliIo {
+  // Asked before writing, which may replace the file standard output is.
+  const streamed = isStandardOutput(path);
+  const merged = takesStandardError(path);
   try {
-    writeFileSync(path, content, { encoding: 'utf8', flag: overwrite ? 'w' : 'wx' });
+    // A pipe or device is written into: there is nothing in it to overwrite.
+    if (isPipeOrDevice(path)) writeNamed(path, content);
+    else writeFileSync(path, content, { encoding: 'utf8', flag: overwrite ? 'w' : 'wx' });
   } catch (error) {
     const exists = (error as NodeJS.ErrnoException).code === 'EEXIST';
     throw new Refusal(
@@ -147,6 +158,8 @@ function write(path: string, content: string, overwrite: boolean): void {
       2,
     );
   }
+  if (!streamed) return io;
+  return { ...io, stdout: merged ? () => {} : io.stderr };
 }
 
 /** The local files a spec loads from beside itself; Cloud has nowhere to put them. */
@@ -355,9 +368,9 @@ async function pull(args: Args, io: CliIo, context: Context): Promise<number> {
   const loaded = await context.store().load(id);
   if (!loaded.ok) throw refusal(loaded, LIST);
   const { spec, revision } = loaded.document;
-  write(out, `${JSON.stringify(spec, null, 2)}\n`, args.on.has('overwrite'));
+  const say = write(out, `${JSON.stringify(spec, null, 2)}\n`, args.on.has('overwrite'), io);
   const next = updateCommand(out, id, revision.id, args.values.workspace);
-  return print(io, args, { id, revision: revision.id, out, next }, [
+  return print(say, args, { id, revision: revision.id, out, next }, [
     `wrote revision ${revision.id} to ${out}`,
     `to save your edits: ${next}`,
   ]);
@@ -432,9 +445,9 @@ async function exportPage(args: Args, io: CliIo, context: Context): Promise<numb
   const kind = editable ? 'editable' : 'published';
   const history = chosen === 'all' || chosen === 'none' ? chosen : chosen.split(',');
   const { html } = await cloudPages({ store: context.store() }).file(id, kind, history);
-  write(out, html, args.on.has('overwrite'));
+  const say = write(out, html, args.on.has('overwrite'), io);
   return print(
-    io,
+    say,
     args,
     { id, kind, out, bytes: Buffer.byteLength(html), history: chosen },
     `wrote the ${kind} copy to ${out}`,

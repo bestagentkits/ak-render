@@ -680,6 +680,10 @@ preset. See [fixtures/README.md](./fixtures/README.md) and
 [docs/themes.md](./docs/themes.md). Fixtures are the specification: a new
 capability is not done until a fixture exercises it.
 
+Slide decks have their own release matrix: see
+[deck support](./docs/deck-support.md) for what is checked and what still needs a
+person.
+
 ## Repository layout
 
 | Path | Contents |

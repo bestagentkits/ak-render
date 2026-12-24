@@ -82,6 +82,10 @@ replace it.
 
 ## Release procedure
 
+Before a release announces a deck milestone, run
+`pnpm deck:matrix --require <P1|P2|P3>`; see
+[deck support](./deck-support.md#before-declaring-a-milestone).
+
 1. Confirm `main` (or the release branch) is green in CI.
 2. Update `CHANGELOG.md` and bump both version locations, plus the plugin
    manifests and pins (`plugin.json`, `mcp.json`,

@@ -179,7 +179,14 @@ renderer can draw real links. A target `isSafeHref` refuses is left out and repo
 
 ## Limits
 
-- Left to right only. Right-to-left letters and direction controls are reported.
+- A line with right-to-left letters is ordered by the Unicode bidirectional algorithm, the
+  paragraph taking the direction of its first strong letter; `align` is unchanged. Direction
+  controls are reported and not applied. Arrow keys still move through the text in its stored
+  order.
+- Arabic, Syriac, N'Ko and Adlam letters are measured one by one, not in their joined forms.
+  Where a font of the design has them, the run is stretched or squeezed to the measured width, so
+  letter shapes can look wider than the font draws them; `joined-width-estimated` reports it.
+- Bracket pairs are looked for up to 63 open brackets in a paragraph, as the algorithm limits it.
 - No kerning, ligatures or hyphenation dictionary. A soft hyphen breaks a word.
 - A character no face has, emoji included, gets an estimated width and a `missing-glyph` report.
 - Line breaking covers spaces, hyphens, soft and zero-width break points and CJK. With no space,
