@@ -18,7 +18,7 @@ var cloud = document.body.classList.contains('cloud');
 function t(name, value, second) {
   return ((cloud && STRINGS[lang]['cloud_' + name]) || STRINGS[lang][name]).replace('{0}', function () { return value; }).replace('{1}', function () { return second; });
 }
-var ERRORS = { REVISION_CONFLICT: 'errorConflict', PERMISSION_DENIED: 'errorDenied', ALREADY_EXISTS: 'errorExists', NAME_HELD: 'errorHeld', LOCKED: 'errorLocked', PATH_NOT_ALLOWED: 'errorPath', WRONG_DOCUMENT: 'errorWrong', TOO_DEEP: 'errorDeep', INVALID_DOCUMENT: 'errorInvalid', SPEC_VALIDATION_ERROR: 'errorInvalid', DOCUMENT_NOT_FOUND: 'errorGone', IO_ERROR: 'errorIo', TOO_LARGE: 'problemLarge', TOO_MANY_COPIES: 'errorCopies', NETWORK: 'errorOffline', REDIRECT: 'errorOffline', DOC_UNAVAILABLE: 'errorUnavailable', RATE_LIMITED: 'errorBusy', UNAUTHENTICATED: 'errorSignIn', DOC_FORBIDDEN: 'errorNotAllowed', DOC_QUOTA: 'errorQuota', BAD_RESPONSE: 'errorAnswer', DOC_NOT_FOUND: 'errorGone', DOC_REJECTED: 'errorInvalid', DOC_CONFLICT: 'errorConflict' };
+var ERRORS = { REVISION_CONFLICT: 'errorConflict', PERMISSION_DENIED: 'errorDenied', ALREADY_EXISTS: 'errorExists', NAME_HELD: 'errorHeld', LOCKED: 'errorLocked', PATH_NOT_ALLOWED: 'errorPath', WRONG_DOCUMENT: 'errorWrong', TOO_DEEP: 'errorDeep', FILE_BLOCKED: 'errorBlocked', INVALID_DOCUMENT: 'errorInvalid', SPEC_VALIDATION_ERROR: 'errorInvalid', DOCUMENT_NOT_FOUND: 'errorGone', IO_ERROR: 'errorIo', TOO_LARGE: 'problemLarge', TOO_MANY_COPIES: 'errorCopies', NETWORK: 'errorOffline', REDIRECT: 'errorOffline', DOC_UNAVAILABLE: 'errorUnavailable', RATE_LIMITED: 'errorBusy', UNAUTHENTICATED: 'errorSignIn', DOC_FORBIDDEN: 'errorNotAllowed', DOC_QUOTA: 'errorQuota', BAD_RESPONSE: 'errorAnswer', DOC_NOT_FOUND: 'errorGone', DOC_REJECTED: 'errorInvalid', DOC_CONFLICT: 'errorConflict' };
 // Cloud did not answer usefully; asking again later may work.
 var AWAY = { NETWORK: true, REDIRECT: true, DOC_UNAVAILABLE: true, BAD_RESPONSE: true };
 // A refusal in the person's language. The server's own English is never part of
@@ -675,7 +675,7 @@ function open(id, force, path, consented, quiet) {
     if (quiet && current) return;
     if (cloud) openFailed(error, name);
     else fail(error);
-  });
+  }).finally(sendQueued);
 }
 // The one moment the document on screen changes, with all that belonged to it.
 function accept(info, page, broken, down) {
@@ -883,7 +883,8 @@ function follow(id, path) {
 }
 // One look at the open file is out at a time, and what asks for another
 // meanwhile gets it when that one is back. One silent for half a minute no
-// longer holds the next back; its answer still counts if it arrives first.
+// longer holds the next back; its answer still counts if it arrives first. One
+// sent before a change can count no more, so it is given up at once.
 var looking = null;
 var lookAgain = false;
 var looks = 0;
@@ -904,22 +905,27 @@ function poll() {
   if (current && current.due && (!frame || !current.base)) { takeOwed(); return; }
   // One owed by the person's own action is not left waiting for a hidden tab.
   if (!current || !current.base || !frame || (document.visibilityState !== 'visible' && !current.due)) return;
-  if (looking && looking.doc === current && Date.now() - looking.at < 30000) { lookAgain = true; return; }
+  if (looking && looking.doc === current) {
+    if (looking.before !== changes) looking.stop.abort();
+    else if (Date.now() - looking.at < 30000) { lookAgain = true; return; }
+  }
   var doc = current;
   var id = current.id;
-  var mine = looking = { doc: doc, at: Date.now() };
+  var stop = new AbortController();
+  var timer = setTimeout(function () { stop.abort(); }, 120000);
+  var mine = looking = { doc: doc, at: Date.now(), before: changes, stop: stop };
   lookAgain = false;
   var look = ++looks;
-  var before = changes;
   // Out of date once a later look was acted on, another page was accepted, or
   // something was changed since it was sent; after a change it is asked again.
   var overtaken = function () {
-    if (look < heeded || current !== doc || current.id !== id || pending()) return true;
-    if (changes !== before) { lookAgain = true; return true; }
+    if (stop.signal.aborted || look < heeded || current !== doc || current.id !== id) return true;
+    // A change, or a choice on its way, holds the answer off: it is asked again.
+    if (pending() || changes !== mine.before) { lookAgain = true; return true; }
     heeded = look;
     return false;
   };
-  api('api/document?id=' + encodeURIComponent(id), undefined, AbortSignal.timeout(120000)).then(function (info) {
+  api('api/document?id=' + encodeURIComponent(id), undefined, stop.signal).then(function (info) {
     if (overtaken()) return;
     current.status = info.status;
     // A promised check only runs when the list is asked for.
@@ -957,10 +963,17 @@ function poll() {
       refreshList();
     });
   }).finally(function () {
+    clearTimeout(timer);
     if (looking !== mine) return;
     looking = null;
-    if (lookAgain && !pending()) poll();
+    sendQueued();
   });
+}
+// A look asked for while nothing could be done with it goes out once that ends.
+function sendQueued() {
+  if (!lookAgain || pending()) return;
+  lookAgain = false;
+  poll();
 }
 // How the open document or Cloud stands, with at most one button that answers
 // it. The next good answer clears it.

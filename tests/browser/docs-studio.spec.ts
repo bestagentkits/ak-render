@@ -8,6 +8,7 @@ import {
   renameSync,
   rmSync,
   statSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { join } from 'node:path';
@@ -1794,6 +1795,35 @@ const SPOILT = [
     },
     clear: (file: string) => rmSync(file, { recursive: true }),
   },
+  {
+    what: 'broken and large',
+    why: 'fileInvalid',
+    step: 'notSavedFix',
+    spoil: (file: string) =>
+      writeFileSync(file, `version: 1\nblocks: [\n${'# padding\n'.repeat(8000)}`),
+    clear: () => {},
+  },
+  {
+    what: 'replaced by a link',
+    why: 'fileBlocked',
+    step: 'notSavedClear',
+    spoil: (file: string) => {
+      writeFileSync(`${file}.other`, 'elsewhere');
+      rmSync(file);
+      symlinkSync(`${file}.other`, file);
+    },
+    clear: (file: string) => rmSync(file),
+  },
+  {
+    what: 'replaced by a dead link',
+    why: 'fileBlocked',
+    step: 'notSavedClear',
+    spoil: (file: string) => {
+      rmSync(file);
+      symlinkSync(`${file}.gone`, file);
+    },
+    clear: (file: string) => rmSync(file),
+  },
 ] as const;
 
 async function saveBehindBeta(page: Page, two: Two, meanwhile: () => void) {
@@ -1862,6 +1892,52 @@ test('a save that fails without a code does not say Studio stopped', async ({ pa
       await expect(page.locator('#said-text')).toHaveText(
         shell.notSavedDoc.replace('{0}', 'Alpha').replace('{1}', shell.requestFailed),
       );
+    },
+    page,
+  );
+});
+
+for (const lang of ['en', 'vi'] as const) {
+  test(`a restore over a link says what stands there, ${lang}`, async ({ page }) => {
+    await withStudio(
+      `restore-link-${lang}`,
+      async ({ root }) => {
+        const two = await alphaAndBeta(page, root);
+        if (lang === 'vi') {
+          await page.evaluate(() => localStorage.setItem('ak-docs-lang', 'vi'));
+          await page.reload();
+          await expect(page.locator('#title')).toHaveText('Alpha');
+        }
+        // A list already open keeps its Restore buttons.
+        await two.history();
+        rmSync(two.alpha);
+        symlinkSync(join(root, 'gone'), two.alpha);
+        await expect(page.locator('#banner')).toBeVisible(soon);
+        await expect(page.locator('#replace')).toBeHidden();
+        await two.row('last', STUDIO_STRINGS[lang].restore).click();
+        await page.locator('#confirm-yes').click();
+        await expect(page.locator('#toast')).toContainText(STUDIO_STRINGS[lang].errorBlocked);
+        // The technical detail names the file, never where the folder is.
+        await expect(page.locator('#toast')).not.toContainText(root);
+      },
+      page,
+    );
+  });
+}
+
+test('a replaced file is loaded at once while an earlier look is unanswered', async ({ page }) => {
+  await withStudio(
+    'replace-hung-look',
+    async ({ root }) => {
+      const two = await alphaAndBeta(page, root);
+      await two.breakAlpha();
+      const silent = await holdFirst(page, /api\/document\?/);
+      await silent.waiting;
+      await page.locator('#replace').click();
+      await page.locator('#confirm-yes').click();
+      // Well inside the half minute an unanswered look holds the next back.
+      await expect(page.locator('#banner')).toBeHidden({ timeout: 10_000 });
+      silent.release();
     },
     page,
   );

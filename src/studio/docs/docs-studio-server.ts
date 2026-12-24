@@ -470,7 +470,8 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
 
   /** Says when a save was refused over the file itself, not over a newer revision. */
   async function wrongFile(id: string) {
-    const found = await store.find(id);
+    // Judged as opening it does, so a large file has been read too.
+    const found = await opened(id);
     if (found?.status !== 'invalid' && found?.status !== 'missing') return {};
     return { file: found.blocked === undefined ? found.status : 'blocked' };
   }
@@ -512,6 +513,14 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
     const refused = await misdirected(id, requiredText(body.opened, 'opened'));
     if (refused) return refused;
     if (route === 'api/copy') return saveCopy(id, body.spec);
+    if (route === 'api/save' || route === 'api/restore' || route === 'api/recover') {
+      // Nothing can be written over a link or a folder standing in the file's place.
+      const there = (await store.find(id))?.blocked;
+      if (there !== undefined) {
+        const message = `${String(body.opened)} is ${there}; nothing was written`;
+        return { status: 'error', code: 'FILE_BLOCKED', file: 'blocked', message };
+      }
+    }
     if (route === 'api/rename') {
       const deep = tooDeep(requiredText(body.path, 'path'));
       if (deep) return deep;
