@@ -275,6 +275,26 @@ const OWN_PLACES = [
 /** Which of those places to keep, most first. */
 const KEPT = [7, 3, 5, 6, 1, 2, 4, 0];
 
+/** Whether two colours read as shades of one hue; greys share none. */
+function sameHue(a: Seen, b: Seen): boolean {
+  const [one, two] = [hueOf(a.color), hueOf(b.color)];
+  if (Math.min(one.chroma, two.chroma) < 0.03) return false;
+  const turn = Math.abs(one.hue - two.hue);
+  return Math.min(turn, 2 * Math.PI - turn) < Math.PI / 6;
+}
+
+/**
+ * A third series in a darker shade of the accent reads as the first again, so
+ * it trades places with the next colour unlike both series before it. The set
+ * stays the same, and with it every distance between its colours.
+ */
+function apart(places: Seen[]): void {
+  const [first, second, third] = places as [Seen, Seen, Seen];
+  if (!sameHue(third, first)) return;
+  const at = places.findIndex((c, i) => i > 2 && !sameHue(c, first) && !sameHue(c, second));
+  if (at > 0) [places[2], places[at]] = [places[at] as Seen, third];
+}
+
 /**
  * Eight colours for one background. The first is the accent. Success, danger
  * and muted text keep their places where they pass; every other place takes the
@@ -413,6 +433,7 @@ export function seriesColors(roles: SeriesRoles): SeriesSet {
       .flatMap((kept) => plans.map((pools) => attempt(kept, pools, undefined, true)))
       .reduce((best, t) => (closest(t.places) > closest(best.places) ? t : best));
   }
+  apart(found.places);
   const set = {
     colors: found.places.map((c) => c.color),
     complete: found.complete,

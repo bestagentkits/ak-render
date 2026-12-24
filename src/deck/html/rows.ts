@@ -307,13 +307,12 @@ export function fitRows(layout: string, object: ResolvedObject, heading: FontCho
         row.every((cell) => hasReference(table.font, String(cell))),
       );
       if (said && counted('usual') > frame.h + 0.5) likely = counted('usual');
-      // A row height is the least a row takes. Lines added for safety would be
-      // drawn as space and push the last row out, so a tight table gets none.
+      // A tight table gets no lines added for safety to its header's height,
+      // which would be drawn as space and push the last row out.
       rows = tableRows(object, size, said ? 'usual' : 'least');
     }
-    // The geometry's row heights are written as the least each row takes. They
-    // allow more padding than the stylesheet draws, so a table that fits here
-    // can still be pushed out of its frame by them.
+    // The geometry allows more padding than the stylesheet draws, so its row
+    // heights can pass the frame where the rows counted here do not.
     const drawn = table.rowHeights.reduce((sum, h, i) => sum + Math.max(h, rows[i] ?? 0), 0);
     if (size === table.fontSize && tight === undefined && drawn <= frame.h + 0.5) {
       return { object };
