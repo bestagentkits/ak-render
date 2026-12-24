@@ -372,6 +372,49 @@ test.describe('standalone deck editor', () => {
     expect(JSON.parse(source.html).kind).toBe('deck');
   });
 
+  test('Save As writes a new deck and leaves the opened file alone', async ({ page }) => {
+    const file = editable();
+    await fakeFileSystem(page, {});
+    await open(page, file.url);
+    await page.getByLabel('Speaker notes').fill('only in the copy');
+    const menu = await saveMenu(page);
+    await menu.getByRole('button', { name: 'Save as a new deck' }).click();
+    await expect(status(page)).toContainText('This tab still edits the original', {
+      timeout: 20000,
+    });
+    expect((await state(page)).dirty).toBe(true);
+    const written = Object.values(await fsFiles(page));
+    expect(written).toHaveLength(1);
+    expect(outsideCompiler(written[0] as string)).toContain('only in the copy');
+    const id = (html: string) => /id="ak-edit-document">([^<]*)</u.exec(html)?.[1];
+    expect(id(written[0] as string)).not.toBe(id(file.html));
+    expect(readFileSync(file.path, 'utf8')).toBe(file.html);
+  });
+
+  test('dragging moves and resizes an object, and reorders slides', async ({ page }) => {
+    await open(page, editable().url);
+    await object(page, 'body').click();
+    const box = await object(page, 'body').boundingBox();
+    if (box === null) throw new Error('no handle');
+    await page.mouse.move(box.x + 40, box.y + 40);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 100, box.y + 70, { steps: 5 });
+    await page.mouse.up();
+    await expect.poll(async () => (await frameOf(page, 'body'))?.x).toBeGreaterThan(80);
+    const before = await frameOf(page, 'body');
+    const grip = await object(page, 'body').locator('.ak-de-grip').boundingBox();
+    if (grip === null) throw new Error('no grip');
+    await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(grip.x - 80, grip.y - 60, { steps: 5 });
+    await page.mouse.up();
+    await expect
+      .poll(async () => (await frameOf(page, 'body'))?.w ?? 0)
+      .toBeLessThan(before?.w ?? 1120);
+    await slide(page, 3).dragTo(slide(page, 0));
+    await expect.poll(async () => (await spec(page)).slides[0]?.id).toBe('close');
+  });
+
   test('a refused or interrupted write is never reported as saved', async ({ page }) => {
     const file = editable();
     await fakeFileSystem(page, { 'review.html': file.html });
