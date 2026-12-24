@@ -102,6 +102,16 @@ describe('a design frame pinned in a page', () => {
       expect(page).not.toContain(secret);
   });
 
+  it('keeps a hidden layer of the frame out of the page', () => {
+    const design = JSON.parse(designText());
+    design.nodes.headline = { ...design.nodes.headline, text: 'NOT-FOR-READERS', hidden: true };
+    dir.write('art.akdesign', JSON.stringify(design));
+    expect(embed().err).toBe('');
+    const page = html();
+    expect(page).toContain('Read the report');
+    expect(page).not.toContain('NOT-FOR-READERS');
+  });
+
   it('names a widget layer after the block it stands for and links to it', () => {
     embed();
     const page = spec();
