@@ -587,9 +587,11 @@ export function createDocumentService(options: DocumentServiceOptions): Document
     if (info?.file !== undefined) {
       // Recovering records the file, so there is nothing to suggest it for yet.
       const fix =
-        info.file === 'missing'
-          ? `${info.path} is missing too: recreate ${info.path}`
-          : `${info.path} does not validate either: fix ${info.path}`;
+        info.blocked !== undefined
+          ? `${info.path} is ${info.blocked}, not a file: remove or move it, then recreate ${info.path}`
+          : info.file === 'missing'
+            ? `${info.path} is missing too: recreate ${info.path}`
+            : `${info.path} does not validate either: fix ${info.path}`;
       const readable = Math.max(0, ...metas.keys());
       const export_ =
         readable === 0
@@ -835,15 +837,24 @@ export function createDocumentService(options: DocumentServiceOptions): Document
     overwrite = false,
   ): Promise<DocAnswer> {
     const { head, documentId: id } = history;
-    const saved = await store.save({
-      id,
-      spec,
-      baseRevision: history.metas.get(head)?.id as string,
-      actor,
-      ...(parsed.summary === undefined ? {} : { message: parsed.summary }),
-      ...(parsed.stamp === undefined ? {} : { idempotency: parsed.stamp }),
-      ...(overwrite ? { overwriteExternal: true } : {}),
-    });
+    let saved: Awaited<ReturnType<typeof store.save>>;
+    try {
+      saved = await store.save({
+        id,
+        spec,
+        baseRevision: history.metas.get(head)?.id as string,
+        actor,
+        ...(parsed.summary === undefined ? {} : { message: parsed.summary }),
+        ...(parsed.stamp === undefined ? {} : { idempotency: parsed.stamp }),
+        ...(overwrite ? { overwriteExternal: true } : {}),
+      });
+    } catch (error) {
+      // Said with what the person has to do, as a restore says it.
+      const blocked = (error as { code?: unknown }).code === 'FILE_BLOCKED';
+      const refused = blocked ? await unusable(id, head) : undefined;
+      if (refused === undefined) throw error;
+      return refused;
+    }
     if (!saved.ok) {
       // Another writer saved between the read and this save.
       if (saved.code !== 'REVISION_CONFLICT') return fromStore(saved);
@@ -886,14 +897,16 @@ export function createDocumentService(options: DocumentServiceOptions): Document
     if (info === undefined) return undefined;
     const { status, path, note } = info;
     const { blocked } = info;
+    // A damaged history needs its file back too.
+    const then = status === 'damaged' ? `, then recreate ${path} and recover the history` : '';
     const why =
-      status === 'invalid'
-        ? `${path} was edited by hand and does not validate`
-        : status !== 'missing'
-          ? undefined
-          : blocked === undefined
+      blocked !== undefined
+        ? `${path} is ${blocked}, not a file; remove or move it${then}`
+        : status === 'invalid'
+          ? `${path} was edited by hand and does not validate`
+          : status === 'missing'
             ? `${path} was deleted outside AK Render`
-            : `${path} is ${blocked}, not a file; remove or move it`;
+            : undefined;
     const code: DocErrorCode = status === 'invalid' ? 'DOC_FILE_INVALID' : 'DOC_FILE_MISSING';
     return { status, path, why, note, blocked, code };
   }

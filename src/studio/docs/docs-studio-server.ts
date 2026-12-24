@@ -513,12 +513,14 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
     const refused = await misdirected(id, requiredText(body.opened, 'opened'));
     if (refused) return refused;
     if (route === 'api/copy') return saveCopy(id, body.spec);
-    if (route === 'api/save' || route === 'api/restore' || route === 'api/recover') {
-      // Nothing can be written over a link or a folder standing in the file's place.
-      const there = (await store.find(id))?.blocked;
-      if (there !== undefined) {
-        const message = `${String(body.opened)} is ${there}; nothing was written`;
-        return { status: 'error', code: 'FILE_BLOCKED', file: 'blocked', message };
+    if (['api/save', 'api/restore', 'api/recover', 'api/rename'].includes(route)) {
+      // Nothing is written over, or moved with, what only stands in a file's place.
+      const found = await store.find(id);
+      if (found?.blocked !== undefined) {
+        const message = `${String(body.opened)} is ${found.blocked}; nothing was written`;
+        // A damaged history needs its file back, and then recovering.
+        const file = found.status === 'damaged' ? 'lost' : 'blocked';
+        return { status: 'error', code: 'FILE_BLOCKED', file, message };
       }
     }
     if (route === 'api/rename') {
@@ -617,9 +619,13 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
         error instanceof HttpError
           ? error.status
           : error instanceof FileStoreError
-            ? ({ PERMISSION_DENIED: 403, ALREADY_EXISTS: 409, LOCKED: 423, PATH_NOT_ALLOWED: 400 }[
-                error.code as string
-              ] ?? 500)
+            ? ({
+                PERMISSION_DENIED: 403,
+                ALREADY_EXISTS: 409,
+                LOCKED: 423,
+                PATH_NOT_ALLOWED: 400,
+                FILE_BLOCKED: 409,
+              }[error.code as string] ?? 500)
             : isRenderError(error)
               ? 422
               : 500;

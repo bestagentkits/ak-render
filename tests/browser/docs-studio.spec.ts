@@ -1925,6 +1925,34 @@ for (const lang of ['en', 'vi'] as const) {
   });
 }
 
+test('a rename of a document whose place is taken explains itself', async ({ page }) => {
+  await withStudio(
+    'rename-blocked',
+    async ({ root }) => {
+      const two = await alphaAndBeta(page, root);
+      await page.locator('#rename').click();
+      rmSync(two.alpha);
+      mkdirSync(two.alpha);
+      await page.locator('#name-form input[name="path"]').fill('moved.yaml');
+      await page.locator('#name-submit').click();
+      await expect(page.locator('#name-error')).toContainText(STUDIO_STRINGS.en.errorBlocked);
+      expect(existsSync(join(root, 'moved.yaml'))).toBe(false);
+      expect(statSync(two.alpha).isDirectory()).toBe(true);
+      // With a damaged history too, recovering is not offered until the place is clear.
+      const records = join(root, '.ak-docs', 'alpha.yaml', 'revisions');
+      for (const name of readdirSync(records)) writeFileSync(join(records, name), '{');
+      await page.locator('#name-dialog').press('Escape');
+      await expect(page.locator('#banner')).toContainText('Remove or move it', soon);
+      await expect(page.locator('#recover')).toBeHidden();
+      await page.locator('#rename').click();
+      await page.locator('#name-form input[name="path"]').fill('moved.yaml');
+      await page.locator('#name-submit').click();
+      await expect(page.locator('#name-error')).toContainText(STUDIO_STRINGS.en.errorBlockedLost);
+    },
+    page,
+  );
+});
+
 test('a replaced file is loaded at once while an earlier look is unanswered', async ({ page }) => {
   await withStudio(
     'replace-hung-look',

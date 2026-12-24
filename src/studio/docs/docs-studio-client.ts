@@ -24,7 +24,7 @@ var AWAY = { NETWORK: true, REDIRECT: true, DOC_UNAVAILABLE: true, BAD_RESPONSE:
 // A refusal in the person's language. The server's own English is never part of
 // the sentence; it travels as the technical detail.
 function reason(value) {
-  return t(ERRORS[value.code] || 'requestFailed', value.held);
+  return t(value.file === 'lost' ? 'errorBlockedLost' : ERRORS[value.code] || 'requestFailed', value.held);
 }
 function refusal(value) {
   var error = new Error(reason(value));
@@ -833,7 +833,7 @@ function showBanner(info) {
   $('banner-more').hidden = !detail;
   // Nothing can be written while something else stands in the file's place.
   $('replace').hidden = info.blocked !== undefined || (info.status !== 'invalid' && info.status !== 'missing');
-  $('recover').hidden = info.status !== 'damaged';
+  $('recover').hidden = info.status !== 'damaged' || info.blocked !== undefined;
   // A rename needs no reload of its own; one already owed is still offered.
   $('reload').hidden = (renamed && !current.due) || info.status === 'damaged';
   $('keep-text').hidden = true;

@@ -168,6 +168,8 @@ const EN = {
   errorPath: 'That file name is not allowed.',
   errorBlocked:
     'Something else stands where the file was. Remove or move it, then press “Replace file”.',
+  errorBlockedLost:
+    'Something else stands where the file was. Remove or move it, bring the file back, then press “Recover history”.',
   errorWrong:
     'Nothing was written: this is no longer the document you opened. Choose it again from the list.',
   errorDeep: 'That name is too many folders deep to be listed. Use at most 8 folders.',
@@ -426,6 +428,8 @@ const VI: typeof EN = {
   errorPath: 'Tên tệp này không được phép.',
   errorBlocked:
     'Có thứ khác đang nằm ở chỗ của tệp. Hãy xoá hoặc chuyển nó đi, rồi chọn “Ghi đè tệp”.',
+  errorBlockedLost:
+    'Có thứ khác đang nằm ở chỗ của tệp. Hãy xoá hoặc chuyển nó đi, đưa tệp trở lại, rồi chọn “Khôi phục lịch sử”.',
   errorWrong: 'Chưa ghi gì: đây không còn là tài liệu bạn đã mở. Hãy chọn lại trong danh sách.',
   errorDeep:
     'Tên này nằm quá sâu nên sẽ không hiện trong danh sách. Dùng tối đa 8 thư mục lồng nhau.',
