@@ -222,5 +222,6 @@ describe('random batches under random grants', () => {
     expect(accepted).toBeGreaterThan(80);
     expect(shared).toBeGreaterThan(50);
     expect(restricted).toBeGreaterThan(30);
-  });
+    // Seven hundred small workspaces on disk: slow on Windows, so the limit is wide.
+  }, 120_000);
 });

@@ -32,11 +32,16 @@ function slowBase(document: DesignDocument, commands: Command[]): DesignDocument
   const base = { ...document, children: [...document.children], nodes: { ...document.nodes } };
   let state = document;
   for (const command of commands) {
-    const step = runCommands(state, [command], { allowLockChanges: true }, {
-      ...state,
-      children: [],
-      nodes: {},
-    });
+    const step = runCommands(
+      state,
+      [command],
+      { allowLockChanges: true },
+      {
+        ...state,
+        children: [],
+        nodes: {},
+      },
+    );
     if (!step.ok) throw new Error(step.message);
     const after = step.document;
     const made =
@@ -71,8 +76,10 @@ function slowBase(document: DesignDocument, commands: Command[]): DesignDocument
             ? childrenOf(base.nodes[parent])
             : now.filter((child) => child === id || (order.includes(child) && child in base.nodes));
       let at = 0;
-      for (const before of now.slice(0, now.indexOf(id))) at = Math.max(at, held.indexOf(before) + 1);
-      const list = held.includes(id) && known ? held : [...held.slice(0, at), id, ...held.slice(at)];
+      for (const before of now.slice(0, now.indexOf(id)))
+        at = Math.max(at, held.indexOf(before) + 1);
+      const list =
+        held.includes(id) && known ? held : [...held.slice(0, at), id, ...held.slice(at)];
       if (parent === null) {
         base.children = list;
         break;
@@ -100,17 +107,30 @@ describe('the lock baseline of a batch', () => {
           type: 'insert',
           parent: 'card',
           nodes: [
-            { id: 'wrap', type: 'frame', x: 0, y: 0, width: 200, height: 60, children: [] } as never,
+            {
+              id: 'wrap',
+              type: 'frame',
+              x: 0,
+              y: 0,
+              width: 200,
+              height: 60,
+              children: [],
+            } as never,
           ],
         },
       ];
       let state = document;
       for (let at = 0; at < 6; at += 1) {
-        const step = runCommands(state, commands.slice(at), { allowLockChanges: true }, {
-          ...state,
-          children: [],
-          nodes: {},
-        });
+        const step = runCommands(
+          state,
+          commands.slice(at),
+          { allowLockChanges: true },
+          {
+            ...state,
+            children: [],
+            nodes: {},
+          },
+        );
         if (!step.ok) {
           commands.length = at;
           break;
