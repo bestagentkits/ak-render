@@ -280,6 +280,12 @@ export function terrainModel(node: IrNode): TerrainModel {
   };
 }
 
+/** An elevation in the page's number marks; the unit is the author's text. */
+function elevationText(value: number, unit: string, marks?: NumberMarks): string {
+  const figure = withMarks(formatElevation(value, ''), marks);
+  return unit === '' ? figure : `${figure} ${unit}`;
+}
+
 /** Everything the runtime mounts, resolved at compile time. */
 export function terrainConfig(
   node: IrNode,
@@ -309,7 +315,7 @@ export function terrainConfig(
         id: m.id,
         label: m.label,
         at: [m.u, m.v],
-        elevation: formatElevation(m.elevation, model.unit, marks),
+        elevation: elevationText(m.elevation, model.unit, marks),
         tone: m.tone,
       })),
       flyover: node.props.flyover !== false,
@@ -581,14 +587,14 @@ function legend(model: TerrainModel, uid: string, marks: NumberMarks): string {
       const anchor = i === 0 ? 'start' : i === placed.length - 1 ? 'end' : 'middle';
       const tx = i === 0 ? 8 : i === placed.length - 1 ? 312 : x(value);
       return `<line x1="${x(value)}" x2="${x(value)}" y1="18" y2="24"/><text x="${tx}" y="38" text-anchor="${anchor}">${escapeText(
-        formatElevation(value, '', marks),
+        elevationText(value, '', marks),
       )}</text>`;
     })
     .join('');
   const facts = [
-    `Elevation ${formatElevation(field.min, unit, marks)} to ${formatElevation(field.max, unit, marks)}`,
+    `Elevation ${elevationText(field.min, unit, marks)} to ${elevationText(field.max, unit, marks)}`,
     interval > 0
-      ? `contours every ${formatElevation(interval, unit, marks)}, heavier every ${formatElevation(interval * 5, unit, marks)}`
+      ? `contours every ${elevationText(interval, unit, marks)}, heavier every ${elevationText(interval * 5, unit, marks)}`
       : 'no contours',
     model.layout.exaggeration !== null
       ? `vertical scale ×${withMarks(String(model.layout.exaggeration), marks)}`
@@ -596,7 +602,7 @@ function legend(model: TerrainModel, uid: string, marks: NumberMarks): string {
     `${field.cols} × ${field.rows} samples`,
   ].filter((f) => f !== '');
   return `<div class="ak-tr-legend"><svg class="ak-tr-ramp" viewBox="0 0 320 44" role="img" aria-label="${escapeAttribute(
-    `Colour scale, low to high: ${formatElevation(field.min, unit, marks)} to ${formatElevation(field.max, unit, marks)}`,
+    `Colour scale, low to high: ${elevationText(field.min, unit, marks)} to ${elevationText(field.max, unit, marks)}`,
   )}"><defs><linearGradient id="ak-tr-ramp-${uid}">${gradient}</linearGradient></defs><rect x="8" y="4" width="304" height="14" rx="4" fill="url(#ak-tr-ramp-${uid})"/>${ticksSvg}</svg><p class="ak-tr-facts">${escapeText(facts.join(' · '))}</p></div>`;
 }
 
@@ -613,7 +619,7 @@ function markList(model: TerrainModel, selected: string, marks: NumberMarks): st
       }"><span class="ak-3d-name"><span class="ak-3d-num" data-tone="${escapeAttribute(mark.tone)}" aria-hidden="true">${
         i + 1
       }</span>${escapeText(mark.label)}<span class="ak-tr-elev">${escapeText(
-        formatElevation(mark.elevation, model.unit, marks),
+        elevationText(mark.elevation, model.unit, marks),
       )}</span></span>${note}</button></li>`;
     })
     .join('');

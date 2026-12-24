@@ -6,8 +6,6 @@
  * the same input gives the same numbers on every host.
  */
 
-import { type NumberMarks, withMarks } from '../../data/number-marks.js';
-
 /** Largest grid side; a 256 x 256 heightmap is the widget's full resolution. */
 export const MAX_SIDE = 256;
 export const MIN_SIDE = 2;
@@ -588,7 +586,7 @@ export function blockCorners(layout: Layout, top: number): V3[] {
 }
 
 /** An elevation for people: grouped thousands at and above 100, one decimal below. */
-export function formatElevation(value: number, unit: string, marks?: NumberMarks): string {
+export function formatElevation(value: number, unit: string): string {
   const abs = Math.abs(value);
   let text: string;
   if (abs >= 100) {
@@ -596,7 +594,6 @@ export function formatElevation(value: number, unit: string, marks?: NumberMarks
       .toString()
       .replace(/\B(?=(\d{3})+(?!\d))/gu, ',');
   } else text = String(Number(abs.toFixed(abs >= 10 ? 1 : 2)));
-  text = withMarks(text, marks);
   const sign = value < 0 && text !== '0' ? '−' : '';
   return unit === '' ? `${sign}${text}` : `${sign}${text} ${unit}`;
 }
