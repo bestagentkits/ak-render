@@ -14,7 +14,12 @@ import { anonymise } from '../io/export-svg.js';
 import { sceneToSvg } from '../render/scene-svg.js';
 import type { FontDecompressors } from '../text/font-container.js';
 import { canvasFontFaceCss } from '../text/font-face.js';
-import { type ReadingEntry, readingOrder } from './reading-order.js';
+import {
+  type ReadingEntry,
+  readingOrder,
+  type SmallestText,
+  smallestText,
+} from './reading-order.js';
 import { BridgeError } from './snapshot.js';
 
 export interface DrawnFrame {
@@ -27,6 +32,7 @@ export interface DrawnFrame {
   /** `@font-face` rules by the family they declare. */
   faces: Map<string, string>;
   text: ReadingEntry[];
+  smallest?: SmallestText;
 }
 
 const cssName = (text: string): string =>
@@ -107,12 +113,15 @@ export function drawSnapshot(
       ` font-family="'${alias}'"`,
     );
   }
+  const reading = readingOrder(frame);
+  const smallest = smallestText(frame, reading);
   return {
     width: frame.width,
     height: frame.height,
     viewBox: open[1] as string,
     body,
     faces,
-    text: readingOrder(frame),
+    text: reading,
+    ...(smallest === undefined ? {} : { smallest }),
   };
 }

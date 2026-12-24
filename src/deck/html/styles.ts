@@ -23,6 +23,7 @@ import {
   PROCESS_TOP,
   ROADMAP,
 } from './box-metrics.js';
+import { DECK_FRAME_CSS } from './frames.js';
 import { TYPE_FLOOR_CSS } from './type-floor.js';
 
 const MOTION = '@media screen and (prefers-reduced-motion:no-preference)';
@@ -324,7 +325,7 @@ const PLAYER_CSS = `@media screen{
 .ak-overview .ak-pick:focus-visible{outline:3px solid var(--ak-color-accent);outline-offset:4px}
 .ak-play .ak-slide[tabindex="-1"]:focus-visible{outline:none}
 .ak-overview [data-step].is-pending{visibility:visible;opacity:1;translate:none}
-body>.ak-bar{position:fixed;left:50%;bottom:14px;translate:-50% 0;z-index:20;display:flex;align-items:center;gap:2px;max-width:calc(100vw - 16px);overflow-x:auto;padding:6px;border-radius:999px;background:${tint(92, 'surface')};border:1px solid var(--ak-color-border);box-shadow:0 16px 40px -18px #0008;color:var(--ak-color-text)}
+body>.ak-bar{position:fixed;left:50%;bottom:6px;translate:-50% 0;z-index:20;display:flex;align-items:center;gap:2px;max-width:calc(100vw - 16px);overflow-x:auto;padding:6px;border-radius:999px;background:${tint(92, 'surface')};border:1px solid var(--ak-color-border);box-shadow:0 16px 40px -18px #0008;color:var(--ak-color-text)}
 body>.ak-bar[hidden],.ak-veil[hidden],.ak-panel[hidden],.ak-toast[hidden],body>.ak-progress[hidden]{display:none}
 body>.ak-bar button{display:grid;place-items:center;flex:none;min-width:44px;height:44px;padding:0 8px;border:0;border-radius:999px;background:none;color:inherit;font:600 14px var(--ak-font-body);font-variant-numeric:tabular-nums;cursor:pointer}
 body>.ak-bar button:hover{background:${tint(10, 'text')}}
@@ -441,7 +442,7 @@ body>.ak-bar,.ak-veil,.ak-panel,.ak-toast,body>.ak-progress,[data-ak-status]{dis
 }`;
 
 /** `geometry` holds the per-object rules, which only the fixed stage may apply. */
-export function deckCss(geometry: string, ink: string, series: string): string {
+export function deckCss(geometry: string, ink: string, series: string, frames = false): string {
   return [
     STAGE_CSS,
     TYPE_FLOOR_CSS,
@@ -450,9 +451,13 @@ export function deckCss(geometry: string, ink: string, series: string): string {
     // Series colours hold at every width; only the positions are for the stage.
     series,
     `@media screen and (min-width:600.02px),print{${geometry}}`,
-    LAYOUT_CSS,
+    // A design frame keeps its own colours where the slide's drawings take the system's.
+    frames
+      ? LAYOUT_CSS.replace('.ak-stage svg text{', '.ak-stage svg:not(.ak-canvas-art) text{')
+      : LAYOUT_CSS,
     PLAYER_CSS,
     REFLOW_CSS,
     PRINT_CSS,
+    ...(frames ? [DECK_FRAME_CSS] : []),
   ].join('\n');
 }

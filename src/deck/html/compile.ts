@@ -12,7 +12,7 @@ import { inlinePlainText } from '../../inline-text.js';
 import type { IrDocument } from '../../ir.js';
 import type { JsonValue } from '../../json.js';
 import { escapeAttribute, escapeText } from '../../render/escape.js';
-import { embeddedFontCss } from '../../render/font-faces.js';
+import { embeddedFamilies, embeddedFontCss } from '../../render/font-faces.js';
 import {
   applyMotionPolicy,
   motionDiagnostics,
@@ -26,6 +26,7 @@ import { VERSION } from '../../version.js';
 import { audienceDeck } from '../audience.js';
 import { likelyCutText, type ResolvedDeck, resolveDeck, resolveDeckTheme } from '../geometry.js';
 import { seriesCss } from '../series-colors.js';
+import { STAGE } from '../stage.js';
 import { fontFromStack } from '../text-metrics.js';
 import { type ValidateDeckOptions, validateDeck } from '../validate.js';
 import { accentCss, type ShapeText, shapeInkCss } from './accent-css.js';
@@ -35,6 +36,7 @@ import { type ChartIssues, omittedLabelFinding } from './charts.js';
 import { slideDiagram } from './diagram-slide.js';
 import { proseMeasure, useFaces } from './face-widths.js';
 import { columnRules, fitBlock, fitFinding, refusal, refusedTypes } from './fit.js';
+import { frameArtRule, isFrameBlock, LEAST_DRAWING, type SmallText, slideFrame } from './frames.js';
 import { identified } from './layout.js';
 import {
   frameRules,
@@ -48,6 +50,7 @@ import {
 import { arrangeCards, fitRows } from './rows.js';
 import { DECK_RUNTIME } from './runtime.js';
 import { deckCss } from './styles.js';
+import { LABEL_FLOOR } from './type-floor.js';
 
 export interface CompileDeckOptions
   extends ValidateDeckOptions,
@@ -169,6 +172,17 @@ function decor(slide: AudienceSlide, number: number, section: number, deckTitle:
 /** What `strict` refuses although it may fit: cut with the fonts of common systems. */
 const LIKELY_CUT = new Set(['deck/text-likely-cut', 'deck/block-likely-cut']);
 
+/** Drawn text under the slide's label size; `strict` refuses it too. */
+const SMALL_TEXT = 'deck/frame-text-small';
+
+function smallFrameText({ text, size, atLeast, needs }: SmallText): string {
+  const fix =
+    needs.w <= STAGE.width && needs.h <= STAGE.height
+      ? `give the object a box of about ${needs.w} by ${needs.h} units, or set text of at least ${atLeast} px in the design`
+      : `set text of at least ${atLeast} px in the design; at its present sizes it would need a box of ${needs.w} by ${needs.h} units, larger than the slide`;
+  return `the smallest text of the drawing, "${text}", is ${Math.round(size * 10) / 10} units on the slide, under the ${LABEL_FLOOR} that can be read across a room; ${fix}`;
+}
+
 /** Cut-off findings before the rest, so that a capped reply still names them. */
 export function cutFirst(diagnostics: readonly Diagnostic[]): Diagnostic[] {
   const rank = (d: Diagnostic) => {
@@ -196,7 +210,7 @@ function advice(resolved: ResolvedDeck): Diagnostic[] {
 function refuseBlocks(slides: readonly AudienceSlide[], before: readonly Diagnostic[]): void {
   const refused: Diagnostic[] = slides.flatMap((slide) =>
     slide.objects.flatMap((object) =>
-      object.source.type === 'block'
+      object.source.type === 'block' && !isFrameBlock(object.source.block)
         ? refusedTypes(object.source.block).map((type) => ({
             code: 'SPEC_VALIDATION_ERROR' as const,
             severity: 'error' as const,
@@ -320,7 +334,7 @@ export function compileDeck(input: unknown, options: CompileDeckOptions = {}): C
 
   const widgets: SlideBlock[] = slides.flatMap((slide) =>
     slide.objects.flatMap((object) =>
-      object.source.type === 'block'
+      object.source.type === 'block' && !isFrameBlock(object.source.block)
         ? [
             {
               id: object.id,
@@ -350,14 +364,51 @@ export function compileDeck(input: unknown, options: CompileDeckOptions = {}): C
     heading: resolved.theme.heading,
   };
 
+  /* Design frames are drawn from their pinned copies, not by the page compiler. */
+  const faces = new Map<string, string>();
+  const framed: string[] = [];
+  const frameFindings: Diagnostic[] = [];
+  slides.forEach((slide, i) => {
+    for (const object of slide.objects) {
+      if (object.source.type !== 'block' || !isFrameBlock(object.source.block)) continue;
+      const ids = `ak-cv-${i + 1}-${object.paint + 1}-`;
+      const drawn = slideFrame(object.source.block, shared.assets, object.frame, ids, faces);
+      context.widgets = new Map(context.widgets).set(object.id, drawn.markup);
+      framed.push(frameArtRule(`#${objectDomId(object.id)}`, drawn, object.frame));
+      /* A short drawing needs no more than its own height at the box's width. */
+      const needed = Math.min(LEAST_DRAWING, object.frame.w / drawn.ratio);
+      if (drawn.below === 0 || object.frame.h - drawn.below >= needed - 0.5) {
+        if (drawn.small === undefined) continue;
+        frameFindings.push({
+          code: 'SPEC_BOUNDS_ERROR',
+          severity: 'warning',
+          path: `slides[${slide.source}].objects[${object.paint}].block`,
+          nodeId: object.id,
+          message: smallFrameText(drawn.small),
+          details: { rule: 'deck/frame-text-small', slide: slide.id },
+        });
+        continue;
+      }
+      frameFindings.push({
+        code: 'SPEC_BOUNDS_ERROR',
+        severity: 'error',
+        path: `slides[${slide.source}].objects[${object.paint}].block`,
+        nodeId: object.id,
+        message: `the caption and links under the drawing need ${drawn.below} of ${Math.round(object.frame.h)} units of height and leave it too little room; enlarge the object, shorten the caption or remove links from the design`,
+        details: { rule: 'deck/block-overflow', slide: slide.id },
+      });
+    }
+  });
+
   const chartIssues = new Map<string, ChartIssues>();
   context.chartIssues = chartIssues;
   const geometry: string[] = [];
   const named = new Map(widgets.map((widget) => [widget.id, widget.block]));
-  const overflow: Diagnostic[] = [];
+  const overflow: Diagnostic[] = [...frameFindings];
+  geometry.push(...framed);
   for (const slide of slides) {
     for (const object of slide.objects) {
-      if (object.source.type !== 'block') continue;
+      if (object.source.type !== 'block' || isFrameBlock(object.source.block)) continue;
       const markup = context.widgets.get(object.id) ?? '';
       const block = named.get(object.id) ?? object.source.block;
       const fit = fitBlock(block, markup, object.frame);
@@ -490,6 +541,7 @@ export function compileDeck(input: unknown, options: CompileDeckOptions = {}): C
         ) +
         shapeInks.css +
         `\n.ak-obj-block{--ak-measure:${proseMeasure()}}`,
+      framed.length > 0,
     ),
     policy,
   );
@@ -501,8 +553,13 @@ export function compileDeck(input: unknown, options: CompileDeckOptions = {}): C
       { path: '$' },
     );
   }
+  const themed = new Set(embeddedFamilies(theme).map((font) => font.family));
   const css = [
     embeddedFontCss(theme, markup),
+    ...[...faces.keys()]
+      .filter((family) => !themed.has(family))
+      .sort()
+      .map((family) => faces.get(family) as string),
     rendered.css === '' ? theme.css : rendered.css,
     sheet,
   ]
@@ -566,7 +623,8 @@ export function compileDeck(input: unknown, options: CompileDeckOptions = {}): C
     ...rendered.diagnostics,
   ].map((d): Diagnostic => {
     const rule = String(d.details?.rule);
-    if (options.strict === true && LIKELY_CUT.has(rule)) return { ...d, severity: 'error' };
+    if (options.strict === true && (LIKELY_CUT.has(rule) || rule === SMALL_TEXT))
+      return { ...d, severity: 'error' };
     if (!CLIPPED.has(rule)) return d;
     return { ...d, severity: options.allowOverflow === true ? 'warning' : 'error' };
   });
@@ -581,6 +639,16 @@ export function compileDeck(input: unknown, options: CompileDeckOptions = {}): C
       'SPEC_BOUNDS_ERROR',
       `${likely.length} object(s) would likely be cut off with the fonts of common systems; fix them or drop --strict`,
       { path: likely[0]?.path ?? '$', details: { diagnostics } },
+    );
+  }
+  const unread = diagnostics.filter(
+    (d) => d.severity === 'error' && d.details?.rule === SMALL_TEXT,
+  );
+  if (unread.length > 0 && clipped.length === 0) {
+    throw new RenderError(
+      'SPEC_BOUNDS_ERROR',
+      `${unread.length} drawing(s) have text too small to read on the slide; fix them or drop --strict`,
+      { path: unread[0]?.path ?? '$', details: { diagnostics } },
     );
   }
   if (clipped.length > 0) {

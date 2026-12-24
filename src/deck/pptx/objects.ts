@@ -1,13 +1,22 @@
 /** One resolved object to slide XML, with what happened to it. */
 
+import { resolveCanvasFrame } from '../../blocks/canvas/drawing.js';
+import type { InlineSpan } from '../../inline-text.js';
 import { assetReferenceId, decodeBase64, type EmbeddedAsset } from '../../spec/embedded-assets.js';
 import { formatValue, omittedSentence } from '../chart-format.js';
 import { chartSummary } from '../chart-summary.js';
 import { type ResolvedDeck, type ResolvedObject, startsAtEdge, TEXT_INSET } from '../geometry.js';
 import { BODY_STYLE } from '../layouts.js';
 import type { Frame } from '../stage.js';
-import { createMeasurer } from '../text-metrics.js';
-import type { ChartObject, ColorRole, ImageObject, ShapeKind, ShapeObject } from '../types.js';
+import { createMeasurer, wrapParagraph } from '../text-metrics.js';
+import type {
+  BlockObject,
+  ChartObject,
+  ColorRole,
+  ImageObject,
+  ShapeKind,
+  ShapeObject,
+} from '../types.js';
 import { chartXml } from './chart.js';
 import { type ChartPlan, planChart } from './chart-layout.js';
 import { legendShapesXml } from './chart-legend.js';
@@ -58,6 +67,8 @@ export interface Build {
   media: Map<string, Media>;
   charts: { xml: string; workbook: Uint8Array }[];
   allowFallback: boolean;
+  /** The audience copy's assets, which hold the pinned copies of design frames. */
+  frameAssets: unknown;
   /** The theme's medium corner radius in stage units. */
   radius: number;
   /** The colour of the slide being built, as six hex digits. */
@@ -180,6 +191,116 @@ function critical(
   out.fallback = 'placeholder';
   out.reason = `${reason}; replaced by a labelled placeholder`;
   return { xml: placeholder(build, slide, object, label, alt), report: out };
+}
+
+/** As much of `text` as takes `room` lines, ending in an ellipsis; nothing when not one does. */
+function shortened(text: string, room: number, lines: (text: string) => number): string {
+  if (room < 1) return '';
+  if (lines(text) <= room) return text;
+  const chars = [...text];
+  const cut = (count: number) => `${chars.slice(0, count).join('').trimEnd()}\u2026`;
+  let low = 0;
+  let high = chars.length - 1;
+  while (low < high) {
+    const middle = Math.ceil((low + high) / 2);
+    if (lines(cut(middle)) <= room) low = middle;
+    else high = middle - 1;
+  }
+  return cut(low);
+}
+
+/**
+ * A design frame has no native form, so the fallback keeps what it says: the
+ * drawing's words and links as text in a labelled box, and all of them in the
+ * box's alternative text.
+ */
+function designFrame(build: Build, slide: SlideBuild, object: ResolvedObject): Outcome {
+  const source = object.source as BlockObject;
+  const placed = resolveCanvasFrame(source.block, build.frameAssets, object.frame, 'ak-cv-');
+  const alt = source.alt ?? placed.alt;
+  const out = report(
+    object,
+    'unsupported',
+    'the design frame has no native PowerPoint form, so its drawing is left out; the web deck shows it',
+    'critical',
+  );
+  if (!build.allowFallback) return { xml: '', report: out };
+
+  const caption = typeof source.block.caption === 'string' ? source.block.caption : '';
+  const links = placed.text.flatMap((entry) => entry.links ?? []);
+  const words = [
+    ...(caption === '' ? [] : [caption]),
+    ...placed.text.map((entry) => entry.text.replace(/\s+/gu, ' ').trim()),
+  ];
+  const { body } = build.resolved.theme;
+  const size = BODY_STYLE.minSize;
+  const measurer = createMeasurer(body, 400);
+  const width = object.frame.w - 2 * TEXT_INSET.x;
+  const lines = (text: string) => wrapParagraph(text, width, size, measurer).length;
+  const title = 'Design drawing not exported';
+  const rest = [
+    ...words.map((text) => ({ plain: text, text: text as string | InlineSpan[] })),
+    ...links.map(({ text, href }) => ({ plain: text, text: [{ text, href }] as InlineSpan[] })),
+  ];
+  const more = (count: number) => `+${count} more in the alternative text`;
+  const held = Math.floor((object.frame.h - 2 * TEXT_INSET.y) / (size * BODY_STYLE.lineHeight));
+  const titled = lines(title) <= held;
+  let room = titled ? held - lines(title) : 0;
+  const fits = [alt, ...rest.map((line) => line.plain)].reduce((n, t) => n + lines(t), 0) <= room;
+  // Room is kept to say how much the box does not show, where the box can hold that.
+  const counted = titled && (fits || lines(more(rest.length + 1)) <= room);
+  if (!fits && counted) room -= lines(more(rest.length + 1));
+  const said = fits ? alt : shortened(alt, room, lines);
+  room -= said === '' ? 0 : lines(said);
+  const shown: typeof rest = [];
+  for (const line of said === alt ? rest : []) {
+    room -= lines(line.plain);
+    if (room < 0) break;
+    shown.push(line);
+  }
+  const cut = said !== alt;
+  const omitted = rest.length - shown.length + (cut ? 1 : 0);
+  const paragraphs = [
+    ...[...(titled ? [title] : []), ...(said === '' ? [] : [said])].map((text) => ({
+      text: text as string | InlineSpan[],
+      lines: [],
+    })),
+    ...shown.map(({ text }) => ({ text, lines: [] })),
+    ...(omitted === 0 || !counted ? [] : [{ text: more(omitted), lines: [] }]),
+  ];
+  const palette = ownSurface(build.palette);
+  const textBody = textBodyXml(
+    {
+      paragraphs,
+      font: body,
+      fontSize: size,
+      weight: 400,
+      lineHeight: BODY_STYLE.lineHeight,
+      align: 'center',
+      valign: 'middle',
+      color: 'muted',
+      height: 0,
+      overflow: false,
+    },
+    { ...slide.context, palette },
+  );
+  const described = [alt, ...words, ...links.map(({ text, href }) => `${text}: ${href}`)];
+  out.fallback = 'placeholder';
+  out.reason = `${out.reason}; replaced by a labelled box with its words and links${
+    omitted === 0 ? '' : `, ${omitted} of them only in its alternative text`
+  }${cut ? ', which holds the whole description' : ''}`;
+  return {
+    xml: shapeXml({
+      identity: identity(slide, object, described.join('\n')),
+      frame: object.frame,
+      preset: 'rect',
+      fill: fillXml('surface', palette),
+      line: lineXml('border', 2, palette, '<a:prstDash val="dash"/>'),
+      // A text body needs a paragraph; a box with room for none has no body.
+      ...(paragraphs.length === 0 ? {} : { textBody }),
+    }),
+    report: out,
+  };
 }
 
 function contain(frame: Frame, width: number, height: number): Frame {
@@ -596,6 +717,7 @@ export function objectXml(
       return { xml, report: unrotated(out, object), ...(notice === undefined ? {} : { notice }) };
     }
     case 'block': {
+      if (source.block.type === 'canvas-frame') return designFrame(build, slide, object);
       const type = String(source.block.type ?? 'unknown');
       const why = `the "${type}" block has no native PowerPoint form`;
       return critical(build, slide, object, why, source.alt, `${type} block not exported`);

@@ -91,9 +91,18 @@ face any of them needs.
 ## Slide decks
 
 A deck takes the same block as a `block` object, with its copy in the deck's `assets`; deck
-validation checks it. The audience copy drops where the copy came from and the locks; the pinned copy already holds only
-what is drawn. Widget
-mappings need a page, so a deck refuses them. Neither the web deck nor the PowerPoint export draws
-the frame yet: both refuse the slide and say so. A renderer places the drawing with
-`resolveCanvasFrame(block, deck.assets, box, idPrefix)` from `src/canvas/bridge/resolve.ts`.
-`canvas frame` works on Page Specs only.
+validation checks it. The audience copy drops where the copy came from and the locks; the pinned
+copy already holds only what is drawn. A frame goes on the slide as its own block object, not inside
+a `stack`, `grid` or other block. Widget mappings need a page, so a deck refuses them; a widget
+layer reads as the block id its design names.
+
+The web deck fits the whole frame into the object's box, in proportion and never cropped, with the
+caption and the design's links under it and its words read out as on a page. It needs no script and
+prints with the slide; a phone shows it at the screen's width. A caption and links that leave the
+drawing too little room are reported as `deck/block-overflow`.
+
+[PowerPoint export](slides-pptx.md) cannot draw a frame: it reports the object as a critical loss,
+and `--allow-fallback` writes a box with the drawing's words and links as text.
+
+`canvas frame` works on Page Specs only. To change a deck's copy, pin or refresh the frame in a page
+and copy its block and asset into the deck.

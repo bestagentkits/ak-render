@@ -44,9 +44,11 @@ Release mechanics and the compatibility contract live in
   from a pinned copy, so the page builds offline and its words are read out in
   order. `ak-render canvas frame embed`, `status`, `refresh` and `recover` pin,
   compare, update on request and write the copy back out as a design file. A deck
-  takes the same block and validates its copy, but refuses widget mappings, and
-  no deck renderer draws it yet. See
-  [docs/canvas-bridge.md](./docs/canvas-bridge.md). (#262)
+  takes the same block and refuses widget mappings. The web deck draws the frame
+  fitted into its object box; PowerPoint export reports it as a loss, and its
+  fallback keeps the words and links as text, shortening a long description to the
+  box. Text drawn under 13.5 units on a slide is warned about, and `--strict`
+  refuses it. See [docs/canvas-bridge.md](./docs/canvas-bridge.md). (#262)
 
 ### Changed
 

@@ -82,6 +82,7 @@ what [was checked](#verification).
 | Table | Native table; on a slide with a background, on a page-coloured panel | Cells | rotated: critical; does not fit: as for text |
 | Bar, column, line, area, pie, doughnut | Native chart with an embedded workbook and the web deck's value axis; [value labels](#chart-labels-and-legends) where they fit; a doughnut's total and series name as a text box over the hole | Data and style | rotated: critical |
 | `block` objects (diagrams, mockups and other page blocks) | none | | critical |
+| `canvas-frame` block ([design frame](canvas-bridge.md#slide-decks)) | none for the drawing. With `--allow-fallback`, a labelled box with its caption, words and links as text; what does not fit the box is in its alternative text, and the report says how much | Text | critical |
 | Rotation of text, pictures and shapes | Rotation | Yes | none |
 | Theme colours and fonts | Theme colour slots and major/minor fonts | Yes | fonts are not embedded |
 | Reveal steps, motion | Not exported; the finished slide is shown | | none; a `reveal-steps` note names the objects |
