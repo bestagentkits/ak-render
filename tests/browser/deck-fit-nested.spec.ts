@@ -39,7 +39,7 @@ for (const [f, [frameName, frame]] of Object.entries(NESTED_FRAMES).entries()) {
         if (inside || Number(least) > drawn.height + 8) {
           falselyRefused.push(`${name} drawn ${drawn.height} least ${least}`);
         }
-      } else if (rules.includes('deck/block-tight')) {
+      } else if (rules.includes('deck/block-tight') || rules.includes('deck/block-likely-cut')) {
         tally.tight += 1;
       } else {
         tally.silent += 1;

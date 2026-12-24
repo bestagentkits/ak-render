@@ -92,7 +92,7 @@ for (const [index, type] of CORPUS_TYPES.entries()) {
         continue;
       }
       const flagged = result.diagnostics.some((d) =>
-        /^deck\/block-(?:overflow|tight)$/u.test(String(d.details?.rule)),
+        /^deck\/block-(?:overflow|tight|likely-cut)$/u.test(String(d.details?.rule)),
       );
       const clipped = await lost(context, result.html);
       const name = `${item.length} ${item.language} ${item.frame.join('x')}`;

@@ -77,7 +77,7 @@ for (const type of ADMITTED_EXAMPLES) {
         continue;
       }
       const flagged = result.diagnostics.some((d) =>
-        /^deck\/block-(?:overflow|tight)$/u.test(String(d.details?.rule)),
+        /^deck\/block-(?:overflow|tight|likely-cut)$/u.test(String(d.details?.rule)),
       );
       if (size === 'small' && type !== 'test-results') expect(flagged, `${type} small`).toBe(false);
       if (flagged) continue;
