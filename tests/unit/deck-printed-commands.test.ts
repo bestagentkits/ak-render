@@ -193,7 +193,9 @@ describe('commands printed for a deck', () => {
     await workspace({ action: 'list' });
     writeFileSync(file, stringify({ ...deck, slides: 'none' }));
     const listed = await cli(['document', 'list', '--root', root, '--actor', 'person']);
-    const commands = inTicks(listed.out);
+    // The listing is JSON, which escapes quotes and backslashes; the note on
+    // stderr is what a person pastes.
+    const commands = inTicks(listed.err);
     expect(commands).toHaveLength(1);
     const done = await paste(commands[0] as string);
     expect(done.code).toBe(0);

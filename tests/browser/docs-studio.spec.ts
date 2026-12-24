@@ -2584,7 +2584,7 @@ test('a restore that would override deck locks asks about them by name', async (
     await page.locator('#history-toggle').click();
     for (const [lang, words] of [
       ['en', 'overrides locks on “a-title” (content, geometry)'],
-      ['vi', 'ghi đè khóa của “a-title” (content, geometry)'],
+      ['vi', 'ghi đè khóa của “a-title” (nội dung, vị trí và kích thước)'],
     ] as const) {
       if (lang === 'vi') await page.locator('#language').click();
       await page.locator('#revisions .rev:not(.head) button').last().click();

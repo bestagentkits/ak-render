@@ -183,6 +183,15 @@ function smallFrameText({ size, atLeast, needs }: SmallText): string {
   return `the smallest text of the drawing is ${Math.round(size * 10) / 10} units on the slide, under the ${LABEL_FLOOR} that can be read across a room; ${fix}`;
 }
 
+/** Cut-off findings before the rest, so that a capped reply still names them. */
+export function cutFirst(diagnostics: readonly Diagnostic[]): Diagnostic[] {
+  const rank = (d: Diagnostic) => {
+    const rule = String(d.details?.rule);
+    return CLIPPED.has(rule) ? 0 : LIKELY_CUT.has(rule) ? 1 : 2;
+  };
+  return [...diagnostics].sort((a, b) => rank(a) - rank(b));
+}
+
 /** Findings the stage adds to the geometry's own: all with what to do next. */
 function advice(resolved: ResolvedDeck): Diagnostic[] {
   const out: Diagnostic[] = resolved.diagnostics.map((d) => {

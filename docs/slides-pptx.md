@@ -15,7 +15,10 @@ The library call is `exportDeckPptx(input, options)`; it returns
 loss was refused, and nothing is written. Exit code 2 means the file could not be
 written. The same deck and options give identical bytes: part order and
 timestamps are fixed. `--out` may not be the input deck under any spelling. When
-`--out` is standard output, the summary or `--json` report goes to stderr.
+`--out` is standard output, the summary or `--json` report goes to stderr, and a
+failed write is refused there too (exit 2). Where stderr goes to the same file or
+pipe (`2>&1`), the report, loss list included, is not printed, so that the file
+stays intact: keep stderr separate, or use `--out <file>`, to read the losses.
 
 The `.pptx` options above are refused by other commands and formats. A `.pptx`
 export in turn takes only `--format`, `--out`, those options, `--scheme`,

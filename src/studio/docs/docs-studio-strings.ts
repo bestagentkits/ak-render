@@ -102,6 +102,8 @@ const EN = {
     '{0} was edited elsewhere and does not validate, and its folder cannot be written. Make the folder writable to fix or replace it, or download your text to keep it.',
   bannerMissingSealed:
     '{0} is no longer there, and its folder cannot be written. Make the folder writable, then write the file again, or download your text to keep it.',
+  deckMissingSealed:
+    '{0} is no longer there, and its folder cannot be written. Make the folder writable, then write the file again.',
   bannerDamagedSealed:
     'The newest history record of {0} cannot be read, and its folder cannot be written. Make the folder writable, then recover the history.',
   replaceTitle: 'Replace the file?',
@@ -157,6 +159,9 @@ const EN = {
     ' The file on disk is replaced; its current bytes are kept in the backup folder.',
   restoreDirty: ' Unsaved changes stay as a draft in this browser.',
   restoreLocks: 'Restoring this version overrides locks on {0}. Restore anyway?',
+  lockContent: 'content',
+  lockGeometry: 'geometry',
+  lockMotion: 'motion',
   restoreLocksYes: 'Override locks and restore',
   restoreConflict: 'The document changed meanwhile. Reload, then restore.',
   restored: 'Restored the version from {0}',
@@ -410,6 +415,8 @@ const VI: typeof EN = {
     '{0} đã bị sửa ở nơi khác và không hợp lệ, và thư mục chứa tệp không ghi được. Hãy cho phép ghi vào thư mục để sửa hoặc ghi đè, hoặc tải nội dung của bạn xuống để giữ lại.',
   bannerMissingSealed:
     'Không còn thấy {0}, và thư mục chứa tệp không ghi được. Hãy cho phép ghi vào thư mục rồi ghi lại tệp, hoặc tải nội dung của bạn xuống để giữ lại.',
+  deckMissingSealed:
+    '{0} không còn ở đó, và không ghi được vào thư mục chứa nó. Hãy cho phép ghi vào thư mục, rồi ghi lại tệp.',
   bannerDamagedSealed:
     'Không đọc được bản ghi lịch sử mới nhất của {0}, và thư mục chứa tệp không ghi được. Hãy cho phép ghi vào thư mục rồi khôi phục lịch sử.',
   replaceTitle: 'Ghi đè tệp?',
@@ -462,6 +469,9 @@ const VI: typeof EN = {
   restoreOverwrite: ' Tệp trên đĩa sẽ bị thay; bản hiện tại được giữ trong thư mục sao lưu.',
   restoreDirty: ' Thay đổi chưa lưu được giữ làm bản nháp trong trình duyệt này.',
   restoreLocks: 'Khôi phục phiên bản này sẽ ghi đè khóa của {0}. Vẫn khôi phục?',
+  lockContent: 'nội dung',
+  lockGeometry: 'vị trí và kích thước',
+  lockMotion: 'chuyển động',
   restoreLocksYes: 'Ghi đè khóa và khôi phục',
   restoreConflict: 'Tài liệu vừa thay đổi. Hãy tải lại rồi khôi phục.',
   restored: 'Đã khôi phục phiên bản lúc {0}',

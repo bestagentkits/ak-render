@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { run } from '../../src/cli.js';
+import { quote } from '../../src/shell-quote.js';
 
 const dir = mkdtempSync(join(tmpdir(), 'deck-options-'));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
@@ -191,7 +192,7 @@ describe('command line options on a deck', () => {
     const result = await cli('export', deck, '--format', format, '--out', join(dir, `x.${format}`));
     expect(result.code).toBe(2);
     expect(result.err).toContain('deck');
-    expect(result.err).toContain(`--out ${join(dir, 'deck.html')}`);
+    expect(result.err).toContain(`--out ${quote(join(dir, 'deck.html'))}`);
     expect(result.err).toContain('--format pptx');
     expect(result.err).not.toContain('unknown meta field');
   });
@@ -219,7 +220,7 @@ describe('command line options on a deck', () => {
     expect(result.code).toBe(2);
     expect(result.out).toBe('');
     expect(result.err).toContain('does not work on a deck');
-    for (const next of [check, `--out ${join(dir, 'deck.html')}`, '--format pptx']) {
+    for (const next of [check, `--out ${quote(join(dir, 'deck.html'))}`, '--format pptx']) {
       expect(result.err).toContain(next);
     }
     expect(existsSync(out)).toBe(false);
