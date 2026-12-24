@@ -1,10 +1,10 @@
 {
   "schema": "ak-render.deck-matrix/v1",
-  "commit": "c3c4812fa294e641b3f7abb30eb1e83f9f4c7767",
+  "commit": "e31a28d1e1d9407c1a011f3b5562f83956cba094",
   "machine": "linux x64, Intel(R) Xeon(R) Processor @ 2.10GHz, 4 CPUs",
   "files": {
-    "matrix-en.html": "sha256:6364bd8d5fa39085022ef9fa43c0ff5bb594337dcec0368d11c1aeac2eb06ffe",
-    "matrix-vi.html": "sha256:b5366263a7bb2341ccfe371a0c4fe357b6cdbdd44ea6e85088fd59d539a8d22f",
+    "matrix-en.html": "sha256:db2fe06496bc7ed11830276bae6030b387721ece146d5253d3b59ad4c18ce824",
+    "matrix-vi.html": "sha256:a87193a3a3d6af9bb16478e246677b01265e9f32f40af05de6d45514321fe452",
     "matrix-en.pptx": "sha256:86256c52f21b3ace4ecfa23be6a23c0ebab4c5d14802afb184dd44645dada762",
     "matrix-en-notes.pptx": "sha256:acbbb572e5556157e19e29a1f22595ef2417189a75c91bc57778d5d526667d47",
     "matrix-vi.pptx": "sha256:d99995e2437cb6950b3ecd02a60a3c898d9409fe9c68a145826f35195a52b23e",
@@ -129,7 +129,7 @@
       "milestone": "P1",
       "mode": "browser",
       "status": "pass",
-      "evidence": "vi: 51 positions on 37 slides by ArrowRight and back by ArrowLeft, plus Home and End; en: 51 positions on 37 slides by ArrowRight and back by ArrowLeft, plus Home and End"
+      "evidence": "vi: 51 positions on 37 slides by ArrowRight and back by ArrowLeft, plus Home and End; 14 objects hidden until their click; en: 51 positions on 37 slides by ArrowRight and back by ArrowLeft, plus Home and End; 14 objects hidden until their click"
     },
     {
       "id": "playback.static-no-script",
@@ -317,11 +317,11 @@
     }
   ],
   "metrics": {
-    "startupMs": 94,
-    "inputLatencyMs": 19,
-    "heapBytes": 909192,
+    "startupMs": 90,
+    "inputLatencyMs": 16,
+    "heapBytes": 916480,
     "repairPasses": null,
-    "htmlBytes": 403053,
+    "htmlBytes": 403290,
     "pptxBytes": 448921
   }
 }
