@@ -415,6 +415,10 @@ export function stepper(document: DesignDocument) {
     get parents(): ReadonlyMap<string, string | null> {
       return batch.parents;
     },
+    /** The ids the latest duplicate made. */
+    get made(): readonly string[] {
+      return batch.made;
+    },
     /** False for a command that cannot apply; the batch would stop there. */
     step(command: Command): boolean {
       try {

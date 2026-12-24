@@ -22,7 +22,7 @@ import {
   scopeOf,
 } from './grants.js';
 import { CANVAS_AGENT_LIMITS } from './limits.js';
-import { overrideEdits } from './overrides.js';
+import { OTHER_LAYER_FIELDS, overrideEdits } from './overrides.js';
 
 /** The design as it is drawn: the layout, the text set and tokens filled in. */
 export function sceneOf(document: DesignDocument): ResolvedScene {
@@ -65,19 +65,22 @@ export function checkReplaced(
     const needed = new Set<EditClass | undefined>();
     for (const field of new Set([...Object.keys(a), ...Object.keys(b)])) {
       if (field === 'id' || field === 'children' || field === 'locks') continue;
+      // Judged together below: an entry may move from one of these to another.
+      if (b.type === 'instance' && (OTHER_LAYER_FIELDS as readonly string[]).includes(field))
+        continue;
       if (same(a[field], b[field])) continue;
       if (field === 'runs') for (const used of runClasses(a.runs, b.runs)) needed.add(used);
-      else if (field === 'overrides' && b.type === 'instance') {
-        const edits = overrideEdits({
-          instance: after.nodes[id] as DesignNode,
-          nodes: after.nodes,
-          document: before,
-          before: a.overrides,
-          after: b.overrides,
-        });
-        for (const edit of edits) for (const used of edit.classes) needed.add(used);
-      } else needed.add(field === 'type' ? 'content' : classOfField(field));
+      else needed.add(field === 'type' ? 'content' : classOfField(field));
     }
+    if (b.type === 'instance')
+      for (const edit of overrideEdits({
+        instance: after.nodes[id] as DesignNode,
+        nodes: after.nodes,
+        document: before,
+        before: a,
+        after: b,
+      }))
+        for (const used of edit.classes) needed.add(used);
     const parent = was.get(id) ?? null;
     if ((now.get(id) ?? null) !== parent) needed.add('geometry');
     else {

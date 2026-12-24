@@ -568,8 +568,7 @@ export function createCanvasService(options: CanvasServiceOptions): CanvasServic
         const head = { file: args.file, revision: loaded.revision };
         if (args.action === 'inspect' && args.ids !== undefined) {
           const nodes = fullNodes(loaded.document, args.ids);
-          const open = overridable(loaded.document, nodes);
-          return { ...head, nodes, ...(open ? { overridable: open } : {}) };
+          return { ...head, nodes, ...overridable(loaded.document, nodes, args.file) };
         }
         const found = outline(loaded.document, {
           under: args.under,

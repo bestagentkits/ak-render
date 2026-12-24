@@ -21,8 +21,9 @@ import {
   type Rejection,
   runClasses,
 } from './classes.js';
+import { copyBase } from './copy-locks.js';
 import { CANVAS_AGENT_LIMITS } from './limits.js';
-import { judgeOverrides, wholeRuns } from './overrides.js';
+import { type Carried, judgeOverrides, wholeRuns } from './overrides.js';
 import type { AgentState } from './state.js';
 
 export { classOfField, EDIT_CLASSES, type EditClass, type Rejection, runClasses };
@@ -229,6 +230,8 @@ export function checkCommands(
 ): Judged {
   // The engine's own steps, so that nested copies have the ids it gives them.
   const run = stepper(document);
+  // Copies keep the locks of their sources, as the engine judges them.
+  const locks = copyBase(document, placing);
   const made = new Set<string>();
   const tree = {
     get nodes() {
@@ -241,10 +244,18 @@ export function checkCommands(
   };
   const subtree = (id: string) => [...subtreeIds(run.draft, id)];
   /** Apply a command; the layers it made are the agent's own. */
-  const step = (command: Command): void => {
+  const step = (command: Command, index: number): void => {
     const had = run.draft.nodes;
     const before = new Set(Object.keys(had));
     if (!run.step(command)) return;
+    locks.watch({
+      command,
+      index,
+      draft: run.draft,
+      parents: run.parents,
+      copies: run.copies,
+      made: run.made,
+    });
     if (command.type === 'delete')
       for (const id of before) if (!Object.hasOwn(run.draft.nodes, id)) made.delete(id);
     if (command.type === 'insert' || command.type === 'duplicate')
@@ -292,7 +303,14 @@ export function checkCommands(
         for (const [field, value] of Object.entries(command.props)) {
           if (field === 'overrides' && node.type === 'instance') {
             judgeOverrides(
-              { instance: node, nodes: tree.nodes, document, before: now.overrides, after: value },
+              {
+                instance: node,
+                nodes: tree.nodes,
+                document,
+                locked: locks.base,
+                before: { overrides: now.overrides },
+                after: { overrides: value },
+              },
               grant.classes,
               reject,
             );
@@ -307,7 +325,7 @@ export function checkCommands(
             for (const used of runClasses(now.runs, value)) allows(used, command.id);
           } else allows(name, command.id);
         }
-        step(command);
+        step(command, op);
         break;
       }
       case 'insert': {
@@ -322,18 +340,18 @@ export function checkCommands(
           reject('outside-grant', root?.id, 'the canvas itself is not granted');
         } else if (target(command.parent) && root) {
           allows('content', root.id);
-          step(command);
+          step(command, op);
           for (const node of command.nodes) {
             if (node.type !== 'instance' || !made.has(node.id)) continue;
-            // A layer made again keeps the overrides it had without asking anew.
-            const old = document.nodes[node.id] as { overrides?: unknown } | undefined;
+            // A layer made again keeps what it carried without asking anew.
             judgeOverrides(
               {
                 instance: node,
                 nodes: tree.nodes,
                 document,
-                before: old?.overrides,
-                after: (node as { overrides?: unknown }).overrides,
+                locked: locks.base,
+                before: (document.nodes[node.id] ?? {}) as Carried,
+                after: node as Carried,
               },
               grant.classes,
               reject,
@@ -356,7 +374,7 @@ export function checkCommands(
               id,
               'deleting it would delete a shared definition that is not granted',
             );
-        step(command);
+        step(command, op);
         break;
       }
       case 'move': {
@@ -368,7 +386,7 @@ export function checkCommands(
           else if (!tree.made.has(command.id))
             reject('outside-grant', command.id, 'the order of the canvas is not granted');
         }
-        step(command);
+        step(command, op);
         break;
       }
       case 'duplicate': {
@@ -390,7 +408,7 @@ export function checkCommands(
               `the copy would join the shared definition ${clip(shared)}`,
             );
         }
-        step(command);
+        step(command, op);
         break;
       }
       case 'setToken': {
@@ -398,7 +416,7 @@ export function checkCommands(
           reject('shared', command.name, 'a token is shared by layers and this one is not granted');
         const type = document.tokens?.[command.name]?.type ?? command.token?.type;
         for (const used of tokenClasses(document, command.name, type)) allows(used, command.name);
-        step(command);
+        step(command, op);
         break;
       }
       default:
