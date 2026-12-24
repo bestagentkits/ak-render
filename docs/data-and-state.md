@@ -169,8 +169,8 @@ with the authored value; the compiler never rewrites a number it was given.
 The written figures are read with the marks of the page language (see
 [Value formats](#value-formats)). On a Vietnamese page `1.480` is 1480, not
 1.48, and `1,480` is 1.48. A spelling that only reads one way, such as `1.48`,
-is still accepted. A leading zero never starts a group, so `0.125` is a
-decimal. On a page whose group mark is an apostrophe, the straight `'` counts
+is still accepted. On a page whose group mark is not a comma, a leading zero never
+starts a group, so `0.125` is a decimal. On a page whose group mark is an apostrophe, the straight `'` counts
 too.
 
 ## Value formats

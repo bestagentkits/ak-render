@@ -91,6 +91,9 @@ describe('a page in another language', () => {
     expect(toEnglishMarks('10.125', vi)).toBe('10,125');
     expect(toEnglishMarks('1.000.480', vi)).toBe('1,000,480');
     expect(toEnglishMarks('0 125', numberMarks('fr'))).toBe('0 125');
+    expect(toEnglishMarks('10 000 000', numberMarks('fr'))).toBe('10,000,000');
+    expect(toEnglishMarks('1 000 000', numberMarks('fr'))).toBe('1,000,000');
+    expect(toEnglishMarks("CHF 1'000'480", numberMarks('de-CH'))).toBe('CHF 1,000,480');
   });
 
   it('accepts an authored cited figure written either way', () => {

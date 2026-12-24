@@ -72,7 +72,8 @@ export function toEnglishMarks(text: string, marks: NumberMarks): string {
         ? "[\\u2019']"
         : `[${marks.group}]`;
   // A leading zero starts a decimal, so `0.125` is never one hundred and twenty-five.
-  const leadingZero = `(?<![\\d.,])0\\d*`;
+  // A later group such as the `000` of `10 000 000` is not a leading zero.
+  const leadingZero = `(?<![\\d.,]|\\d${group})0\\d*`;
   return text
     .replace(new RegExp(`(?<=\\d)(?<!${leadingZero})${group}(?=\\d{3}(?!\\d))`, 'gu'), '\u0000')
     .replace(new RegExp(`(?<=\\d)[${marks.decimal}](?=\\d)`, 'gu'), '.')
