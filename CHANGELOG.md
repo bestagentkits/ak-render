@@ -12,11 +12,33 @@ Release mechanics and the compatibility contract live in
 ## [0.6.0] - 2026-12-24
 
 This release adds Docs and Canvas Studio. Slide decks are only a document format
-with validation so far, with no web player and no PowerPoint export yet. Hosted
+with validation so far, with no web player and no PowerPoint export yet.
+`validate` and compiling or rendering a deck file say so. Hosted
 (cloud) documents run in staging only and are off in production.
 
 ### Added
 
+- The `attachment` block offers a file embedded in the page for download, with
+  its type, size and caption.
+- Embedded files: a root `assets` map holds allowlisted files as base64, checked
+  by their bytes, and `asset:<id>` puts one in an `image`, `video`, `audio` or
+  `attachment` block without any network request.
+- Prose props also take a list of spans, `{text, marks?, href?}`, with the marks
+  `strong`, `em` and `code`. `describe --json` marks these props `inline: true`.
+- `image` and `video` take an optional `width` and `height`, set together, so the
+  page reserves the box before the file loads.
+- `ak-render patch --stable-ids` (`stableIds: true` in the MCP `patch` tool)
+  writes derived block ids into the spec before a structural edit, so blocks keep
+  their ids. The package exports `materializeIds`, `copyWithFreshIds` and
+  `brokenReferences`.
+- With `AK_RENDER_MCP_APPS=1`, the local MCP server shows a `render` result as an
+  MCP App view in a client that supports it.
+- The package also exports `compileEditable`, the in-memory document store
+  `createMemoryDocumentStore`, the editor projection `applyProjection` and
+  `authoringCatalog`.
+- Hosted live sessions, where hosted media is bound (staging only): `probe`,
+  `thumbnail` and `transcode` jobs on uploaded files. Thumbnail and transcode
+  answer "unsupported" unless the deployment has an adapter for them.
 - Canvas libraries: share components, tokens and assets between designs at a
   chosen release, preview an update before applying it, keep nested overrides,
   switch variants and token modes, and import tokens from a codebase without
@@ -103,8 +125,13 @@ with validation so far, with no web player and no PowerPoint export yet. Hosted
 ### Changed
 
 - Emitted bytes: a spec that 0.5.0 accepted compiles to the same page, apart from
-  the version the page names (and so its artifact hash). This was checked on the
-  repository's fixture pages and theme snapshots.
+  the version the page names (and so its artifact hash), except as the next two
+  entries say. This was checked on the repository's fixture pages and theme
+  snapshots.
+- A link URL that contains a raw control character, such as a tab, is now refused
+  at its JSON path; 0.5.0 compiled it.
+- `assets` is now a root field. 0.5.0 ignored it with a warning; it is now
+  checked, and a value that is not a map of embedded files is an error.
 
 ### Fixed
 

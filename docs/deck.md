@@ -32,7 +32,8 @@ object type and layout. `schema/deck.v1.json` is generated from
 - **Order.** `objects` paints back to front. Reading order is slot order, then
   free objects, unless `readingOrder` says otherwise.
 - **Steps.** `step: N` appears on the Nth click; `step: 0` or none is visible at
-  once. Print, no-JavaScript and export show the complete slide.
+  once. Print, no-JavaScript and export show the complete slide. This describes
+  the format: 0.6.0 has no deck player and no PowerPoint export.
 - **Identity.** Ids are unique in the deck and follow the Page Spec rules:
   authored ids win, others derive from position, edits write them out first,
   copies get `-copy` suffixes.

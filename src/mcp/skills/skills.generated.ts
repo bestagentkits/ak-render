@@ -18,8 +18,8 @@ export const BUNDLED_SKILLS: readonly BundledSkill[] = [
       {
         path: 'SKILL.md',
         mimeType: 'text/markdown',
-        digest: 'sha256:d30adf64e337c8a19fe8752020e740a40023540589b798c9edb0d4cd99af682d',
-        size: 14696,
+        digest: 'sha256:2642f289027a6fb9564daf0a9ed0469c17863a98725e5280cd10505f4874af7c',
+        size: 14935,
         text: `---
 name: ak-render
 description: Show a plan, report, recap, diff review, dashboard, explainer, or comparison as one polished offline HTML page. Write a short YAML Page Spec and compile it with the ak-render CLI (npm package @bestagentkits/render) instead of hand-writing HTML, CSS, or JavaScript. Use when the user asks for an HTML report, a visual or shareable page, a status update, a code-review summary, a KPI dashboard, a timeline, a checklist, or a risk review, or when a long result reads better as a page than as terminal text.
@@ -37,7 +37,7 @@ typography, motion, accessibility, and security.
 Use \`ak-render\` if it is on \`PATH\`. Otherwise prefix every command with
 \`npx -y @bestagentkits/render\`. Node.js 20.11 or later is required. This guide
 teaches 0.6.0; older releases lack \`document\`, span lists in prose and
-declared media size, releases before 0.5.0 also lack \`mcp --live\`, and releases
+declared media size, embedded files, releases before 0.5.0 also lack \`mcp --live\`, and releases
 before 0.4.0 also lack \`compose\`, \`repair\`, \`patch\`, \`publish\`, \`audit-ui\` and the motion
 commands, so check
 \`npx -y @bestagentkits/render --version\` first. Every command except \`mcp\`
@@ -182,7 +182,7 @@ lists. Don't try to restyle the page.
 ## Rules
 
 - **The outer shape is fixed.** Root fields are \`version\`, \`meta\`, \`theme\`,
-  \`policy\`, \`state\`, \`datasets\`, \`blocks\`; \`meta\` takes only \`title\`,
+  \`policy\`, \`state\`, \`datasets\`, \`assets\`, \`blocks\`; \`meta\` takes only \`title\`,
   \`description\`, \`locale\`, \`slug\`; \`theme\` is an object
   (\`theme: { preset: editorial }\`); every block names its type with
   \`type\`, never \`name\`. Dates and bylines go in blocks, not \`meta\`.
@@ -207,6 +207,9 @@ lists. Don't try to restyle the page.
   the box before the file loads, so nothing below it jumps. Give them only
   when the real size is known; one without the other fails validation at its
   path.
+- **No slide decks.** A \`kind: deck\` file is not a page spec: no command or
+  tool renders or exports one, and only the library's \`deck.validateDeck\`
+  checks it (\`validate\` reports its findings and still fails).
 - **Never invent data.** Every number, date, name, path, and finding must come
   from the conversation, the repository, or tool output. If a value is
   unknown, leave the block out or ask. Don't fill it with a plausible guess.
