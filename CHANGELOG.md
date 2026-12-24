@@ -11,6 +11,17 @@ Release mechanics and the compatibility contract live in
 
 ### Added
 
+- Scoped agent edits and a design audit for `.akdesign` files. The local MCP
+  `canvas` tool (with `AK_RENDER_DESIGNS_DIR`) and `ak-render canvas`
+  `list`, `create`, `inspect`, `selection`, `query`, `preview`, `variants`,
+  `apply`, `diff` and `audit` read a design in pieces, preview a change at a
+  revision and write it only when applied. A change outside the grant, to a
+  locked field, or that newly covers a layer outside the grant is refused. See
+  [docs/canvas-agent.md](./docs/canvas-agent.md).
+- `ak-render canvas grant`, `grants` and `revoke` say which layers an agent may
+  change and how. Grants are made on the command line only. A grant scopes an
+  agent and is not a sandbox, and a lock always wins over it. A lock protects a
+  layer's own fields: a locked layer inside a grant can still be covered.
 - Web decks: a deck compiles to one offline HTML file with responsive slide
   layouts, block and chart fitting, stage controls, reveal steps and offline
   playback; a slide that would be cut off is refused unless `--allow-overflow`,
@@ -33,6 +44,8 @@ Release mechanics and the compatibility contract live in
 
 ### Changed
 
+- A save in Canvas Studio takes the same per-file lock as an agent's write, and
+  answers `BUSY` when another write holds it for more than ten seconds.
 - `compile`, `compose`, `publish` and `export` refuse an output path that is the
   input file, and `compose` refuses `--spec-out` and the page both on standard
   output. PNG and PDF export keep a symbolic link and the mode of the file they
