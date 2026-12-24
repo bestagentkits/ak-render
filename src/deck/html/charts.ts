@@ -295,7 +295,7 @@ function placeValues(
     /<text class="ak-chart-label" x="([\d.-]+)" y="([\d.-]+)"[^>]*>([^<]*)<\/text>/gu,
   )) {
     const width = widthAt(text as string, size);
-    space.block(textBox(Number(x) - width, width, Number(y), size));
+    space.write(textBox(Number(x) - width, width, Number(y), size));
   }
   const bars = [...marks.matchAll(/<rect class="ak-chart-bar [^>]*>/gu)].map(([tag]) => {
     const l = attribute(tag, 'x');
@@ -357,7 +357,7 @@ function placeValues(
       return (
         chart.chart === 'column' ||
         points.every(
-          (other, j) => j % n !== i || j === at || clear(candidate, other) > clear(candidate, own),
+          (other, j) => Math.floor(j / n) === s || clear(candidate, other) > clear(candidate, own),
         )
       );
     };
@@ -368,10 +368,14 @@ function placeValues(
       return undefined;
     }
     // The highest, lowest and last values stand further off, tied to their point.
-    // Its tie passes through no other marker.
-    const far = farSpots(point, width, height).filter((spot) => {
-      const end = { x: (spot.l + spot.r) / 2, y: spot.t > point.y ? spot.t : spot.b };
-      return points.every(
+    // A tie passes through no other marker and no words.
+    const tie = (spot: Box): Point => ({
+      x: (spot.l + spot.r) / 2,
+      y: spot.t > point.y ? spot.t : spot.b,
+    });
+    const passes = (end: Point): boolean =>
+      !space.strikes(point, end) &&
+      points.every(
         (other, j) =>
           j === at ||
           !lineMeets(point, end, {
@@ -381,13 +385,14 @@ function placeValues(
             b: other.y + 5,
           }),
       );
-    });
-    const off =
-      far.find((candidate) => owns(candidate) && space.claim(candidate)) ??
-      far.find((candidate) => space.claim(candidate));
+    const off = farSpots(point, width, height).find(
+      (spot) => owns(spot) && passes(tie(spot)) && space.claim(spot),
+    );
     if (off === undefined) return undefined;
-    const end = off.t > point.y ? off.t : off.b;
-    return `<line class="ak-chart-tie ${seriesClass(s, chart.series.length)}" x1="${round(point.x)}" y1="${round(point.y)}" x2="${round((off.l + off.r) / 2)}" y2="${round(end)}"/>${valueText(off, text, size)}`;
+    const end = tie(off);
+    // Later figures keep clear of the tie as they do of a series line.
+    space.blockLine([point, end]);
+    return `<line class="ak-chart-tie ${seriesClass(s, chart.series.length)}" x1="${round(point.x)}" y1="${round(point.y)}" x2="${round(end.x)}" y2="${round(end.y)}"/>${valueText(off, text, size)}`;
   });
   const labels = chart.series.flatMap((series, s) =>
     series.values.map((_, i) => {
