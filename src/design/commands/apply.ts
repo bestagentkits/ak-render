@@ -58,6 +58,14 @@ function put<T>(map: Record<string, T>, key: string, value: T): void {
  * the whole document or copy the same child list.
  */
 class Batch {
+  /** The ids the latest duplicate gave its copies; an id freed earlier may be one. */
+  made: string[] = [];
+  /** Where to look for the next free id of each copy; see `freshId`. */
+  readonly lowest = new Map<string, number>();
+  /** Layers in the draft, and how many the copies of this batch have added. */
+  private total: number | undefined;
+  private copied = 0;
+  private full = false;
   private index: Map<string, string | null> | undefined;
   /** Child lists this batch has already copied and may change in place. */
   private readonly owned = new WeakSet<string[]>();
@@ -128,8 +136,35 @@ class Batch {
     return parent;
   }
 
+  private get size(): number {
+    this.total ??= Object.keys(this.doc.nodes).length;
+    return this.total;
+  }
+
+  /**
+   * Refuse a copy before it is made. A layer copied into itself doubles with
+   * each command, and deleting copies again does not take their cost back.
+   */
+  room(layers: () => number): void {
+    // Once over, later copies are refused without being counted.
+    const wanted = this.full ? 0 : layers();
+    this.full ||=
+      this.size + wanted > DESIGN_LIMITS.nodes || this.copied + wanted > DESIGN_LIMITS.nodes;
+    if (this.full) refuse(`a design holds at most ${DESIGN_LIMITS.nodes} layers, copies included`);
+    this.copied += wanted;
+  }
+
+  /** Forget a node that left the document. */
+  removed(id: string): void {
+    this.total = this.size - 1;
+    delete this.doc.nodes[id];
+    this.parents.delete(id);
+    this.lowest.clear();
+  }
+
   /** Record a node that is new to the document, with the children it brings. */
   added(node: DesignNode): void {
+    this.total = this.size + 1;
     put(this.doc.nodes, node.id, node);
     for (const child of childIds(node)) this.index?.set(child, node.id);
   }
@@ -172,10 +207,7 @@ function run(batch: Batch, command: Command, copies: Map<string, string>): void 
       existing(doc, command.id);
       const gone = subtreeIds(doc, command.id);
       batch.detach(command.id);
-      for (const id of gone) {
-        delete doc.nodes[id];
-        batch.parents.delete(id);
-      }
+      for (const id of gone) batch.removed(id);
       return;
     }
     case 'move': {
@@ -189,9 +221,11 @@ function run(batch: Batch, command: Command, copies: Map<string, string>): void 
     case 'duplicate': {
       existing(doc, command.id);
       const parent = batch.parents.get(command.id) ?? null;
-      const copy = cloneSubtree(doc, command.id);
+      batch.room(() => subtreeIds(doc, command.id).length);
+      const copy = cloneSubtree(doc, command.id, batch.lowest);
       for (const node of copy.nodes) batch.added(node);
       for (const [from, to] of copy.ids) copies.set(to, copies.get(from) ?? from);
+      batch.made = [...copy.ids.values()];
       const target = command.parent === undefined ? parent : command.parent;
       const beside = target === parent ? batch.list(parent).indexOf(command.id) + 1 : undefined;
       batch.attach(target, copy.rootId, command.index ?? beside);
@@ -381,16 +415,66 @@ export function applyCommands(
   return runCommands(document, commands, options, document);
 }
 
+/** The draft of a batch after one of its commands. */
+export interface Step {
+  command: Command;
+  index: number;
+  draft: DesignDocument;
+  parents: ReadonlyMap<string, string | null>;
+  /** Each copy made so far, by its id, with the layer it came from. */
+  copies: ReadonlyMap<string, string>;
+  /** After a duplicate, the ids it gave. */
+  made: readonly string[];
+}
+
+/**
+ * The commands of a batch one at a time, with no check of the result, for a
+ * caller that judges each against the layers as the earlier ones left them. Not
+ * exported from the package.
+ */
+export function stepper(document: DesignDocument) {
+  const draft: Draft = {
+    ...document,
+    children: [...document.children],
+    nodes: { ...document.nodes },
+  };
+  const batch = new Batch(draft);
+  const copies = new Map<string, string>();
+  return {
+    draft: draft as DesignDocument,
+    copies,
+    get parents(): ReadonlyMap<string, string | null> {
+      return batch.parents;
+    },
+    /** The ids the latest duplicate made. */
+    get made(): readonly string[] {
+      return batch.made;
+    },
+    /** False for a command that cannot apply; the batch would stop there. */
+    step(command: Command): boolean {
+      try {
+        run(batch, command, copies);
+        return true;
+      } catch (error) {
+        if (!(error instanceof Refusal) && !(error instanceof TypeError)) throw error;
+        return false;
+      }
+    },
+  };
+}
+
 /**
  * `applyCommands`, with the locked layers judged against `lockBase`: the
- * document, or for the session the one an undo step began from. Not exported
- * from the package.
+ * document, or for the session the one an undo step began from. `watch` sees
+ * the draft after each command, and may fill in `lockBase` as it goes. Not
+ * exported from the package.
  */
 export function runCommands(
   document: DesignDocument,
   commands: readonly Command[],
   options: { allowLockChanges?: boolean },
   lockBase: DesignDocument,
+  watch?: (step: Step) => void,
 ): ApplyResult {
   if (!Array.isArray(commands))
     return { ok: false, code: 'INVALID_COMMAND', message: 'commands must be a list' };
@@ -411,6 +495,7 @@ export function runCommands(
         relocked.add(command.id);
       }
       run(batch, command, copies);
+      watch?.({ command, index, draft, parents: batch.parents, copies, made: batch.made });
     } catch (error) {
       if (!(error instanceof Refusal) && !(error instanceof TypeError)) throw error;
       return { ok: false, code: 'INVALID_COMMAND', message: error.message, index };
