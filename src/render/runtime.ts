@@ -598,7 +598,10 @@ function withFigureMarks(script: string, marks: NumberMarks): string {
   const rewritten = script
     .replaceAll('.exec(text.trim())', '.exec(akEnglish(text.trim()))')
     .replaceAll('.exec(String(text).trim())', '.exec(akEnglish(String(text).trim()))')
-    .replaceAll('+ fixed +', '+ akOwn(fixed) +');
+    .replaceAll('+ fixed +', '+ akOwn(fixed) +')
+    // A slider's readout, moved by the reader or restored by a live frame.
+    .replaceAll('output.textContent = input.value', 'output.textContent = akOwn(input.value)')
+    .replaceAll('output.textContent = value;', 'output.textContent = akOwn(value);');
   const group = marks.group === '\u00a0' ? '[ \\u00a0\\u202f]' : `\\${marks.group}`;
   return `
 function akEnglish(text) {
@@ -630,7 +633,7 @@ export function buildRuntime(options: RuntimeOptions): string {
   if (features.has('dialog')) parts.push(motion.has('dialog-pop') ? MOTION_DIALOG : DIALOG);
   if (features.has('filter')) parts.push(FILTER);
   if (features.has('carousel')) parts.push(CAROUSEL);
-  if (features.has('slider')) parts.push(SLIDER);
+  if (features.has('slider')) parts.push(withFigureMarks(SLIDER, marks));
   if (features.has('tabs')) parts.push(TABS);
   if (features.has('outline')) {
     parts.push(
@@ -643,7 +646,9 @@ export function buildRuntime(options: RuntimeOptions): string {
   if (features.has('diagram')) parts.push(DIAGRAM);
   if (features.has('diagram-viewer')) parts.push(DIAGRAM_VIEWER_RUNTIME);
   for (const feature of modules) {
-    if (feature.script !== undefined) parts.push(feature.script.code);
+    if (feature.script === undefined) continue;
+    const { code, localize } = feature.script;
+    parts.push(localize === undefined ? code : localize(code, marks));
   }
   parts.push(...lifecycle.code);
   if (options.livePreview === true) {

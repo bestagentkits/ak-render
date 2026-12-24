@@ -1,5 +1,6 @@
 /** Scatter 3D: numeric x/y/z axes, size and color encodings, legend filter, pick and brush. */
 
+import { type NumberMarks, numberMarks, withMarks } from '../../data/number-marks.js';
 import type { IrNode } from '../../ir.js';
 import type { JsonValue } from '../../json.js';
 import type { BlockModule } from '../../registry/block-module.js';
@@ -86,11 +87,15 @@ const cube = (v: number, scale: AxisScale) => unit(v, scale) * 2 - 1;
 const r4 = (n: number) => Math.round(n * 1e4) / 1e4;
 const r1 = (n: number) => Math.round(n * 10) / 10;
 
-export function formatCount(n: number): string {
-  return String(n).replace(/\B(?=(\d{3})+(?!\d))/gu, ',');
+export function formatCount(n: number, marks?: NumberMarks): string {
+  return withMarks(String(n).replace(/\B(?=(\d{3})+(?!\d))/gu, ','), marks);
 }
 
-export function scatterConfig(node: IrNode, layout: ScatterLayout): Record<string, JsonValue> {
+export function scatterConfig(
+  node: IrNode,
+  layout: ScatterLayout,
+  marks?: NumberMarks,
+): Record<string, JsonValue> {
   const positions: number[] = [];
   for (let i = 0; i < layout.count; i += 1) {
     positions.push(
@@ -105,7 +110,7 @@ export function scatterConfig(node: IrNode, layout: ScatterLayout): Record<strin
     const scale = layout.scales[axis];
     axes[axis] = {
       title: axisTitle(scale),
-      ticks: scale.ticks.map((t) => [r4(cube(t, scale)), formatTick(t, scale)]),
+      ticks: scale.ticks.map((t) => [r4(cube(t, scale)), withMarks(formatTick(t, scale), marks)]),
     };
   }
   const config: Record<string, JsonValue> = {
@@ -264,7 +269,11 @@ export function placeLabels(labels: PosterLabel[], gap = 2): PosterLabel[] {
   return kept;
 }
 
-function posterLabels(layout: ScatterLayout, at: ReturnType<typeof orbitProjector>): string {
+function posterLabels(
+  layout: ScatterLayout,
+  at: ReturnType<typeof orbitProjector>,
+  marks?: NumberMarks,
+): string {
   const labels: PosterLabel[] = [];
   for (const axis of AXES) {
     const scale = layout.scales[axis];
@@ -272,7 +281,7 @@ function posterLabels(layout: ScatterLayout, at: ReturnType<typeof orbitProjecto
     for (const t of scale.ticks) {
       const [x, y, z] = EDGE[axis](cube(t, scale));
       const p = at([x + ox, y + oy, z + oz]);
-      labels.push({ x: p.x, y: p.y, text: formatTick(t, scale), title: false });
+      labels.push({ x: p.x, y: p.y, text: withMarks(formatTick(t, scale), marks), title: false });
     }
     const [x, y, z] = axis === 'y' ? EDGE.y(1.2) : EDGE[axis](0);
     const k = axis === 'y' ? 1 : 2.2;
@@ -294,7 +303,12 @@ function dotClass(layout: ScatterLayout, i: number): string {
   return 't-accent';
 }
 
-export function scatterPoster(layout: ScatterLayout, label: string, selected: string): string {
+export function scatterPoster(
+  layout: ScatterLayout,
+  label: string,
+  selected: string,
+  marks?: NumberMarks,
+): string {
   const at = orbitProjector();
   const dots: { depth: number; svg: string }[] = [];
   for (let i = 0; i < layout.count; i += 1) {
@@ -321,12 +335,12 @@ export function scatterPoster(layout: ScatterLayout, label: string, selected: st
     label,
   )}" preserveAspectRatio="xMidYMid meet"><g class="ak-sc-grid">${posterGrid(layout, at)}</g><g class="ak-sc-dots">${dots
     .map((d) => d.svg)
-    .join('')}</g><g class="ak-sc-ticks">${posterLabels(layout, at)}</g></svg>`;
+    .join('')}</g><g class="ak-sc-ticks">${posterLabels(layout, at, marks)}</g></svg>`;
 }
 
 /* ---------- legend, status and the full data table ---------- */
 
-function legend(layout: ScatterLayout, filter: string): string {
+function legend(layout: ScatterLayout, filter: string, marks?: NumberMarks): string {
   const parts: string[] = [];
   if (layout.group) {
     const counts = layout.groups.map(() => 0);
@@ -338,7 +352,7 @@ function legend(layout: ScatterLayout, filter: string): string {
           g.value,
         )}" aria-pressed="${pressed}"><span class="ak-sc-swatch t-${g.tone}" aria-hidden="true"></span>${escapeText(
           g.label,
-        )}<span class="ak-sc-count">${formatCount(counts[i] ?? 0)}</span></button></li>`;
+        )}<span class="ak-sc-count">${formatCount(counts[i] ?? 0, marks)}</span></button></li>`;
       })
       .join('');
     parts.push(`<ul class="ak-sc-groups" aria-label="Groups">${items}</ul>`);
@@ -349,39 +363,40 @@ function legend(layout: ScatterLayout, filter: string): string {
     );
     parts.push(
       `<div class="ak-sc-ramp"><span class="ak-sc-key">${escapeText(axisTitle(scale))}</span><span class="ak-sc-min">${escapeText(
-        formatTick(scale.domain[0], scale),
+        withMarks(formatTick(scale.domain[0], scale), marks),
       )}</span><span class="ak-sc-bar" aria-hidden="true">${steps}</span><span class="ak-sc-max">${escapeText(
-        formatTick(scale.domain[1], scale),
+        withMarks(formatTick(scale.domain[1], scale), marks),
       )}</span></div>`,
     );
   }
   if (layout.size && layout.sizeScale) {
     const scale = layout.sizeScale;
-    const marks = [scale.domain[0], (scale.domain[0] + scale.domain[1]) / 2, scale.domain[1]]
+    const sizes = [scale.domain[0], (scale.domain[0] + scale.domain[1]) / 2, scale.domain[1]]
       .map(
         (v, i) =>
           `<span class="ak-sc-size"><i class="r${i}" aria-hidden="true"></i>${escapeText(
-            formatTick(v, scale),
+            withMarks(formatTick(v, scale), marks),
           )}</span>`,
       )
       .join('');
     parts.push(
-      `<div class="ak-sc-sizes"><span class="ak-sc-key">${escapeText(axisTitle(scale))}</span>${marks}</div>`,
+      `<div class="ak-sc-sizes"><span class="ak-sc-key">${escapeText(axisTitle(scale))}</span>${sizes}</div>`,
     );
   }
   return parts.length ? `<div class="ak-sc-legend">${parts.join('')}</div>` : '';
 }
 
-function statusText(layout: ScatterLayout): string {
+function statusText(layout: ScatterLayout, marks?: NumberMarks): string {
   const shown = layout.count - layout.clippedCount;
   const clipped =
     layout.clippedCount > 0
-      ? `; ${formatCount(layout.clippedCount)} outside the axis bounds are clipped`
+      ? `; ${formatCount(layout.clippedCount, marks)} outside the axis bounds are clipped`
       : '';
-  return `${formatCount(shown)} of ${formatCount(layout.count)} points plotted${clipped}.`;
+  return `${formatCount(shown, marks)} of ${formatCount(layout.count, marks)} points plotted${clipped}.`;
 }
 
-function table(layout: ScatterLayout, selected: string): string {
+function table(layout: ScatterLayout, selected: string, marks?: NumberMarks): string {
+  const figure = (v: number | undefined) => withMarks(String(v), marks);
   const head = ['Point', ...AXES.map((axis) => axisTitle(layout.scales[axis]))];
   if (layout.size && layout.sizeScale) head.push(axisTitle(layout.sizeScale));
   if (layout.value && layout.colorScale) head.push(axisTitle(layout.colorScale));
@@ -393,10 +408,10 @@ function table(layout: ScatterLayout, selected: string): string {
       `<th scope="row">${escapeText(id)}${
         layout.clipped[i] ? ' <small class="ak-sc-clip">clipped</small>' : ''
       }</th>`,
-      `<td>${layout.x[i]}</td><td>${layout.y[i]}</td><td>${layout.z[i]}</td>`,
+      `<td>${figure(layout.x[i])}</td><td>${figure(layout.y[i])}</td><td>${figure(layout.z[i])}</td>`,
     ];
-    if (layout.size && layout.sizeScale) cells.push(`<td>${layout.size[i]}</td>`);
-    if (layout.value && layout.colorScale) cells.push(`<td>${layout.value[i]}</td>`);
+    if (layout.size && layout.sizeScale) cells.push(`<td>${figure(layout.size[i])}</td>`);
+    if (layout.value && layout.colorScale) cells.push(`<td>${figure(layout.value[i])}</td>`);
     if (layout.group)
       cells.push(`<td>${escapeText(layout.groups[layout.group[i] ?? 0]?.label ?? '')}</td>`);
     const mark = id === selected ? ' aria-selected="true"' : '';
@@ -404,6 +419,7 @@ function table(layout: ScatterLayout, selected: string): string {
   }
   return `<div class="ak-sc-table" role="region" tabindex="0" aria-label="Data: ${formatCount(
     layout.count,
+    marks,
   )} points"><table><thead><tr>${head
     .map((h) => `<th scope="col">${escapeText(h)}</th>`)
     .join(
@@ -422,6 +438,7 @@ export function renderScatter(node: IrNode, context: RenderContext): string {
   const summary = stringProp(node, 'summary');
   const selected = stateValue(node, 'bind', context.ir.state);
   const filterValue = stateValue(node, 'filterBind', context.ir.state);
+  const marks = numberMarks(context.ir.meta.locale);
   const filter = layout.groups.some((g) => g.value === filterValue) ? filterValue : '';
   return element(
     'figure',
@@ -429,15 +446,15 @@ export function renderScatter(node: IrNode, context: RenderContext): string {
       class: 'ak-block ak-3d ak-sc',
       'data-ak-3d': 'scatter',
       'data-ak-3d-state': 'static',
-      'data-ak-scene': JSON.stringify(scatterConfig(node, layout)),
+      'data-ak-scene': JSON.stringify(scatterConfig(node, layout, marks)),
     }),
     [
       titleHeader(node),
-      `<div class="ak-3d-stage">${scatterPoster(layout, summary, selected)}</div>`,
+      `<div class="ak-3d-stage">${scatterPoster(layout, summary, selected, marks)}</div>`,
       `<figcaption class="ak-3d-caption">${escapeText(summary)}</figcaption>`,
-      legend(layout, filter),
-      `<p class="ak-sc-status" aria-live="polite">${statusText(layout)}</p>`,
-      table(layout, selected),
+      legend(layout, filter, marks),
+      `<p class="ak-sc-status" aria-live="polite">${statusText(layout, marks)}</p>`,
+      table(layout, selected, marks),
     ].join(''),
   );
 }

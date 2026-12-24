@@ -8,6 +8,7 @@
  * poster plus a table of every place and every route.
  */
 
+import { type NumberMarks, numberMarks, withMarks } from '../../data/number-marks.js';
 import { pathIndex, pathKey } from '../../diagnostics.js';
 import type { IrNode } from '../../ir.js';
 import { isPlainObject, type JsonValue } from '../../json.js';
@@ -609,14 +610,14 @@ function timeControl(p: Prepared, node: IrNode): string {
 
 const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? '' : 's'}`;
 
-const formatValue = (value: number | null) =>
-  value === null ? '<span class="ak-net-none">—</span>' : escapeText(formatNumber(value));
+const formatValue = (value: number | null, marks: NumberMarks) =>
+  value === null ? '<span class="ak-net-none">—</span>' : escapeText(formatNumber(value, marks));
 
 /** Grouped thousands, fixed to the en-US style so output never depends on the host locale. */
-function formatNumber(value: number): string {
+function formatNumber(value: number, marks: NumberMarks): string {
   const [whole, fraction] = String(round2(value)).split('.');
   const grouped = (whole ?? '').replace(/\B(?=(\d{3})+(?!\d))/gu, ',');
-  return fraction ? `${grouped}.${fraction}` : grouped;
+  return withMarks(fraction ? `${grouped}.${fraction}` : grouped, marks);
 }
 
 function rowAttrs(kind: string, key: string, layer: string, time: string, on: boolean): string {
@@ -626,7 +627,12 @@ function rowAttrs(kind: string, key: string, layer: string, time: string, on: bo
 }
 
 /** Every place with its coordinates, layer, value and time, for no-JS, print and assistive tech. */
-function markerTable(p: Prepared, valueLabel: string, selected: string): string {
+function markerTable(
+  p: Prepared,
+  valueLabel: string,
+  selected: string,
+  marks: NumberMarks,
+): string {
   const hasValue = p.markers.some((m) => m.value !== null);
   const hasTime = p.markers.some((m) => m.time !== '');
   const hasLayer = p.layers.length > 0;
@@ -640,17 +646,17 @@ function markerTable(p: Prepared, valueLabel: string, selected: string): string 
       : '';
     return `<tr${rowAttrs('row', m.id, layer?.id ?? '', m.time, markerOn(p, i))}><th scope="row"><button type="button" disabled data-ak-3d-pick="${escapeAttribute(m.id)}" aria-pressed="${
       m.id === selected ? 'true' : 'false'
-    }"><span class="ak-3d-name">${escapeText(m.label)}</span>${description}</button></th><td>${formatCoordinate(m.lat, 'lat')}</td><td>${formatCoordinate(m.lon, 'lon')}</td>${
+    }"><span class="ak-3d-name">${escapeText(m.label)}</span>${description}</button></th><td>${withMarks(formatCoordinate(m.lat, 'lat'), marks)}</td><td>${withMarks(formatCoordinate(m.lon, 'lon'), marks)}</td>${
       hasLayer
         ? `<td>${layer ? `${toneSwatch(layer.tone)}${escapeText(layer.label)}` : ''}</td>`
         : ''
-    }${hasValue ? `<td>${formatValue(m.value)}</td>` : ''}${hasTime ? `<td>${escapeText(m.time)}</td>` : ''}</tr>`;
+    }${hasValue ? `<td>${formatValue(m.value, marks)}</td>` : ''}${hasTime ? `<td>${escapeText(m.time)}</td>` : ''}</tr>`;
   });
   return `<div class="ak-net-table ak-globe-table" tabindex="0" role="region" aria-label="Places"><table><caption>${count(p.markers.length, 'place')}</caption><thead><tr>${head}</tr></thead><tbody>${foldRows(body)}</tbody></table></div>${foldDisclosure(body.length)}`;
 }
 
 /** Every route with its great-circle distance. */
-function arcTable(p: Prepared, valueLabel: string): string {
+function arcTable(p: Prepared, valueLabel: string, marks: NumberMarks): string {
   if (p.arcs.length === 0) return '';
   const hasValue = p.arcs.some((a) => a.value !== null);
   const hasTime = p.arcs.some((a) => a.time !== '');
@@ -662,11 +668,11 @@ function arcTable(p: Prepared, valueLabel: string): string {
     const layer = p.layers[a.layer];
     return `<tr${rowAttrs('arc', String(i), layer?.id ?? '', a.time, arcOn(p, a))}><th scope="row">${escapeText(a.label)}</th><td>${escapeText(
       p.markers[a.from]?.label ?? '',
-    )}</td><td>${escapeText(p.markers[a.to]?.label ?? '')}</td><td>${formatNumber(a.km)} km</td>${
+    )}</td><td>${escapeText(p.markers[a.to]?.label ?? '')}</td><td>${formatNumber(a.km, marks)} km</td>${
       hasLayer
         ? `<td>${layer ? `${toneSwatch(layer.tone)}${escapeText(layer.label)}` : ''}</td>`
         : ''
-    }${hasValue ? `<td>${formatValue(a.value)}</td>` : ''}${hasTime ? `<td>${escapeText(a.time)}</td>` : ''}</tr>`;
+    }${hasValue ? `<td>${formatValue(a.value, marks)}</td>` : ''}${hasTime ? `<td>${escapeText(a.time)}</td>` : ''}</tr>`;
   });
   return `<div class="ak-net-table ak-globe-table" tabindex="0" role="region" aria-label="Routes"><table><caption>${count(p.arcs.length, 'route')}</caption><thead><tr>${head}</tr></thead><tbody>${foldRows(body)}</tbody></table></div>${foldDisclosure(body.length)}`;
 }
@@ -679,6 +685,7 @@ export function renderGlobe(node: IrNode, context: RenderContext): string {
   };
   const start: GlobeStart = { selected: read('bind'), time: read('timeBind') };
   const p = prepare(node, start);
+  const marks = numberMarks(context.ir.meta.locale);
   const summary = stringProp(node, 'summary');
   const valueLabel = stringProp(node, 'valueLabel') || 'Value';
   return element(
@@ -694,8 +701,8 @@ export function renderGlobe(node: IrNode, context: RenderContext): string {
       `<div class="ak-3d-stage">${globePoster(p, node, summary)}</div>`,
       `<figcaption class="ak-3d-caption">${escapeText(summary)}</figcaption>`,
       `<div class="ak-globe-controls">${legend(p)}${timeControl(p, node)}</div>`,
-      markerTable(p, valueLabel, start.selected ?? ''),
-      arcTable(p, valueLabel),
+      markerTable(p, valueLabel, start.selected ?? '', marks),
+      arcTable(p, valueLabel, marks),
     ].join(''),
   );
 }

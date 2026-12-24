@@ -48,6 +48,9 @@ Release mechanics and the compatibility contract live in
   is in [the table](./src/data/number-marks.ts); English and unlisted languages
   are byte-identical. Native PowerPoint chart labels follow the reader's Office
   locale. (#385)
+- The same marks reach `progress`, a slider's readout and the `bars-3d`,
+  `scatter-3d`, `point-cloud-3d`, `globe-3d` and `particles-3d` blocks,
+  including what they write while the page runs. English is unchanged. (#389)
 
 ## [0.6.0] - 2026-12-24
 

@@ -1,5 +1,6 @@
 /** Particles 3D: seeded, closed-form particle effects from named presets, with a poster frame. */
 
+import { type NumberMarks, numberMarks, withMarks } from '../../data/number-marks.js';
 import { pathIndex, pathKey } from '../../diagnostics.js';
 import type { IrNode } from '../../ir.js';
 import type { JsonValue } from '../../json.js';
@@ -15,6 +16,7 @@ import {
 } from '../../registry/define-helpers.js';
 import { element, nodeAttributes, stringProp, titleHeader } from '../../render/block-helpers.js';
 import { escapeAttribute, escapeText } from '../../render/escape.js';
+import type { RenderContext } from '../../render/render-context.js';
 import {
   EMITTER_SHAPES,
   FORCE_FIELDS,
@@ -214,9 +216,10 @@ export function particlesPoster(params: ParticleParams, label: string, uid: stri
 }
 
 /** Thousands with a comma, independent of the compiling machine's locale. */
-const grouped = (value: number) => String(value).replace(/\B(?=(\d{3})+(?!\d))/gu, ',');
+const grouped = (value: number, marks: NumberMarks) =>
+  withMarks(String(value).replace(/\B(?=(\d{3})+(?!\d))/gu, ','), marks);
 
-function renderParticles(node: IrNode): string {
+function renderParticles(node: IrNode, context: RenderContext): string {
   const params = particleParams(node);
   const summary = stringProp(node, 'summary');
   const uid = node.id.replace(/[^A-Za-z0-9_-]/gu, '-');
@@ -233,7 +236,7 @@ function renderParticles(node: IrNode): string {
       titleHeader(node),
       `<div class="ak-3d-stage">${particlesPoster(params, summary, uid)}</div>`,
       `<figcaption class="ak-3d-caption">${escapeText(summary)}<span class="ak-pt-meta">${escapeText(
-        `${name} · ${grouped(params.count)} particles · seed ${params.seed}`,
+        `${name} · ${grouped(params.count, numberMarks(context.ir.meta.locale))} particles · seed ${params.seed}`,
       )}</span></figcaption>`,
     ].join(''),
   );

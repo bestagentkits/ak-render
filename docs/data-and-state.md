@@ -182,7 +182,9 @@ table cell, a chart axis and a metric. Columns and encodings take `format`,
   `1 480,5` in French, and `1,480.5` in English and every language not listed.
   Text you wrote yourself is never rewritten; a cited `value` may be written
   either way. PowerPoint chart number formats show in the reader's Office
-  locale. 3D blocks keep their own English figures.
+  locale. `progress`, a slider's readout and the `bars-3d`, `scatter-3d`,
+  `point-cloud-3d`, `globe-3d` and `particles-3d` blocks use the same marks; a
+  number they print as written gains no grouping.
 - Months use fixed English names, and nothing reads `Intl`, the host locale or
   the clock. That is what keeps a compiled page byte-identical across
   machines.

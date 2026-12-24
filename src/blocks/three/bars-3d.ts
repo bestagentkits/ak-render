@@ -1,5 +1,6 @@
 /** Bars 3D: grouped or stacked categorical bars on a true zero baseline, with a full data table. */
 
+import { type NumberMarks, numberMarks, withMarks } from '../../data/number-marks.js';
 import { pathIndex, pathKey } from '../../diagnostics.js';
 import type { IrNode } from '../../ir.js';
 import { isPlainObject, type JsonValue } from '../../json.js';
@@ -116,9 +117,9 @@ function modeOf(node: IrNode): BarsMode {
 }
 
 /** Deterministic number text: integers as is, others to at most two decimals. */
-export function formatValue(value: number, unit = ''): string {
+export function formatValue(value: number, unit = '', marks?: NumberMarks): string {
   const text = Number.isInteger(value) ? String(value) : String(Number(value.toFixed(2)));
-  return `${text}${unit}`;
+  return `${withMarks(text, marks)}${unit}`;
 }
 
 const round = (value: number) => Number(value.toFixed(4));
@@ -193,7 +194,7 @@ export function barsModel(node: IrNode): BarsModel {
 }
 
 /** The data the runtime mounts: one box per bar plus the axis and filter layouts. */
-export function barsConfig(node: IrNode): Record<string, JsonValue> {
+export function barsConfig(node: IrNode, marks?: NumberMarks): Record<string, JsonValue> {
   const model = barsModel(node);
   const { mode, categories, series, values } = model;
   const rows = mode === 'grouped' ? series.length : 1;
@@ -223,7 +224,7 @@ export function barsConfig(node: IrNode): Record<string, JsonValue> {
       const h = Math.max((top - bottom) * k, 0.001);
       objects.push({
         id: barId(category.id, entry.id),
-        label: `${category.label} · ${entry.label}: ${formatValue(value, unit)}`,
+        label: `${category.label} · ${entry.label}: ${formatValue(value, unit, marks)}`,
         shape: 'box',
         position: [
           round(x0 + c),
@@ -250,7 +251,7 @@ export function barsConfig(node: IrNode): Record<string, JsonValue> {
       mode,
       series: series.map((entry) => entry.id),
       layouts,
-      ticks: model.ticks.map((tick) => [round(tick * k), formatValue(tick, unit)]),
+      ticks: model.ticks.map((tick) => [round(tick * k), formatValue(tick, unit, marks)]),
       categories: categories.map((category, c) => [round(x0 + c), category.label]),
       rows: mode === 'grouped' ? series.map((entry, s) => [round(z0 + s), entry.label]) : [],
       extent: [round(-halfX), round(halfX), round(-halfZ), round(halfZ)],
@@ -266,7 +267,12 @@ const H = 540;
 const PAD = { left: 72, right: 24, top: 24, bottom: 56 };
 
 /** A flat, labelled bar chart of the same data: the no-JS, no-WebGL and print view. */
-export function barsPoster(model: BarsModel, label: string, unit: string): string {
+export function barsPoster(
+  model: BarsModel,
+  label: string,
+  unit: string,
+  marks?: NumberMarks,
+): string {
   const { mode, categories, series, extents, domain, ticks } = model;
   // Room for the widest axis label (tick or series name) at the phone poster size (28 units).
   // Latin glyphs average about 0.62 em; anything wider counts a full em.
@@ -274,7 +280,7 @@ export function barsPoster(model: BarsModel, label: string, unit: string): strin
     [...text].reduce((sum, ch) => sum + (ch.charCodeAt(0) < 0x250 ? 0.62 : 1), 0);
   const room = (texts: string[]) =>
     Math.max(PAD.left, Math.ceil(Math.max(0, ...texts.map(em)) * 28 + 16));
-  const tickPad = room(ticks.map((tick) => formatValue(tick, unit)));
+  const tickPad = room(ticks.map((tick) => formatValue(tick, unit, marks)));
   // A wider pad only thins the bars further, so small multiples stay small multiples.
   const multiples =
     mode === 'grouped' &&
@@ -319,7 +325,7 @@ export function barsPoster(model: BarsModel, label: string, unit: string): strin
           W - PAD.right
         }" y1="${y(tick)}" y2="${y(tick)}"/><text class="ak-bars-tick" x="${padLeft - 8}" y="${
           y(tick) + 4
-        }">${escapeText(formatValue(tick, unit))}</text>`,
+        }">${escapeText(formatValue(tick, unit, marks))}</text>`,
       );
     }
     const every = Math.ceil(categories.length / 12);
@@ -373,6 +379,7 @@ export function barsTable(
   caption: string,
   unit: string,
   selected: string,
+  marks?: NumberMarks,
 ): string {
   const { mode, categories, series, values } = model;
   const head = series.map(
@@ -386,7 +393,7 @@ export function barsTable(
       return `<td class="ak-num"><button type="button" disabled data-ak-3d-pick="${escapeAttribute(
         id,
       )}" aria-pressed="${id === selected ? 'true' : 'false'}">${escapeText(
-        formatValue(row[s] ?? 0, unit),
+        formatValue(row[s] ?? 0, unit, marks),
       )}</button></td>`;
     });
     if (mode === 'stacked')
@@ -395,6 +402,7 @@ export function barsTable(
           formatValue(
             row.reduce((a, b) => a + b, 0),
             unit,
+            marks,
           ),
         )}</td>`,
       );
@@ -425,6 +433,7 @@ function legend(series: Entry[], active: string): string {
 }
 
 function renderBars(node: IrNode, context: RenderContext): string {
+  const marks = numberMarks(context.ir.meta.locale);
   const model = barsModel(node);
   const summary = stringProp(node, 'summary');
   const unit = stringProp(node, 'unit');
@@ -440,14 +449,14 @@ function renderBars(node: IrNode, context: RenderContext): string {
       class: 'ak-block ak-3d ak-bars',
       'data-ak-3d': 'bars',
       'data-ak-3d-state': 'static',
-      'data-ak-scene': JSON.stringify(barsConfig(node)),
+      'data-ak-scene': JSON.stringify(barsConfig(node, marks)),
     }),
     [
       titleHeader(node),
       legend(model.series, typeof filter === 'string' ? filter : ''),
-      `<div class="ak-3d-stage">${barsPoster(model, summary, unit)}</div>`,
+      `<div class="ak-3d-stage">${barsPoster(model, summary, unit, marks)}</div>`,
       `<figcaption class="ak-3d-caption">${escapeText(summary)}</figcaption>`,
-      barsTable(model, summary, unit, typeof initial === 'string' ? initial : ''),
+      barsTable(model, summary, unit, typeof initial === 'string' ? initial : '', marks),
     ].join(''),
   );
 }
