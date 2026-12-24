@@ -1,7 +1,7 @@
 /**
  * The audience copy of a deck: what may be shown, shared or embedded in a
  * published file. Speaker notes, timing, locks, hidden slides, hidden objects
- * and any asset only they used are removed. Ids are written out first, and a
+ * where a design frame came from and any asset only they used are removed. Ids are written out first, and a
  * hidden object never took layout space, so everything left keeps its id and
  * position.
  */
@@ -35,6 +35,22 @@ function usedAssetIds(deck: DeckDocument): Set<string> {
   return used;
 }
 
+/**
+ * A design frame's pinned copy is what a slide shows. Where it came from (a
+ * path on the author's disk) and what a refresh may change are not.
+ */
+function withoutFrameSources(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(withoutFrameSources);
+  if (typeof value !== 'object' || value === null) return value;
+  const record = value as Record<string, unknown>;
+  const frame = record.type === 'canvas-frame';
+  return Object.fromEntries(
+    Object.entries(record)
+      .filter(([key]) => !frame || (key !== 'source' && key !== 'locks'))
+      .map(([key, child]) => [key, withoutFrameSources(child)]),
+  );
+}
+
 export function audienceDeck(deck: DeckDocument): DeckDocument {
   const copy = withDeckIds(deck);
   copy.slides = copy.slides.filter((slide) => slide.hidden !== true);
@@ -47,6 +63,9 @@ export function audienceDeck(deck: DeckDocument): DeckDocument {
     for (const object of slide.objects) {
       delete object.locks;
       delete object.hidden;
+      if (object.type === 'block') {
+        object.block = withoutFrameSources(object.block) as Record<string, unknown>;
+      }
     }
     const kept = new Set(slide.objects.map((object) => object.id));
     if (slide.readingOrder !== undefined) {

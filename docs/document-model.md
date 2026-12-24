@@ -311,7 +311,9 @@ the page writes is compiled fresh from the current, validated spec by the same
 code as the CLI, never serialized from the live editor DOM, so it is
 byte-identical to what Node would write. `pnpm build` writes the bundle to
 `dist/editor/editor-compiler.bundle.js` (`scripts/generate-editor-compiler.mjs`);
-it is not committed, so a compiler change never needs a regenerated file. A
+it is not committed, so a compiler change never needs a regenerated file. The
+code that draws [canvas frames](canvas-bridge.md) follows the compiler in the
+same file and is carried only by a page that has a `canvas-frame` block. A
 page from plain `compile(..., { editable: true })` carries no compiler: it
 edits, keeps drafts and history, and offers Download copy (the spec) but no
 Save. A theme passed as an option is kept in `#ak-edit-document` so the page

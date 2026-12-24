@@ -15,6 +15,7 @@ import { numberMarks } from '../data/number-marks.js';
 import { type Diagnostic, DiagnosticBag, pathKey } from '../diagnostics.js';
 import type { DiagramAdapter } from '../diagram/adapter.js';
 import { documentIdFrom, isDocumentId } from '../document/document-identity.js';
+import { holdsFrame, withoutCanvasPart } from '../editor/canvas-part.js';
 import { editorManifest } from '../editor/editor-manifest.js';
 import { EDITOR_RUNTIME } from '../editor/editor-runtime.generated.js';
 import { EDITOR_CSS } from '../editor/editor-styles.js';
@@ -54,7 +55,7 @@ import { CITE_MARKUP } from './citations.js';
 import { DIAGRAM_VIEWER_MARKUP } from './diagram-viewer.js';
 import { assembleDocument } from './document.js';
 import { renderAttributes, serializeJsonForScript } from './escape.js';
-import { embeddedFontCss } from './font-faces.js';
+import { embeddedFamilies, embeddedFontCss } from './font-faces.js';
 import {
   blockHash,
   blockLifecycle,
@@ -158,6 +159,11 @@ export interface RenderOptions {
    * in-page compiler has no copy of itself and passes the page's own.
    */
   editorRuntime?: string;
+  /**
+   * Internal: keep the whole of `editorCompiler`. A page rebuilding itself sets
+   * it, so that what it can draw never shrinks.
+   */
+  keepEditorCompiler?: boolean;
   /**
    * History an editable export opted into (`ak-history/1`), carried as inert
    * JSON and imported into the browser's history when the copy opens.
@@ -439,6 +445,7 @@ function renderBody(
 ): {
   body: string;
   usesIcons: boolean;
+  fontFaces: Map<string, string>;
   live?: Omit<LiveFrameParts, 'manifest' | 'outline'> & { list: string };
 } {
   const byId = nodeIndex(ir);
@@ -478,6 +485,7 @@ function renderBody(
     return list;
   };
   const icons: IconCollector = new Map();
+  const fontFaces = new Map<string, string>();
   const context: RenderContext = {
     ir,
     theme,
@@ -490,6 +498,7 @@ function renderBody(
       : { diagramAdapter: renderOptions.diagramAdapter }),
     renderChildren: (node) => renderList(node.children),
     renderSlot: (node, key) => renderList(node.slots?.[key] ?? []),
+    fontFaces,
     byId: (id) => byId.get(id),
     models: renderOptions.models,
     pointClouds: renderOptions.pointClouds,
@@ -504,6 +513,7 @@ function renderBody(
   return {
     body: `${page}${sprite}`,
     usesIcons: icons.size > 0,
+    fontFaces,
     ...(liveKeys === undefined ? {} : { live: { blocks, sprite, list: topList ?? '' } }),
   };
 }
@@ -620,6 +630,7 @@ function editableSource(
   parsed: unknown,
   options: RenderOptions,
   theme: ResolvedTheme,
+  draws: boolean,
 ): { source: string; document: string; compiler?: string; history?: string } {
   const documentId = options.documentId;
   const materialized = materializeIds(parsed);
@@ -649,7 +660,14 @@ function editableSource(
       // the same theme; their file paths stay out of the page.
       ...embeddedPresets(theme, options.themeCatalog),
     }),
-    ...(options.editorCompiler === undefined ? {} : { compiler: options.editorCompiler }),
+    ...(options.editorCompiler === undefined
+      ? {}
+      : {
+          compiler:
+            draws || options.keepEditorCompiler === true || holdsFrame(options.editableHistory)
+              ? options.editorCompiler
+              : withoutCanvasPart(options.editorCompiler),
+        }),
     ...(options.editableHistory === undefined
       ? {}
       : { history: serializeJsonForScript(options.editableHistory) }),
@@ -752,6 +770,7 @@ export function compile(spec: unknown, options: RenderOptions = {}): CompileResu
   const {
     body,
     usesIcons,
+    fontFaces,
     live: liveBody,
   } = stage('compile.body', () =>
     renderBody(ir, resolved, features, {
@@ -776,9 +795,16 @@ export function compile(spec: unknown, options: RenderOptions = {}): CompileResu
   const motionUsed = usedMotionRecipes(ir, body);
   // Only diagram recipes with no drawing to move: nothing of motion ships.
   if (motionUsed.size === 0) features.delete('motion');
-  const fonts = stage('compile.fonts', () =>
-    embeddedFontCss(resolved, `${ir.meta.title}\n${body}`),
-  );
+  const fonts = stage('compile.fonts', () => {
+    const themed = new Set(embeddedFamilies(resolved).map((font) => font.family));
+    const drawn = [...fontFaces.keys()].filter((family) => !themed.has(family)).sort();
+    return [
+      embeddedFontCss(resolved, `${ir.meta.title}\n${body}`),
+      ...drawn.map((family) => fontFaces.get(family) as string),
+    ]
+      .filter(Boolean)
+      .join('\n');
+  });
   const editable = options.editable === true && !live;
   if (options.editable === true && live) {
     // A live preview frame is replaced as the agent writes, so it never
@@ -792,7 +818,9 @@ export function compile(spec: unknown, options: RenderOptions = {}): CompileResu
       details: { option: 'editable', reason: 'live-preview' },
     });
   }
-  const edit = editable ? editableSource(parsed, options, resolved) : undefined;
+  const edit = editable
+    ? editableSource(parsed, options, resolved, features.has('canvas-frame'))
+    : undefined;
   const css = stage('compile.css', () =>
     [
       fonts,

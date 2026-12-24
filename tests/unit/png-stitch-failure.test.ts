@@ -161,7 +161,7 @@ describe('PNG stitching when a write fails', () => {
       }),
     ).rejects.toThrow('page closed');
     expect(shots).toBe(2);
-    expect(existsSync(`${out}.partial`)).toBe(false);
+    expect(stagedFiles()).toEqual([]);
     expect(existsSync(out)).toBe(false);
     await tick();
     expect(unhandled).toEqual([]);

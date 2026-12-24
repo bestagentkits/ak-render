@@ -48,8 +48,11 @@ const LONG = [
   'Donaudampfschifffahrtsgesellschaftskapitaensmuetze',
 ];
 
-test('a long unbroken word stays inside its card and its frame', async ({ context }) => {
-  for (const theme of presetNames()) {
+// One test a theme: all of them in one take longer than a test may.
+for (const theme of presetNames()) {
+  test(`a long unbroken word stays inside its card and its frame, ${theme}`, async ({
+    context,
+  }) => {
     for (const word of LONG) {
       const card = (text: string) => ({ type: 'text', slot: 'steps', text });
       const steps = slideDeck(
@@ -96,8 +99,8 @@ test('a long unbroken word stays inside its card and its frame', async ({ contex
       );
       await silentIsWhole(context, table, `${theme} table ${word}`);
     }
-  }
-});
+  });
+}
 
 test('one-item figures take the three columns they fit in', async ({ context }) => {
   const grid = {
