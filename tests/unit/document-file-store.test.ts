@@ -365,7 +365,7 @@ describe('confinement and permissions', () => {
 
   it('refuses a missing root', () => {
     expect(() => createFileDocumentStore({ root: join(folder(), 'nope') })).toThrow(
-      /cannot open the folder/u,
+      /cannot open the folder .*nope: it does not exist\. Create the folder/u,
     );
   });
 });
