@@ -53,7 +53,7 @@ import { CITE_MARKUP } from './citations.js';
 import { DIAGRAM_VIEWER_MARKUP } from './diagram-viewer.js';
 import { assembleDocument } from './document.js';
 import { renderAttributes, serializeJsonForScript } from './escape.js';
-import { embeddedFontCss } from './font-faces.js';
+import { embeddedFamilies, embeddedFontCss } from './font-faces.js';
 import {
   blockHash,
   blockLifecycle,
@@ -438,6 +438,7 @@ function renderBody(
 ): {
   body: string;
   usesIcons: boolean;
+  fontFaces: Map<string, string>;
   live?: Omit<LiveFrameParts, 'manifest' | 'outline'> & { list: string };
 } {
   const byId = nodeIndex(ir);
@@ -477,6 +478,7 @@ function renderBody(
     return list;
   };
   const icons: IconCollector = new Map();
+  const fontFaces = new Map<string, string>();
   const context: RenderContext = {
     ir,
     theme,
@@ -489,6 +491,7 @@ function renderBody(
       : { diagramAdapter: renderOptions.diagramAdapter }),
     renderChildren: (node) => renderList(node.children),
     renderSlot: (node, key) => renderList(node.slots?.[key] ?? []),
+    fontFaces,
     byId: (id) => byId.get(id),
     models: renderOptions.models,
     pointClouds: renderOptions.pointClouds,
@@ -503,6 +506,7 @@ function renderBody(
   return {
     body: `${page}${sprite}`,
     usesIcons: icons.size > 0,
+    fontFaces,
     ...(liveKeys === undefined ? {} : { live: { blocks, sprite, list: topList ?? '' } }),
   };
 }
@@ -751,6 +755,7 @@ export function compile(spec: unknown, options: RenderOptions = {}): CompileResu
   const {
     body,
     usesIcons,
+    fontFaces,
     live: liveBody,
   } = stage('compile.body', () =>
     renderBody(ir, resolved, features, {
@@ -775,9 +780,16 @@ export function compile(spec: unknown, options: RenderOptions = {}): CompileResu
   const motionUsed = usedMotionRecipes(ir, body);
   // Only diagram recipes with no drawing to move: nothing of motion ships.
   if (motionUsed.size === 0) features.delete('motion');
-  const fonts = stage('compile.fonts', () =>
-    embeddedFontCss(resolved, `${ir.meta.title}\n${body}`),
-  );
+  const fonts = stage('compile.fonts', () => {
+    const themed = new Set(embeddedFamilies(resolved).map((font) => font.family));
+    const drawn = [...fontFaces.keys()].filter((family) => !themed.has(family)).sort();
+    return [
+      embeddedFontCss(resolved, `${ir.meta.title}\n${body}`),
+      ...drawn.map((family) => fontFaces.get(family) as string),
+    ]
+      .filter(Boolean)
+      .join('\n');
+  });
   const editable = options.editable === true && !live;
   if (options.editable === true && live) {
     // A live preview frame is replaced as the agent writes, so it never

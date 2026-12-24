@@ -58,6 +58,8 @@ export const EMBEDDED_ASSET_TYPES: Readonly<Record<string, EmbeddedAssetKind>> =
   'text/csv': 'file',
   'text/markdown': 'file',
   'application/json': 'file',
+  // A pinned design frame, which the canvas-frame block draws.
+  'application/vnd.akdesign+json': 'file',
   'application/rtf': 'file',
   'application/zip': 'file',
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'file',
@@ -94,6 +96,7 @@ export const EMBEDDED_ASSET_EXTENSIONS: Readonly<Record<string, string>> = {
   csv: 'text/csv',
   md: 'text/markdown',
   json: 'application/json',
+  akdesign: 'application/vnd.akdesign+json',
   rtf: 'application/rtf',
   zip: 'application/zip',
   docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
@@ -286,6 +289,7 @@ export function signatureMatches(type: string, bytes: Uint8Array): boolean {
     case 'text/csv':
     case 'text/markdown':
     case 'application/json':
+    case 'application/vnd.akdesign+json':
       return looksLikeText(bytes);
     default:
       return false;

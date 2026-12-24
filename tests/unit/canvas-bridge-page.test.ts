@@ -1,0 +1,151 @@
+import { rmSync } from 'node:fs';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { parse } from 'yaml';
+import { parseSnapshot } from '../../src/canvas/bridge/snapshot.js';
+import { prepareFrame } from '../../src/canvas/io/export-frame.js';
+import { frameSvg } from '../../src/canvas/io/export-svg.js';
+import { compile } from '../../src/index.js';
+import { designText, type Folder, folder, full, PAGE } from './canvas-bridge-fixtures.js';
+
+let dir: Folder;
+beforeEach(() => {
+  dir = folder();
+  dir.write('page.yaml', PAGE);
+  dir.write('art.akdesign', designText());
+});
+afterEach(() => dir.remove());
+
+const embed = () =>
+  dir.cli(
+    'canvas',
+    'frame',
+    'embed',
+    dir.at('page.yaml'),
+    dir.at('art.akdesign'),
+    '--frame',
+    'board',
+    '--alt',
+    'The plan at a glance',
+  );
+
+const spec = () => parse(dir.read('page.yaml'));
+const html = () => compile(spec()).html;
+const pinnedText = () =>
+  Buffer.from((Object.values(spec().assets)[0] as { data: string }).data, 'base64').toString();
+
+/** The text between two marks. */
+const between = (value: string, from: string, to: string): string => {
+  const start = value.indexOf(from);
+  expect(start).toBeGreaterThan(-1);
+  return value.slice(start + from.length, value.indexOf(to, start + from.length));
+};
+
+describe('a design frame pinned in a page', () => {
+  it('adds one block and its copy, and keeps what the author wrote', () => {
+    const done = embed();
+    expect(done.err).toBe('');
+    expect(done.code).toBe(0);
+    expect(dir.read('page.yaml')).toContain('# this comment must survive');
+    expect(spec().blocks.at(-1)).toMatchObject({
+      type: 'canvas-frame',
+      id: 'design-board',
+      source: { document: 'art.akdesign', frame: 'board', documentId: 'made-for-a-test' },
+    });
+  });
+
+  it('carries the frame and the definitions it uses with their ids, and nothing else', () => {
+    embed();
+    const { document, frameId } = parseSnapshot(pinnedText());
+    expect(frameId).toBe('board');
+    expect(document.children).toEqual(['board', 'dot']);
+    expect(Object.keys(document.nodes).sort()).toEqual([
+      'board',
+      'dot',
+      'dot-1',
+      'dot-shape',
+      'headline',
+      'more',
+      'numbers',
+    ]);
+  });
+
+  it('draws from the copy what the design itself exports', () => {
+    embed();
+    const copy = parseSnapshot(pinnedText()).document;
+    expect(frameSvg(prepareFrame(copy, 'board', 'svg'))).toBe(
+      frameSvg(prepareFrame(full(), 'board', 'svg')),
+    );
+  });
+
+  it('builds the same bytes without the design file', () => {
+    embed();
+    const first = html();
+    rmSync(dir.at('art.akdesign'));
+    expect(html()).toBe(first);
+  });
+
+  it('is an image with a text alternative that reads the drawing in order', () => {
+    embed();
+    const page = html();
+    const figure = between(page, '<figure class="ak-block ak-canvas"', '</figure>');
+    const svg = between(figure, '<svg', '>');
+    expect(svg).toContain('aria-label="The plan at a glance"');
+    expect(svg).toContain('role="img"');
+    // The faces the drawing is set in travel with the page, under its policy.
+    expect(page).toContain('@font-face{font-family:"AK Geist"');
+    expect(page).toContain('font-src data:');
+    const words = between(figure, '<ul class="ak-sr">', '</ul>');
+    expect(words.indexOf('Quarterly plan')).toBeGreaterThan(-1);
+    expect(words.indexOf('Quarterly plan')).toBeLessThan(words.indexOf('Read the report'));
+    expect(figure).toContain('href="https://example.com/report"');
+    for (const secret of ['SECRET-LAYER-NAME', 'art.akdesign', 'made-for-a-test'])
+      expect(page).not.toContain(secret);
+  });
+
+  it('names a widget layer after the block it stands for and links to it', () => {
+    embed();
+    const page = spec();
+    page.blocks.at(-1).widgets = [{ layer: 'numbers', block: 'revenue' }];
+    const out = compile(page).html;
+    expect(out).toContain('Revenue, on this page');
+    expect(out).toContain('href="#ak-sec-revenue"');
+    expect(out).not.toContain('page-spec');
+  });
+
+  it('says which mapping is wrong', () => {
+    embed();
+    const page = spec();
+    page.blocks.at(-1).widgets = [{ layer: 'headline', block: 'revenue' }];
+    expect(() => compile(page)).toThrow('no widget layer "headline"');
+    page.blocks.at(-1).widgets = [{ layer: 'numbers', block: 'nowhere' }];
+    expect(() => compile(page)).toThrow('no other block with the id "nowhere"');
+  });
+
+  it('keeps drawing ids apart when a page shows two frames', () => {
+    embed();
+    expect(embed().code).toBe(0);
+    const page = html();
+    const ids = page
+      .split(' id="')
+      .slice(1)
+      .map((part) => part.slice(0, part.indexOf('"')));
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+
+  it('refuses a changed copy with the command that repairs it', () => {
+    embed();
+    const page = spec();
+    const id = Object.keys(page.assets)[0] as string;
+    page.assets[id].data = Buffer.from('{}').toString('base64');
+    delete page.assets[id].sha256;
+    expect(() => compile(page)).toThrow('canvas frame refresh');
+    delete page.assets[id];
+    expect(() => compile(page)).toThrow();
+  });
+
+  it('puts nothing of the bridge into a page without a frame', () => {
+    const plain = compile(parse(PAGE)).html;
+    expect(plain).not.toContain('ak-canvas');
+    expect(plain).not.toContain('AK Geist');
+  });
+});

@@ -1233,6 +1233,7 @@ export function normalizeSpec(input: unknown, options: NormalizeOptions = {}): N
     state: context.state,
     datasets: context.datasets,
     registry,
+    assets: embedded.assets,
   });
 
   const ir: IrDocument = {
