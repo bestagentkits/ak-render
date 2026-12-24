@@ -235,9 +235,14 @@ describe('canvas library', () => {
       expect(text).not.toContain('\nwarning: forged');
     };
     mkdirSync(at('evil'));
-    writeFileSync(join(at('evil'), 'tailwind\u001b]0;x\u0007\u001b[2J.js'), '');
+    // Windows allows no C0 control in a file name, but a C1 one means the same to a terminal.
+    const [esc, bell, written] =
+      process.platform === 'win32'
+        ? ['\u009b', '\u009c', '\\u009b']
+        : ['\u001b', '\u0007', '\\u001b'];
+    writeFileSync(join(at('evil'), `tailwind${esc}]0;x${bell}${esc}[2J.js`), '');
     const scanned = await ak('scan-tokens', at('evil'), '--out', at('t.json'));
-    expect(scanned.err).toContain('\\u001b');
+    expect(scanned.err).toContain(written);
     clean(scanned.err + scanned.out);
 
     const library = JSON.parse(readFileSync(at('two.aklib.json'), 'utf8'));
