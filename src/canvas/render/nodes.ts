@@ -8,6 +8,7 @@ import { isSafeHref } from '../../design/run-links.js';
 import type { WidgetNode } from '../../design/types.js';
 import { escapeText, escapeUrl } from '../../render/escape.js';
 import { imageSvg } from '../image/svg.js';
+import { JOINING } from '../text/characters.js';
 import { layerPaint } from '../vector/paint.js';
 import { formatPathData } from '../vector/path-data.js';
 import { shapeOutline } from '../vector/primitives.js';
@@ -92,9 +93,11 @@ const text: NodeRenderer = (item, context) => {
       const style = fragment.style;
       const decoration = DECORATION[style.decoration];
       // Anchored at its `end`, a right-to-left string starts at its left edge. A
-      // fallback font shapes letters no face has, so those are fitted to the width set.
+      // fallback font shapes letters no face has, and joined letters are narrower than
+      // the single ones measured, so both are fitted to the width set.
+      const fitted = fragment.missing || JOINING.test(fragment.shaped);
       const direction = fragment.rtl
-        ? ` direction="rtl" text-anchor="end"${fragment.missing ? ` textLength="${num(fragment.width)}" lengthAdjust="spacingAndGlyphs"` : ''}`
+        ? ` direction="rtl" text-anchor="end"${fitted ? ` textLength="${num(fragment.width)}" lengthAdjust="spacingAndGlyphs"` : ''}`
         : '';
       const element = `<text class="ak-text" x="${num(fragment.x)}" y="${y}"${direction} font-family="${attr(`'${style.family}'`)}" font-size="${num(style.fontSize)}" font-weight="${num(style.fontWeight)}"${style.italic ? ' font-style="italic"' : ''}${style.letterSpacing ? ` letter-spacing="${num(style.letterSpacing)}"` : ''} fill="${attr(style.color ?? '#000000')}"${decoration ? ` text-decoration="${decoration}"` : ''}>${escapeText(fragment.shaped)}</text>`;
       out.push(

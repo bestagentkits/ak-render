@@ -93,12 +93,14 @@ function placeLine(
   }
   const room = (boxWidth ?? width) - width;
   const x = align === 'center' ? room / 2 : align === 'right' ? room : 0;
+  const base = bidi?.bases[span.from] ?? 0;
+  // The spaces that end a right-to-left line hang past its left edge.
+  const hanging = base ? advances.slice(solidEnd).reduce((sum, a) => sum + a, 0) : 0;
 
   // Without right-to-left letters the order is the text's own.
   const levels = members.map((_, i) => bidi?.levels[span.from + i] ?? 0);
   if (bidi) {
     // Spaces that end a line, and tabs with what precedes them, follow the paragraph.
-    const base = bidi.bases[span.from] ?? 0;
     let trailing = true;
     for (let i = members.length - 1; i >= 0; i -= 1) {
       const { kind } = members[i] as Cluster;
@@ -112,7 +114,7 @@ function placeLine(
   const baseline = top + above;
   const fragments: TextFragment[] = [];
   const stops: CaretStop[] = [];
-  let at = x;
+  let at = x - hanging;
   let inkTop = baseline;
   let inkBottom = baseline;
   let open: { fragment: TextFragment; segment: Segment; level: number } | undefined;

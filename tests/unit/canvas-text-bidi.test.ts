@@ -1,7 +1,10 @@
 /** Right-to-left and mixed lines: the order letters are set in. */
 
 import { describe, expect, it } from 'vitest';
+import { resolveScene } from '../../src/canvas/render/resolved.js';
+import { sceneToSvg } from '../../src/canvas/render/scene-svg.js';
 import {
+  type FontMetrics,
   createFontRegistry,
   layoutText,
   selectionRects,
@@ -9,6 +12,7 @@ import {
   type TextBox,
   type TextLine,
 } from '../../src/canvas/text/index.js';
+import { design } from './canvas-layout-support.js';
 
 const fonts = createFontRegistry();
 const set = (text: string, box: TextBox = {}, rest: Omit<TextBlock, 'text'> = {}) =>
@@ -85,5 +89,81 @@ describe('right-to-left text', () => {
 
   it('no longer reports the letters as set left to right', () => {
     expect(set(SHALOM).diagnostics.map((d) => d.code)).toEqual(['missing-glyph']);
+  });
+});
+
+describe('wrapped right-to-left lines', () => {
+  it.each(['left', 'center', 'right', 'justify'] as const)(
+    'share the last line\'s ink edge when %s aligned',
+    (align) => {
+      const text = [SHALOM, SHALOM, SHALOM].join(' ');
+      const width = set(SHALOM).width * 1.5;
+      const { lines } = set(text, { width }, { align });
+      expect(lines.map((line) => line.breakKind)).toEqual(['wrap', 'wrap', 'end']);
+      const edges = lines.map((line) => {
+        const solid = line.start + text.slice(line.start, line.end).trimEnd().length;
+        const xs = line.stops
+          .filter((s) => s.end !== undefined && s.offset < solid)
+          .flatMap((s) => [s.x, s.end as number]);
+        return [Math.min(...xs), Math.max(...xs)];
+      });
+      for (const [left, right] of edges) {
+        expect(left).toBeCloseTo(edges[2]?.[0] as number, 3);
+        expect(right).toBeCloseTo(edges[2]?.[1] as number, 3);
+      }
+      const [left, right] = edges[2] as [number, number];
+      if (align === 'right') expect(right).toBeCloseTo(width, 3);
+      else if (align === 'center') expect(left + right).toBeCloseTo(width, 3);
+      else expect(left).toBeCloseTo(0, 3);
+    },
+  );
+});
+
+describe('bracket pairing cost', () => {
+  const half = 50_000;
+  it.each([
+    ['nested brackets', `\u05d0${'('.repeat(half)}${')'.repeat(half)}`],
+    ['many pairs', `\u05d0 ${'()'.repeat(half)}`],
+    ['closers that match nothing', `\u05d0${'('.repeat(half)}${']'.repeat(half)}`],
+    ['one pair around another, repeatedly', `\u05d0${'(a)'.repeat(half / 1.5)}`],
+  ])('stays bounded for %s', (_name, text) => {
+    const started = performance.now();
+    set(text.slice(0, 100_000), { width: 400 });
+    expect(performance.now() - started).toBeLessThan(10_000);
+  });
+});
+
+describe('joined letters measured unjoined', () => {
+  // A face of the design with its own Arabic glyphs: each is measured by itself.
+  const mine: FontMetrics = {
+    ...(fonts.resolve('AK Geist', 400, false).face as FontMetrics),
+    id: 'asset:mine',
+    family: 'Mine',
+    source: 'asset',
+    advance: () => 600,
+  };
+  const own = createFontRegistry([mine]);
+  const textStyle = { fontFamily: 'Mine', fontSize: 20 };
+
+  it('fits the drawn run to the width it was set in', () => {
+    const doc = design({ id: 't', type: 'text', text: MARHABA, textStyle, width: 200, height: 40 });
+    const svg = sceneToSvg(resolveScene(doc, own));
+    const { width } = layoutText({ text: MARHABA, textStyle }, { width: 200 }, own);
+    expect(svg).toContain(`textLength="${width}" lengthAdjust="spacingAndGlyphs"`);
+  });
+
+  it('reports it', () => {
+    const layout = layoutText({ text: `ab ${MARHABA}`, textStyle }, {}, own);
+    expect(layout.missing).toEqual([]);
+    expect(layout.diagnostics.map((d) => [d.code, d.start, d.end])).toEqual([
+      ['joined-width-estimated', 3, 3 + MARHABA.length],
+    ]);
+  });
+
+  it('leaves letters that do not join alone', () => {
+    const layout = layoutText({ text: SHALOM, textStyle }, {}, own);
+    expect(layout.diagnostics).toEqual([]);
+    const doc = design({ id: 't', type: 'text', text: SHALOM, textStyle, width: 200, height: 40 });
+    expect(sceneToSvg(resolveScene(doc, own))).not.toContain('textLength');
   });
 });

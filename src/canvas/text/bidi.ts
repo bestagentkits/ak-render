@@ -26,35 +26,65 @@ const classOf = (cluster: string): BidiClass =>
 
 const CLOSER: Readonly<Record<string, string>> = { '(': ')', '[': ']', '{': '}' };
 
+/** Open brackets held at once (BD16); past it no further pair is looked for. */
+const BRACKET_DEPTH = 63;
+
+const strong = (t: BidiClass | undefined): BidiClass | undefined =>
+  t === 'L' ? 'L' : t === 'R' || t === 'EN' || t === 'AN' ? 'R' : undefined;
+
+/** How many clusters of each strong direction stand before each position. */
+function strongCounts(types: readonly BidiClass[], direction: BidiClass): Uint32Array {
+  const out = new Uint32Array(types.length + 1);
+  types.forEach((type, i) => {
+    out[i + 1] = (out[i] as number) + (strong(type) === direction ? 1 : 0);
+  });
+  return out;
+}
+
+function findPairs(clusters: readonly string[], types: BidiClass[]): Array<[number, number]> {
+  const open: Array<{ at: number; closer: string }> = [];
+  /** How many open brackets wait for each closer, so that a stray one costs nothing. */
+  const waiting = new Map<string, number>();
+  const pairs: Array<[number, number]> = [];
+  const pop = () => {
+    const bracket = open.pop() as { at: number; closer: string };
+    waiting.set(bracket.closer, (waiting.get(bracket.closer) as number) - 1);
+    return bracket;
+  };
+  for (let i = 0; i < clusters.length; i += 1) {
+    if (types[i] !== 'N') continue;
+    const cluster = clusters[i] as string;
+    const closer = CLOSER[cluster];
+    if (closer !== undefined) {
+      if (open.length === BRACKET_DEPTH) break;
+      open.push({ at: i, closer });
+      waiting.set(closer, (waiting.get(closer) ?? 0) + 1);
+    } else if (waiting.get(cluster)) {
+      let bracket = pop();
+      while (bracket.closer !== cluster) bracket = pop();
+      pairs.push([bracket.at, i]);
+    }
+  }
+  return pairs.sort((a, b) => a[0] - b[0]);
+}
+
 /** A pair of brackets takes one direction (rule N0), from what it holds and follows. */
 function pairBrackets(clusters: readonly string[], types: BidiClass[], edge: BidiClass): void {
-  const open: Array<{ at: number; closer: string }> = [];
-  const pairs: Array<[number, number]> = [];
-  clusters.forEach((cluster, i) => {
-    if (types[i] !== 'N') return;
-    const closer = CLOSER[cluster];
-    if (closer !== undefined) open.push({ at: i, closer });
-    else {
-      let found = open.length - 1;
-      while (found >= 0 && open[found]?.closer !== cluster) found -= 1;
-      if (found === -1) return;
-      pairs.push([(open[found] as { at: number }).at, i]);
-      open.length = found;
-    }
-  });
-  const strong = (t: BidiClass | undefined): BidiClass | undefined =>
-    t === 'L' ? 'L' : t === 'R' || t === 'EN' || t === 'AN' ? 'R' : undefined;
-  for (const [from, to] of pairs.sort((a, b) => a[0] - b[0])) {
-    const held = new Set(types.slice(from + 1, to).map(strong));
-    held.delete(undefined);
-    if (held.size === 0) continue;
-    let direction = edge;
-    if (!held.has(edge)) {
-      let before = from - 1;
-      while (before >= 0 && strong(types[before]) === undefined) before -= 1;
-      // The other direction only where the text ahead of the pair has it too.
-      direction = strong(types[before]) ?? edge;
-    }
+  const pairs = findPairs(clusters, types);
+  // Pairs never cross and are taken as they open, so what one holds is still as counted.
+  const left = strongCounts(types, 'L');
+  const right = strongCounts(types, 'R');
+  // The nearest strong type ahead of the pair, carried forward from the pair before.
+  let next = 0;
+  let before: BidiClass | undefined;
+  for (const [from, to] of pairs) {
+    for (; next < from; next += 1) before = strong(types[next]) ?? before;
+    const holds = (counts: Uint32Array) => (counts[to] as number) > (counts[from + 1] as number);
+    const holdsLeft = holds(left);
+    const holdsRight = holds(right);
+    if (!holdsLeft && !holdsRight) continue;
+    // The other direction only where the text ahead of the pair has it too.
+    const direction = (edge === 'L' ? holdsLeft : holdsRight) ? edge : (before ?? edge);
     types[from] = direction;
     types[to] = direction;
   }

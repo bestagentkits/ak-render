@@ -96,6 +96,7 @@ export type TextDiagnosticCode =
   | 'font-embedding-restricted'
   | 'control-character'
   | 'bidi-control'
+  | 'joined-width-estimated'
   | 'lone-surrogate'
   | 'run-splits-grapheme'
   | 'unresolved-token'

@@ -5,6 +5,7 @@ import {
   BIDI_CONTROL,
   HIDDEN,
   IGNORABLE,
+  JOINING,
   LONE_SURROGATE,
   MARK,
   NEWLINE,
@@ -175,6 +176,13 @@ export function shapeClusters(
       const { units, missing } = advanceOf(shaped, segment);
       if (missing)
         report.add('missing-glyph', `"${face.family}" has no glyph for this`, start, end);
+      else if (JOINING.test(shaped))
+        report.add(
+          'joined-width-estimated',
+          'joined letters are measured one by one; the drawn run is fitted to that width',
+          start,
+          end,
+        );
       out.push({
         ...base,
         shaped,
