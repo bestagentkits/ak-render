@@ -146,6 +146,7 @@ shape takes the slide's own ink and stands above the stroke. On any slide
 background other than `background`, blocks and tables sit on a panel in the
 page's colours, so their own cards and words read as they do on a page. A table
 column of figures is right aligned; its `n/a`, dash and empty cells do not count.
+A column that starts after one takes a little more room before its words.
 On a phone a table too wide for the screen scrolls sideways, keeping words whole.
 Stats, people and accordion blocks are set at fixed sizes on a slide: stats keep
 two columns with a smaller figure in a narrow slot, and three or more accordion
