@@ -139,6 +139,9 @@ export function createCanvasService(options: CanvasServiceOptions): CanvasServic
       });
   };
 
+  const shownIn = ({ mode: _, ...document }: DesignDocument, mode: string | undefined) =>
+    mode === undefined ? document : { ...document, mode };
+
   /**
    * The design commands judge locks as the design is shown. A token holds a
    * value for each mode, and a locked layer keeps its look in all of them.
@@ -153,7 +156,7 @@ export function createCanvasService(options: CanvasServiceOptions): CanvasServic
     if (modes.size > CANVAS_AGENT_LIMITS.modes)
       refuse('DOC_REJECTED', `a design may have ${CANVAS_AGENT_LIMITS.modes} token modes here`);
     for (const mode of modes) {
-      const found = lockViolations({ ...before, mode }, { ...after, mode });
+      const found = lockViolations(shownIn(before, mode), shownIn(after, mode));
       if (found.length > 0) return found;
     }
     return [];

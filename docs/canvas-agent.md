@@ -74,7 +74,8 @@ returns the rest.
    the same id counts as an edit of every field that differs. Variants need only the kinds their
    edits change. Locks, assets, libraries and the token mode cannot be changed.
 2. Locks, judged by the design commands against the file as it was. A lock always wins over a
-   grant. A copy keeps the locks of its source, at any depth.
+   grant. A copy keeps the locks of its source, at any depth. A token change is also judged in
+   every other mode the tokens hold.
 3. The design is resolved before and after. A layer outside the grant that looks or sits
    differently, such as a sibling that auto layout moves or a parent that grows, is refused unless
    the change to a granted component or token, applied alone, gives exactly that result. Those are
