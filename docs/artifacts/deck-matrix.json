@@ -1,14 +1,14 @@
 {
   "schema": "ak-render.deck-matrix/v1",
-  "commit": "882762d562257b426b4712e19fb61b56dab0d535",
+  "commit": "c3c4812fa294e641b3f7abb30eb1e83f9f4c7767",
   "machine": "linux x64, Intel(R) Xeon(R) Processor @ 2.10GHz, 4 CPUs",
   "files": {
-    "matrix-en.html": "sha256:080b40fd09d96ff5006c00d7eb3ff78fe6854d557f43b87532408dc9120d4fca",
-    "matrix-vi.html": "sha256:16b2de73d85ceb2f2f720f9a0a955b6fb8a6f69b0ea18d995488248bcebf66bb",
-    "matrix-en.pptx": "sha256:2cf61c4cfc9cb0c5577a405649cae920ea10b26ea9d5f5387ffdb088d06d62d1",
-    "matrix-en-notes.pptx": "sha256:43d9b69998cf4bdbeb358a00b41b0e8c6bf224425d9dd1a5169a552b0112cb35",
-    "matrix-vi.pptx": "sha256:fe25c40e2797ba4c90fdee33bbe30a6d4e5bbecd84d1661b681c65ce0137afc3",
-    "matrix-vi-notes.pptx": "sha256:8b8cbf704122f9815ab7c340b154d32e61d07c120279586dba0307def30f95dd"
+    "matrix-en.html": "sha256:6364bd8d5fa39085022ef9fa43c0ff5bb594337dcec0368d11c1aeac2eb06ffe",
+    "matrix-vi.html": "sha256:b5366263a7bb2341ccfe371a0c4fe357b6cdbdd44ea6e85088fd59d539a8d22f",
+    "matrix-en.pptx": "sha256:86256c52f21b3ace4ecfa23be6a23c0ebab4c5d14802afb184dd44645dada762",
+    "matrix-en-notes.pptx": "sha256:acbbb572e5556157e19e29a1f22595ef2417189a75c91bc57778d5d526667d47",
+    "matrix-vi.pptx": "sha256:d99995e2437cb6950b3ecd02a60a3c898d9409fe9c68a145826f35195a52b23e",
+    "matrix-vi-notes.pptx": "sha256:a043535dabcb9c8b37587a29af9735e4546eb614ed4d979adae3d02461413377"
   },
   "rows": [
     {
@@ -22,17 +22,15 @@
       "id": "fixture.valid",
       "milestone": "P1",
       "mode": "node",
-      "status": "fail",
-      "evidence": "",
-      "reason": "en expect(received).toEqual(expected) // deep equality - Expected - 1 + Received + 15 - Array [] + Array [ + Object { + \"code\": \"SPEC_BOUNDS_ERROR\", + \"details\": Object { + \"from\": 24, + \"rule\": \"deck/text-shrunk\", + \"slide\": \"broken-list\", + \"to\": 20, + }, + \"message\": \"text was fitted from size 24 to 20; shorten it to keep the layout size\", + \"nodeId\": \"broken-list-body\", + \"path\": \"slides[33].o"
+      "status": "pass",
+      "evidence": "en and vi: strict validation, 0 diagnostics"
     },
     {
       "id": "fixture.coverage",
       "milestone": "P1",
       "mode": "node",
-      "status": "blocked",
-      "evidence": "",
-      "reason": "no evidence recorded"
+      "status": "pass",
+      "evidence": "39 slides, every layout, object, chart and shape kind, hidden content and canaries"
     },
     {
       "id": "edit.scoped-update",
@@ -52,9 +50,8 @@
       "id": "privacy.audience-projection",
       "milestone": "P1",
       "mode": "node",
-      "status": "blocked",
-      "evidence": "",
-      "reason": "no evidence recorded"
+      "status": "pass",
+      "evidence": "audienceDeck output of en and vi holds none of the 3 canaries"
     },
     {
       "id": "output.deterministic",
@@ -181,55 +178,49 @@
       "milestone": "P1",
       "mode": "browser",
       "status": "pass",
-      "evidence": "en: pdftotext output (4734 characters) holds no canary; vi: pdftotext output (5867 characters) holds no canary"
+      "evidence": "en: pdftotext output (4653 characters) holds no canary; vi: pdftotext output (5780 characters) holds no canary"
     },
     {
       "id": "pptx.export",
       "milestone": "P1",
       "mode": "node",
-      "status": "fail",
-      "evidence": "",
-      "reason": "slides and objects expect(received).toEqual(expected) // deep equality - Expected - 1 + Received + 14 - Array [] + Array [ + \"compare/compare-left: at {\\\"x\\\":762000,\\\"y\\\":2952750,\\\"w\\\":5181600,\\\"h\\\":1200150}\", + \"compare/compare-right: at {\\\"x\\\":6248400,\\\"y\\\":2952750,\\\"w\\\":5181600,\\\"h\\\":1200150}\", + \"steps/steps-1: at {\\\"x\\\":762000,\\\"y\\\":2647950,\\\"w\\\":3454432,\\\"h\\\":971550}\", + \"steps/steps-2: at {"
+      "status": "pass",
+      "evidence": "vi: 37 slides, 154 XML parts parsed, 448921 bytes, report {\"editable\":98,\"vector\":0,\"bitmap\":3,\"unsupported\":5,\"minor\":0,\"major\":0,\"critical\":5}; en: 37 slides, 154 XML parts parsed, 444209 bytes, report {\"editable\":98,\"vector\":0,\"bitmap\":3,\"unsupported\":5,\"minor\":0,\"major\":0,\"critical\":5}"
     },
     {
       "id": "pptx.core-editable",
       "milestone": "P1",
       "mode": "node",
-      "status": "blocked",
-      "evidence": "",
-      "reason": "no evidence recorded"
+      "status": "pass",
+      "evidence": "vi: 86 text, table and chart objects native and editable by structure; en: 86 text, table and chart objects native and editable by structure"
     },
     {
       "id": "pptx.chart-data",
       "milestone": "P1",
       "mode": "node",
-      "status": "blocked",
-      "evidence": "",
-      "reason": "no evidence recorded"
+      "status": "pass",
+      "evidence": "vi: 8 charts, each on its slide with its categories, series names and values in order, in the chart cache and cell by cell in its workbook; en: 8 charts, each on its slide with its categories, series names and values in order, in the chart cache and cell by cell in its workbook"
     },
     {
       "id": "pptx.edited",
       "milestone": "P1",
       "mode": "node",
-      "status": "blocked",
-      "evidence": "",
-      "reason": "no evidence recorded"
+      "status": "pass",
+      "evidence": "vi: the hand edit and the scoped update are both in the slide text; en: the hand edit and the scoped update are both in the slide text"
     },
     {
       "id": "pptx.notes-policy",
       "milestone": "P1",
       "mode": "node",
-      "status": "blocked",
-      "evidence": "",
-      "reason": "no evidence recorded"
+      "status": "pass",
+      "evidence": "vi: no notes by default, 4 notes pages on request, each with its own slide's notes, hidden slides on request; en: no notes by default, 4 notes pages on request, each with its own slide's notes, hidden slides on request"
     },
     {
       "id": "pptx.privacy",
       "milestone": "P1",
       "mode": "node",
-      "status": "blocked",
-      "evidence": "",
-      "reason": "no evidence recorded"
+      "status": "pass",
+      "evidence": "vi: no canary in any part of the audience package (search proven on the full one); en: no canary in any part of the audience package (search proven on the full one)"
     },
     {
       "id": "pptx.libreoffice-smoke",
@@ -257,9 +248,8 @@
       "id": "suite.completed",
       "milestone": "P1",
       "mode": "node",
-      "status": "fail",
-      "evidence": "",
-      "reason": "playwright exit 1"
+      "status": "pass",
+      "evidence": "playwright exit 0: tests/browser/deck-matrix.spec.ts,tests/browser/deck-matrix-full.spec.ts"
     },
     {
       "id": "manual.powerpoint-windows",
@@ -327,11 +317,11 @@
     }
   ],
   "metrics": {
-    "startupMs": 130,
-    "inputLatencyMs": 25,
-    "heapBytes": 915592,
+    "startupMs": 94,
+    "inputLatencyMs": 19,
+    "heapBytes": 909192,
     "repairPasses": null,
-    "htmlBytes": 403176,
-    "pptxBytes": 451347
+    "htmlBytes": 403053,
+    "pptxBytes": 448921
   }
 }
