@@ -122,6 +122,26 @@ function used(source: DesignDocument, nodes: DesignDocument['nodes']) {
   );
 }
 
+/**
+ * A layer outside a flow is placed against the size its parent was authored at.
+ * Where the copy stores another size for a parent, its layers there store the
+ * place they have, and so on down.
+ */
+function keepPlaces(
+  nodes: DesignDocument['nodes'],
+  items: ReturnType<typeof resolveScene>['items'],
+  key: string,
+) {
+  for (const childKey of items.get(key)?.shown.children ?? []) {
+    const shown = items.get(childKey)?.shown;
+    const node = nodes[childKey.split('/').at(-1) as string];
+    if (!shown || !node || shown.inFlow) continue;
+    const resized = node.width !== shown.width || node.height !== shown.height;
+    Object.assign(node, { x: shown.x, y: shown.y, width: shown.width, height: shown.height });
+    if (resized && node.type !== 'instance') keepPlaces(nodes, items, childKey);
+  }
+}
+
 /** The frame cut out of `source`, with only what it draws. */
 function cutOut(source: DesignDocument, frameId: string, decompress: FontDecompressors): Snapshot {
   const scene = resolveScene(source, createFontRegistry(documentFonts(source, decompress).faces));
@@ -152,8 +172,11 @@ function cutOut(source: DesignDocument, frameId: string, decompress: FontDecompr
     nodes[id] = node;
   }
   const root = nodes[frameId] as DesignNode;
-  root.width = shown.width;
-  root.height = shown.height;
+  if (root.width !== shown.width || root.height !== shown.height) {
+    root.width = shown.width;
+    root.height = shown.height;
+    keepPlaces(nodes, scene.items, frameId);
+  }
   const assets = used(source, nodes);
   const document: DesignDocument = {
     format: source.format,

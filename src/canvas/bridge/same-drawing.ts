@@ -34,11 +34,16 @@ function picture(source: DesignDocument, frameId: string, decompress: FontDecomp
   // Where the frame stands on the canvas is not part of the drawing.
   if (root) root.shown = { ...root.shown, x: 0, y: 0 };
   const layers: Array<{ key: string; place: string; drawn: string }> = [];
-  for (const item of scene.items.values())
-    if (item.node.opacity === 0) item.node = { ...item.node, hidden: true, opacity: 0 };
+  // A transparent layer is not drawn but takes a place; a hidden one takes none.
+  const clear = new Set<string>();
+  for (const [key, item] of scene.items)
+    if (item.node.opacity === 0 && item.node.hidden !== true) {
+      clear.add(key);
+      item.node = { ...item.node, hidden: true };
+    }
   const walk = (key: string, depth: number) => {
     const item = scene.items.get(key);
-    const unseen = item?.node.opacity === 0;
+    const unseen = clear.has(key);
     if (!item || (item.node.hidden && !unseen)) return;
     const { x, y, width, height } = item.shown;
     const place = `${depth} ${[x, y, width, height].map(tidy).join(' ')}`;

@@ -24,15 +24,20 @@ interface Drawn {
   clear: Map<string, string>;
   /** The content each drawn layer shows, in any of its places. */
   shown: Map<string, Set<string>>;
+  /** Places that take room, each also under every tail of its path. */
+  places: Set<string>;
 }
 
 const said = (field: string, value: unknown) => `${field}:${JSON.stringify(value)}`;
 const last = (path: string) => path.split('/').at(-1) as string;
 
 function look(source: DesignDocument, root: ExpandedNode): Drawn {
-  const drawn: Drawn = { kept: new Set(), clear: new Map(), shown: new Map() };
+  const drawn: Drawn = { kept: new Set(), clear: new Map(), shown: new Map(), places: new Set() };
   const visit = ({ key, node, children }: ExpandedNode) => {
     if (node.hidden === true) return;
+    const path = key.split('/');
+    for (let from = 0; from < path.length; from += 1)
+      drawn.places.add(path.slice(from).join('/'));
     const id = last(key);
     if (node.opacity === 0) {
       if (!drawn.clear.has(id)) drawn.clear.set(id, key);
@@ -55,10 +60,14 @@ function look(source: DesignDocument, root: ExpandedNode): Drawn {
 const only = (value: Record_, keys: readonly string[]): Record_ =>
   Object.fromEntries(Object.entries(value).filter(([key]) => keys.includes(key)));
 
-/** What is left of one instance's override of `target`, if anything is. */
-function override(patch: Record_, target: string, drawn: Drawn): Record_ | undefined {
+/**
+ * What is left of one instance's override of the layer at `place`, if anything
+ * is. Where that layer is hidden, only what decides whether it shows is kept.
+ */
+function override(patch: Record_, place: string, drawn: Drawn): Record_ | undefined {
+  const target = last(place);
   if (!drawn.kept.has(target)) return undefined;
-  const out = only(patch, OVERRIDE_FIELDS);
+  const out = only(patch, drawn.places.has(place) ? OVERRIDE_FIELDS : ['hidden', 'opacity']);
   for (const field of CONTENT)
     if (field in out && !drawn.shown.get(target)?.has(said(field, out[field]))) {
       delete out[field];
@@ -88,7 +97,7 @@ function cleaned(node: Record_, drawn: Drawn): Record_ {
   if (out.overrides) {
     const entries = Object.entries(out.overrides as Record<string, Record_>).flatMap(
       ([target, patch]) => {
-        const left = override(patch, target, drawn);
+        const left = override(patch, `${id}/${target}`, drawn);
         return left ? [[target, left] as const] : [];
       },
     );
@@ -98,7 +107,7 @@ function cleaned(node: Record_, drawn: Drawn): Record_ {
   if (out.nested) {
     const entries = (out.nested as Array<{ at: string; override: Record_ }>).flatMap((entry) => {
       const through = entry.at.split('/').every((step) => drawn.kept.has(step));
-      const left = through ? override(entry.override, last(entry.at), drawn) : undefined;
+      const left = through ? override(entry.override, `${id}/${entry.at}`, drawn) : undefined;
       return left ? [{ at: entry.at, override: left }] : [];
     });
     if (entries.length) out.nested = entries;
