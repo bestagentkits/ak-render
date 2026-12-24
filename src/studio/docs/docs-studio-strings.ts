@@ -54,6 +54,7 @@ const EN = {
   notRunning: 'Studio is not running any more',
   requestFailed: 'Something went wrong',
   statusUntracked: 'not opened yet',
+  statusUnrecorded: 'not recorded',
   statusChanged: 'changed outside',
   statusInvalid: 'needs a fix',
   statusMissing: 'file missing',
@@ -90,11 +91,19 @@ const EN = {
     'The newest history record of {0} cannot be read. Nothing was changed. Recovering records the file as a new version and keeps the damaged record aside.',
   bannerChanged: '{0} changed on disk since you opened it.',
   bannerUnrecorded:
-    '{0} is in a folder that cannot be written, so it cannot be saved here. What you type stays as a draft in this browser. To save it, make the folder writable, or copy the file to a folder you can write in and open it there.',
+    '{0} is in a folder that cannot be written, so it cannot be saved here. What you type stays as a draft in this browser. To save it, make the folder writable. To work elsewhere, choose Download my text first and open that file there; copying the file leaves out what you typed.',
   bannerUnrecordedNoDraft:
     '{0} is in a folder that cannot be written, and this browser cannot keep a draft. Download your text before you leave this page.',
   bannerWritable:
-    '{0} can be saved now. Reload to go on; what you typed stays as a draft in this browser.',
+    '{0} can be saved now. Save your text, or Reload from disk; what you typed stays as a draft in this browser.',
+  bannerWritableNoDraft:
+    '{0} can be saved now. Press Save, or choose Download my text first: this browser cannot keep a draft.',
+  bannerInvalidSealed:
+    '{0} was edited elsewhere and does not validate, and its folder cannot be written. Make the folder writable to fix or replace it, or download your text to keep it.',
+  bannerMissingSealed:
+    '{0} is no longer there, and its folder cannot be written. Make the folder writable, then write the file again, or download your text to keep it.',
+  bannerDamagedSealed:
+    'The newest history record of {0} cannot be read, and its folder cannot be written. Make the folder writable, then recover the history.',
   replaceTitle: 'Replace the file?',
   replaceText:
     'What you see here is written to {0}. The current bytes are kept in the backup folder.',
@@ -168,7 +177,8 @@ const EN = {
   saveBeforeRename: 'Save before renaming.',
   errorConflict: 'The document changed meanwhile; reload it and apply the edit again.',
   errorInvalid: 'The document does not pass validation',
-  errorDenied: 'This folder cannot be written to.',
+  errorDenied: 'This folder cannot be written to. Make it writable, then try again.',
+  errorUnreadable: 'A file this needs cannot be read. Make it readable, then try again.',
   errorExists: 'A file with that name already exists.',
   errorHeld:
     'The history of the deleted {0} still holds that name. Choose another name, or open the missing document and use Replace file.',
@@ -320,6 +330,7 @@ const VI: typeof EN = {
   notRunning: 'Studio không còn chạy nữa',
   requestFailed: 'Đã có lỗi xảy ra',
   statusUntracked: 'chưa mở lần nào',
+  statusUnrecorded: 'chưa được ghi lại',
   statusChanged: 'đã sửa bên ngoài',
   statusInvalid: 'cần sửa lỗi',
   statusMissing: 'mất tệp',
@@ -356,11 +367,19 @@ const VI: typeof EN = {
     'Không đọc được bản ghi lịch sử mới nhất của {0}. Chưa có gì bị thay đổi. Khôi phục sẽ ghi tệp thành phiên bản mới và cất riêng bản ghi hỏng.',
   bannerChanged: '{0} đã thay đổi trên đĩa kể từ lúc bạn mở.',
   bannerUnrecorded:
-    '{0} nằm trong thư mục không ghi được nên không thể lưu tại đây. Nội dung bạn gõ được giữ thành bản nháp trong trình duyệt này. Để lưu, hãy cho phép ghi vào thư mục, hoặc chép tệp sang một thư mục ghi được rồi mở ở đó.',
+    '{0} nằm trong thư mục không ghi được nên không thể lưu tại đây. Nội dung bạn gõ được giữ thành bản nháp trong trình duyệt này. Để lưu, hãy cho phép ghi vào thư mục. Muốn làm tiếp ở nơi khác, hãy chọn Tải phần tôi đã gõ trước rồi mở tệp đó ở đó; chép tệp sẽ không kèm phần bạn đã gõ.',
   bannerUnrecordedNoDraft:
     '{0} nằm trong thư mục không ghi được, và trình duyệt này không giữ được bản nháp. Hãy tải nội dung của bạn xuống trước khi rời trang.',
   bannerWritable:
-    'Giờ đã lưu được {0}. Tải lại để tiếp tục; nội dung bạn đã gõ vẫn là bản nháp trong trình duyệt này.',
+    'Giờ đã lưu được {0}. Hãy lưu phần bạn đã gõ, hoặc tải lại từ đĩa; phần đã gõ vẫn là bản nháp trong trình duyệt này.',
+  bannerWritableNoDraft:
+    'Giờ đã lưu được {0}. Hãy bấm Lưu, hoặc chọn Tải phần tôi đã gõ trước: trình duyệt này không giữ được bản nháp.',
+  bannerInvalidSealed:
+    '{0} đã bị sửa ở nơi khác và không hợp lệ, và thư mục chứa tệp không ghi được. Hãy cho phép ghi vào thư mục để sửa hoặc ghi đè, hoặc tải nội dung của bạn xuống để giữ lại.',
+  bannerMissingSealed:
+    'Không còn thấy {0}, và thư mục chứa tệp không ghi được. Hãy cho phép ghi vào thư mục rồi ghi lại tệp, hoặc tải nội dung của bạn xuống để giữ lại.',
+  bannerDamagedSealed:
+    'Không đọc được bản ghi lịch sử mới nhất của {0}, và thư mục chứa tệp không ghi được. Hãy cho phép ghi vào thư mục rồi khôi phục lịch sử.',
   replaceTitle: 'Ghi đè tệp?',
   replaceText:
     'Nội dung đang thấy sẽ được ghi vào {0}. Bản hiện tại được giữ trong thư mục sao lưu.',
@@ -432,7 +451,8 @@ const VI: typeof EN = {
   saveBeforeRename: 'Hãy lưu trước khi đổi tên.',
   errorConflict: 'Tài liệu vừa thay đổi; hãy tải lại rồi sửa lại.',
   errorInvalid: 'Tài liệu không hợp lệ',
-  errorDenied: 'Không ghi được vào thư mục này.',
+  errorDenied: 'Không ghi được vào thư mục này. Hãy cho phép ghi vào thư mục rồi thử lại.',
+  errorUnreadable: 'Không đọc được một tệp cần dùng. Hãy cho phép đọc tệp rồi thử lại.',
   errorExists: 'Đã có tệp cùng tên.',
   errorHeld:
     'Lịch sử của tệp {0} đã xóa vẫn đang giữ tên này. Hãy chọn tên khác, hoặc mở tài liệu đang thiếu tệp và dùng “Ghi đè tệp”.',

@@ -10,7 +10,7 @@
 
 import { renameSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
-import { ownedDirectory, statOf } from './file-store-fs.js';
+import { ownedDirectory, refused, statOf } from './file-store-fs.js';
 
 export type HistoryMark = 'ambiguous' | 'gone';
 
@@ -49,7 +49,11 @@ export function retire(folder: string): void {
   let n = 1;
   // The number keeps the folder from ever reading as the history of a file.
   while (statOf(join(aside, `${basename(folder)}.${n}`)) !== undefined) n += 1;
-  renameSync(folder, join(aside, `${basename(folder)}.${n}`));
+  try {
+    renameSync(folder, join(aside, `${basename(folder)}.${n}`));
+  } catch (error) {
+    throw refused(error, `cannot set aside the history of ${basename(folder)}`);
+  }
 }
 
 /** The newest revision of a history, as far as ownership asks. */

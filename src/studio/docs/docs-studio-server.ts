@@ -21,6 +21,7 @@ import {
   type FileSaveResult,
   FileStoreError,
 } from '../../document/file-store.js';
+import { oneOperation } from '../../document/file-store-fs.js';
 import { isRenderError } from '../../errors.js';
 import { serializeJsonForScript } from '../../render/escape.js';
 import {
@@ -619,7 +620,7 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
   };
 
   const server: Server = createServer((request, response) => {
-    handle(request, response).catch((error: unknown) => {
+    oneOperation(() => handle(request, response)).catch((error: unknown) => {
       const own = backend?.errorStatus(error);
       if (own) {
         const message = error instanceof Error ? error.message : String(error);
@@ -642,9 +643,12 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
         error instanceof FileStoreError || error instanceof HttpError || isRenderError(error)
           ? error.code
           : undefined;
+      // A file that cannot be read is not a folder that cannot be written.
+      const unreadable =
+        error instanceof FileStoreError && code === 'PERMISSION_DENIED' && !error.refusedWrite;
       sendJson(response, status, {
         status: 'error',
-        code: held === undefined ? code : 'NAME_HELD',
+        code: held !== undefined ? 'NAME_HELD' : unreadable ? 'READ_DENIED' : code,
         ...(held === undefined ? {} : { held }),
         message: error instanceof Error ? error.message : String(error),
       });

@@ -4,6 +4,7 @@
  * imported by a module the browser editor or the Worker bundle carries.
  */
 
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash, randomBytes } from 'node:crypto';
 import {
   closeSync,
@@ -83,23 +84,57 @@ const AGAIN_MS = [5, 15, 40, 90];
 const pause = new Int32Array(new SharedArrayBuffer(4));
 
 /**
+ * What the operation under way has learnt: the places that kept refusing, and
+ * whether anything has been written since the last of them did.
+ */
+const operation = new AsyncLocalStorage<{ refusing: Set<string>; stuck: boolean }>();
+
+/**
+ * Run one operation, which waits out a lasting refusal only once: its later
+ * writes there, and everywhere until one succeeds, are tried once. An
+ * operation started inside another is part of it.
+ */
+export function oneOperation<T>(task: () => T): T {
+  if (operation.getStore() !== undefined) return task();
+  return operation.run({ refusing: new Set<string>(), stuck: false }, task);
+}
+
+/** What a refusal is taken to hold for: one document's history, or a folder. */
+function placeOf(path: string): string {
+  const parts = path.split(sep);
+  const at = parts.lastIndexOf('.ak-docs');
+  return at < 0 || parts.length <= at + 2 ? dirname(path) : parts.slice(0, at + 2).join(sep);
+}
+
+/**
  * Make a write, trying again while the refusal may pass by itself. One that
  * stays is the folder's settled answer.
  */
-function persist(write: () => void): void {
+function persist(write: () => void, path: string): void {
+  const place = placeOf(path);
+  const patience = operation.getStore();
   for (let attempt = 0; ; attempt += 1) {
     try {
       write();
+      if (patience !== undefined) patience.stuck = false;
       return;
     } catch (error) {
-      const wait = AGAIN_MS[attempt];
-      if (wait === undefined || !passing(error)) throw error;
+      const settled = patience?.stuck === true || patience?.refusing.has(place) === true;
+      const wait = settled ? undefined : AGAIN_MS[attempt];
+      if (wait === undefined || !passing(error)) {
+        if (patience !== undefined && passing(error)) {
+          patience.refusing.add(place);
+          patience.stuck = true;
+        }
+        throw error;
+      }
       Atomics.wait(pause, 0, 0, wait);
     }
   }
 }
 
-function refused(error: unknown, what: string): FileStoreError {
+/** A failed write as a `FileStoreError`, told apart from a refused read. */
+export function refused(error: unknown, what: string): FileStoreError {
   const failure = asStoreError(error, what);
   if (failure.code === 'PERMISSION_DENIED') failure.refusedWrite = true;
   return failure;
@@ -171,7 +206,7 @@ export function confine(root: string, path: string, makeParents = false): string
       try {
         mkdirSync(next);
       } catch (error) {
-        if (errnoOf(error) !== 'EEXIST') throw asStoreError(error, `cannot create ${segment}`);
+        if (errnoOf(error) !== 'EEXIST') throw refused(error, `cannot create ${segment}`);
       }
     } else if (found.isSymbolicLink() || !found.isDirectory()) {
       throw new FileStoreError('PATH_NOT_ALLOWED', `${path} passes through a link or a file`);
@@ -190,11 +225,12 @@ export function confine(root: string, path: string, makeParents = false): string
 }
 
 /** A directory the store owns, never through a link. */
-export function ownedDirectory(path: string): void {
+export function ownedDirectory(path: string, patient = true): void {
   const found = statOf(path);
   if (found === undefined) {
     try {
-      persist(() => mkdirSync(path));
+      if (patient) persist(() => mkdirSync(path), path);
+      else mkdirSync(path);
     } catch (error) {
       if (errnoOf(error) !== 'EEXIST') throw refused(error, `cannot create ${basename(path)}`);
     }
@@ -202,6 +238,30 @@ export function ownedDirectory(path: string): void {
   }
   if (found.isSymbolicLink() || !found.isDirectory()) {
     throw new FileStoreError('PATH_NOT_ALLOWED', `${basename(path)} must be a real folder`);
+  }
+}
+
+/** `ownedDirectory` for a caller that can wait without stopping the process. */
+export async function ownedDirectoryInTurn(path: string): Promise<void> {
+  const patience = operation.getStore();
+  const place = placeOf(path);
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      ownedDirectory(path, false);
+      return;
+    } catch (error) {
+      const wait = AGAIN_MS[attempt];
+      const again = error instanceof FileStoreError && error.refusedWrite && passing(error.cause);
+      const settled = patience?.stuck === true || patience?.refusing.has(place) === true;
+      if (wait === undefined || !again || settled) {
+        if (patience !== undefined && again) {
+          patience.refusing.add(place);
+          patience.stuck = true;
+        }
+        throw error;
+      }
+      await new Promise((done) => setTimeout(done, wait));
+    }
   }
 }
 
@@ -256,7 +316,7 @@ export function atomicWrite(
           // The write is made or has its own error; the next sweep clears this.
         }
       }
-    });
+    }, path);
     syncDirectory(dirname(path));
   } catch (error) {
     if (error instanceof FileStoreError) throw error;

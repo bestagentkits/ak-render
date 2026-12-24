@@ -18,7 +18,7 @@ var cloud = document.body.classList.contains('cloud');
 function t(name, value, second) {
   return ((cloud && STRINGS[lang]['cloud_' + name]) || STRINGS[lang][name]).replace('{0}', function () { return value; }).replace('{1}', function () { return second; });
 }
-var ERRORS = { REVISION_CONFLICT: 'errorConflict', PERMISSION_DENIED: 'errorDenied', ALREADY_EXISTS: 'errorExists', NAME_HELD: 'errorHeld', LOCKED: 'errorLocked', PATH_NOT_ALLOWED: 'errorPath', WRONG_DOCUMENT: 'errorWrong', TOO_DEEP: 'errorDeep', INVALID_DOCUMENT: 'errorInvalid', SPEC_VALIDATION_ERROR: 'errorInvalid', DOCUMENT_NOT_FOUND: 'errorGone', IO_ERROR: 'errorIo', TOO_LARGE: 'problemLarge', TOO_MANY_COPIES: 'errorCopies', NETWORK: 'errorOffline', REDIRECT: 'errorOffline', DOC_UNAVAILABLE: 'errorUnavailable', RATE_LIMITED: 'errorBusy', UNAUTHENTICATED: 'errorSignIn', DOC_FORBIDDEN: 'errorNotAllowed', DOC_QUOTA: 'errorQuota', BAD_RESPONSE: 'errorAnswer', DOC_NOT_FOUND: 'errorGone', DOC_REJECTED: 'errorInvalid', DOC_CONFLICT: 'errorConflict' };
+var ERRORS = { REVISION_CONFLICT: 'errorConflict', PERMISSION_DENIED: 'errorDenied', READ_DENIED: 'errorUnreadable', ALREADY_EXISTS: 'errorExists', NAME_HELD: 'errorHeld', LOCKED: 'errorLocked', PATH_NOT_ALLOWED: 'errorPath', WRONG_DOCUMENT: 'errorWrong', TOO_DEEP: 'errorDeep', INVALID_DOCUMENT: 'errorInvalid', SPEC_VALIDATION_ERROR: 'errorInvalid', DOCUMENT_NOT_FOUND: 'errorGone', IO_ERROR: 'errorIo', TOO_LARGE: 'problemLarge', TOO_MANY_COPIES: 'errorCopies', NETWORK: 'errorOffline', REDIRECT: 'errorOffline', DOC_UNAVAILABLE: 'errorUnavailable', RATE_LIMITED: 'errorBusy', UNAUTHENTICATED: 'errorSignIn', DOC_FORBIDDEN: 'errorNotAllowed', DOC_QUOTA: 'errorQuota', BAD_RESPONSE: 'errorAnswer', DOC_NOT_FOUND: 'errorGone', DOC_REJECTED: 'errorInvalid', DOC_CONFLICT: 'errorConflict' };
 // Cloud did not answer usefully; asking again later may work.
 var AWAY = { NETWORK: true, REDIRECT: true, DOC_UNAVAILABLE: true, BAD_RESPONSE: true };
 // A refusal in the person's language. The server's own English is never part of
@@ -192,7 +192,7 @@ function dirty() {
 }
 
 function statusLabel(status) {
-  var key = { untracked: 'statusUntracked', changed: 'statusChanged', invalid: 'statusInvalid', missing: 'statusMissing', damaged: 'statusDamaged', unreadable: 'statusUnreadable' }[status];
+  var key = { untracked: 'statusUntracked', changed: 'statusChanged', invalid: 'statusInvalid', missing: 'statusMissing', damaged: 'statusDamaged', unreadable: 'statusUnreadable', unrecorded: 'statusUnrecorded' }[status];
   return key && t(key);
 }
 // The document an action was pressed on. Its request and its answer use this
@@ -294,7 +294,7 @@ function renderList() {
     node.dataset.id = info.id;
     if (current && current.id === info.id) node.setAttribute('aria-current', 'true');
     node.append(el('b', '', info.title), el('span', 'eyebrow', line(info)));
-    var label = statusLabel(info.status);
+    var label = statusLabel(info.status === 'untracked' && info.unwritable ? 'unrecorded' : info.status);
     if (label) node.append(el('span', 'pill', label));
     if (info.unversioned) node.append(el('span', 'eyebrow', t('unversioned')));
     node.addEventListener('click', function () { open(info.id, false, info.path); });
@@ -796,7 +796,7 @@ function showPanel(path, text, next, detail) {
 // to show, a banner above the page otherwise.
 function report(info) {
   if (info.unopened || info.status === 'unreadable') showProblem(info);
-  else if (info.status !== 'clean' || current.renamed) showBanner(info);
+  else if (info.status !== 'clean' || current.renamed || info.unwritable) showBanner(info);
 }
 // Why the store did not take the likely file for this document, in the person's words.
 function noteReason(note) {
@@ -817,6 +817,10 @@ function showBanner(info) {
   var renamed = current.renamed && info.status === 'clean' && info.revision && info.revision.id === made;
   // Shown as it is, and nothing has happened to the file since.
   var unwritable = info.unrecorded && !current.renamed && info.revision.id === made;
+  // Nothing has happened to the file, and nothing can be saved to it.
+  var sealed = unwritable || Boolean(info.unwritable && info.status === 'clean' && !current.renamed && info.revision && info.revision.id === made);
+  // What would be written over the file, or its history, cannot be.
+  var stuck = info.unwritable && { invalid: 'bannerInvalidSealed', missing: 'bannerMissingSealed', damaged: 'bannerDamagedSealed' }[info.status];
   // A file that may be this one under another name is offered before writing
   // over. Of several, all are named and none is singled out.
   var others = info.status === 'missing' && !info.blocked && info.noteFiles || [];
@@ -825,8 +829,8 @@ function showBanner(info) {
   var text = info.blocked ? t('bannerBlocked', info.path, standing(info.blocked))
     : renamed ? t('bannerRenamed', current.renamed, info.path)
     : others.length ? t(likely ? 'bannerMoved' : 'bannerSeveral', info.path, names) + ' ' + t(noteReason(info.note))
-    : unwritable ? t(current.draftLost ? 'bannerUnrecordedNoDraft' : 'bannerUnrecorded', info.path)
-    : t(key, info.path) + (found ? ' ' + found.text : '');
+    : sealed ? t(current.draftLost ? 'bannerUnrecordedNoDraft' : 'bannerUnrecorded', info.path)
+    : t(stuck || key, info.path) + (found ? ' ' + found.text : '');
   var other = $('open-likely');
   other.hidden = !likely;
   other.textContent = likely ? t('openFile', likely) : '';
@@ -837,19 +841,23 @@ function showBanner(info) {
   if ($('banner-detail').textContent !== detail) $('banner-detail').textContent = detail;
   $('banner-more').hidden = !detail;
   // Nothing can be written while something else stands in the file's place.
-  $('replace').hidden = info.blocked !== undefined || (info.status !== 'invalid' && info.status !== 'missing');
-  $('recover').hidden = info.status !== 'damaged';
+  $('replace').hidden = info.blocked !== undefined || Boolean(info.unwritable) || (info.status !== 'invalid' && info.status !== 'missing');
+  $('recover').hidden = Boolean(info.unwritable) || info.status !== 'damaged';
   // A rename needs no reload of its own; one already owed is still offered.
-  $('reload').hidden = (renamed && !current.due) || (unwritable && !current.due) || info.status === 'damaged';
-  $('keep-text').hidden = !(unwritable && current.draftLost);
+  $('reload').hidden = (renamed && !current.due) || (sealed && !current.due) || info.status === 'damaged' || Boolean(stuck && info.status === 'missing');
+  $('keep-text').hidden = !((sealed || (stuck && !info.blocked)) && editor());
   $('retry').hidden = true;
   $('banner').hidden = false;
-  if (unwritable) checkDraft(info);
+  if (sealed) checkDraft(info);
 }
-// The banner promises a draft only while one can be read back.
+// The banner promises a draft only while one can be read back, and says so
+// before anything is typed where the browser keeps drafts for this tab only.
 function checkDraft(info) {
   var doc = current;
+  var page = editor();
   unstored().then(function (lost) {
+    var kept = page && page.history && page.history();
+    lost = lost || Boolean(kept && kept.ready && kept.backend !== 'indexeddb');
     if (current !== doc || doc.draftLost === lost) return;
     doc.draftLost = lost;
     showBanner(info);
@@ -950,7 +958,7 @@ function poll() {
     // loaded afresh, which records it. Unsaved words are asked about first.
     if (current.unrecorded && !info.unrecorded && info.status === 'clean' && info.stamp === current.stamp) {
       if (!dirty()) { current.due = true; takeOwed(); return; }
-      notice(t('bannerWritable', info.path), '', 'reload');
+      notice(t(current.draftLost ? 'bannerWritableNoDraft' : 'bannerWritable', info.path), '', current.draftLost ? 'keep-text' : 'reload');
       return;
     }
     // Taken once nothing stands in the way. While unsaved words or the state of
@@ -959,7 +967,7 @@ function poll() {
     // The conflict panel already says that there is a newer revision.
     var made = current.own ? current.own.revision : current.base;
     var newer = info.revision && info.revision.id !== made;
-    var changed = $('conflict').hidden && (info.status !== 'clean' || current.renamed || newer);
+    var changed = $('conflict').hidden && (info.status !== 'clean' || current.renamed || newer || info.unwritable);
     if (current.due && $('conflict').hidden && info.status === 'clean' && !current.renamed && !newer) {
       hide('replace');
       hide('recover');
@@ -1181,6 +1189,7 @@ window.addEventListener('message', function (event) {
         hideConflict();
         done('save');
         current.base = reply.revision;
+        current.unrecorded = false;
         current.renamed = '';
         // The page on screen is what was written: nothing is left to reload.
         current.due = false;

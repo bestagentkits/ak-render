@@ -154,6 +154,8 @@ export interface DocumentServiceOptions {
         blocked?: string;
         /** With `damaged`: what also stops a recovery. */
         file?: 'missing' | 'invalid';
+        /** The file cannot be written where it is. */
+        unwritable?: true;
       }
     | undefined
   >;
@@ -955,10 +957,14 @@ export function createDocumentService(options: DocumentServiceOptions): Document
       `permission denied: the documents folder is not writable; ${NOT_WRITABLE_NEXT}`,
     );
 
-  /** That refusal, ahead of asking a person to confirm what cannot be done. */
+  /**
+   * That refusal, ahead of asking a person to confirm what cannot be done.
+   * Asking records nothing: the answer comes from the file's state, not from
+   * opening its history.
+   */
   async function unwritable(documentId: string): Promise<DocRefusal | undefined> {
-    const history = await historyOf(options, documentId);
-    return !isRefusal(history) && history.head === 0 ? notRecorded() : undefined;
+    const info = await options.fileState?.(documentId);
+    return info?.unwritable ? notRecorded() : undefined;
   }
 
   /** The head, or a conflict when `baseRevision` is older than it. */

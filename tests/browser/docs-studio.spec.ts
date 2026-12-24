@@ -1885,6 +1885,9 @@ function folderThatRefuses(root: string) {
     allow: () => {
       refusing = false;
     },
+    refuse: () => {
+      refusing = true;
+    },
     restore: () => {
       for (const name of names) Object.assign(fs, { [name]: real[name] });
       syncBuiltinESMExports();
@@ -2005,4 +2008,163 @@ test('an unrecorded file that is really changed offers Reload', async ({ page })
   } finally {
     folder?.restore();
   }
+});
+
+/** A page on the Studio whose `root/a.yaml` was written in a refusing folder. */
+async function inRefusingFolder(
+  page: Page,
+  name: string,
+  steps: (given: {
+    file: string;
+    original: string;
+    allow: () => void;
+    remove: () => void;
+    type: () => Promise<void>;
+    save: () => Promise<void>;
+  }) => Promise<void>,
+  recorded = false,
+) {
+  const root = join(workspace.dir(), name);
+  const file = join(root, 'a.yaml');
+  const original = JSON.stringify(report('First.'));
+  let folder: ReturnType<typeof folderThatRefuses> | undefined;
+  try {
+    await withStudio(
+      name,
+      async () => {
+        writeFileSync(file, original);
+        if (recorded) {
+          await page.reload();
+          await expect(editor(page).locator('.ProseMirror')).toContainText('First.');
+          await expect.poll(() => existsSync(join(root, '.ak-docs', 'a.yaml'))).toBe(true);
+        }
+        folder = folderThatRefuses(root);
+        await page.reload();
+        await steps({
+          file,
+          original,
+          allow: () => folder?.allow(),
+          // Somebody who may write there takes the file away.
+          remove: () => {
+            folder?.allow();
+            rmSync(file);
+            folder?.refuse();
+          },
+          type: async () => {
+            await editor(page).locator('.ProseMirror [data-block-id="intro"]').click();
+            await page.keyboard.press('End');
+            await page.keyboard.type(' Typed words.');
+          },
+          save: () => editor(page).getByRole('button', { name: 'Save', exact: true }).click(),
+        });
+      },
+      page,
+    );
+  } finally {
+    folder?.restore();
+  }
+}
+
+const about = (text: string) => text.replace('{0}', 'a.yaml');
+const shootSizes = async (page: Page, name: string) => {
+  if (SHOTS === undefined) return;
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.screenshot({ path: join(SHOTS, `${name}-${width}.png`) });
+  }
+  await page.setViewportSize({ width: 1280, height: 720 });
+};
+const draftState = (page: Page) =>
+  page.evaluate(() => {
+    const frame = document.querySelector('iframe') as HTMLIFrameElement;
+    return (frame.contentWindow as any).akEditor.history().draft?.state as string | undefined;
+  });
+
+test('once the folder is writable, Save writes without asking', async ({ page }) => {
+  test.setTimeout(90_000);
+  await inRefusingFolder(page, 'save-after-unlock', async ({ file, allow, type, save }) => {
+    await expect(page.locator('#banner-text')).toHaveText(about(shell.bannerUnrecorded));
+    // The words can be carried elsewhere, and the list does not call it unopened.
+    await expect(page.locator('#keep-text')).toBeVisible();
+    await expect(page.locator('#docs')).toContainText(shell.statusUnrecorded);
+    await expect(page.locator('#docs')).not.toContainText(shell.statusUntracked);
+    await type();
+    await shootSizes(page, 'unrecorded-open');
+    allow();
+    await expect(page.locator('#banner-text')).toHaveText(about(shell.bannerWritable), soon);
+    await save();
+    await expect.poll(() => readFileSync(file, 'utf8')).toContain('Typed words.');
+    await expect(page.locator('#banner')).toBeHidden(soon);
+    await expect(editor(page).getByText('changed on disk')).toBeHidden();
+  });
+});
+
+test('once the folder is writable, Save still asks about a changed file', async ({ page }) => {
+  test.setTimeout(90_000);
+  await inRefusingFolder(page, 'save-after-change', async ({ file, allow, type, save }) => {
+    await type();
+    const outside = JSON.stringify(report('Changed outside.'));
+    writeFileSync(file, outside);
+    allow();
+    await save();
+    await expect(page.locator('body')).toContainText('changed on disk');
+    expect(readFileSync(file, 'utf8')).toBe(outside);
+  });
+});
+
+test('words typed on an unrecorded file are offered after the page is loaded again', async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  await inRefusingFolder(page, 'draft-after-unlock', async ({ allow, type }) => {
+    await type();
+    await expect.poll(() => draftState(page)).toBe('saved');
+    allow();
+    await page.reload();
+    await editor(page).getByRole('button', { name: 'Restore draft' }).click();
+    await expect(editor(page).locator('.ProseMirror')).toContainText('First. Typed words.');
+  });
+});
+
+test('no draft is promised where the browser cannot keep one', async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.addInitScript(() => {
+    Object.defineProperty(window, 'indexedDB', { value: undefined, configurable: true });
+    Storage.prototype.setItem = () => {
+      throw new DOMException('refused', 'QuotaExceededError');
+    };
+  });
+  await inRefusingFolder(page, 'no-draft', async ({ allow, type }) => {
+    // Before anything is typed.
+    await expect(page.locator('#banner-text')).toHaveText(about(shell.bannerUnrecordedNoDraft));
+    await type();
+    allow();
+    await expect(page.locator('#banner-text')).toHaveText(about(shell.bannerWritableNoDraft), soon);
+    await expect(page.locator('#keep-text')).toBeVisible();
+    await shootSizes(page, 'writable-no-draft');
+  });
+});
+
+test('a recorded file in a folder that cannot be written offers what works', async ({ page }) => {
+  test.setTimeout(90_000);
+  await inRefusingFolder(
+    page,
+    'recorded-sealed',
+    async ({ remove, type, save }) => {
+      await expect(page.locator('#banner-text')).toHaveText(about(shell.bannerUnrecorded));
+      await expect(page.locator('#keep-text')).toBeVisible();
+      await type();
+      await save();
+      await expect(page.locator('body')).toContainText(shell.errorDenied);
+      await shootSizes(page, 'recorded-sealed');
+      remove();
+      await expect(page.locator('#banner-text')).toHaveText(about(shell.bannerMissingSealed), soon);
+      await expect(page.locator('#replace')).toBeHidden();
+      // There is nothing to reload.
+      await expect(page.locator('#reload')).toBeHidden();
+      await expect(page.locator('#keep-text')).toBeVisible();
+      await shootSizes(page, 'missing-sealed');
+    },
+    true,
+  );
 });
