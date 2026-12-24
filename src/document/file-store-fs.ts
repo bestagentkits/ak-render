@@ -388,14 +388,21 @@ function passing(error: unknown): boolean {
  * waiter keeps fresh while it waits; one left by a killed process goes quiet,
  * is passed over, and is removed once no live waiter could be that old. One that
  * cannot be looked at counts as fresh for as long as a silent one would;
- * `refused` keeps since when, by this process's clock.
+ * `refused` keeps since when, by this process's clock. The caller's `own` ticket
+ * always counts: losing sight of it must not put the caller ahead of others.
  */
-function waiting(path: string, abandonedMs: number, refused: Map<string, number>): string[] {
+function waiting(
+  path: string,
+  abandonedMs: number,
+  refused: Map<string, number>,
+  own: string,
+): string[] {
   const prefix = `${basename(path)}.wait-`;
   return readdirSync(dirname(path))
     .filter((name) => name.startsWith(prefix))
     .sort()
     .filter((name) => {
+      if (name === own) return true;
       const ticket = join(dirname(path), name);
       let touched: number | bigint | undefined;
       try {
@@ -433,7 +440,7 @@ async function acquire(path: string, options: LockOptions, record: LockRecord): 
     for (;;) {
       let ahead: string[];
       try {
-        ahead = waiting(path, abandoned, refused);
+        ahead = waiting(path, abandoned, refused, basename(ticket));
       } catch (error) {
         throw asStoreError(error, `cannot lock ${label}`);
       }

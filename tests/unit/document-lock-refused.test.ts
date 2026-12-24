@@ -115,6 +115,24 @@ describe('a waiting ticket that cannot be looked at', () => {
     expect(readdirSync(dir)).toEqual([basename(other)]);
   });
 
+  it('never costs the one who cannot look at its own its place', async () => {
+    const older = `${lock}.wait-0000000000001-other`;
+    writeFileSync(older, '1');
+    const fresh = setInterval(() => writeFileSync(older, '1'), 200);
+    faults.refuseLook = (path) => (path !== older && path.includes('.wait-') ? 'EPERM' : '');
+    let entered = false;
+    const taken = withLock(lock, { ...options, timeoutMs: 4_500 }, () => {
+      entered = true;
+    }).catch((error: unknown) => error);
+    try {
+      expect(await taken).toMatchObject({ code: 'LOCKED' });
+      expect(entered).toBe(false);
+    } finally {
+      clearInterval(fresh);
+    }
+    expect(readdirSync(dir)).toEqual([basename(older)]);
+  });
+
   it('does not turn a save into a folder that cannot be written', async () => {
     const store = createFileDocumentStore({ root: dir });
     const spec = { version: 1, meta: { title: 'T' }, blocks: [{ type: 'text', text: 'a' }] };
