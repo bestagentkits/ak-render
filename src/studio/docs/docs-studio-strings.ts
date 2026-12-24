@@ -54,6 +54,7 @@ const EN = {
   notRunning: 'Studio is not running any more',
   requestFailed: 'Something went wrong',
   statusUntracked: 'not opened yet',
+  statusUnrecorded: 'not recorded',
   statusChanged: 'changed outside',
   statusInvalid: 'needs a fix',
   statusMissing: 'file missing',
@@ -89,6 +90,20 @@ const EN = {
   bannerDamaged:
     'The newest history record of {0} cannot be read. Nothing was changed. Recovering records the file as a new version and keeps the damaged record aside.',
   bannerChanged: '{0} changed on disk since you opened it.',
+  bannerUnrecorded:
+    '{0} is in a folder that cannot be written, so it cannot be saved here. What you type stays as a draft in this browser. To save it, make the folder writable. To work elsewhere, choose Download my text first and open that file there; copying the file leaves out what you typed.',
+  bannerUnrecordedNoDraft:
+    '{0} is in a folder that cannot be written, and this browser cannot keep a draft. Download your text before you leave this page.',
+  bannerWritable:
+    '{0} can be saved now. Save your text, or Reload from disk; what you typed stays as a draft in this browser.',
+  bannerWritableNoDraft:
+    '{0} can be saved now. Press Save, or choose Download my text first: this browser cannot keep a draft.',
+  bannerInvalidSealed:
+    '{0} was edited elsewhere and does not validate, and its folder cannot be written. Make the folder writable to fix or replace it, or download your text to keep it.',
+  bannerMissingSealed:
+    '{0} is no longer there, and its folder cannot be written. Make the folder writable, then write the file again, or download your text to keep it.',
+  bannerDamagedSealed:
+    'The newest history record of {0} cannot be read, and its folder cannot be written. Make the folder writable, then recover the history.',
   replaceTitle: 'Replace the file?',
   replaceText:
     'What you see here is written to {0}. The current bytes are kept in the backup folder.',
@@ -118,6 +133,8 @@ const EN = {
   vSaved: 'Saved',
   vRestored: 'Restored an earlier version',
   vOutside: 'Edited outside Studio',
+  vUnrecorded: 'Not recorded: the folder cannot be written',
+  vOutsideUnrecorded: 'Edited outside Studio; not recorded',
   vCopy: 'Copied from {0}',
   vRecovered: 'History recovered from the file',
   vImported: 'Imported page',
@@ -152,6 +169,8 @@ const EN = {
   exportedVersion: 'Exported the version you chose. Look in your downloads.',
   lastGood: 'Last good: {0}',
   bannerBlocked: '{0} is {1}, not a file. Remove or move it; nothing can be written until then.',
+  bannerBlockedSealed:
+    '{0} is {1}, not a file, and its folder cannot be written. Make the folder writable, then remove or move it.',
   blockedLink: 'a link',
   blockedFolder: 'a folder',
   blockedOther: 'something else',
@@ -160,12 +179,19 @@ const EN = {
   saveBeforeRename: 'Save before renaming.',
   errorConflict: 'The document changed meanwhile; reload it and apply the edit again.',
   errorInvalid: 'The document does not pass validation',
-  errorDenied: 'This folder cannot be written to.',
+  errorDenied: 'This folder cannot be written to. Make it writable, then try again.',
+  errorUnreadable: 'A file this needs cannot be read. Make it readable, then try again.',
   errorExists: 'A file with that name already exists.',
   errorHeld:
     'The history of the deleted {0} still holds that name. Choose another name, or open the missing document and use Replace file.',
   errorLocked: 'Another program is writing here; try again.',
   errorPath: 'That file name is not allowed.',
+  errorBlocked:
+    'Something else stands where the file was. Remove or move it, then press “Replace file”.',
+  errorBlockedLost:
+    'Something else stands where the file was. Remove or move it, bring the file back, then press “Recover history”.',
+  errorBlockedSealed:
+    'Something else stands where the file was, and this folder cannot be written to. Make the folder writable, then remove or move it.',
   errorWrong:
     'Nothing was written: this is no longer the document you opened. Choose it again from the list.',
   errorDeep: 'That name is too many folders deep to be listed. Use at most 8 folders.',
@@ -312,6 +338,7 @@ const VI: typeof EN = {
   notRunning: 'Studio không còn chạy nữa',
   requestFailed: 'Đã có lỗi xảy ra',
   statusUntracked: 'chưa mở lần nào',
+  statusUnrecorded: 'chưa được ghi lại',
   statusChanged: 'đã sửa bên ngoài',
   statusInvalid: 'cần sửa lỗi',
   statusMissing: 'mất tệp',
@@ -347,6 +374,20 @@ const VI: typeof EN = {
   bannerDamaged:
     'Không đọc được bản ghi lịch sử mới nhất của {0}. Chưa có gì bị thay đổi. Khôi phục sẽ ghi tệp thành phiên bản mới và cất riêng bản ghi hỏng.',
   bannerChanged: '{0} đã thay đổi trên đĩa kể từ lúc bạn mở.',
+  bannerUnrecorded:
+    '{0} nằm trong thư mục không ghi được nên không thể lưu tại đây. Nội dung bạn gõ được giữ thành bản nháp trong trình duyệt này. Để lưu, hãy cho phép ghi vào thư mục. Muốn làm tiếp ở nơi khác, hãy chọn Tải phần tôi đã gõ trước rồi mở tệp đó ở đó; chép tệp sẽ không kèm phần bạn đã gõ.',
+  bannerUnrecordedNoDraft:
+    '{0} nằm trong thư mục không ghi được, và trình duyệt này không giữ được bản nháp. Hãy tải nội dung của bạn xuống trước khi rời trang.',
+  bannerWritable:
+    'Giờ đã lưu được {0}. Hãy lưu phần bạn đã gõ, hoặc tải lại từ đĩa; phần đã gõ vẫn là bản nháp trong trình duyệt này.',
+  bannerWritableNoDraft:
+    'Giờ đã lưu được {0}. Hãy bấm Lưu, hoặc chọn Tải phần tôi đã gõ trước: trình duyệt này không giữ được bản nháp.',
+  bannerInvalidSealed:
+    '{0} đã bị sửa ở nơi khác và không hợp lệ, và thư mục chứa tệp không ghi được. Hãy cho phép ghi vào thư mục để sửa hoặc ghi đè, hoặc tải nội dung của bạn xuống để giữ lại.',
+  bannerMissingSealed:
+    'Không còn thấy {0}, và thư mục chứa tệp không ghi được. Hãy cho phép ghi vào thư mục rồi ghi lại tệp, hoặc tải nội dung của bạn xuống để giữ lại.',
+  bannerDamagedSealed:
+    'Không đọc được bản ghi lịch sử mới nhất của {0}, và thư mục chứa tệp không ghi được. Hãy cho phép ghi vào thư mục rồi khôi phục lịch sử.',
   replaceTitle: 'Ghi đè tệp?',
   replaceText:
     'Nội dung đang thấy sẽ được ghi vào {0}. Bản hiện tại được giữ trong thư mục sao lưu.',
@@ -375,6 +416,8 @@ const VI: typeof EN = {
   vSaved: 'Đã lưu',
   vRestored: 'Khôi phục một phiên bản cũ',
   vOutside: 'Sửa bên ngoài Studio',
+  vUnrecorded: 'Chưa ghi lại: thư mục không ghi được',
+  vOutsideUnrecorded: 'Sửa bên ngoài Studio; chưa ghi lại',
   vCopy: 'Sao chép từ {0}',
   vRecovered: 'Khôi phục lịch sử từ tệp',
   vImported: 'Trang được nhập',
@@ -408,6 +451,8 @@ const VI: typeof EN = {
   lastGood: 'Bản hợp lệ gần nhất: {0}',
   bannerBlocked:
     '{0} là {1}, không phải tệp. Hãy xóa hoặc chuyển nó đi; chưa thể ghi trước khi làm vậy.',
+  bannerBlockedSealed:
+    '{0} là {1}, không phải tệp, và thư mục chứa nó không ghi được. Hãy cho phép ghi vào thư mục rồi xóa hoặc chuyển nó đi.',
   blockedLink: 'một liên kết',
   blockedFolder: 'một thư mục',
   blockedOther: 'một thứ khác',
@@ -416,12 +461,19 @@ const VI: typeof EN = {
   saveBeforeRename: 'Hãy lưu trước khi đổi tên.',
   errorConflict: 'Tài liệu vừa thay đổi; hãy tải lại rồi sửa lại.',
   errorInvalid: 'Tài liệu không hợp lệ',
-  errorDenied: 'Không ghi được vào thư mục này.',
+  errorDenied: 'Không ghi được vào thư mục này. Hãy cho phép ghi vào thư mục rồi thử lại.',
+  errorUnreadable: 'Không đọc được một tệp cần dùng. Hãy cho phép đọc tệp rồi thử lại.',
   errorExists: 'Đã có tệp cùng tên.',
   errorHeld:
     'Lịch sử của tệp {0} đã xóa vẫn đang giữ tên này. Hãy chọn tên khác, hoặc mở tài liệu đang thiếu tệp và dùng “Ghi đè tệp”.',
   errorLocked: 'Một chương trình khác đang ghi; hãy thử lại.',
   errorPath: 'Tên tệp này không được phép.',
+  errorBlocked:
+    'Có thứ khác đang nằm ở chỗ của tệp. Hãy xoá hoặc chuyển nó đi, rồi chọn “Ghi đè tệp”.',
+  errorBlockedLost:
+    'Có thứ khác đang nằm ở chỗ của tệp. Hãy xoá hoặc chuyển nó đi, đưa tệp trở lại, rồi chọn “Khôi phục lịch sử”.',
+  errorBlockedSealed:
+    'Có thứ khác đang nằm ở chỗ của tệp, và không ghi được vào thư mục này. Hãy cho phép ghi vào thư mục rồi xóa hoặc chuyển nó đi.',
   errorWrong: 'Chưa ghi gì: đây không còn là tài liệu bạn đã mở. Hãy chọn lại trong danh sách.',
   errorDeep:
     'Tên này nằm quá sâu nên sẽ không hiện trong danh sách. Dùng tối đa 8 thư mục lồng nhau.',

@@ -2961,3 +2961,152 @@ test('a document deleted before the typed words are undone is asked for little',
     await two.it.close();
   }
 });
+
+/**
+ * A reload is owed behind Export. The look that will start it is answered but
+ * not yet delivered.
+ */
+async function lookAboutToReload(browser: Browser, width: number) {
+  const two = await twoDocuments(browser, 'en', width);
+  const { page } = two.it;
+  // Lets a test stop the page looking when its window takes focus back.
+  await page.addInitScript(() => {
+    const real = window.addEventListener.bind(window);
+    window.addEventListener = ((type: string, listener: EventListener) =>
+      real(type, (event) => {
+        if (type !== 'focus' || !('noFocusLooks' in window)) listener(event);
+      })) as typeof window.addEventListener;
+  });
+  await page.reload();
+  await expect(page.locator('#write')).toBeVisible();
+  const restore = await gate(page, /api\/restore/);
+  await two.history();
+  await two.pressRestore();
+  await page.locator('#confirm-yes').click();
+  await restore.waiting;
+  // An open History would say on its own that the document is gone.
+  await page.locator('#history-close').click();
+  await page.locator('#export').click();
+  await expect(page.locator('#export-dialog')).toBeVisible();
+  let deliver = () => {};
+  const held = new Promise<void>((resolve) => {
+    deliver = resolve;
+  });
+  let reached = () => {};
+  const answered = new Promise<void>((resolve) => {
+    reached = resolve;
+  });
+  let used = false;
+  await page.route(/api\/document\?/, async (route) => {
+    if (used) return route.fallback();
+    used = true;
+    const response = await route.fetch();
+    reached();
+    await held;
+    await route.fulfill({ response }).catch(() => {});
+  });
+  // The restore's own look is the one held.
+  await answer(page, restore);
+  await answered;
+  await page.keyboard.press('Escape');
+  return { ...two, deliver: () => deliver() };
+}
+
+const lookedFor = (page: Page) =>
+  page.evaluate(() => {
+    window.dispatchEvent(new Event('focus'));
+  });
+
+for (const width of [1440, 390]) {
+  test(`a look queued behind a reload that fails is still sent, ${width}`, async ({ browser }) => {
+    const two = await lookAboutToReload(browser, width);
+    const { page } = two.it;
+    try {
+      await deleteDocument(two.it.send, two.it.id);
+      await lookedFor(page);
+      two.deliver();
+      // Cloud is otherwise looked at every half minute.
+      await expect(page.locator('#banner-text')).toContainText('not available to you', {
+        timeout: 10_000,
+      });
+    } finally {
+      await two.it.close();
+    }
+  });
+}
+
+test('a look queued behind a reload that succeeds is sent after it', async ({ browser }) => {
+  const two = await lookAboutToReload(browser, 1440);
+  const { page } = two.it;
+  try {
+    let looks = 0;
+    page.on('request', (request) => {
+      if (/api\/document\?/.test(request.url())) looks += 1;
+    });
+    await lookedFor(page);
+    // The editor taking focus after the reload would look on its own.
+    await page.evaluate(() => Object.assign(window, { noFocusLooks: true }));
+    two.deliver();
+    // The reload asks twice; the queued look is the third.
+    await expect.poll(() => looks, { timeout: 10_000 }).toBe(3);
+    await page.waitForTimeout(2000);
+    expect(looks).toBe(3);
+  } finally {
+    await two.it.close();
+  }
+});
+
+test('a look answered while a reload is on its way is asked again', async ({ browser }) => {
+  const two = await lookAboutToReload(browser, 1440);
+  const { page } = two.it;
+  try {
+    let fail = () => {};
+    const held = new Promise<void>((resolve) => {
+      fail = resolve;
+    });
+    let reached = () => {};
+    const reloading = new Promise<void>((resolve) => {
+      reached = resolve;
+    });
+    let used = false;
+    // The first question the reload asks is held, then meets a deleted document.
+    await page.route(/api\/document\?/, async (route) => {
+      if (used) return route.fallback();
+      used = true;
+      reached();
+      await held;
+      await route.fallback();
+    });
+    two.deliver();
+    await reloading;
+    const other = page.waitForResponse(/api\/document\?/);
+    await lookedFor(page);
+    await (await other).finished();
+    await deleteDocument(two.it.send, two.it.id);
+    fail();
+    await expect(page.locator('#banner-text')).toContainText('not available to you', {
+      timeout: 10_000,
+    });
+  } finally {
+    await two.it.close();
+  }
+});
+
+test('a restore is shown at once while an earlier look is unanswered', async ({ browser }) => {
+  const two = await twoDocuments(browser, 'en');
+  const { page } = two.it;
+  try {
+    const silent = await gate(page, /api\/document\?/);
+    await lookedFor(page);
+    await silent.waiting;
+    await two.history();
+    await two.pressRestore();
+    await page.locator('#confirm-yes').click();
+    await expect(editor(page).locator('.ak-ed-doc')).not.toContainText('X second words.', {
+      timeout: 10_000,
+    });
+    silent.release();
+  } finally {
+    await two.it.close();
+  }
+});

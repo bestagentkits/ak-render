@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -191,3 +191,26 @@ describe('Docs Studio server', () => {
     expect(readFileSync(join(root, 'a.yaml'), 'utf8')).toContain('title: A');
   });
 });
+
+// Reading through a link can leave the folder, or wait for ever on a pipe.
+it.skipIf(process.platform === 'win32')(
+  'hashes a document file, never what a link leads to',
+  async () => {
+    await json('create', 'report.yaml', '--title', 'Quarterly');
+    const studio = await startDocsStudio({ root, editorCompiler: bundle });
+    try {
+      const read = async (route: string) => (await fetch(`${studio.url}${route}`)).json();
+      const { documents } = (await read('api/documents')) as { documents: { id: string }[] };
+      const route = `api/document?id=${documents[0]?.id}&content=1`;
+      expect(await read(route)).toHaveProperty('content');
+      const file = join(root, 'report.yaml');
+      const elsewhere = join(root, 'elsewhere.txt');
+      writeFileSync(elsewhere, readFileSync(file));
+      rmSync(file);
+      symlinkSync(elsewhere, file);
+      expect(await read(route)).not.toHaveProperty('content');
+    } finally {
+      await studio.close();
+    }
+  },
+);
