@@ -258,7 +258,11 @@ async function restore(args: Args, io: CliIo): Promise<number> {
     const recover = suggest(args, `recover ${quote(info.path)}`);
     // Recovering records the file, so a lost or broken one comes first.
     const fix = info.file === 'missing' ? 'recreate' : info.file === 'invalid' ? 'fix' : undefined;
-    const first = fix === undefined ? 'Once' : `First ${fix} ${info.path}. Then, once`;
+    const then = fix === undefined ? undefined : `${fix} ${info.path}`;
+    const steps = info.unwritable
+      ? ['make the folder writable', ...(then === undefined ? [] : [then])].join(', then ')
+      : then;
+    const first = steps === undefined ? 'Once' : `First ${steps}. Then, once`;
     throw new Refusal(
       head.code,
       `${head.message}. ${first} the person agrees, recover it with: ${recover}`,
