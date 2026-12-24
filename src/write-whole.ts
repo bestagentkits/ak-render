@@ -139,15 +139,18 @@ export function isPipeOrDevice(out: string): boolean {
 }
 
 /**
- * A signal that arrived during a synchronous write is delivered on the next
- * turn of the event loop, so the listeners stay until then; removed at once,
- * it would be lost and the process would carry on.
+ * A signal that arrived during a synchronous write is delivered when the event
+ * loop next polls, so the listeners stay until then; removed at once, it would
+ * be lost and the process would carry on. That takes two turns: a write made
+ * from a poll callback reaches the first immediate before polling again.
  */
 function release(partial: string): void {
   staging.delete(partial);
-  setImmediate(() => {
-    if (staging.size === 0) stopListening();
-  });
+  setImmediate(() =>
+    setImmediate(() => {
+      if (staging.size === 0) stopListening();
+    }),
+  );
 }
 
 /** Whether writing to `out` writes into this process's standard output. */
