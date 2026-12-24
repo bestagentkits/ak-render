@@ -27,6 +27,85 @@ async function cli(...args: string[]) {
   return { code, out, err };
 }
 
+const LONG =
+  'What customers told us about the way their weekly reports reach the people who decide, and why that takes so long today';
+/** A 12-item agenda is likely cut with common fonts but not certainly. */
+const likely = join(dir, 'likely.json');
+writeFileSync(
+  likely,
+  JSON.stringify({
+    kind: 'deck',
+    version: 1,
+    meta: { title: 'Agenda', lang: 'en' },
+    slides: [
+      {
+        id: 'a',
+        layout: 'agenda',
+        objects: [
+          { type: 'text', slot: 'title', text: 'Agenda' },
+          { type: 'text', slot: 'body', items: Array.from({ length: 12 }, () => LONG) },
+        ],
+      },
+    ],
+  }),
+);
+/** Far more than any face fits. */
+const over = join(dir, 'over.json');
+writeFileSync(
+  over,
+  readFileSync(likely, 'utf8').replace(/"items":\[[^\]]*\]/u, () =>
+    `"items":${JSON.stringify(Array.from({ length: 12 }, () => `${LONG} ${LONG} ${LONG}`))}`,
+  ),
+);
+const page = join(dir, 'page.yaml');
+writeFileSync(
+  page,
+  'version: 1\nmeta: { title: Page }\nblocks:\n  - { type: markdown, content: Hello }\n',
+);
+
+describe('--strict and --allow-overflow through the entry point', () => {
+  it.each([
+    ['compile', []],
+    ['compile', ['--json']],
+    ['validate', []],
+    ['validate', ['--json']],
+  ])('%s %j refuses a likely cut deck with --strict and writes nothing', async (command, json) => {
+    const out = join(dir, `strict-${command}${json.length}.html`);
+    const args = command === 'compile' ? [likely, '--out', out] : ['validate', likely];
+    expect((await cli(...args, ...json)).code).toBe(0);
+    rmSync(out, { force: true });
+    const strict = await cli(...args, '--strict', ...json);
+    expect(strict.code).toBe(1);
+    expect(strict.out + strict.err).toContain('likely');
+    expect(strict.err).not.toContain('only applies');
+    expect(existsSync(out)).toBe(false);
+  });
+
+  it('writes a clipped deck only with --allow-overflow, when compiling and when validating', async () => {
+    const out = join(dir, 'over.html');
+    expect((await cli(over, '--out', out)).code).toBe(1);
+    expect(existsSync(out)).toBe(false);
+    expect((await cli('validate', over)).code).toBe(1);
+    expect((await cli('validate', over, '--allow-overflow')).code).toBe(0);
+    expect((await cli(over, '--out', out, '--allow-overflow')).code).toBe(0);
+    expect(existsSync(out)).toBe(true);
+  });
+
+  it.each([
+    ['compile', [page, '--out', join(dir, 'page.html')]],
+    ['validate', ['validate', page]],
+    ['compose', ['compose', page]],
+    ['repair', ['repair', page]],
+  ])('still refuses --strict for %s of anything but a deck', async (_, args) => {
+    const result = await cli(...args, '--strict');
+    expect(result.code).toBe(2);
+    expect(result.err).toContain('--strict only applies to');
+    expect(existsSync(join(dir, 'page.html'))).toBe(false);
+    const json = await cli(...args, '--strict', '--json');
+    expect(JSON.parse(json.out)).toMatchObject({ ok: false, code: 'usage' });
+  });
+});
+
 describe('command line options on a deck', () => {
   it('draws the deck in the preset --theme names', async () => {
     const own = join(dir, 'own.html');

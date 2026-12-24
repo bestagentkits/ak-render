@@ -342,6 +342,8 @@ function deckThemeClash(flags: Flags, io: CliIo): number | undefined {
   );
 }
 
+const STRICT_SCOPE = '--strict only applies to a deck and to export --format pptx';
+
 /** What the deck commands need from an invocation. */
 function deckContext(file: string, text: string, io: CliIo, flags: Flags) {
   const out = flags.out === undefined ? {} : { out: flags.out };
@@ -377,6 +379,8 @@ function compileCommand(args: string[], io: CliIo, flags: Flags): number {
     }
     return deckThemeClash(flags, io) ?? renderDeckCommand(deckContext(file, text, io, flags));
   }
+
+  if (flags.strict === true) return refuseOutput(STRICT_SCOPE, flags, io);
 
   // When the page goes to standard output, the receipt does not.
   const say = flags.out === undefined ? io.stderr : receiptStream(io, flags.out);
@@ -1462,6 +1466,7 @@ const COMMANDS: Record<string, Command> = {
       if (isDeckSource(text)) {
         return deckThemeClash(flags, io) ?? validateDeckCommand(deckContext(file, text, io, flags));
       }
+      if (flags.strict === true) return refuseOutput(STRICT_SCOPE, flags, io);
 
       const result = staged(flags, 'validate', () =>
         validate(text, {
@@ -1955,13 +1960,15 @@ export function run(argv: readonly string[], io: CliIo = defaultIo): number | Pr
 
   const name = command === undefined ? 'compile' : (first ?? 'compile');
   if (name !== 'export' || parsed.flags.format !== 'pptx') {
-    const stray = Object.entries(PPTX_ONLY_FLAGS).find(([, key]) => parsed.flags[key] === true);
+    // Compile and validate take --strict for a deck, and only they can tell.
+    const takesStrict = name === 'compile' || name === 'validate';
+    const stray = Object.entries(PPTX_ONLY_FLAGS).find(
+      ([flag, key]) => parsed.flags[key] === true && !(takesStrict && flag === '--strict'),
+    );
     if (stray !== undefined) {
-      const message = `${stray[0]} only applies to export --format pptx`;
-      if (parsed.flags.json) {
-        io.stdout(`${JSON.stringify({ ok: false, code: 'usage', message }, null, 2)}\n`);
-      } else io.stderr(`ak-render: ${message}\n`);
-      return 2;
+      const message =
+        stray[0] === '--strict' ? STRICT_SCOPE : `${stray[0]} only applies to export --format pptx`;
+      return refuseOutput(message, parsed.flags, io);
     }
   }
   const profiled =
