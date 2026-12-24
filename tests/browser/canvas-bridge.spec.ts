@@ -3,12 +3,14 @@ import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { expect, type Page } from '@playwright/test';
+import { buildEditorCompiler } from '../../scripts/editor-compiler-bundle.mjs';
 import {
   embedFrame,
   frameStatus,
   recoverFrame,
   refreshFrame,
 } from '../../src/canvas/bridge/refresh.js';
+import { compileEditable } from '../../src/editor/editable-compiler.js';
 import { compile } from '../../src/index.js';
 import { row, state, test } from './canvas-studio-support.js';
 
@@ -128,4 +130,15 @@ test('opens a recovered copy of a deleted source with the same layers', async ({
   await studio.open(page);
   for (const id of ['board', 'title', 'label-1', 'numbers', 'more'])
     await expect(row(page, id)).toBeAttached();
+});
+
+test('opens in an editable copy with the drawing in place', async ({ page, studio }) => {
+  await buildEditorCompiler();
+  const file = join(studio.folder, 'editable.html');
+  writeFileSync(file, compileEditable(fixture('canvas-frame.yaml')).html);
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await page.goto(pathToFileURL(file).href);
+  await expect(page.getByRole('img', { name: /^A release goes/ }).first()).toBeVisible();
+  expect(errors).toEqual([]);
 });
