@@ -191,7 +191,7 @@ describe('a tag read as quoted that may be a real one', () => {
   });
 });
 
-const BOUND = 2_000;
+/** CPU time in milliseconds. */
 const cpu = (run: () => void) => {
   const start = process.cpuUsage();
   try {
@@ -203,6 +203,31 @@ const cpu = (run: () => void) => {
   return (spent.user + spent.system) / 1000;
 };
 
+/**
+ * What doubling a report may cost: linear cost doubles and quadratic cost
+ * quadruples. A time under `FLOOR` milliseconds is mostly noise, so it is
+ * counted as that much.
+ */
+const GROWTH = 3;
+const FLOOR = 100;
+
+/**
+ * The cost of half a report and of the whole, each the least of up to three
+ * runs, so that a pause of the machine is not taken for growth.
+ */
+function costs(shape: (part: number) => string): { half: number; whole: number } {
+  const [small, large] = [0.5, 1].map((part) => `## A\n\n${shape(part)}`) as [string, string];
+  const read = (report: string) => cpu(() => readReport(report));
+  read(small);
+  let half = read(small);
+  let whole = read(large);
+  for (let again = 0; again < 2 && whole >= GROWTH * Math.max(half, FLOOR); again += 1) {
+    half = Math.min(half, read(small));
+    whole = Math.min(whole, read(large));
+  }
+  return { half, whole };
+}
+
 /** Backtick runs of each length from 1, up to about `size` characters. */
 function ticks(size: number): string {
   let out = '';
@@ -210,35 +235,44 @@ function ticks(size: number): string {
   return out;
 }
 
+/** `text`, as many times as `part` of `count`. */
+const times = (text: string, count: number, part: number) => text.repeat(Math.round(count * part));
+
 describe('costly shapes near the size limit', () => {
-  const brackets = `${']'.repeat(3900)}\n`.repeat(25);
-  const emphasis = `${'a*'.repeat(499)}\n`.repeat(98);
-  it.each([
-    ['lines after an indented line under a table', `a|b\n-|-\n    x\n${brackets}`],
-    ['lines after a list item that ends a table', `a|b\n-|-\n2. x\n${emphasis}`],
-    ['lines after a star that ends a table', `a|b\n-|-\n*\n${emphasis}`],
-    ['lines under an indented delimiter', `a|b\n    :-|-\n${brackets.slice(0, 40_000)}`],
-    ['many empty fences', '```\n```\n'.repeat(12_400)],
-    ['many fences before many blank lines', `${'```\n```\n'.repeat(3000)}${'\n'.repeat(70_000)}x`],
-    ['many list lines in HTML', `<div>\n${'- a\n'.repeat(24_900)}`],
-    ['many paragraphs in HTML', `<div>\n${'<p>a</p>\n'.repeat(11_000)}`],
-    ['backtick runs of many lengths', ticks(97_000)],
+  const brackets = (part: number) => times(`${']'.repeat(3900)}\n`, 25, part);
+  const emphasis = (part: number) => times(`${'a*'.repeat(499)}\n`, 98, part);
+  it.each<[string, (part: number) => string]>([
+    ['lines after an indented line under a table', (p) => `a|b\n-|-\n    x\n${brackets(p)}`],
+    ['lines after a list item that ends a table', (p) => `a|b\n-|-\n2. x\n${emphasis(p)}`],
+    ['lines after a star that ends a table', (p) => `a|b\n-|-\n*\n${emphasis(p)}`],
+    ['lines under an indented delimiter', (p) => `a|b\n    :-|-\n${brackets(p * 0.4)}`],
+    ['many empty fences', (p) => times('```\n```\n', 12_400, p)],
+    [
+      'many fences before many blank lines',
+      (p) => `${times('```\n```\n', 3000, p)}${times('\n', 70_000, p)}x`,
+    ],
+    ['many list lines in HTML', (p) => `<div>\n${times('- a\n', 24_900, p)}`],
+    ['many paragraphs in HTML', (p) => `<div>\n${times('<p>a</p>\n', 11_000, p)}`],
+    ['backtick runs of many lengths', (p) => ticks(97_000 * p)],
     [
       'many tags that cannot be read',
-      Array.from({ length: 4000 }, (_, i) => `<q${i} a="\n\n`).join(''),
+      (p) => Array.from({ length: 4000 * p }, (_, i) => `<q${i} a="\n\n`).join(''),
     ],
-    ['many comments among blank lines', `<div>\n${' \n<!---->'.repeat(9000)}`],
-    ['many struck names', 'a <s> '.repeat(16_000)],
+    ['many comments among blank lines', (p) => `<div>\n${times(' \n<!---->', 9000, p)}`],
+    ['many struck names', (p) => times('a <s> ', 16_000, p)],
     [
       'many struck openers and later closers',
-      `${'<p><s>a</p>\n'.repeat(4000)}\n${'b</s>\n\n'.repeat(4000)}`,
+      (p) => `${times('<p><s>a</p>\n', 4000, p)}\n${times('b</s>\n\n', 4000, p)}`,
     ],
-    ['many lone struck tags', 'a\n<del>\n'.repeat(11_000)],
-    ['many tags after words', `<div>\n${'a<b>'.repeat(24_000)}`],
-    ['many references', `<div>\n${'&amp;&#1;&bogus;'.repeat(6000)}`],
-    ['many preformatted lines', `<pre>\n${'a\n'.repeat(49_000)}</pre>`],
-  ])('%s', { timeout: 120_000 }, (_, body) => {
-    expect(cpu(() => readReport(`## A\n\n${body}`))).toBeLessThan(BOUND);
+    ['many lone struck tags', (p) => times('a\n<del>\n', 11_000, p)],
+    ['many tags after words', (p) => `<div>\n${times('a<b>', 24_000, p)}`],
+    ['many references', (p) => `<div>\n${times('&amp;&#1;&bogus;', 6000, p)}`],
+    ['many preformatted lines', (p) => `<pre>\n${times('a\n', 49_000, p)}</pre>`],
+  ])('%s: cost grows no faster than the report', { timeout: 120_000 }, (_, shape) => {
+    const { half, whole } = costs(shape);
+    expect(whole, `half ${half} ms, whole ${whole} ms`).toBeLessThan(
+      GROWTH * Math.max(half, FLOOR),
+    );
   });
 });
 

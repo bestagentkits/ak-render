@@ -9,6 +9,7 @@ import { resolve } from 'node:path';
 import type { DocAnswer, DocRefusal, NextCall, OutlineEntry } from './document/document-service.js';
 import { createDocumentWorkspace } from './document/document-workspace.js';
 import { isRenderError } from './errors.js';
+import { printable } from './printable.js';
 import { quote } from './shell-quote.js';
 import { parseSpec } from './spec/parse.js';
 
@@ -137,6 +138,11 @@ function report(
     if (typeof answer.warning === 'string') io.stderr(`warning: ${answer.warning}\n`);
     if (typeof answer.note === 'string') io.stderr(`note: ${answer.note}\n`);
     io.stdout(`${'outline' in answer ? outlineText(answer) : JSON.stringify(answer, null, 2)}\n`);
+    // A note can name a command, which the JSON string escapes: said again as
+    // written, it can be pasted into a shell.
+    for (const { note } of (answer.documents ?? []) as { note?: string }[]) {
+      if (note !== undefined) io.stderr(`note: ${printable(note)}\n`);
+    }
   } else {
     const refused = answer as DocRefusal;
     io.stderr(`ak-render: ${refused.code}: ${refused.message}\n`);
