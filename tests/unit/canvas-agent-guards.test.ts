@@ -300,6 +300,50 @@ describe('links in text runs', () => {
 });
 
 describe('covering layers outside the grant', () => {
+  it('refuses a restack that brings a granted layer over one outside', async () => {
+    // Two granted frames in one place, with a layer outside the grant between.
+    const at = { x: 700, y: 400, width: 200, height: 100 };
+    const fill = (color: string) => [{ kind: 'solid' as const, color }];
+    use((d) => {
+      (d.nodes.board as unknown as { children: string[] }).children.push('low', 'mark', 'high');
+      d.nodes.low = { id: 'low', type: 'frame', ...at, children: ['tag'] };
+      d.nodes.tag = {
+        id: 'tag',
+        type: 'shape',
+        shape: 'rectangle',
+        x: 10,
+        y: 10,
+        width: 100,
+        height: 60,
+        fills: fill('#ffffff'),
+      };
+      d.nodes.mark = { ...d.nodes.tag, id: 'mark', x: 720, y: 420, fills: fill('#111111') };
+      d.nodes.high = { id: 'high', type: 'frame', ...at, children: [] };
+    });
+    ws.grant(['low', 'high']);
+    const answer = await preview([{ type: 'move', id: 'tag', parent: 'high', index: 0 }]);
+    expect(reasons(answer)).toEqual(['tag:covers']);
+  });
+
+  it('refuses a fill that newly hides what lies under a clear frame', async () => {
+    use((d) => {
+      (d.nodes.board as unknown as { children: string[] }).children.unshift('mark');
+      d.nodes.mark = {
+        id: 'mark',
+        type: 'shape',
+        shape: 'rectangle',
+        x: 420,
+        y: 60,
+        width: 80,
+        height: 40,
+        fills: [{ kind: 'solid', color: '#111111' }],
+      };
+    });
+    ws.grant(['stack']);
+    const answer = await preview([set('stack', { fills: [{ kind: 'solid', color: '#ffffff' }] })]);
+    expect(reasons(answer)).toEqual(['stack:covers']);
+  });
+
   const big = {
     x: 0,
     y: 0,

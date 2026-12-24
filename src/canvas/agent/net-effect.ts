@@ -215,8 +215,9 @@ const meets = (a: Rect | undefined, b: Rect): a is Rect => {
 
 /**
  * A granted or new layer that newly lies over a layer outside the grant painted
- * below it, which hides it in part. Lying over what its source, itself before,
- * or a granted layer around it already covered is not new.
+ * below it, which hides it in part, whether it grew, moved, gained paint or was
+ * restacked. Lying over what its source, itself before, or a granted layer
+ * around it already covered is not new.
  */
 export function checkCovers(
   before: DesignDocument,
@@ -240,27 +241,36 @@ export function checkCovers(
     const owner = key.split('/')[0] as string;
     return Object.hasOwn(before.nodes, owner) && !judged.made.has(owner) && !scope.covers(owner);
   };
+  const order = new Map(paintOrder(was).map((item, at) => [item.key, at]));
   const rejected: Rejection[] = [];
   const below: SceneItem[] = [];
   for (const item of paintOrder(now)) {
     const [owner = '', ...rest] = item.key.split('/');
-    const added = judged.made.has(owner) && !was.items.has(item.key);
-    const changed = added || (scope.covers(owner) && looks(was, item.key) !== looks(now, item.key));
-    const area = changed && paints(now.document, item) ? extent(now, item.key) : undefined;
+    const edited = judged.made.has(owner) || scope.covers(owner);
+    const area = edited && paints(now.document, item) ? extent(now, item.key) : undefined;
     if (area) {
       const chain = new Set<string>();
       for (let at = item.shown.parent; at !== null; at = now.items.get(at)?.shown.parent ?? null)
         chain.add(at);
       const source = [judged.sources.get(owner) ?? owner, ...rest].join('/');
+      // What it lay over before counts only if it painted there then.
+      const earlierSelf = was.items.get(source);
+      const lay =
+        earlierSelf && paints(was.document, earlierSelf) ? extent(was, source) : undefined;
       const covered = below.find((under) => {
         if (chain.has(under.key) || !outside(under.key)) return false;
         const target = under.shown.bounds;
-        if (!meets(area, target) || meets(extent(was, source), target)) return false;
+        if (!meets(area, target)) return false;
+        const already = (order.get(under.key) ?? 0) < (order.get(source) ?? -1);
+        if (already && meets(lay, target)) return false;
         const shared = overlap(area, target);
+        // A granted layer around it that already painted over this hid it then.
         return ![...chain].some((key) => {
-          const held = was.items.has(key) && scope.covers(key.split('/')[0] as string);
-          const around = held && now.items.get(key)?.shown.parent !== null;
-          const earlier = around ? extent(was, key) : undefined;
+          const held = was.items.get(key);
+          if (!held || !scope.covers(key.split('/')[0] as string)) return false;
+          if (held.shown.parent === null || !paints(was.document, held)) return false;
+          if ((order.get(under.key) ?? 0) > (order.get(key) ?? -1)) return false;
+          const earlier = extent(was, key);
           return earlier !== undefined && within(shared, earlier);
         });
       });
