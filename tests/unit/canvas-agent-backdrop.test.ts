@@ -1,0 +1,162 @@
+/**
+ * Ordinary edits on a backdrop that is already mostly covered: one change may
+ * take at most half of what still showed of it, so they pass, and a change that
+ * takes all of it does not.
+ */
+import { afterEach, describe, expect, it } from 'vitest';
+import type { Command } from '../../src/design/commands/types.js';
+import type { DesignDocument, DesignNode } from '../../src/design/types.js';
+import { cardCalls, type Workspace, workspace } from './canvas-agent-fixture.js';
+
+let ws: Workspace | undefined;
+afterEach(() => ws?.close());
+const { preview, reasons } = cardCalls(() => ws as Workspace);
+
+type More = Record<string, unknown>;
+const locks = { content: true, style: true, geometry: true };
+const solid = (color: string) => [{ kind: 'solid' as const, color }];
+const set = (id: string, props: More): Command => ({ type: 'set', id, props });
+const shape = (id: string, x: number, y: number, width: number, height: number, more: More = {}) =>
+  ({
+    id,
+    type: 'shape',
+    shape: 'rectangle',
+    x,
+    y,
+    width,
+    height,
+    fills: solid('#336699'),
+    ...more,
+  }) as unknown as DesignNode;
+const title = (x: number, y: number, width: number) =>
+  ({
+    id: 'title',
+    type: 'text',
+    text: 'Results',
+    textStyle: { fontSize: 56 },
+    x,
+    y,
+    width,
+    height: 96,
+  }) as unknown as DesignNode;
+const group = (id: string, children: DesignNode[]) =>
+  ({
+    id,
+    type: 'group',
+    x: 0,
+    y: 0,
+    width: 1920,
+    height: 1080,
+    children: children.map((node) => node.id),
+  }) as unknown as DesignNode;
+
+/** A board of 1920 by 1080 with these layers, back to front. */
+function use(top: DesignNode[], held: DesignNode[] = []) {
+  const board = {
+    id: 'board',
+    type: 'artboard',
+    x: 0,
+    y: 0,
+    width: 1920,
+    height: 1080,
+    fills: solid('#ffffff'),
+    children: top.map((node) => node.id),
+  } as unknown as DesignNode;
+  ws?.close();
+  ws = workspace({
+    format: 'akdesign',
+    version: 1,
+    id: 'design-backdrop',
+    name: 'Backdrop',
+    children: ['board'],
+    nodes: Object.fromEntries([board, ...top, ...held].map((node) => [node.id, node])),
+  } as unknown as DesignDocument);
+}
+
+const background = () => shape('bg', 0, 0, 1920, 1080, { fills: solid('#eeeeee'), locks });
+const retitle = set('title', { text: 'Quarterly results and outlook' });
+const shadows = [{ x: 0, y: 8, blur: 24, color: '#00000026' }];
+
+describe.each([
+  ['alone', []],
+  ['with the backdrop granted too', ['bg']],
+])('a slide with one large panel on a locked background, %s', (_name, wider) => {
+  it.each<[string, Command]>([
+    ['retitling', retitle],
+    ['growing the panel', set('panel', { width: 1736 })],
+  ])('accepts %s', async (_what, op) => {
+    use([background(), title(96, 80, 1200), shape('panel', 96, 240, 1728, 760)]);
+    ws!.grant(['title', 'panel', ...wider]);
+    expect(await preview([op])).toMatchObject({ ok: true });
+  });
+});
+
+const slide = () => [
+  title(120, 60, 1200),
+  shape('card', 120, 200, 820, 760, { shadows }),
+  shape('side', 980, 200, 820, 760),
+];
+const dashboard = () => [
+  title(40, 40, 1400),
+  shape('header', 1480, 40, 400, 120),
+  shape('card', 40, 200, 900, 400, { shadows }),
+  shape('side', 980, 200, 900, 400),
+  shape('third', 40, 640, 900, 400),
+  shape('fourth', 980, 640, 900, 400),
+];
+
+describe.each([
+  ['a slide about two thirds covered', slide],
+  ['a dashboard about four fifths covered', dashboard],
+])('%s, on a locked background', (_name, layers) => {
+  const edits: Array<[string, Command]> = [
+    ['growing a card', set('side', { width: 908 })],
+    ['retitling', retitle],
+    ['nudging a shadowed card', set('card', { x: layers()[2]!.x! + 8 })],
+    [
+      'adding a small card on another',
+      {
+        type: 'insert',
+        parent: 'content',
+        nodes: [shape('small', 1100, 260, 160, 80, { fills: solid('#ffffff') })],
+      },
+    ],
+  ];
+  it.each(edits)('accepts %s, under a narrow grant and a wider one', async (_what, op) => {
+    for (const grant of [['content'], ['content', 'bg']]) {
+      const held = layers();
+      use([background(), group('content', held)], held);
+      ws!.grant(grant);
+      expect(await preview([op])).toMatchObject({ ok: true });
+    }
+  });
+});
+
+describe('a locked layer inside the grant', () => {
+  it('is named when a change newly covers it, and not for lying on it', async () => {
+    use([shape('photo', 100, 100, 400, 300, { locks }), shape('veil', 600, 100, 400, 300)]);
+    ws!.grant(['photo', 'veil']);
+    const covered = await preview([set('veil', { x: 100 })]);
+    expect(covered).toMatchObject({ ok: true, hidden: ['photo'] });
+
+    use([background(), title(96, 80, 1200)]);
+    ws!.grant(['title', 'bg']);
+    const retitled = await preview([retitle]);
+    expect(retitled).toMatchObject({ ok: true });
+    expect(retitled.hidden).toBeUndefined();
+  });
+});
+
+describe('two halves over a locked photo', () => {
+  it('are still refused', async () => {
+    use([
+      shape('photo', 100, 100, 400, 300, { locks }),
+      shape('left', 600, 100, 200, 300),
+      shape('right', 900, 100, 200, 300),
+    ]);
+    ws!.grant(['left', 'right']);
+    const answer = await preview([set('left', { x: 100 }), set('right', { x: 300 })]);
+    expect(reasons(answer).join()).toContain(':covers');
+    expect(answer.message).toContain('add that layer to the grant');
+  });
+});

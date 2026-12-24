@@ -11,13 +11,18 @@
  *
  * Layers that each pass may still add up, so the paint of everything above an
  * outside layer is also taken together, over that layer's own painted area, as
- * it was and as it is. A change that adds to what lies under paint of some
- * strength is refused when more than half of the layer then lies there, or when
- * none of it did before. An unlocked layer may gain a tenth of itself
- * regardless; a locked one has no such allowance.
+ * it was and as it is. One change may cover at most half of what still showed
+ * of the layer under paint of some strength, locked or not; where paint of that
+ * strength was on none of it before, a locked layer refuses any. An unlocked
+ * layer may gain a tenth of itself regardless; a locked one has no such
+ * allowance.
  *
  * A granted component or token also changes instances and layers that no grant
  * names. What those newly hide is not refused but reported, unless it is locked.
+ *
+ * A lock protects a layer's own fields, so a locked layer inside the grant may
+ * be covered. One listed by id is named when the same measures would have
+ * refused that.
  *
  * The outermost half unit of an outside layer is its edge, since the boxes here
  * are estimates. It is measured on that layer, so small steps cannot add up.
@@ -86,7 +91,7 @@ function outOfOrder(keys: readonly string[], at: (key: string) => number): Set<s
  * Whether a layer may go about over `under` because it lies on it: `under` is
  * no text, it certainly lay under all the layer painted (`then`), it certainly
  * lies under all the layer may now paint (`surely`), and the layer has not
- * grown past what it was and half of all `under` may paint (`now`).
+ * grown past half way from what it was to all `under` may paint (`now`).
  */
 function backdrop(
   under: SceneItem | undefined,
@@ -100,7 +105,7 @@ function backdrop(
   return (
     lay.every((rect) => uncovered(rect, then).length === 0) &&
     area.every((rect) => uncovered(rect, surely).length === 0) &&
-    sizeOf(area) <= Math.max(sizeOf(lay), sizeOf(now) / 2) + NOISE
+    sizeOf(area) <= Math.max(sizeOf(lay), (sizeOf(lay) + sizeOf(now)) / 2) + NOISE
   );
 }
 
@@ -118,7 +123,7 @@ export function checkCovers(
   judged: Pick<Judged, 'made' | 'sources'>,
   { was, now }: { was: ResolvedScene; now: ResolvedScene },
   variants: ReadonlySet<string> = new Set(),
-): { rejected: Rejection[]; hidden: string[]; unchecked?: string } {
+): { rejected: Rejection[]; hidden: string[]; named?: string[]; unchecked?: string } {
   const scope = scopeOf(before, grant);
   const locked = lockedIn(before);
   // Paint too faint to see is judged only together with other paint.
@@ -158,9 +163,13 @@ export function checkCovers(
    * Each layer of `painters` that newly lies over one of `targets`, given to
    * `found` with what it covers: the first such layer, or with `all` every one.
    */
-  function newlyOver(shared: boolean, found: (key: string, under: string) => void): void {
+  function newlyOver(
+    shared: boolean,
+    found: (key: string, under: string) => void,
+    target = outside,
+  ): void {
     const painter = shared ? (key: string) => moved.has(key) : edited;
-    // Only layers outside the grant can be covered. The latest of them in the
+    // Only layers that are a target can be covered. The latest of them in the
     // old order tells, without trying each, whether all of them were lower.
     const below: string[] = [];
     let latest = -1;
@@ -265,7 +274,7 @@ export function checkCovers(
         if (beside.length < BODIES) beside.push({ at, certain: opaque });
         bodies.set(item.shown.parent, beside);
       }
-      if (outside(item.key)) {
+      if (target(item.key)) {
         below.push(item.key);
         latest = Math.max(latest, order.get(item.key) ?? 0);
       }
@@ -283,6 +292,7 @@ export function checkCovers(
   function combined(
     shared: boolean,
     found: (key: string, under: string) => void,
+    target = outside,
   ): { key: string; rest: string[] } | undefined {
     const side = (scene: ResolvedScene, at: Map<string, number>) => {
       const list = [...visiblePieces(scene, 0)].flatMap(([key, own]) => {
@@ -344,7 +354,7 @@ export function checkCovers(
       // A layer that only now paints had nothing to hide.
       .filter(
         (key) =>
-          outside(key) && (later.get(key)?.length ?? 0) > 0 && (earlier.get(key)?.length ?? 0) > 0,
+          target(key) && (later.get(key)?.length ?? 0) > 0 && (earlier.get(key)?.length ?? 0) > 0,
       )
       .sort((a, b) => Number(locked(b)) - Number(locked(a)));
     const budget = { left: STACK_WORK };
@@ -425,7 +435,7 @@ export function checkCovers(
           const gain = gained(kind, step);
           if (
             gain > free + SLIVER &&
-            then + gain > Math.max(then, then > SLIVER ? room : 0) + SLIVER
+            then + gain > (then > SLIVER ? Math.max(room, (area + then) / 2) : 0) + SLIVER
           )
             return true;
         }
@@ -462,7 +472,18 @@ export function checkCovers(
       for (const key of left.rest) hidden.add(key);
     }
   }
-  return { rejected, hidden: [...hidden] };
+  const named = new Set<string>();
+  // Not through a shared grant: a component's own background lies under its content.
+  const listed = scopeOf(before, { ...grant, sharedDefinitions: [] });
+  const held = (key: string) =>
+    listed.covers(ownerOf(key)) && locked(key) && looks(was, key) === looks(now, key);
+  if (rejected.length === 0 && painted.some((item) => held(item.key))) {
+    const note = (_: string, under: string) => named.add(under);
+    newlyOver(false, note, held);
+    // Only a name is at stake, so what is left unjudged is left unnamed.
+    combined(false, note, held);
+  }
+  return { rejected, hidden: [...hidden], named: [...named] };
 }
 
 /** Whether a lock holds a layer of a scene, its own or one from around it. */

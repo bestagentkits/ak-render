@@ -124,7 +124,7 @@ clipping or being restacked. Here an alpha of 0.02 or less counts as none. It is
 - where it is a part of an upright rectangle that was painted, with no sharper corner, or a filled
   ellipse, star or polygon shrunk about its centre (the last two alike in both directions);
 - when it moves about on a backdrop, no stronger than it was: a layer, not text, that it lay wholly
-  on and still does, without growing past the larger of its earlier size and half the backdrop;
+  on and still does, without growing past half way from its earlier size to the backdrop's;
 - where an opaque layer painted between the two hides that part of the outside layer;
 - on the outermost half design unit of the outside layer. This is measured on that layer, so small
   steps cannot add up.
@@ -132,14 +132,19 @@ clipping or being restacked. Here an alpha of 0.02 or less counts as none. It is
 **All paint above an outside layer, taken together.** Layers that each pass may still add up. So
 everything painted above an outside layer, paint too faint to see alone and paint that was there
 already included, is combined over that layer's own painted area (an outline counts its stroke, not
-what it surrounds) before and after the change. A change is refused when it adds to the part that
-lies under paint of some strength and then more than half of the layer lies there, or none of it did
-before. Coverage that the change does not add to is never held against it.
+what it surrounds) before and after the change. One
+change may cover at most half of what still showed of the layer under paint of some strength, locked
+or not. A change that adds paint of a strength that lay on none of the layer before is refused,
+except within the allowance below. Coverage that the change does not add to is never held against it.
 
 - An unlocked layer may also gain up to a tenth of itself, however much was covered before.
 - A locked layer has no such tenth. A copy that `variants` places adds no room over it either.
 - Over an unlocked layer, such a copy adds room for its own size, no larger than its source, so
   variants may fill a backdrop.
+
+A layer that lies on a backdrop, such as a title on a background, cannot lie clear of it. Where a
+change on it is refused, ask the person to add the backdrop to the grant: a granted layer may be
+covered, and its lock still protects its own fields.
 
 When more paint lies over one another than can be added up, the change is refused as too large to
 check (`too-large`), which does not say that it covers anything. Locked layers are judged first.
@@ -151,8 +156,12 @@ The rule catches the mistakes of an agent that means well; like the grant, it is
 
 - It judges one change at a time, against the file as it is. Many changes, each previewed and
   applied on its own, can hide a layer a little at a time.
-- Within one change, layers that lie on a locked layer already, such as a badge on a photo, can
-  still be grown until half of it is under them.
+- Each change may take half of what still shows of a layer, so layers that lie on a locked layer
+  already, such as a badge on a photo, can be grown over more of it with every change.
+- A lock protects a layer's own fields, not its visibility under others in the grant: a locked layer
+  inside the grant can still be covered. One granted by id that the change newly covers, as a layer
+  outside the grant would be refused for, is named in `hidden`; one reached only through a granted
+  component is not.
 - It compares estimated areas, not pixels.
 
 So recolouring, retitling and shrinking in place stay allowed, as do edits inside a card whose soft

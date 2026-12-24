@@ -118,7 +118,7 @@ function covers(under: Look[], was: Look, is: Look): boolean {
       lay.size > 0 &&
       within(lay, target) &&
       within(area, target) &&
-      around(area) <= Math.max(around(lay), around(target) / 2);
+      around(area) <= Math.max(around(lay), (around(lay) + around(target)) / 2);
     return !backdrop && over.some((cell) => !hidden.has(cell) && (stronger || !lay.has(cell)));
   });
 }

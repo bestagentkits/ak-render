@@ -204,7 +204,9 @@ describe('an export into the root of a drive', () => {
       dryRun: true,
     }).catch((error: Error) => error);
     // Only an administrator may write there; anyone else is refused by the same full name.
-    if (answer instanceof Error) expect(answer.message).toContain('probe-of-a-name.json (EACCES)');
+    // A read-only root, as on macOS, answers EROFS instead.
+    if (answer instanceof Error)
+      expect(answer.message).toMatch(/probe-of-a-name\.json \((EACCES|EROFS)\)/u);
     else expect(answer.out).toBe('probe-of-a-name.json');
   });
 });

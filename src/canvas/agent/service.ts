@@ -86,7 +86,10 @@ interface Proposal {
   variants?: VariantMarks;
   /** All the change list; a reply carries it a page at a time. */
   entries: DiffEntry[];
-  /** Layers outside the grant that a granted component or token newly hides. */
+  /**
+   * Layers outside the grant that a granted component or token newly hides, and
+   * locked layers inside it that the change newly covers.
+   */
   hidden?: string[];
   /** What the write gives, to tell later whether it is still in the file. */
   marks: Mark[];
@@ -246,12 +249,15 @@ export function createCanvasService(options: CanvasServiceOptions): CanvasServic
     let covered = first.rejected;
     let unchecked = first.unchecked;
     const hidden = new Set(first.hidden);
+    // Locked layers that the grant holds and this change covers.
+    const named = new Set(first.named);
     for (const mode of otherModes(current, next)) {
       if (covered.length > 0 || unchecked !== undefined) break;
       const found = covering(sceneOf(shownIn(current, mode)), sceneOf(shownIn(next, mode)));
       covered = found.rejected;
       unchecked = found.unchecked;
       for (const key of found.hidden) hidden.add(key);
+      for (const key of found.named ?? []) named.add(key);
     }
     if (unchecked !== undefined)
       refuse(
@@ -269,7 +275,7 @@ export function createCanvasService(options: CanvasServiceOptions): CanvasServic
       );
     refuseIf(
       covered,
-      'this change would cover layers outside the grant; nothing was written. Move or resize what you add or change so that it lies clear of them, or ask the person to grant them',
+      'this change would cover layers outside the grant; nothing was written. Where it can lie clear of them, move or resize what you add or change. Where it lies on one already, as on a background, ask the person to add that layer to the grant; its lock still protects its own fields',
     );
     const locked = lockedIn(current);
     refuseIf(
@@ -287,7 +293,9 @@ export function createCanvasService(options: CanvasServiceOptions): CanvasServic
       next,
       changes: applied.changes,
       also: shifts.also,
-      hidden: [...hidden].slice(0, CANVAS_AGENT_LIMITS.rejections).map((key) => clip(key)),
+      hidden: [...new Set([...hidden, ...named])]
+        .slice(0, CANVAS_AGENT_LIMITS.rejections)
+        .map((key) => clip(key)),
       scenes,
     };
   }
