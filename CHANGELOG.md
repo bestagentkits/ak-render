@@ -137,6 +137,8 @@ with validation so far, with no web player and no PowerPoint export yet.
 
 ### Fixed
 
+- Exporting a tall page to PNG no longer ends the whole process when the browser
+  closes, or time runs out, while a band is being written. It fails with its own error.
 - Renaming a document whose place is taken by a folder or a link no longer moves
   that folder or link; the refusal names the step that works. (#374)
 - A document in a folder that can be read but not written no longer answers
