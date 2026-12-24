@@ -1,4 +1,4 @@
-import { TEXT_RENDERING_CSS } from '../../canvas/text/font-face.js';
+import { TEXT_RENDERING_CSS } from '../../render/text-rendering.js';
 
 /**
  * A pinned design frame. It is drawn as designed, so it sits on white paper in

@@ -7,10 +7,6 @@
  * to compare and refresh, one page at a time and only when asked.
  */
 
-import { loadSnapshot, readSnapshotAsset } from '../../canvas/bridge/asset.js';
-import { runtimeDecompressors } from '../../canvas/bridge/decompress.js';
-import { type DrawnFrame, drawSnapshot } from '../../canvas/bridge/draw.js';
-import { mergeFontFaces } from '../../canvas/bridge/font-faces.js';
 import { pathKey } from '../../diagnostics.js';
 import { derivedNodeId } from '../../hash.js';
 import type { IrNode } from '../../ir.js';
@@ -34,6 +30,13 @@ import {
 import { escapeAttribute, escapeText, escapeUrl, renderAttributes } from '../../render/escape.js';
 import type { RenderContext } from '../../render/render-context.js';
 import { assetReferenceId, type EmbeddedAsset } from '../../spec/embedded-assets.js';
+import {
+  type DrawnFrame,
+  drawFrame,
+  loadSnapshot,
+  mergeFontFaces,
+  readSnapshotAsset,
+} from './drawing.js';
 
 interface WidgetLink {
   layer: string;
@@ -62,12 +65,7 @@ function draw(
   const key = JSON.stringify([node.id, ...labels]);
   const cached = drawings.get(asset)?.get(key);
   if (cached) return cached;
-  const drawn = drawSnapshot(
-    loadSnapshot(asset).document,
-    `ak-cv-${node.id}-`,
-    runtimeDecompressors,
-    labels,
-  );
+  const drawn = drawFrame(loadSnapshot(asset).document, `ak-cv-${node.id}-`, labels);
   const byNode = drawings.get(asset) ?? new Map<string, DrawnFrame>();
   drawings.set(asset, byNode.set(key, drawn));
   return drawn;

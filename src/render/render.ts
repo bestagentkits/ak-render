@@ -14,6 +14,7 @@ import type { PointCloudColumns, PointCloudResolver } from '../assets/point-clou
 import { type Diagnostic, DiagnosticBag, pathKey } from '../diagnostics.js';
 import type { DiagramAdapter } from '../diagram/adapter.js';
 import { documentIdFrom, isDocumentId } from '../document/document-identity.js';
+import { withoutCanvasPart } from '../editor/canvas-part.js';
 import { editorManifest } from '../editor/editor-manifest.js';
 import { EDITOR_RUNTIME } from '../editor/editor-runtime.generated.js';
 import { EDITOR_CSS } from '../editor/editor-styles.js';
@@ -623,6 +624,7 @@ function editableSource(
   parsed: unknown,
   options: RenderOptions,
   theme: ResolvedTheme,
+  draws: boolean,
 ): { source: string; document: string; compiler?: string; history?: string } {
   const documentId = options.documentId;
   const materialized = materializeIds(parsed);
@@ -652,7 +654,11 @@ function editableSource(
       // the same theme; their file paths stay out of the page.
       ...embeddedPresets(theme, options.themeCatalog),
     }),
-    ...(options.editorCompiler === undefined ? {} : { compiler: options.editorCompiler }),
+    ...(options.editorCompiler === undefined
+      ? {}
+      : {
+          compiler: draws ? options.editorCompiler : withoutCanvasPart(options.editorCompiler),
+        }),
     ...(options.editableHistory === undefined
       ? {}
       : { history: serializeJsonForScript(options.editableHistory) }),
@@ -803,7 +809,9 @@ export function compile(spec: unknown, options: RenderOptions = {}): CompileResu
       details: { option: 'editable', reason: 'live-preview' },
     });
   }
-  const edit = editable ? editableSource(parsed, options, resolved) : undefined;
+  const edit = editable
+    ? editableSource(parsed, options, resolved, features.has('canvas-frame'))
+    : undefined;
   const css = stage('compile.css', () =>
     [
       fonts,
