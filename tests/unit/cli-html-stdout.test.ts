@@ -1,6 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import {
   copyFileSync,
+  linkSync,
   mkdtempSync,
   readFileSync,
   rmSync,
