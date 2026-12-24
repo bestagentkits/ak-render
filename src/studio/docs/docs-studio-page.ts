@@ -47,7 +47,6 @@ export const DOCS_STUDIO_HTML = `<!doctype html>
       <button type="button" id="theme" class="btn" data-t="theme">Theme</button>
     </div>
   </header>
-  <div class="opening-slot" role="status" aria-live="polite"><div id="opening" class="opening" hidden><span id="opening-text"></span><button type="button" id="stay" class="btn"></button></div></div>
   <div id="banner" class="banner" role="alert" hidden><span id="banner-text"></span><button type="button" id="open-likely" class="btn primary" hidden></button><button type="button" id="reload" class="btn" data-t="reload">Reload from disk</button><button type="button" id="replace" class="btn" data-t="replace" hidden>Replace file</button><button type="button" id="recover" class="btn" data-t="recover" hidden>Recover history</button><button type="button" id="keep-text" class="btn primary" data-t="keepText" hidden>Download my text</button><button type="button" id="retry" class="btn primary" data-t="retry" hidden>Retry</button><details id="banner-more" class="technical" hidden><summary data-t="technical">Technical detail</summary><pre id="banner-detail"></pre></details></div>
   <div id="said" class="banner" role="alert" hidden><span id="said-text"></span><button type="button" id="said-close" class="btn" data-t="close">Close</button><details id="said-more" class="technical" hidden><summary data-t="technical">Technical detail</summary><pre id="said-detail"></pre></details></div>
   <section id="conflict" class="conflict" role="status" aria-labelledby="conflict-title" hidden>
@@ -62,6 +61,7 @@ export const DOCS_STUDIO_HTML = `<!doctype html>
     </details>
     <div class="row"><button type="button" id="conflict-hide" class="btn" data-t="conflictHide">Hide</button><button type="button" id="conflict-show" class="btn" data-t="conflictShow">Show theirs</button></div>
   </section>
+  <div class="opening-slot" role="status" aria-live="polite"><div id="opening" class="opening" hidden><span id="opening-text"></span><button type="button" id="stay" class="btn"></button></div></div>
   <div id="frame-host" class="frame-host">
     <div id="welcome" class="welcome">
       <p class="eyebrow kicker" data-t="welcomeEyebrow">Local and offline</p>
