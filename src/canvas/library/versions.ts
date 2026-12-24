@@ -406,13 +406,8 @@ function planOnce(doc: DesignDocument, library: Library, options: PlanOptions = 
     commands: [],
     blocked: { code, message, ...about },
   });
-  /** Why this file is not taken, whatever the design holds. */
-  const unfit = (changes: boolean): Plan | undefined => {
-    if (held?.pinned && changes)
-      return refuse(
-        'PINNED',
-        `"${library.id}" is pinned at release ${held.release}; unpin it first`,
-      );
+  /** Why this file is not taken, pinned or not. */
+  const unfit = (): Plan | undefined => {
     if (options.rollback) {
       if (!held) return refuse('NOT_IN_USE', `the design does not use "${library.id}"`);
       const previous = held.previous?.release === library.release;
@@ -439,9 +434,20 @@ function planOnce(doc: DesignDocument, library: Library, options: PlanOptions = 
       );
     return undefined;
   };
-  // What stops the planning halfway gives way to that, so nobody is asked to
-  // make room for a file that is then refused.
-  const stop: typeof refuse = (...reason) => unfit(true) ?? refuse(...reason);
+  /**
+   * The reason to act on first. A pin is named where lifting it leads on, which
+   * an older file does, by rolling back; a file refused either way says why.
+   */
+  const standing = (changes: boolean): Plan | undefined => {
+    const own = unfit();
+    if (own && own.blocked?.code !== 'OLDER_RELEASE') return own;
+    if (held?.pinned && changes)
+      return refuse(
+        'PINNED',
+        `"${library.id}" is pinned at release ${held.release}; unpin it first`,
+      );
+    return own;
+  };
 
   // ----- which definitions -----
   const asked = options.components?.map((id) => embedded.rootOf.get(id) ?? id);
@@ -456,6 +462,16 @@ function planOnce(doc: DesignDocument, library: Library, options: PlanOptions = 
   const ownedRoots = new Map((held?.components ?? []).map((e) => [e.id, e.hash]));
   const ownedTokens = new Map((held?.tokens ?? []).map((e) => [e.name, e.hash]));
   const ownedAssets = new Map((held?.assets ?? []).map((e) => [e.id, e.hash]));
+  // Another file than the one held, or more of it, is a change whatever the
+  // design made of the release it holds.
+  const brings =
+    held !== undefined &&
+    (held.release !== library.release ||
+      held.sha256 !== library.sha256 ||
+      roots.some((root) => !ownedRoots.has(root)));
+  // What stops the planning halfway gives way to that, so nobody is asked to
+  // make room for a file that is then refused.
+  const stop: typeof refuse = (...reason) => standing(brings) ?? refuse(...reason);
 
   // A layer that would name a token the design keeps under another type takes the
   // release's value. Done before anything is compared, so every release reads alike.
@@ -964,15 +980,12 @@ function planOnce(doc: DesignDocument, library: Library, options: PlanOptions = 
     const owner = others.get(id) ?? (ownedAssets.has(id) ? library.id : undefined);
     return owner === undefined ? 'this design' : `library "${owner}"`;
   };
-  const clash = (id: string, held: string, family: string): Plan => ({
-    preview,
-    commands: [],
-    blocked: {
-      code: 'FONT_CONFLICT',
-      message: `asset "${id}" of library "${library.id}" and asset "${held}" of ${whose(held)} are different files for the same face of "${family}"; run again with --keep-fonts to keep the font the design has`,
-      font: family,
-    },
-  });
+  const clash = (id: string, held: string, family: string): Plan =>
+    stop(
+      'FONT_CONFLICT',
+      `asset "${id}" of library "${library.id}" and asset "${held}" of ${whose(held)} are different files for the same face of "${family}"; run again with --keep-fonts to keep the font the design has`,
+      { font: family },
+    );
   for (const [id, asset] of Object.entries(embedded.assets)) {
     const current = Object.hasOwn(assets, id) ? assets[id] : undefined;
     const hash = hashOf(asset);
@@ -1284,15 +1297,11 @@ function planOnce(doc: DesignDocument, library: Library, options: PlanOptions = 
   if (full.length > 0) {
     preview.names = namesOf(preview, doc, after);
     const which = full.map((id) => `"${nodeOf(doc, id)?.name ?? id}" (${id})`).join(', ');
-    return {
-      preview,
-      commands: [],
-      blocked: {
-        code: 'ORPHANS_FULL',
-        message: `${which} would keep more than ${DESIGN_LIMITS.pathOverrides} overrides aside; drop the ones kept aside with drop-orphaned, then preview again`,
-        instances: full,
-      },
-    };
+    return stop(
+      'ORPHANS_FULL',
+      `${which} would keep more than ${DESIGN_LIMITS.pathOverrides} overrides aside; drop the ones kept aside with drop-orphaned, then preview again`,
+      { instances: full },
+    );
   }
 
   if (next.previous) {
@@ -1387,7 +1396,7 @@ function planOnce(doc: DesignDocument, library: Library, options: PlanOptions = 
   preview.names = namesOf(preview, doc, document);
 
   // ----- whether it may be applied -----
-  const refused = unfit(!unchanged);
+  const refused = standing(!unchanged);
   if (refused) return refused;
   if (preview.localEdits.length > 0 && !options.discardLocalEdits)
     return stop(
