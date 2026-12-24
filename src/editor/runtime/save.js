@@ -154,6 +154,8 @@ export function createSave(host) {
         editable: true,
         editorRuntime: RUNTIME,
         editorCompiler: document.getElementById('ak-edit-compiler')?.textContent ?? '',
+        // History or a draft can bring back a frame this page no longer has.
+        keepEditorCompiler: true,
         ...extra,
       }),
     ).html;

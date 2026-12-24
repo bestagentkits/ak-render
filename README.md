@@ -603,7 +603,7 @@ import {
 | `auditMotionSpec(spec)`, `auditMotionHtml(html)` | Deterministic motion findings for a spec or a compiled page | Available |
 | `loadTheme(input)` | Validate and resolve a theme preset | Available |
 | `buildThemeCatalog(options)` | Discover built-in, user, project, and explicit presets | Available |
-| `parseDesign`, `resolveLayout`, `resolveScene`, `sceneToSvg` and related canvas exports | Read, lay out and draw `.akdesign` design files ([design files](docs/design-files.md), [Canvas Studio](docs/canvas-studio.md), [import and export](docs/canvas-export.md), [libraries](docs/canvas-libraries.md), [agent edits](docs/canvas-agent.md)) | Available |
+| `parseDesign`, `resolveLayout`, `resolveScene`, `sceneToSvg` and related canvas exports | Read, lay out and draw `.akdesign` design files ([design files](docs/design-files.md), [Canvas Studio](docs/canvas-studio.md), [import and export](docs/canvas-export.md), [libraries](docs/canvas-libraries.md), [frames in pages](docs/canvas-bridge.md), [agent edits](docs/canvas-agent.md)) | Available |
 
 ## CLI reference
 

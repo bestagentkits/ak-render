@@ -21,6 +21,13 @@ Release mechanics and the compatibility contract live in
 - `ak-render canvas grant`, `grants` and `revoke` say which layers an agent may
   change and how. Grants are made on the command line only. A grant scopes an
   agent and is not a sandbox, and a lock always wins over it.
+- Design frames in pages: a `canvas-frame` block shows one frame of an `.akdesign`
+  from a pinned copy, so the page builds offline and its words are read out in
+  order. `ak-render canvas frame embed`, `status`, `refresh` and `recover` pin,
+  compare, update on request and write the copy back out as a design file. A deck
+  takes the same block and validates its copy, but refuses widget mappings, and
+  no deck renderer draws it yet. See
+  [docs/canvas-bridge.md](./docs/canvas-bridge.md). (#262)
 
 ### Changed
 

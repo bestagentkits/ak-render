@@ -5,6 +5,7 @@
  */
 
 import type { BlockGroup } from '../registry/block-module.js';
+import { CANVAS_GROUP } from './canvas/index.js';
 import { CHART_GROUP } from './chart/index.js';
 import { COMPOSITION_GROUP } from './composition/index.js';
 import { CONTROLS_GROUP } from './controls/index.js';
@@ -33,4 +34,5 @@ export const BLOCK_GROUPS: readonly BlockGroup[] = [
   SOCIAL_GROUP,
   THREE_GROUP,
   MEDIA_GROUP,
+  CANVAS_GROUP,
 ];

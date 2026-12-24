@@ -62,8 +62,14 @@ describe('design module boundary', () => {
       .filter(([file, source]) => crossesBoundary(file, source))
       .map(([file]) => file);
     // The CLI and library offer `canvas` commands and exports, the local MCP
-    // server the `canvas` tool; nothing else may.
-    expect(importers.sort()).toEqual(['cli.ts', 'index.ts', 'mcp/mcp-canvas-tool.ts']);
+    // server the `canvas` tool; a pinned design frame draws with the design
+    // model, through one module. Nothing else may.
+    expect(importers.sort()).toEqual([
+      'blocks/canvas/drawing.ts',
+      'cli.ts',
+      'index.ts',
+      'mcp/mcp-canvas-tool.ts',
+    ]);
   });
 
   it('keeps the canvas tool to the local MCP server', () => {
