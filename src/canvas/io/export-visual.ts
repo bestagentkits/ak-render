@@ -14,6 +14,7 @@ import {
 } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { DesignDocument } from '../../design/types.js';
+import { nodeDecompressors } from '../text/node-fonts.js';
 import { type CanvasIoDiagnostic, warning } from './diagnostics.js';
 import {
   ExportRefusal,
@@ -153,7 +154,7 @@ export async function exportFrame(
 ): Promise<FrameExported> {
   const { document, format, scale = 1, signal } = request;
   const frameId = findFrame(document, request.frame);
-  const frame = prepareFrame(document, frameId, format);
+  const frame = prepareFrame(document, frameId, format, nodeDecompressors);
   if (format === 'png' || format === 'jpeg') rasterSize(frame, format, scale);
   if (format === 'pdf') pdfPage(frame);
   const judged = reportFrame(frame, format);
