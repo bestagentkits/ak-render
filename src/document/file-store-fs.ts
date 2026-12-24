@@ -165,7 +165,13 @@ export function resolveRoot(root: string): string {
     return real;
   } catch (error) {
     if (error instanceof FileStoreError) throw error;
-    throw new FileStoreError('BAD_ROOT', `cannot open the folder ${root}`, { cause: error });
+    const advice =
+      errnoOf(error) === 'ENOENT'
+        ? ': it does not exist. Create the folder, then run the command again.'
+        : '';
+    throw new FileStoreError('BAD_ROOT', `cannot open the folder ${root}${advice}`, {
+      cause: error,
+    });
   }
 }
 
