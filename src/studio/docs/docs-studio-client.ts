@@ -818,7 +818,8 @@ function showDeck(info) {
   var next = info.blocked ? t('nextFix') : t(how, info.path) + '\\n\\n' + commands;
   // Recovering and restoring write, so a sealed folder comes before them.
   if (info.unwritable && (info.status === 'missing' || info.status === 'damaged')) {
-    text = t(info.status === 'missing' ? 'bannerMissingSealed' : 'bannerDamagedSealed', info.path);
+    // A deck has no editor here, so no text of the person's to download.
+    text = t(info.status === 'missing' ? 'deckMissingSealed' : 'bannerDamagedSealed', info.path);
     next = commands;
   }
   showPanel(info.path, text, next, found ? found.detail : '');
@@ -1288,7 +1289,9 @@ function changesList(diff) {
 // Which locks, by the object that holds them; the first ten, then a count.
 function lockNames(locks) {
   var named = locks.slice(0, 10).map(function (item) {
-    return '\\u201c' + item.object + '\\u201d (' + item.locks.join(', ') + ')';
+    return '\\u201c' + item.object + '\\u201d (' + item.locks.map(function (lock) {
+      return t('lock' + lock.charAt(0).toUpperCase() + lock.slice(1));
+    }).join(', ') + ')';
   }).join(', ');
   return locks.length > 10 ? named + ' ' + t('andMore', locks.length - 10) : named;
 }

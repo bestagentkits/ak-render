@@ -356,6 +356,7 @@ function deckText(
 }
 
 const STRICT_SCOPE = '--strict only applies to a deck and to export --format pptx';
+const PAGE_OVERFLOW = '--allow-overflow has no effect on a page; run the command without it';
 
 /** What the deck commands need from an invocation. */
 function deckContext(file: string, text: string, io: CliIo, flags: Flags) {
@@ -390,6 +391,7 @@ function compileCommand(args: string[], io: CliIo, flags: Flags): number {
   }
 
   if (flags.strict === true) return refuseOutput(STRICT_SCOPE, flags, io);
+  if (flags.allowOverflow === true) return refuseOutput(PAGE_OVERFLOW, flags, io);
 
   // When the page goes to standard output, the receipt does not.
   const say = flags.out === undefined ? io.stderr : receiptStream(io, flags.out);
@@ -1526,6 +1528,7 @@ const COMMANDS: Record<string, Command> = {
         return validateDeckCommand(deckContext(file, text, io, flags));
       }
       if (flags.strict === true) return refuseOutput(STRICT_SCOPE, flags, io);
+      if (flags.allowOverflow === true) return refuseOutput(PAGE_OVERFLOW, flags, io);
 
       const result = staged(flags, 'validate', () =>
         validate(text, {

@@ -169,6 +169,15 @@ function decor(slide: AudienceSlide, number: number, section: number, deckTitle:
 /** What `strict` refuses although it may fit: cut with the fonts of common systems. */
 const LIKELY_CUT = new Set(['deck/text-likely-cut', 'deck/block-likely-cut']);
 
+/** Cut-off findings before the rest, so that a capped reply still names them. */
+export function cutFirst(diagnostics: readonly Diagnostic[]): Diagnostic[] {
+  const rank = (d: Diagnostic) => {
+    const rule = String(d.details?.rule);
+    return CLIPPED.has(rule) ? 0 : LIKELY_CUT.has(rule) ? 1 : 2;
+  };
+  return [...diagnostics].sort((a, b) => rank(a) - rank(b));
+}
+
 /** Findings the stage adds to the geometry's own: all with what to do next. */
 function advice(resolved: ResolvedDeck): Diagnostic[] {
   const out: Diagnostic[] = resolved.diagnostics.map((d) => {

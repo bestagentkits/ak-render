@@ -11,7 +11,9 @@ import { stringify } from 'yaml';
 import { createLocalAssetCheck } from '../assets/local-asset-check.js';
 import { createModelResolver } from '../assets/model-assets.js';
 import { createPointCloudResolver } from '../assets/point-cloud-assets.js';
-import { compileDeck } from '../deck/html/compile.js';
+import { privateParts } from '../deck/audience.js';
+import { compileDeck, cutFirst } from '../deck/html/compile.js';
+import type { DeckDocument } from '../deck/types.js';
 import type { Diagnostic } from '../diagnostics.js';
 import { isRenderError } from '../errors.js';
 import { sha256Hex } from '../hash.js';
@@ -94,25 +96,6 @@ const CHANGES: ReadonlySet<string> = new Set(['create', 'patch', 'restore', 'und
 
 const SPEC_OUT = /\.(?:ya?ml|json)$/iu;
 const HTML_OUT = /\.html?$/iu;
-
-/** What a copy of this deck spec carries that its audience copy drops, in words. */
-function privateParts(spec: unknown): string[] {
-  const deck = spec as { brand?: unknown; slides?: Array<Record<string, unknown>> };
-  const slides = Array.isArray(deck.slides) ? deck.slides : [];
-  const some = (key: string) => slides.some((slide) => slide[key] !== undefined);
-  const objects = slides.flatMap((slide) =>
-    Array.isArray(slide.objects) ? (slide.objects as Array<{ hidden?: unknown }>) : [],
-  );
-  return [
-    some('notes') && 'speaker notes',
-    some('sources') && 'sources',
-    slides.some((slide) => slide.hidden === true) && 'hidden slides',
-    objects.some((object) => object.hidden === true) && 'hidden objects',
-    (some('duration') || some('section')) && 'timing and sections',
-    some('narration') && 'narration',
-    deck.brand !== undefined && 'the brand kit',
-  ].filter((part) => typeof part === 'string');
-}
 
 /**
  * The absolute path of an export target inside `root`. Hidden names are
@@ -250,6 +233,15 @@ export function createDocumentWorkspace(options: DocumentWorkspaceOptions): Docu
     // Asked first, so that no approval is sought for what would be refused.
     const at = await service.specAt(args);
     if (!at.ok) return at;
+    if (args.allowOverflow === true && !isDeckSpec(at.spec)) {
+      return refusal(
+        'DOC_BAD_REQUEST',
+        `${options.overflowOption ?? 'allowOverflow'} has no effect on a page; export without it`.replace(
+          ': true',
+          '',
+        ),
+      );
+    }
     const exists = existsSync(out);
     // The reading copy is the file made to be sent to other people.
     const needs = exists ? 'overwriting an existing file' : 'a reading copy for sharing';
@@ -260,6 +252,7 @@ export function createDocumentWorkspace(options: DocumentWorkspaceOptions): Docu
       });
     }
     let text: string;
+    let found: Diagnostic[] = [];
     if (html) {
       // A clean page: the compiler's ordinary output, with no editor or history.
       const compileOptions = {
@@ -273,13 +266,15 @@ export function createDocumentWorkspace(options: DocumentWorkspaceOptions): Docu
         localAssetCheck: createLocalAssetCheck(root),
       };
       // A deck's reading copy is built from its audience copy, without notes.
-      text = isDeckSpec(at.spec)
-        ? compileDeck(at.spec, {
-            ...compileOptions,
-            overflowOption: options.overflowOption ?? 'allowOverflow: true',
-            ...(args.allowOverflow === true ? { allowOverflow: true } : {}),
-          }).html
-        : compile(at.spec, compileOptions).html;
+      if (isDeckSpec(at.spec)) {
+        const deck = compileDeck(at.spec, {
+          ...compileOptions,
+          overflowOption: options.overflowOption ?? 'allowOverflow: true',
+          ...(args.allowOverflow === true ? { allowOverflow: true } : {}),
+        });
+        found = cutFirst(deck.diagnostics).filter((item) => item.severity === 'warning');
+        text = deck.html;
+      } else text = compile(at.spec, compileOptions).html;
     } else {
       text = extension === '.json' ? `${JSON.stringify(at.spec, null, 2)}\n` : stringify(at.spec);
     }
@@ -303,7 +298,8 @@ export function createDocumentWorkspace(options: DocumentWorkspaceOptions): Docu
     }
     if (kept === false) atomicWrite(out, text, stillFree);
     else text = kept;
-    const held = !html && isDeckSpec(at.spec) ? privateParts(at.spec) : [];
+    const held =
+      !html && isDeckSpec(at.spec) ? privateParts(at.spec as unknown as DeckDocument) : [];
     return {
       ok: true,
       documentId: at.documentId,
@@ -313,6 +309,12 @@ export function createDocumentWorkspace(options: DocumentWorkspaceOptions): Docu
         : {
             privateFields: held,
             note: `this is the full deck spec and holds private fields: ${held.join(', ')}. To show the deck to others, export .html`,
+          }),
+      ...(found.length === 0
+        ? {}
+        : {
+            warnings: found.slice(0, DOCUMENT_SERVICE_LIMITS.diagnostics),
+            warningCount: found.length,
           }),
       ...(at.warning === undefined ? {} : { file: at.file, warning: at.warning }),
       out: relative(root, out).split(sep).join('/'),

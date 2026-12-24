@@ -16,7 +16,7 @@ import { lstatSync, readFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
-import { isDeckSpec } from '../../document/document-kind.js';
+import { isDeckSpec, namedLocks, overriddenLocks } from '../../document/document-kind.js';
 import {
   createFileDocumentStore,
   type FileDocumentInfo,
@@ -633,6 +633,13 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
     const consent = body.overwrite === true ? { overwriteExternal: true } : {};
     const base = requiredText(body.base, 'base');
     if (route === 'api/save') {
+      // A whole spec, so a lock goes only with the same consent a restore needs.
+      const head = body.locks === true ? undefined : await store.load(id, { revision: base });
+      const locks = head?.ok ? overriddenLocks(head.document.spec, body.spec) : [];
+      if (locks.length > 0) {
+        const message = `this save overrides ${namedLocks(locks)}; nothing was written`;
+        return { status: 'locked', locks, message };
+      }
       const saved = await store.save({
         id,
         spec: body.spec,

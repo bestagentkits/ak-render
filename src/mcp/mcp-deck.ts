@@ -14,7 +14,7 @@ import { auditDeck } from '../deck/agent/deck-audit.js';
 import { composeDeckOutline, DECK_OUTLINE_INTENT } from '../deck/agent/outline-compose.js';
 import { deckWithTheme } from '../deck/agent/theme-override.js';
 import { checkDeck, isDeckSource } from '../deck/html/cli.js';
-import { compileDeck } from '../deck/html/compile.js';
+import { compileDeck, cutFirst } from '../deck/html/compile.js';
 import { isDeckDocument } from '../deck/validate.js';
 import {
   boundedDiagnostics,
@@ -59,7 +59,7 @@ export function validateDeckTool(args: Record<string, unknown>, cwd: string): To
     ok,
     kind: 'deck',
     slides: deck?.slides.length ?? 0,
-    ...boundedDiagnostics(diagnostics),
+    ...boundedDiagnostics(cutFirst(diagnostics)),
   };
   return ok ? text(result) : failure(result);
 }
@@ -95,7 +95,7 @@ export function renderDeckTool(
   });
   mkdirSync(dirname(out), { recursive: true });
   writeFileSync(out, html, 'utf8');
-  return text({ ok: true, out, ...summary, diagnostics: diagnostics.slice(0, 10) });
+  return text({ ok: true, out, ...summary, ...boundedDiagnostics(cutFirst(diagnostics)) });
 }
 
 export const isDeckCompose = (args: Record<string, unknown>): boolean =>

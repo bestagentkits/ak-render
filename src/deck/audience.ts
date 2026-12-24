@@ -232,6 +232,71 @@ function withoutFrameSources(value: unknown): unknown {
   );
 }
 
+/** The words for each private field; a field with none is named by itself. */
+const PRIVATE_WORDS: Readonly<Record<string, string>> = {
+  'slide.notes': 'speaker notes',
+  'slide.sources': 'sources',
+  'slide.duration': 'timing and sections',
+  'slide.section': 'timing and sections',
+  'slide.narration': 'narration',
+  'deck.brand': 'the brand kit',
+  'deck.captions': 'caption settings',
+  'deck.audio': 'the soundtrack',
+  'group.name': 'group names',
+  'layout.summary': 'layout summaries',
+  ...Object.fromEntries(['text', ...OBJECT_TYPES].map((kind) => [`${kind}.locks`, 'locks'])),
+};
+const PRIVATE_ORDER = ['speaker notes', 'sources', 'hidden slides', 'hidden objects'];
+const PRIVATE_LAST = ['timing and sections', 'narration', 'the brand kit'];
+
+/**
+ * What the audience copy of a deck drops, in words, for telling whoever holds
+ * the full spec. It follows the rules `audienceDeck` follows.
+ */
+export function privateParts(deck: DeckDocument): string[] {
+  const found = new Set<string>();
+  const walk = (kind: string, value: unknown): void => {
+    if (Array.isArray(value)) {
+      for (const entry of value) walk(kind, entry);
+      return;
+    }
+    if (!isPlainObject(value)) return;
+    // The full spec also holds whatever a hidden slide or object carries.
+    if (value.hidden === true) found.add(kind === 'slide' ? 'hidden slides' : 'hidden objects');
+    for (const [key, child] of Object.entries(value)) {
+      if (child === undefined || key === 'hidden') continue;
+      if (DECK_FIELD_VISIBILITY[kind]?.[key] !== 'public') {
+        found.add(PRIVATE_WORDS[`${kind}.${key}`] ?? key);
+      } else if (kind === 'deck' && key === 'slides') {
+        walk('slide', child);
+      } else if (kind === 'slide' && key === 'objects') {
+        for (const object of child as Array<{ type: string }>) walk(object.type, object);
+      } else if (kind === 'slide' && key === 'groups') {
+        walk('group', child);
+      } else if (key === 'block' && kind === 'block') {
+        if (JSON.stringify(withoutFrameSources(child)) !== JSON.stringify(child)) {
+          found.add('design frame sources');
+        }
+      } else {
+        const nested = CHILDREN[kind]?.[key];
+        if (nested !== undefined) walk(nested, child);
+      }
+    }
+  };
+  walk('deck', deck);
+  const assets = Object.keys(deck.assets ?? {});
+  if (assets.length > 0) {
+    const kept = audienceDeck(deck).assets ?? {};
+    if (assets.some((id) => !Object.hasOwn(kept, id))) found.add('unused assets');
+  }
+  const rank = (part: string) =>
+    PRIVATE_ORDER.includes(part)
+      ? PRIVATE_ORDER.indexOf(part)
+      : PRIVATE_ORDER.length +
+        (PRIVATE_LAST.includes(part) ? PRIVATE_LAST.indexOf(part) : PRIVATE_LAST.length);
+  return [...found].sort((a, b) => rank(a) - rank(b));
+}
+
 export function audienceDeck(deck: DeckDocument, options: AudienceOptions = {}): DeckDocument {
   const source = withDeckIds(deck);
   const keep = options.narration === true ? NARRATION_FIELDS : new Set<string>();

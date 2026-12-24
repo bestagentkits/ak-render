@@ -127,6 +127,7 @@ const LOCAL_RENDER_TOOL: McpTool<McpContext, ToolResult | Promise<ToolResult>> =
     // misdirected call from replacing a config or source file with HTML.
     if (!HTML_FILE.test(out)) throw new TypeError('"out" must end in .html or .htm');
     if (isDeckInput(args.spec)) return renderDeckTool(args, context.cwd, out);
+    refusePageOverflow(args, 'render');
     const theme = optionalTheme(args);
     const result = staged(context, 'compile', () =>
       compile(args.spec, {
@@ -353,6 +354,13 @@ const LOCAL_PUBLISH_TOOL: McpTool<McpContext, Promise<ToolResult>> = {
   },
 };
 
+/** `allowOverflow` speaks of slides: on a page it is refused, not ignored. */
+function refusePageOverflow(args: Record<string, unknown>, tool: string): undefined {
+  if (args.allowOverflow === true) {
+    throw new ToolArgumentError(`"allowOverflow" has no effect on a page; call ${tool} without it`);
+  }
+}
+
 /** `validate` that also reports local image and media files missing under the working directory. */
 const LOCAL_VALIDATE_TOOL: McpTool<McpContext> = {
   ...VALIDATE_TOOL,
@@ -369,7 +377,8 @@ const LOCAL_VALIDATE_TOOL: McpTool<McpContext> = {
   run: (args, context) =>
     isDeckInput(args.spec)
       ? validateDeckTool(args, context.cwd)
-      : validateToolResult(args, createLocalAssetCheck(context.cwd)),
+      : (refusePageOverflow(args, 'validate') ??
+        validateToolResult(args, createLocalAssetCheck(context.cwd))),
 };
 
 const LOCAL_REPAIR_TOOL: McpTool<unknown> = {
