@@ -79,3 +79,19 @@ export const layer = (page: Page, id: string) => page.locator(`.stage .world [da
 export const field = (page: Page, label: string) =>
   page.locator(`.inspector [data-field="${label}"]`);
 export const state = (page: Page) => page.locator('.status .state');
+
+const holding = async (page: Page, url: string, fail: boolean) => {
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(url, async (route) => {
+    await held;
+    await (fail ? route.abort() : route.continue());
+  });
+  return release;
+};
+/** Hold a request until released. */
+export const holdRequest = (page: Page, url: string) => holding(page, url, false);
+/** Hold a request, and let it fail when released. */
+export const holdFailure = (page: Page, url: string) => holding(page, url, true);

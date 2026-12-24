@@ -20,7 +20,13 @@
 import { canonicalStringify, type JsonValue } from '../../json.js';
 import { DEFAULT_FONT_FAMILY } from '../default-font.js';
 import { faceKey, familyOf, runFamilies } from '../font-faces.js';
-import { overridden, resolveTokens } from '../resolve.js';
+import {
+  inheritedBy,
+  instanceContext,
+  type NestedPatch,
+  overridden,
+  resolveTokens,
+} from '../resolve.js';
 import { linkSpans, styleRuns, wholeRuns } from '../run-links.js';
 import { type Budget, keepsStyles, STYLE_WORK_LIMIT } from '../style-survival.js';
 import { ancestorIds, childIds, nodeOf, parentIndex } from '../tree.js';
@@ -44,6 +50,28 @@ import type { LockViolation } from './types.js';
 export function ownLocks(node: DesignNode): LockAspect[] {
   if (!isKnownType(node.type) && node.locks === undefined) return [...LOCK_ASPECTS];
   return LOCK_ASPECTS.filter((aspect) => node.locks?.[aspect] === true);
+}
+
+/**
+ * `doc` without the locks the named libraries set themselves. A library's locks
+ * keep its definitions from being edited here, not from its own next release;
+ * locks added in this design stay.
+ */
+export function withoutLibraryLocks(
+  doc: DesignDocument,
+  libraries: ReadonlySet<string>,
+): DesignDocument {
+  const set = (doc.libraries ?? []).filter((use) => libraries.has(use.id) && use.locks);
+  if (set.length === 0) return doc;
+  const nodes = { ...doc.nodes };
+  for (const { id, locks } of set.flatMap((use) => use.locks ?? [])) {
+    const node = nodeOf(doc, id);
+    if (!node?.locks) continue;
+    const left = { ...node.locks };
+    for (const aspect of LOCK_ASPECTS) if (locks[aspect]) delete left[aspect];
+    nodes[id] = { ...node, locks: left };
+  }
+  return { ...doc, nodes };
 }
 
 /** Aspects in force on a node, its own and inherited. */
@@ -70,8 +98,21 @@ export function lockChanges(before: DesignDocument, after: DesignDocument): stri
 }
 
 const ALL_ASPECT_FIELDS = new Set(Object.values(ASPECT_FIELDS).flat());
-/** Compared elsewhere: identity, locks and the tree. */
-const STRUCTURE = new Set(['id', 'type', 'locks', 'children', 'overrides']);
+/**
+ * Compared elsewhere: identity, locks, the tree and, by their effect, the
+ * overrides. Orphaned overrides, parts and variant names draw nothing.
+ */
+const STRUCTURE = new Set([
+  'id',
+  'type',
+  'locks',
+  'children',
+  'overrides',
+  'nested',
+  'orphaned',
+  'part',
+  'variant',
+]);
 const DEFAULTS: Record<string, unknown> = {
   opacity: 1,
   rotation: 0,
@@ -131,6 +172,10 @@ class View {
   private readonly compared = new Map<unknown, unknown>();
   private readonly contents = new Map<unknown, number>();
   private readonly linked = new Map<TextRun[] | undefined, Map<string, number>>();
+  private readonly contexts = new Map<
+    string,
+    { overrides: Record<string, object>; deeper: NestedPatch[] }
+  >();
   /** Why a text comparison failed, for the refusal to say. */
   readonly failed = new Set<'text-restyled' | 'text-too-large'>();
 
@@ -278,13 +323,29 @@ class View {
     return found;
   }
 
+  /**
+   * What applies, in the other document, inside the instances named by `owner`,
+   * outermost first and joined by `/`.
+   */
+  private peerContext(owner: string): { overrides: Record<string, object>; deeper: NestedPatch[] } {
+    let found = this.contexts.get(owner);
+    if (found) return found;
+    const cut = owner.lastIndexOf('/');
+    const id = owner.slice(cut + 1);
+    const node = owner ? nodeOf(this.peer, id) : undefined;
+    const inherited =
+      cut < 0 ? [] : (inheritedBy(this.peerContext(owner.slice(0, cut)).deeper).get(id) ?? []);
+    found =
+      node?.type === 'instance' ? instanceContext(node, inherited) : { overrides: {}, deeper: [] };
+    this.contexts.set(owner, found);
+    return found;
+  }
+
   /** A layer as the other document shows it, inside the same instance. */
   private peerShown(id: string, owner: string): DesignNode | undefined {
     const source = nodeOf(this.peer, id);
-    const instance = owner ? nodeOf(this.peer, owner) : undefined;
-    const patches = instance?.type === 'instance' ? instance.overrides : undefined;
-    const patch =
-      patches && Object.hasOwn(patches, id) ? (patches as Record<string, object>)[id] : undefined;
+    const patches = this.peerContext(owner).overrides;
+    const patch = Object.hasOwn(patches, id) ? patches[id] : undefined;
     return source && patch ? overridden(source, patch) : source;
   }
 
@@ -398,6 +459,7 @@ class View {
     aspect: LockAspect,
     overrides: Record<string, object> = {},
     owner = '',
+    deeper: Map<string, NestedPatch[]> = new Map(),
   ): number {
     const key = `${aspect}|${owner}|${id}`;
     const done = this.covered.get(key);
@@ -406,16 +468,26 @@ class View {
     const patch = Object.hasOwn(overrides, id) ? overrides[id] : undefined;
     const node = patch ? overridden(source, patch) : source;
     let holder = node;
-    let inner = { overrides, owner };
+    let inner = { overrides, owner, deeper };
     let shown: unknown;
     if (node.type === 'instance') {
       holder = nodeOf(this.doc, node.component as string) as DesignNode;
-      const next = (node.overrides ?? {}) as Record<string, object>;
+      const next = instanceContext(node, deeper.get(id));
       // Named when either document overrides something inside it.
       const other = nodeOf(this.peer, id);
-      const theirs = other?.type === 'instance' ? (other.overrides ?? {}) : {};
-      const any = Object.keys(next).length > 0 || Object.keys(theirs).length > 0;
-      inner = { overrides: next, owner: any ? id : '' };
+      const theirs =
+        other?.type === 'instance'
+          ? instanceContext(other, inheritedBy(this.peerContext(owner).deeper).get(id))
+          : { overrides: {}, deeper: [] };
+      const any = [next, theirs].some(
+        (side) => Object.keys(side.overrides).length > 0 || side.deeper.length > 0,
+      );
+      const chain = owner ? `${owner}/${id}` : id;
+      inner = {
+        overrides: next.overrides,
+        owner: any ? chain : '',
+        deeper: inheritedBy(next.deeper),
+      };
       shown = this.definition(holder, aspect);
     }
     const children = childIds(holder);
@@ -425,7 +497,9 @@ class View {
       this.own(node, aspect, owner),
       patch && unapplied(patch),
       shown,
-      children.map((child) => this.subtree(child, aspect, inner.overrides, inner.owner)),
+      children.map((child) =>
+        this.subtree(child, aspect, inner.overrides, inner.owner, inner.deeper),
+      ),
       // Showing or hiding a child in auto-layout moves its siblings.
       aspect === 'geometry' && record(holder).layout
         ? children.map((child) => {
@@ -517,7 +591,12 @@ class View {
  * same is fingerprinted.
  */
 function untouched(before: DesignDocument, after: DesignDocument): (id: string) => boolean {
-  if (before.tokens !== after.tokens || before.assets !== after.assets) return () => false;
+  if (
+    before.tokens !== after.tokens ||
+    before.assets !== after.assets ||
+    before.mode !== after.mode
+  )
+    return () => false;
   const parents = parentIndex(before);
   const same = (id: string) => nodeOf(before, id) === nodeOf(after, id);
   const memo = <K>(test: (key: K) => boolean) => {

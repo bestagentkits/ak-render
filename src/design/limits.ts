@@ -29,6 +29,12 @@ export const DESIGN_LIMITS = {
   /** UTF-16 length of a link target in a text run. */
   hrefLength: 2_048,
   tokens: 5_000,
+  /** Token modes named across a design. */
+  modes: 16,
+  libraries: 64,
+  variantAxes: 16,
+  /** Nested or orphaned overrides of one instance. */
+  pathOverrides: 1_000,
   assets: 2_000,
   assetBytes: 16 * 1024 * 1024,
   totalAssetBytes: 32 * 1024 * 1024,

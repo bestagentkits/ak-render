@@ -11,6 +11,13 @@ Release mechanics and the compatibility contract live in
 
 ### Added
 
+- Canvas libraries: share components, tokens and assets between designs at a
+  chosen release, preview an update before applying it, keep nested overrides,
+  switch variants and token modes, and import tokens from a codebase without
+  running its code. Canvas Studio previews an update, rolls back and pins. An
+  update leaves your own tokens alone unless you ask otherwise, and says what
+  it changes and what a rollback cannot give back. See
+  [docs/canvas-libraries.md](./docs/canvas-libraries.md).
 - `ak-render canvas export` writes one frame of a design as SVG, PNG, JPEG, PDF
   or offline HTML, with a report of what became of every layer. Text is never
   drawn in a font family other than the one asked for; a weight or slant the
@@ -89,6 +96,9 @@ Release mechanics and the compatibility contract live in
 
 ### Fixed
 
+- Several programs saving to one documents folder on Windows no longer make a save
+  fail with "the documents folder is not writable" when a lock file is still being
+  removed; the save waits for it.
 - Documents stay writable when a save's lock file cannot be removed at once, and a misspelt `title` in a file without a version is named again with its rename. (#224)
 - A hosted document that names its title in `meta.title` is listed by that title
   instead of Untitled.

@@ -7,7 +7,7 @@
 import { DEFAULT_FONT_FAMILY } from '../default-font.js';
 import { faceKey, familyOf, runFamilies } from '../font-faces.js';
 import { childIds, nodeOf } from '../tree.js';
-import type { Asset, DesignDocument } from '../types.js';
+import type { Asset, DesignDocument, PathOverride } from '../types.js';
 import { ownLocks } from './locks.js';
 
 /** Layers a style lock covers, the definitions that locked instances show included. */
@@ -46,7 +46,11 @@ function ranks(doc: DesignDocument): Map<string, number> {
     const rank = locked.has(node.id) ? 0 : 1;
     if (node.type === 'text') use(rank, node.textStyle, node.runs);
     if (node.type !== 'instance') continue;
-    for (const patch of Object.values((node.overrides ?? {}) as Record<string, object>)) {
+    const patches = [
+      ...Object.values((node.overrides ?? {}) as Record<string, object>),
+      ...((node.nested ?? []) as PathOverride[]).map((entry) => entry.override),
+    ];
+    for (const patch of patches) {
       const { textStyle, runs } = patch as { textStyle?: unknown; runs?: unknown };
       if (textStyle !== undefined || runs !== undefined) use(rank, textStyle, runs);
     }

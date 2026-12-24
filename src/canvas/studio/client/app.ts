@@ -3,6 +3,7 @@ import { applyCommands } from '../../../design/commands/apply.js';
 import { createDesignSession, type DesignSession } from '../../../design/commands/session.js';
 import type { Command } from '../../../design/commands/types.js';
 import { emptyDesign } from '../../../design/create.js';
+import { createExpansionCache } from '../../../design/resolve.js';
 import { nodeOf, parentIndex } from '../../../design/tree.js';
 import type { DesignDocument, DesignNode } from '../../../design/types.js';
 import { usedAssets } from '../../image/asset-use.js';
@@ -63,6 +64,7 @@ const CHANGES: Record<string, string> = {
   crop: 'changePicture',
   replace: 'changePicture',
   alt: 'changePicture',
+  library: 'library.change',
 };
 
 /**
@@ -202,8 +204,13 @@ export class App {
     this.editing = undefined;
     this.shaping = undefined;
     this.cropping = undefined;
+    // Nothing kept for the last design can be used again; let go of it.
+    this.expansions.kept.clear();
     this.resolve();
   }
+
+  /** Instances expanded once, for as long as what they draw stays the same. */
+  private readonly expansions = createExpansionCache();
 
   /**
    * Remember the open design, for a choice that is answered later. What it
@@ -294,7 +301,7 @@ export class App {
 
   /** Lay out and set the text of `doc`. */
   resolved(doc: DesignDocument): ResolvedScene {
-    return resolveScene(doc, this.fonts);
+    return resolveScene(doc, this.fonts, this.expansions);
   }
 
   private resolve(): void {
@@ -441,6 +448,23 @@ export class App {
     if (more.length) return t('movedMany', { count: this.selection.length });
     const round = (value: number) => Math.round(value * 100) / 100;
     return t('movedTo', { x: round(shown.x), y: round(shown.y) });
+  }
+
+  /**
+   * Apply a batch exactly as it was previewed, without the refitting that edits
+   * made by hand get, so that the Studio and the command line write the same
+   * design. One undo step.
+   */
+  runExact(commands: readonly Command[], label: string): boolean {
+    if (this.busy || this.file === '' || commands.length === 0) return false;
+    this.message('');
+    const result = this.session.apply([...commands], { label });
+    if (!result.ok) {
+      this.message(result.code === 'LOCKED' ? t('refusedLocked') : result.message);
+      return false;
+    }
+    this.resolve();
+    return true;
   }
 
   undo(): void {

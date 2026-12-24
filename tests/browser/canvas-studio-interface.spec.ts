@@ -412,3 +412,14 @@ test('both dialogs are named by a heading, and the tree takes several', async ({
   await expect(losing.getByRole('heading')).toBeVisible();
   await losing.getByRole('button', { name: 'Cancel' }).click();
 });
+
+test('the page keeps a level-one heading where the toolbar has no room to show it', async ({
+  page,
+  studio,
+}) => {
+  await studio.open(page);
+  for (const width of [390, 768, 1024, 1440]) {
+    await page.setViewportSize({ width, height: 800 });
+    await expect(page.getByRole('heading', { level: 1 })).toHaveCount(1);
+  }
+});

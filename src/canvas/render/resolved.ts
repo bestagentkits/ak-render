@@ -5,7 +5,7 @@
  *
  * Deterministic: the same document and fonts give the same scene.
  */
-import { resolveTokens } from '../../design/resolve.js';
+import { type ExpansionCache, resolveTokens } from '../../design/resolve.js';
 import { nodeOf } from '../../design/tree.js';
 import type { DesignDocument, DesignNode, TextNode } from '../../design/types.js';
 import { resolveLayout } from '../layout/resolve.js';
@@ -47,8 +47,12 @@ function withDefinitionPaint(doc: DesignDocument, node: DesignNode): DesignNode 
   return merged as unknown as DesignNode;
 }
 
-export function resolveScene(doc: DesignDocument, fonts: FontRegistry): ResolvedScene {
-  const layout = resolveLayout(doc, createTextMeasurer(doc, fonts));
+export function resolveScene(
+  doc: DesignDocument,
+  fonts: FontRegistry,
+  cache?: ExpansionCache,
+): ResolvedScene {
+  const layout = resolveLayout(doc, createTextMeasurer(doc, fonts), cache);
   const items = new Map<string, SceneItem>();
   const families = new Set<string>();
   for (const [key, shown] of layout.nodes) {
