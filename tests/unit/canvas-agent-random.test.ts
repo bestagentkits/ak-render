@@ -11,7 +11,7 @@ import { applyCommands } from '../../src/design/commands/apply.js';
 import { ASPECT_FIELDS } from '../../src/design/commands/aspects.js';
 import type { Command } from '../../src/design/commands/types.js';
 import { parentIndex, subtreeIds } from '../../src/design/tree.js';
-import type { DesignDocument, DesignNode } from '../../src/design/types.js';
+import type { DesignDocument, DesignNode, InstanceNode } from '../../src/design/types.js';
 import { canonicalStringify, type JsonValue } from '../../src/json.js';
 import { cardDesign, type Workspace, workspace } from './canvas-agent-fixture.js';
 
@@ -89,7 +89,11 @@ const ENTRY = [
  * What one command can bring along with it: the entries an instance holds for
  * layers of other definitions, or a copy of a layer under a new id.
  */
-function carried({ pick, next }: Random, document: DesignDocument, id: string): Command {
+function carried(
+  { pick, next }: Pick<Random, 'pick' | 'next'>,
+  document: DesignDocument,
+  id: string,
+): Command {
   const override = pick(ENTRY);
   const at = [{ at: pick(['inner/chip-label', 'inner']), override }];
   const parent = pick(['card', 'note', 'stack', 'board']);
@@ -154,9 +158,10 @@ const classOf = (field: string) =>
 /** The overrides an instance holds, as pairs of a path and what it sets. */
 function entries(node: DesignNode | undefined): Array<[string, object]> {
   if (node?.type !== 'instance') return [];
+  const { overrides, nested, orphaned } = node as InstanceNode;
   return [
-    ...Object.entries(node.overrides ?? {}),
-    ...[...(node.nested ?? []), ...(node.orphaned ?? [])].map((entry): [string, object] => [
+    ...Object.entries(overrides ?? {}),
+    ...[...(nested ?? []), ...(orphaned ?? [])].map((entry): [string, object] => [
       entry.at,
       entry.override,
     ]),
