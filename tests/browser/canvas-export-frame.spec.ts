@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -266,8 +266,13 @@ test('a cancelled export leaves no file, no staging folder and no browser', asyn
     signal: controller.signal,
     ...chosen(),
   });
-  // The first bands are on disk when the partial file appears.
-  await expect.poll(() => existsSync(`${staged}.partial`), { timeout: 60_000 }).toBe(true);
+  // The first bands are on disk once the staged file, named at random, has bytes.
+  const bandsStaged = () =>
+    readdirSync(folder).some(
+      (name) =>
+        name.endsWith('.partial') && (statSync(at(name), { throwIfNoEntry: false })?.size ?? 0) > 0,
+    );
+  await expect.poll(bandsStaged, { timeout: 60_000 }).toBe(true);
   if (process.platform === 'linux') expect(exporters().length).toBeGreaterThan(0);
   controller.abort();
   await expect(running).rejects.toMatchObject({ code: 'CANCELLED' });

@@ -1,4 +1,5 @@
-import { existsSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
+import { existsSync, lstatSync, readdirSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { ExportError } from '../../src/export/export-errors.js';
@@ -68,9 +69,9 @@ test.describe('tall PNG export', () => {
   test('a full disk while stitching is write-failed and leaves nothing behind', async () => {
     test.skip(!existsSync('/dev/full'), 'needs /dev/full, which fails every write with ENOSPC');
     const out = join(outDir, 'full-disk.png');
-    // The stitcher opens out.partial, which points at /dev/full: a real ENOSPC.
-    rmSync(`${out}.partial`, { force: true });
-    symlinkSync('/dev/full', `${out}.partial`);
+    // A device behind a link is written into, not replaced: a real ENOSPC.
+    rmSync(out, { force: true });
+    symlinkSync('/dev/full', out);
     const error = await exportPage({
       html,
       format: 'png',
@@ -81,7 +82,7 @@ test.describe('tall PNG export', () => {
     expect(error).toBeInstanceOf(ExportError);
     expect((error as ExportError).code).toBe('write-failed');
     expect((error as ExportError).message).toMatch(/ENOSPC/u);
-    expect(existsSync(`${out}.partial`)).toBe(false);
-    expect(existsSync(out)).toBe(false);
+    expect(lstatSync(out).isSymbolicLink()).toBe(true);
+    expect(readdirSync(tmpdir()).filter((n) => /^\.ak-render-.*\.partial$/u.test(n))).toEqual([]);
   });
 });

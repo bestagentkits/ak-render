@@ -18,8 +18,8 @@ export const BUNDLED_SKILLS: readonly BundledSkill[] = [
       {
         path: 'SKILL.md',
         mimeType: 'text/markdown',
-        digest: 'sha256:2642f289027a6fb9564daf0a9ed0469c17863a98725e5280cd10505f4874af7c',
-        size: 14935,
+        digest: 'sha256:0a1078ec6ee5e35203e743e0e678db6b5c7393e07a80723de5156aa177d901da',
+        size: 14988,
         text: `---
 name: ak-render
 description: Show a plan, report, recap, diff review, dashboard, explainer, or comparison as one polished offline HTML page. Write a short YAML Page Spec and compile it with the ak-render CLI (npm package @bestagentkits/render) instead of hand-writing HTML, CSS, or JavaScript. Use when the user asks for an HTML report, a visual or shareable page, a status update, a code-review summary, a KPI dashboard, a timeline, a checklist, or a risk review, or when a long result reads better as a page than as terminal text.
@@ -207,9 +207,10 @@ lists. Don't try to restyle the page.
   the box before the file loads, so nothing below it jumps. Give them only
   when the real size is known; one without the other fails validation at its
   path.
-- **No slide decks.** A \`kind: deck\` file is not a page spec: no command or
-  tool renders or exports one, and only the library's \`deck.validateDeck\`
-  checks it (\`validate\` reports its findings and still fails).
+- **A deck is not a page.** A \`kind: deck\` file is not a page spec, and the MCP
+  tools read pages only. On the command line, \`ak-render validate <deck>\`,
+  \`ak-render <deck> --out deck.html\` and
+  \`ak-render export <deck> --format pptx --out deck.pptx\` take decks.
 - **Never invent data.** Every number, date, name, path, and finding must come
   from the conversation, the repository, or tool output. If a value is
   unknown, leave the block out or ask. Don't fill it with a plausible guess.

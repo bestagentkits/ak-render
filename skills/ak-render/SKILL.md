@@ -185,9 +185,10 @@ lists. Don't try to restyle the page.
   the box before the file loads, so nothing below it jumps. Give them only
   when the real size is known; one without the other fails validation at its
   path.
-- **No slide decks.** A `kind: deck` file is not a page spec: no command or
-  tool renders or exports one, and only the library's `deck.validateDeck`
-  checks it (`validate` reports its findings and still fails).
+- **A deck is not a page.** A `kind: deck` file is not a page spec, and the MCP
+  tools read pages only. On the command line, `ak-render validate <deck>`,
+  `ak-render <deck> --out deck.html` and
+  `ak-render export <deck> --format pptx --out deck.pptx` take decks.
 - **Never invent data.** Every number, date, name, path, and finding must come
   from the conversation, the repository, or tool output. If a value is
   unknown, leave the block out or ask. Don't fill it with a plausible guess.

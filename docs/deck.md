@@ -21,6 +21,9 @@ slides:
 object type and layout. `schema/deck.v1.json` is generated from
 `src/deck/schema.ts`.
 
+`ak-render export <deck> --format pptx` writes a native PowerPoint file; see
+[PowerPoint export](slides-pptx.md) for what it keeps and what was not verified.
+
 ## Rules
 
 - **Stage.** 1280 x 720 units, origin top left, one unit = 9525 EMU. Rotation is
@@ -32,8 +35,7 @@ object type and layout. `schema/deck.v1.json` is generated from
 - **Order.** `objects` paints back to front. Reading order is slot order, then
   free objects, unless `readingOrder` says otherwise.
 - **Steps.** `step: N` appears on the Nth click; `step: 0` or none is visible at
-  once. Print, no-JavaScript and export show the complete slide. This describes
-  the format: 0.6.0 has no deck player and no PowerPoint export.
+  once. Print, no-JavaScript and export show the complete slide.
 - **Identity.** Ids are unique in the deck and follow the Page Spec rules:
   authored ids win, others derive from position, edits write them out first,
   copies get `-copy` suffixes.
@@ -41,10 +43,13 @@ object type and layout. `schema/deck.v1.json` is generated from
   refuse the matching change. A geometry-locked object also keeps its frame and
   slot when its neighbours or the layout change.
 - **Text.** Auto-fit shrinks only down to the slot's minimum size and says so;
-  text that still does not fit is `deck/text-overflow` (an error with `strict`).
+  text that still does not fit is `deck/text-overflow`, and text the reference
+  face would not fit either is `deck/text-likely-cut` (both errors with `strict`).
   Widths come from the bundled faces' advance tables, without kerning, so
   overflow is a close estimate and not a rendering proof. System font stacks map
-  to Geist, Fraunces or JetBrains Mono.
+  to Geist, Fraunces or JetBrains Mono. Block widgets are estimated twice, with
+  measured fallback widths for system stacks; see
+  [fitting content](./slides.md#fitting-content).
 - **Findings.** A layout may not give an object less than 24 stage units in
   width or height (`deck/slot-full`); a size written in `frame` is kept as is. A frame too narrow to draw its text or table is an
   overflow. Visible objects that cover each other are a `deck/overlap` warning,

@@ -1,0 +1,843 @@
+[
+ {
+  "name": "a table whose lines fit but whose row minimums did not, with another script",
+  "deck": {
+   "kind": "deck",
+   "version": 1,
+   "meta": {
+    "title": "Room"
+   },
+   "theme": "warm-signal",
+   "slides": [
+    {
+     "id": "a",
+     "layout": "title-content",
+     "objects": [
+      {
+       "type": "text",
+       "slot": "title",
+       "text": "region for nightly plan measured quarter to"
+      },
+      {
+       "type": "table",
+       "slot": "body",
+       "columns": [
+        "Area",
+        "Change",
+        "Owner"
+       ],
+       "rows": [
+        [
+         "顧客の設定",
+         "for NEXT_PUBLIC_TELEMETRY_ENDPOINT_URL every customers latency improved export",
+         "export"
+        ],
+        [
+         "after plan",
+         "team nightly nightly release region",
+         "with we"
+        ],
+        [
+         "billing latency",
+         "review region customers customers billing team khách hàng billing reduced",
+         "weekends we"
+        ],
+        [
+         "improved export",
+         "the now weekends in",
+         "nightly"
+        ],
+        [
+         "billing",
+         "in weekends weekends without a WWWWWMMMMMWWWWW every before Überprüfung",
+         "settings"
+        ],
+        [
+         "now",
+         "before apps/worker/src/routes/admin/reports rollout the weekends",
+         "12,480 of"
+        ],
+        [
+         "and",
+         "after and release",
+         "in"
+        ],
+        [
+         "and 顧客の設定",
+         "team khách hàng and without revenue billing",
+         "Donaudampfschifffahrtsgesellschaft"
+        ]
+       ]
+      }
+     ],
+     "background": "background"
+    },
+    {
+     "id": "z",
+     "layout": "title-content",
+     "objects": [
+      {
+       "type": "block",
+       "slot": "body",
+       "block": {
+        "type": "checklist",
+        "items": [
+         {
+          "text": "Press briefing",
+          "done": true
+         }
+        ]
+       }
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "name": "a table with one cell of four lines",
+  "deck": {
+   "kind": "deck",
+   "version": 1,
+   "meta": {
+    "title": "Room"
+   },
+   "theme": "paper-ink",
+   "slides": [
+    {
+     "id": "a",
+     "layout": "title-content",
+     "objects": [
+      {
+       "type": "text",
+       "slot": "title",
+       "text": "顧客の設定 customers"
+      },
+      {
+       "type": "table",
+       "slot": "body",
+       "columns": [
+        "Area",
+        "Change",
+        "Owner"
+       ],
+       "rows": [
+        [
+         "team and",
+         "improved and revenue",
+         "rollout support"
+        ],
+        [
+         "support",
+         "every review after 顧客の設定 and measured customers",
+         "99.98% reduced"
+        ],
+        [
+         "release",
+         "quarter support in now billing",
+         "to"
+        ],
+        [
+         "now",
+         "our every https://docs.example.com/guides/releases/canary-and-rollback without",
+         "of billing"
+        ],
+        [
+         "for before",
+         "region weekends revenue every review",
+         "reduced in"
+        ],
+        [
+         "99.98% region",
+         "within of khách hàng revenue with support we release",
+         "review"
+        ],
+        [
+         "support",
+         "customers NEXT_PUBLIC_TELEMETRY_ENDPOINT_URL customers we weekends region now khách hàng billing",
+         "revenue"
+        ],
+        [
+         "nightly to",
+         "nightly weekends the within",
+         "reduced"
+        ]
+       ]
+      }
+     ],
+     "background": "text"
+    },
+    {
+     "id": "z",
+     "layout": "title-content",
+     "objects": [
+      {
+       "type": "block",
+       "slot": "body",
+       "block": {
+        "type": "checklist",
+        "items": [
+         {
+          "text": "Press briefing",
+          "done": true
+         }
+        ]
+       }
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "name": "a table of long values and several two and three line rows",
+  "deck": {
+   "kind": "deck",
+   "version": 1,
+   "meta": {
+    "title": "Room"
+   },
+   "theme": "product-studio",
+   "slides": [
+    {
+     "id": "a",
+     "layout": "title-content",
+     "objects": [
+      {
+       "type": "text",
+       "slot": "title",
+       "text": "before release quarter region a latency plan"
+      },
+      {
+       "type": "table",
+       "slot": "body",
+       "columns": [
+        "Area",
+        "Change",
+        "Owner"
+       ],
+       "rows": [
+        [
+         "rollout plan",
+         "顧客の設定 latency Donaudampfschifffahrtsgesellschaft 12,480 with after",
+         "improved"
+        ],
+        [
+         "before Überprüfung",
+         "a in",
+         "顧客の設定 billing"
+        ],
+        [
+         "the",
+         "internationalisation-and-localisation поддержка quarter",
+         "for plan"
+        ],
+        [
+         "with",
+         "in review review a https://docs.example.com/guides/releases/canary-and-rollback 99.98% within",
+         "region"
+        ],
+        [
+         "weekends for",
+         "measured review after customers revenue",
+         "plan to"
+        ],
+        [
+         "team reduced",
+         "after now",
+         "without with"
+        ],
+        [
+         "latency reduced",
+         "reduced of release to latency NEXT_PUBLIC_TELEMETRY_ENDPOINT_URL plan within and",
+         "quarter in"
+        ],
+        [
+         "within",
+         "customers latency a the every the and",
+         "we"
+        ]
+       ]
+      }
+     ],
+     "background": "background"
+    },
+    {
+     "id": "z",
+     "layout": "title-content",
+     "objects": [
+      {
+       "type": "block",
+       "slot": "body",
+       "block": {
+        "type": "checklist",
+        "items": [
+         {
+          "text": "Press briefing",
+          "done": true
+         }
+        ]
+       }
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "name": "a mostly two line table in a mono theme",
+  "deck": {
+   "kind": "deck",
+   "version": 1,
+   "meta": {
+    "title": "Room"
+   },
+   "theme": "terminal-mono",
+   "slides": [
+    {
+     "id": "a",
+     "layout": "title-content",
+     "objects": [
+      {
+       "type": "text",
+       "slot": "title",
+       "text": "review improved region improved"
+      },
+      {
+       "type": "table",
+       "slot": "body",
+       "columns": [
+        "Area",
+        "Change",
+        "Owner"
+       ],
+       "rows": [
+        [
+         "measured",
+         "we quarter",
+         "reduced billing"
+        ],
+        [
+         "latency release",
+         "99.98% nightly with",
+         "billing support"
+        ],
+        [
+         "improved reduced",
+         "every a before after review in our improved reduced",
+         "team customers"
+        ],
+        [
+         "https://docs.example.com/guides/releases/canary-and-rollback and",
+         "with settings review reduced a support billing after export support",
+         "improved"
+        ],
+        [
+         "support",
+         "поддержка nightly release revenue team plan",
+         "in in"
+        ],
+        [
+         "within customers",
+         "review within for after before for of for",
+         "review"
+        ],
+        [
+         "Überprüfung",
+         "a export our for measured improved Überprüfung billing",
+         "release for"
+        ],
+        [
+         "quarter before",
+         "of after of before after now every quarter before",
+         "without"
+        ]
+       ]
+      }
+     ],
+     "background": "background"
+    },
+    {
+     "id": "z",
+     "layout": "title-content",
+     "objects": [
+      {
+       "type": "block",
+       "slot": "body",
+       "block": {
+        "type": "checklist",
+        "items": [
+         {
+          "text": "Press briefing",
+          "done": true
+         }
+        ]
+       }
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "name": "a table one short line past its frame",
+  "deck": {
+   "kind": "deck",
+   "version": 1,
+   "meta": {
+    "title": "Room"
+   },
+   "theme": "crimson-press",
+   "slides": [
+    {
+     "id": "a",
+     "layout": "title-content",
+     "objects": [
+      {
+       "type": "text",
+       "slot": "title",
+       "text": "to team reduced"
+      },
+      {
+       "type": "table",
+       "slot": "body",
+       "columns": [
+        "Area",
+        "Change",
+        "Owner"
+       ],
+       "rows": [
+        [
+         "for",
+         "for team customers plan the revenue",
+         "weekends NEXT_PUBLIC_TELEMETRY_ENDPOINT_URL"
+        ],
+        [
+         "export",
+         "for before now",
+         "improved"
+        ],
+        [
+         "customers a",
+         "of now Überprüfung review without latency the without export",
+         "region for"
+        ],
+        [
+         "before without",
+         "khách hàng weekends billing Überprüfung WWWWWMMMMMWWWWW with to our khách hàng revenue",
+         "customers export"
+        ],
+        [
+         "quarter",
+         "team improved customers rollout reduced review reduced release measured",
+         "to"
+        ],
+        [
+         "support",
+         "export https://docs.example.com/guides/releases/canary-and-rollback billing without with review",
+         "nightly export"
+        ],
+        [
+         "support to",
+         "khách hàng our we latency reduced WWWWWMMMMMWWWWW export quarter",
+         "plan"
+        ]
+       ]
+      }
+     ],
+     "background": "background"
+    },
+    {
+     "id": "z",
+     "layout": "title-content",
+     "objects": [
+      {
+       "type": "block",
+       "slot": "body",
+       "block": {
+        "type": "checklist",
+        "items": [
+         {
+          "text": "Press briefing",
+          "done": true
+         }
+        ]
+       }
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "name": "a code block whose long title wraps beside the language",
+  "deck": {
+   "kind": "deck",
+   "version": 1,
+   "meta": {
+    "title": "Room"
+   },
+   "theme": "product-studio",
+   "slides": [
+    {
+     "id": "a",
+     "layout": "image-story",
+     "objects": [
+      {
+       "type": "text",
+       "slot": "title",
+       "text": "weekends reduced"
+      },
+      {
+       "type": "block",
+       "slot": "body",
+       "block": {
+        "type": "code",
+        "title": "export with https://docs.example.com/guides/releases/canary-and-rollback",
+        "text": "Donaudampfschifffahrtsgesellschaft of settings team to region"
+       }
+      }
+     ],
+     "background": "background"
+    },
+    {
+     "id": "z",
+     "layout": "title-content",
+     "objects": [
+      {
+       "type": "block",
+       "slot": "body",
+       "block": {
+        "type": "checklist",
+        "items": [
+         {
+          "text": "Press briefing",
+          "done": true
+         }
+        ]
+       }
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "name": "a right-to-left file tree in one half of a comparison",
+  "deck": {
+   "kind": "deck",
+   "version": 1,
+   "meta": {
+    "title": "Room"
+   },
+   "theme": "terminal-mono",
+   "slides": [
+    {
+     "id": "a",
+     "layout": "comparison",
+     "objects": [
+      {
+       "type": "text",
+       "slot": "title",
+       "text": "خطتهم"
+      },
+      {
+       "type": "block",
+       "slot": "left",
+       "block": {
+        "type": "file-tree",
+        "title": "لدينا دون",
+        "items": [
+         {
+          "path": "src/area-0/file-0.ts",
+          "status": "added",
+          "note": "الآن إلغاء الدعم"
+         },
+         {
+          "path": "src/area-1/file-1.ts",
+          "status": "added",
+          "note": "للعملاء الاتصال"
+         }
+        ]
+       }
+      },
+      {
+       "type": "block",
+       "slot": "right",
+       "block": {
+        "type": "key-value",
+        "title": "إلغاء",
+        "items": [
+         {
+          "key": "latency budget",
+          "value": "latency budget holds"
+         },
+         {
+          "key": "latency budget",
+          "value": "latency budget holds"
+         }
+        ]
+       }
+      }
+     ],
+     "background": "muted"
+    },
+    {
+     "id": "z",
+     "layout": "title-content",
+     "objects": [
+      {
+       "type": "block",
+       "slot": "body",
+       "block": {
+        "type": "checklist",
+        "items": [
+         {
+          "text": "Press briefing",
+          "done": true
+         }
+        ]
+       }
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "name": "a right-to-left file tree across the body",
+  "deck": {
+   "kind": "deck",
+   "version": 1,
+   "meta": {
+    "title": "Room"
+   },
+   "theme": "blueprint",
+   "slides": [
+    {
+     "id": "a",
+     "layout": "title-content",
+     "objects": [
+      {
+       "type": "text",
+       "slot": "title",
+       "text": "صفحة لدينا"
+      },
+      {
+       "type": "block",
+       "slot": "body",
+       "block": {
+        "type": "file-tree",
+        "title": "بفريق الآن",
+        "items": [
+         {
+          "path": "src/area-0/file-0.ts",
+          "status": "added",
+          "note": "بفريق لدينا"
+         },
+         {
+          "path": "src/area-1/file-1.ts",
+          "status": "added",
+          "note": "للعملاء"
+         }
+        ]
+       }
+      }
+     ],
+     "background": "background"
+    },
+    {
+     "id": "z",
+     "layout": "title-content",
+     "objects": [
+      {
+       "type": "block",
+       "slot": "body",
+       "block": {
+        "type": "checklist",
+        "items": [
+         {
+          "text": "Press briefing",
+          "done": true
+         }
+        ]
+       }
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "name": "an agenda that ends in the last row padding",
+  "deck": {
+   "kind": "deck",
+   "version": 1,
+   "meta": {
+    "title": "Room"
+   },
+   "theme": "terminal-mono",
+   "slides": [
+    {
+     "id": "a",
+     "layout": "agenda",
+     "objects": [
+      {
+       "type": "text",
+       "slot": "title",
+       "text": "Woche Zuständigkeiten und Die"
+      },
+      {
+       "type": "text",
+       "slot": "body",
+       "items": [
+        "Rechnungsdaten Verfügbarkeit Aufbewahrungsfrist und für Die Zuständigkeiten Verfügbarkeit für für für Die Aufbewahrungsfrist",
+        "Verfügbarkeit Rechnungsdaten über",
+        "Zuständigkeiten Zuständigkeiten und Rechnungsdaten Woche Die für Die Woche und Rechnungsdaten Rechnungsdaten für",
+        "über und jede Zuständigkeiten Aufbewahrungsfrist über",
+        "und Die Zuständigkeiten Verfügbarkeit über und über Woche Aufbewahrungsfrist über Woche Die Die",
+        "Die jede jede Zuständigkeiten Woche",
+        "jede Aufbewahrungsfrist jede jede Rechnungsdaten",
+        "Aufbewahrungsfrist und und Zuständigkeiten Woche Woche Zuständigkeiten Aufbewahrungsfrist Verfügbarkeit für Woche und jede jede",
+        "Verfügbarkeit Die Die",
+        "Verfügbarkeit für Woche"
+       ]
+      }
+     ],
+     "background": "accent"
+    },
+    {
+     "id": "z",
+     "layout": "title-content",
+     "objects": [
+      {
+       "type": "block",
+       "slot": "body",
+       "block": {
+        "type": "checklist",
+        "items": [
+         {
+          "text": "Press briefing",
+          "done": true
+         }
+        ]
+       }
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "name": "a short-worded four column table in a narrow data-console frame",
+  "deck": {
+   "kind": "deck",
+   "version": 1,
+   "meta": {
+    "title": "Fit"
+   },
+   "slides": [
+    {
+     "id": "a",
+     "layout": "title-content",
+     "objects": [
+      {
+       "type": "text",
+       "text": "Title"
+      },
+      {
+       "type": "block",
+       "block": {
+        "type": "table",
+        "title": "độ hành vực",
+        "columns": [
+         "khi",
+         "vực",
+         "Trách",
+         "khu"
+        ],
+        "rows": [
+         [
+          "nằm",
+          "Khả các",
+          "các",
+          "dụng trong vực"
+         ],
+         [
+          "độ",
+          "Trách hằng",
+          "hành",
+          "dụng khu nhiệm"
+         ]
+        ]
+       },
+       "frame": {
+        "x": 40,
+        "y": 40,
+        "w": 300,
+        "h": 456
+       }
+      }
+     ]
+    }
+   ],
+   "theme": "data-console"
+  }
+ },
+ {
+  "name": "a short-worded four column table in a narrow editorial frame",
+  "deck": {
+   "kind": "deck",
+   "version": 1,
+   "meta": {
+    "title": "Fit"
+   },
+   "slides": [
+    {
+     "id": "a",
+     "layout": "title-content",
+     "objects": [
+      {
+       "type": "text",
+       "text": "Title"
+      },
+      {
+       "type": "block",
+       "block": {
+        "type": "table",
+        "title": "độ hành vực",
+        "columns": [
+         "khi",
+         "vực",
+         "Trách",
+         "khu"
+        ],
+        "rows": [
+         [
+          "nằm",
+          "Khả các",
+          "các",
+          "dụng trong vực"
+         ],
+         [
+          "độ",
+          "Trách hằng",
+          "hành",
+          "dụng khu nhiệm"
+         ]
+        ]
+       },
+       "frame": {
+        "x": 40,
+        "y": 40,
+        "w": 300,
+        "h": 456
+       }
+      }
+     ]
+    }
+   ],
+   "theme": "editorial"
+  }
+ }
+]

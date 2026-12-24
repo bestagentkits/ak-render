@@ -8,7 +8,7 @@ import { handleMcpMessage } from '../../src/mcp-server.js';
 
 const VALID = deck.EXAMPLE_DECK;
 const BROKEN = JSON.stringify({ kind: 'deck', version: 1 });
-const NOTICE = /slide deck.*no web player and no PowerPoint export.*deck\.validateDeck/su;
+const NOTICE = /slide deck.*--format pptx.*deck\.validateDeck, compileDeck, exportDeckPptx/su;
 
 describe('a deck where a page spec is expected', () => {
   it('fails validate with one truthful diagnostic when the deck is sound', () => {
@@ -36,17 +36,19 @@ describe('a deck where a page spec is expected', () => {
     expect(() => compile(VALID)).toThrow(NOTICE);
   });
 
-  it('says so from validate and compile on the command line', async () => {
-    for (const argv of [['validate', '-'], ['-']]) {
+  it('takes it as a deck on the command line, and names the deck commands elsewhere', async () => {
+    const invoke = async (argv: string[]) => {
       let text = '';
       const write = (chunk: string) => {
         text += chunk;
       };
       const code = await run(argv, { stdout: write, stderr: write, stdin: () => VALID });
-      expect(code).toBe(1);
-      expect(text).toMatch(NOTICE);
-      expect(text).not.toContain('blocks');
-    }
+      return { code, text };
+    };
+    expect((await invoke(['validate', '-'])).code).toBe(0);
+    const repair = await invoke(['repair', '-']);
+    expect(repair.code).not.toBe(0);
+    expect(repair.text).toMatch(/does not apply to decks.*--format pptx/su);
   });
 
   it('says so from the MCP validate and render tools', async () => {

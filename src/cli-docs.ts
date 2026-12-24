@@ -31,6 +31,7 @@ import {
 } from './studio/docs/docs-actions.js';
 import { importEditablePage } from './studio/docs/docs-import.js';
 import { startDocsStudio } from './studio/docs/docs-studio-server.js';
+import { isPipeOrDevice, isStandardOutput, writeNamed } from './write-whole.js';
 
 export const DEFAULT_DOCS_PORT = 4873;
 
@@ -409,15 +410,20 @@ async function exportDocument(args: Args, io: CliIo): Promise<number> {
   const html = editable
     ? await compileEditableDocument(store, loaded, { history: choice })
     : compilePublished(store, loaded);
+  // Asked before writing, which may replace the file standard output is.
+  const streamed = isStandardOutput(out);
   try {
-    // Replaced whole: a hard link to a history record keeps its own content.
-    atomicWrite(target, html, undefined, out);
+    // A pipe or device is written into, never replaced. A file is replaced
+    // whole: a hard link to a history record keeps its own content.
+    if (isPipeOrDevice(out)) writeNamed(out, html);
+    else atomicWrite(target, html, undefined, out);
   } catch (error) {
     throw new Refusal('IO_ERROR', `cannot write ${out}: ${(error as Error).message}`);
   }
   const kind = editable ? 'editable' : 'published';
   return print(
-    io,
+    // Nothing follows a page written to standard output.
+    streamed ? { ...io, stdout: io.stderr } : io,
     args,
     { id: info.id, kind, out, bytes: Buffer.byteLength(html), history: chosen },
     `wrote the ${kind} copy of ${info.path} to ${out}`,

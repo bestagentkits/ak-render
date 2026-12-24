@@ -236,6 +236,9 @@ ak-render - --out plan.html < plan.yaml        # read the spec from stdin
 ak-render plan.yaml --theme blueprint          # override the spec's theme
 ```
 
+When the page goes to standard output (no `--out`, or `--out /dev/stdout`),
+`--json` and the summary go to stderr, so nothing follows the page.
+
 ### Themes
 
 Twelve built-in presets, each with a light and a dark scheme and an embedded
@@ -602,13 +605,30 @@ import {
 | `motionCatalog()`, `searchMotions(query)`, `describeMotion(id, options)` | Motion recipe list, search and descriptor | Available |
 | `auditMotionSpec(spec)`, `auditMotionHtml(html)` | Deterministic motion findings for a spec or a compiled page | Available |
 | `loadTheme(input)` | Validate and resolve a theme preset | Available |
+| `exportDeckPptx(deck, options)` | A deck as a native `.pptx` with a per-object compatibility report ([PowerPoint export](docs/slides-pptx.md); not verified in PowerPoint or Keynote) | Available |
 | `buildThemeCatalog(options)` | Discover built-in, user, project, and explicit presets | Available |
 | `parseDesign`, `resolveLayout`, `resolveScene`, `sceneToSvg` and related canvas exports | Read, lay out and draw `.akdesign` design files ([design files](docs/design-files.md), [Canvas Studio](docs/canvas-studio.md), [import and export](docs/canvas-export.md), [libraries](docs/canvas-libraries.md), [frames in pages](docs/canvas-bridge.md), [agent edits](docs/canvas-agent.md)) | Available |
+
+## Web decks and PowerPoint
+
+A slide deck is a YAML or JSON file with `kind: deck` ([format](docs/deck.md);
+`ak-render describe deck` prints the contract):
+
+```bash
+ak-render validate deck.yaml
+ak-render deck.yaml --out deck.html                        # one offline web deck
+ak-render export deck.yaml --format pptx --out deck.pptx   # native PowerPoint
+```
+
+[docs/slides.md](docs/slides.md) covers the web deck and
+[docs/slides-pptx.md](docs/slides-pptx.md) the PowerPoint export (not verified in
+PowerPoint or Keynote).
 
 ## CLI reference
 
 ```bash
 ak-render page.yaml --out page.html
+ak-render deck.yaml --out deck.html       # web deck (docs/slides.md)
 ak-render - --out page.html < page.yaml   # read the spec from stdin
 ak-render validate page.json [--suggest]
 ak-render compose <input|-> [--out <file.html>] [--spec-out <spec.yaml>] [--dry-run]
@@ -626,6 +646,7 @@ ak-render motion audit <spec|page.html|-> [--fail-on <severity>] [--baseline <re
 ak-render motion studio <spec> [--port <n>]  # local motion dashboard
 ak-render audit-ui <spec|page.html|-> [--preset <quick|publication>] [--rubric editorial] [--fail-on <severity>] [--qgp <mode|profile>]
 ak-render export <spec|-> --format <png|pdf> --out <file>  # local browser, 3D captured live
+ak-render export <deck|-> --format pptx --out <file>       # native PowerPoint from a deck (docs/slides-pptx.md)
 ak-render recipes
 ak-render recipe <name>                   # YAML by default
 ak-render resolve-post <post-url>         # authoring time: post URL -> social-post block

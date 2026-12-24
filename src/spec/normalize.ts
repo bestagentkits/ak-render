@@ -1125,7 +1125,7 @@ function postChecks(
 
 /** Build the IR without throwing: diagnostics are returned, not raised. */
 export const DECK_NOTICE =
-  'this is a slide deck (kind: deck), not a page spec: this version has no web player and no PowerPoint export for decks. Check it with deck.validateDeck in the library.';
+  'this is a slide deck (kind: deck), not a page spec, and this command reads pages. Use `ak-render validate <deck>`, `ak-render <deck> --out deck.html` or `ak-render export <deck> --format pptx --out deck.pptx` (library: deck.validateDeck, compileDeck, exportDeckPptx).';
 
 /** A deck file rather than a page spec. */
 export function isDeckFile(document: unknown): boolean {

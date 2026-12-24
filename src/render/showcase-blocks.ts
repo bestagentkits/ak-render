@@ -198,6 +198,13 @@ function byName<T extends { name: string }>(left: T, right: T): number {
   return left.name < right.name ? -1 : left.name > right.name ? 1 : 0;
 }
 
+/** The folder rows of a file tree, as drawn: chains of single folders share one. */
+export function fileTreeFolders(items: Record<string, JsonValue>[]): string[] {
+  const below = (dir: TreeDir): string[] =>
+    [...dir.dirs.values()].map(compact).flatMap((child) => [child.name, ...below(child)]);
+  return below(buildFileTree(items));
+}
+
 function treeEntries(dir: TreeDir): string {
   const dirs = [...dir.dirs.values()].map(compact).sort(byName);
   const files = [...dir.files].sort(byName);
