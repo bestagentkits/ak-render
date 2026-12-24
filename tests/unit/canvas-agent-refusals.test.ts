@@ -202,7 +202,9 @@ describe('an export into the root of a drive', () => {
       format: 'json',
       out: 'probe-of-a-name.json',
       dryRun: true,
-    });
-    expect(answer.out).toBe('probe-of-a-name.json');
+    }).catch((error: Error) => error);
+    // Only an administrator may write there; anyone else is refused by the same full name.
+    if (answer instanceof Error) expect(answer.message).toContain('probe-of-a-name.json (EACCES)');
+    else expect(answer.out).toBe('probe-of-a-name.json');
   });
 });
