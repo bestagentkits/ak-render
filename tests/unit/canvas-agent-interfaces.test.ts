@@ -139,6 +139,32 @@ describe('canvas over MCP and the command line', () => {
     ).toMatchObject({ answer: { replay: true, revision: applied.answer.revision } });
   });
 
+  it('takes the idempotency key from its own flag', async () => {
+    await cli('grant', file(), '--ids', 'card', '--allow', 'content');
+    const { revision } = (await cli('inspect', file())).answer;
+    const propose = async (text: string) => {
+      const ops = [{ type: 'set', id: 'title', props: { text } }];
+      const args = JSON.stringify({ ops });
+      return (await cli('preview', file(), '--revision', revision, '--args', args)).answer
+        .proposalId as string;
+    };
+    const apply = (proposal: string) =>
+      cli(
+        'apply',
+        file(),
+        '--proposal',
+        proposal,
+        '--revision',
+        revision,
+        '--yes',
+        '--idempotency-key',
+        'retitle',
+      );
+    const [first, second] = [await propose('First'), await propose('Second')];
+    expect((await apply(first)).answer).toMatchObject({ ok: true });
+    expect((await apply(second)).answer).toMatchObject({ code: 'DOC_BAD_REQUEST' });
+  });
+
   it('ends a grant, and keeps nothing on a dry run', async () => {
     const dry = await cli('grant', file(), '--ids', 'card', '--dry-run');
     expect(dry.answer).toMatchObject({ ok: true, dryRun: true });

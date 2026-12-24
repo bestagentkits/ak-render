@@ -140,6 +140,7 @@ function action(name: CanvasAction, usage: string, summary: string): CanvasComma
             ...(values.baseRevision === undefined ? {} : { baseRevision: values.baseRevision }),
             ...(switches.has('confirm') ? { confirm: true } : {}),
             ...(flags.dryRun ? { dryRun: true } : {}),
+            ...(flags.idempotencyKey === undefined ? {} : { idempotencyKey: flags.idempotencyKey }),
             action: name,
             ...(file === undefined ? {} : { file }),
           }),
