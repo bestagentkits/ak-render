@@ -96,6 +96,9 @@ Release mechanics and the compatibility contract live in
 
 ### Fixed
 
+- Several programs saving to one documents folder on Windows no longer make a save
+  fail with "the documents folder is not writable" when a lock file is still being
+  removed; the save waits for it.
 - Documents stay writable when a save's lock file cannot be removed at once, and a misspelt `title` in a file without a version is named again with its rename. (#224)
 - A hosted document that names its title in `meta.title` is listed by that title
   instead of Untitled.

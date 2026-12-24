@@ -376,6 +376,14 @@ function breakLock(path: string, staleMs: number, seen: Seen): void {
 const WAITER_QUIET_MS = 3_000;
 
 /**
+ * May this refusal pass by itself? Windows answers so for a name whose old file
+ * is still being deleted, or is held open by an antivirus or indexer.
+ */
+function passing(error: unknown): boolean {
+  return ['EPERM', 'EACCES', 'EBUSY'].includes(errnoOf(error) ?? '');
+}
+
+/**
  * The tickets of those waiting for `path`, oldest first. A ticket is a file a
  * waiter keeps fresh while it waits; one left by a killed process goes quiet,
  * is passed over, and is removed once no live waiter could be that old.
@@ -387,7 +395,14 @@ function waiting(path: string, abandonedMs: number): string[] {
     .sort()
     .filter((name) => {
       const ticket = join(dirname(path), name);
-      const touched = statOf(ticket)?.mtimeMs;
+      let touched: number | bigint | undefined;
+      try {
+        touched = statOf(ticket)?.mtimeMs;
+      } catch (error) {
+        // Being removed by its owner, or held for a moment: still ahead for now.
+        if (passing((error as FileStoreError).cause)) return true;
+        throw error;
+      }
       if (touched === undefined) return false;
       // Dated ahead of this clock, by a clock set back or a server's running
       // fast, is as quiet as dated long ago.
@@ -423,7 +438,9 @@ async function acquire(path: string, options: LockOptions, record: LockRecord): 
           writeFileSync(path, JSON.stringify(record), { flag: 'wx' });
           return;
         } catch (error) {
-          if (errnoOf(error) !== 'EEXIST') throw asStoreError(error, `cannot lock ${label}`);
+          if (errnoOf(error) !== 'EEXIST' && !passing(error)) {
+            throw asStoreError(error, `cannot lock ${label}`);
+          }
         }
       }
       const found = readLock(path);
@@ -441,7 +458,9 @@ async function acquire(path: string, options: LockOptions, record: LockRecord): 
         writeFileSync(ticket, String(Date.now()));
         queued = true;
       } catch (error) {
-        throw asStoreError(error, `cannot lock ${label}`);
+        // The first ticket has a name of its own, so its refusal is the folder's.
+        // One already there may be held for a moment, and is fresh for now.
+        if (!queued || !passing(error)) throw asStoreError(error, `cannot lock ${label}`);
       }
       // The next in line looks often; those further back can look less.
       const wait = Math.min(2 + place * 4, 40) * (0.5 + Math.random());

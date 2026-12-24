@@ -1,7 +1,7 @@
 /** How real projects write their tokens, and what a hostile folder can do with the scan. */
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { scanTokens } from '../../src/canvas/library/index.js';
 
@@ -135,7 +135,9 @@ describe('what the scan opened', () => {
     });
     const opened: string[] = [];
     scanTokens(dir, opened);
-    expect(opened.map((p) => p.slice(dir.length + 1)).sort()).toEqual([
+    // The scan names real paths, and macOS puts its temporary folder behind a link.
+    const real = realpathSync(dir);
+    expect(opened.map((path) => relative(real, path)).sort()).toEqual([
       'a.css',
       'b.tokens.json',
       'bad.tokens.json',
