@@ -10,8 +10,9 @@ import type { DesignDocument, DesignNode, TextNode } from '../../design/types.js
 import { apply, invert, multiply } from '../geometry/affine.js';
 import type { ResolvedScene, SceneItem } from '../render/resolved.js';
 import { layerPaint } from '../vector/paint.js';
-import { brief, clip } from './answers.js';
-import { paintOrder, sceneOf } from './net-effect.js';
+import { clip } from './answers.js';
+import { sceneOf } from './net-effect.js';
+import { paintOrder } from './paint-order.js';
 
 export type AuditRule = 'overflow' | 'contrast' | 'token-drift' | 'missing-font';
 
@@ -382,12 +383,62 @@ export function auditDesign(
   return { findings, unmeasured };
 }
 
-/** The findings of `after` that `before` did not have. */
+/** What tells apart two findings of one rule on one layer. */
+function kindOf(finding: Finding): string {
+  const measured = finding.measured as { field?: string; missingGlyphs?: string };
+  const expected = finding.expected as { family?: string; inside?: object };
+  const what =
+    finding.rule === 'overflow'
+      ? expected.inside
+        ? 'cut'
+        : 'text'
+      : finding.rule === 'token-drift'
+        ? measured.field
+        : finding.rule === 'missing-font'
+          ? (expected.family ?? 'glyphs')
+          : '';
+  return JSON.stringify([finding.rule, finding.objectId, what]);
+}
+
+/** How far the paint or text of a finding passes its box, on each side that has a limit. */
+function excess(finding: Finding): number[] {
+  const measured = finding.measured as { x?: number; y?: number; width: number; height: number };
+  const expected = finding.expected as { width?: number; height?: number; inside?: Finding };
+  const room = (expected.inside ?? expected) as { width: number; height: number };
+  const { x = 0, y = 0, width, height } = measured;
+  return [-x, -y, x + width - room.width, y + height - room.height].map((v) => Math.max(0, v));
+}
+
+/** Whether `now` is measurably worse than `was`, a finding of the same kind. */
+function worse(was: Finding, now: Finding): boolean {
+  if (now.rule === 'overflow') {
+    const before = excess(was);
+    return excess(now).some((value, side) => value > (before[side] as number) + 0.5);
+  }
+  if (now.rule === 'contrast') {
+    const ratio = (f: Finding) => (f.measured as { ratio: number }).ratio;
+    return ratio(now) < ratio(was) - 0.01;
+  }
+  if (now.rule === 'token-drift') return was.severity === 'info' && now.severity === 'warning';
+  const glyphs = (f: Finding) => (f.measured as { missingGlyphs?: string }).missingGlyphs ?? '';
+  return [...glyphs(now)].some((char) => !glyphs(was).includes(char));
+}
+
+/**
+ * The findings of `after` that are new: `before` had none of the same rule, layer
+ * and kind, or it has got measurably worse since.
+ */
 export function introduced(before: AuditResult, after: AuditResult): Finding[] {
-  const known = new Set(
-    before.findings.map((f) => JSON.stringify([f.rule, f.objectId, brief(f.measured)])),
-  );
-  return after.findings.filter(
-    (f) => !known.has(JSON.stringify([f.rule, f.objectId, brief(f.measured)])),
-  );
+  const known = new Map<string, Finding[]>();
+  for (const finding of before.findings) {
+    const held = known.get(kindOf(finding));
+    if (held) held.push(finding);
+    else known.set(kindOf(finding), [finding]);
+  }
+  return after.findings.filter((finding) => {
+    const held = known.get(kindOf(finding));
+    // Each earlier finding answers for one later one.
+    const was = held?.shift();
+    return was === undefined || worse(was, finding);
+  });
 }

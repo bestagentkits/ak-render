@@ -29,7 +29,8 @@ import { saveDesignFile } from '../studio/studio-save.js';
 import { badRequest, brief, type CanvasAnswer, clip, page, Refused, refuse } from './answers.js';
 import { auditDesign, introduced } from './audit.js';
 import { copyBase } from './copy-locks.js';
-import { type Diff, summarize } from './diff.js';
+import { checkCovers } from './covering.js';
+import { type DiffEntry, diffPage, entriesOf } from './diff.js';
 import { exportDesign } from './export-file.js';
 import {
   checkCommands,
@@ -40,7 +41,8 @@ import {
   type Rejection,
 } from './grants.js';
 import { CANVAS_AGENT_LIMITS } from './limits.js';
-import { checkCovers, checkReplaced, checkShifts, sceneOf } from './net-effect.js';
+import { checkReplaced, checkShifts, sceneOf } from './net-effect.js';
+import { overridable } from './overrides.js';
 import { fullNodes, layerIds, nodeNamed, outline } from './query.js';
 import { type AgentState, createAgentState, keyId } from './state.js';
 import { type VariantMarks, variantCommands } from './variants.js';
@@ -82,7 +84,8 @@ interface Proposal {
   commands: Command[];
   /** Set when the service wrote the commands for variants. */
   variants?: VariantMarks;
-  diff: Diff;
+  /** All the change list; a reply carries it a page at a time. */
+  entries: DiffEntry[];
   /** What the write gives, to tell later whether it is still in the file. */
   marks: Mark[];
   /** Set before the file is written, so that a lost answer can be told. */
@@ -142,8 +145,8 @@ export function createCanvasService(options: CanvasServiceOptions): CanvasServic
    * change or go.
    */
   function run(current: DesignDocument, commands: Command[], placing: ReadonlySet<number>) {
-    const base = copyBase(current, commands, placing);
-    const applied = runCommands(current, commands, { allowLockChanges: true }, base ?? current);
+    const { base, watch } = copyBase(current, placing);
+    const applied = runCommands(current, commands, { allowLockChanges: true }, base, watch);
     const lost = applied.ok
       ? lockChanges(current, applied.document).filter((id) => Object.hasOwn(current.nodes, id))
       : [];
@@ -171,11 +174,6 @@ export function createCanvasService(options: CanvasServiceOptions): CanvasServic
           { ...(applied.index === undefined ? {} : { op: applied.index }), reason: 'invalid' },
         ],
       });
-    if (base === undefined)
-      refuse(
-        'DOC_REJECTED',
-        'send ops with duplicate in an order in which each one applies on its own',
-      );
     return applied;
   }
 
@@ -212,7 +210,7 @@ export function createCanvasService(options: CanvasServiceOptions): CanvasServic
       checkCovers(current, grant, judged, scenes),
       'this change would cover layers outside the grant; nothing was written. Move or resize what you add or change so that it lies clear of them, or ask the person to grant them',
     );
-    return { next, changes: applied.changes, also: shifts.also };
+    return { next, changes: applied.changes, also: shifts.also, scenes };
   }
 
   /** `judge`, with refusals of variants in the terms the agent sent. */
@@ -261,8 +259,8 @@ export function createCanvasService(options: CanvasServiceOptions): CanvasServic
     if (list.some((op) => typeof op !== 'object' || op === null || Array.isArray(op)))
       badRequest('each op is a design command object');
     const grant = grantFor(state, loaded.path, loaded.document, args.grantId);
-    const { next, changes, also } = evaluate(loaded.document, list, grant, variants);
-    const diff = summarize(changes);
+    const { next, changes, also, scenes } = evaluate(loaded.document, list, grant, variants);
+    const entries = entriesOf(changes);
     const id = `p-${keyId(
       canonicalStringify([
         loaded.path,
@@ -281,15 +279,24 @@ export function createCanvasService(options: CanvasServiceOptions): CanvasServic
       nextRevision: designHash(next),
       commands: list,
       ...(variants ? { variants } : {}),
-      diff,
+      entries,
       marks: marksOf(changes),
     } satisfies Proposal);
-    const found = introduced(auditDesign(loaded.document), auditDesign(next));
+    const found = introduced(
+      auditDesign(loaded.document, undefined, scenes.was),
+      auditDesign(next, undefined, scenes.now),
+    );
     return {
       proposalId: id,
       baseRevision: loaded.revision,
       grantId: grant.id,
-      diff,
+      // Room is left for the rest of the reply.
+      diff: diffPage(entries, {
+        file: args.file,
+        proposalId: id,
+        limit: undefined,
+        room: CANVAS_AGENT_LIMITS.replyBytes / 2,
+      }),
       ...(also.length > 0 ? { alsoChanges: also } : {}),
       rejected: [],
       audit: { introduced: found.slice(0, 10), total: found.length },
@@ -350,7 +357,7 @@ export function createCanvasService(options: CanvasServiceOptions): CanvasServic
     const answer = {
       proposalId: proposal.id,
       revision: proposal.nextRevision,
-      changed: proposal.diff.total,
+      changed: proposal.entries.length,
       ...(changes ? {} : { unchanged: true }),
     };
     const record = () => {
@@ -559,8 +566,11 @@ export function createCanvasService(options: CanvasServiceOptions): CanvasServic
       case 'query': {
         const loaded = load(args.file);
         const head = { file: args.file, revision: loaded.revision };
-        if (args.action === 'inspect' && args.ids !== undefined)
-          return { ...head, nodes: fullNodes(loaded.document, args.ids) };
+        if (args.action === 'inspect' && args.ids !== undefined) {
+          const nodes = fullNodes(loaded.document, args.ids);
+          const open = overridable(loaded.document, nodes);
+          return { ...head, nodes, ...(open ? { overridable: open } : {}) };
+        }
         const found = outline(loaded.document, {
           under: args.under,
           ...(args.action === 'query'
@@ -595,7 +605,12 @@ export function createCanvasService(options: CanvasServiceOptions): CanvasServic
             proposal.answer !== undefined &&
             (proposal.answer.revision === loaded.revision ||
               stillWritten(loaded.document, proposal.marks)),
-          diff: proposal.diff,
+          diff: diffPage(proposal.entries, {
+            file: args.file,
+            proposalId: proposal.id,
+            cursor: args.cursor,
+            limit: args.limit,
+          }),
         };
       }
       case 'audit': {

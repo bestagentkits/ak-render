@@ -144,3 +144,27 @@ export function workspace(document: DesignDocument = cardDesign()): Workspace {
     close: () => rmSync(base, { recursive: true, force: true }),
   };
 }
+
+export type Answer = Record<string, any>;
+
+/** The calls the tests make on the card design, against whatever workspace `get` gives. */
+export function cardCalls(get: () => Workspace) {
+  const file = 'cards.akdesign';
+  const preview = (ops: unknown[], more: Record<string, unknown> = {}): Promise<Answer> =>
+    get().run({ action: 'preview', file, baseRevision: get().revision(), ops, ...more });
+  const apply = (answer: Answer): Promise<Answer> =>
+    get().run({
+      action: 'apply',
+      file,
+      proposalId: answer.proposalId,
+      baseRevision: answer.baseRevision,
+      confirm: true,
+    });
+  const variants = (list: unknown, objectId = 'card'): Promise<Answer> =>
+    get().run({ action: 'variants', file, objectId, baseRevision: get().revision(), variants: list });
+  const reasons = (answer: Answer) =>
+    ((answer.rejected ?? []) as Array<{ reason: string; objectId?: string }>).map(
+      (entry) => `${entry.objectId}:${entry.reason}`,
+    );
+  return { preview, apply, variants, reasons };
+}

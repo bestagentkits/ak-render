@@ -8,20 +8,24 @@
  * the layers outside the grant that would look, sit or be hidden differently.
  */
 import { randomBytes } from 'node:crypto';
-import { cloneSubtree } from '../../design/clone.js';
-import { ASPECT_FIELDS } from '../../design/commands/aspects.js';
+import { stepper } from '../../design/commands/apply.js';
 import type { Command } from '../../design/commands/types.js';
-import { linkSpans, styleRuns } from '../../design/run-links.js';
 import { designHash } from '../../design/serialize.js';
 import { parentIndex, subtreeIds } from '../../design/tree.js';
-import type { DesignDocument, DesignNode, TextRun } from '../../design/types.js';
-import { canonicalStringify, type JsonValue } from '../../json.js';
+import type { DesignDocument, DesignNode } from '../../design/types.js';
 import { badRequest, clip, refuse } from './answers.js';
+import {
+  classOfField,
+  EDIT_CLASSES,
+  type EditClass,
+  type Rejection,
+  runClasses,
+} from './classes.js';
 import { CANVAS_AGENT_LIMITS } from './limits.js';
+import { judgeOverrides, wholeRuns } from './overrides.js';
 import type { AgentState } from './state.js';
 
-export type EditClass = 'content' | 'style' | 'geometry';
-export const EDIT_CLASSES: readonly EditClass[] = ['content', 'style', 'geometry'];
+export { classOfField, EDIT_CLASSES, type EditClass, type Rejection, runClasses };
 
 export interface Grant {
   id: string;
@@ -36,14 +40,6 @@ export interface Grant {
   expiresRevision?: string;
   /** Such a grant after it was used or passed. It never holds again. */
   ended?: boolean;
-}
-
-export interface Rejection {
-  /** Position in the commands, when one command is the reason. */
-  op?: number;
-  objectId?: string;
-  reason: 'outside-grant' | 'class' | 'shared' | 'indirect' | 'covers' | 'not-allowed';
-  message: string;
 }
 
 export interface GrantRequest {
@@ -139,83 +135,26 @@ export function grantFor(
   return held[0] as Grant;
 }
 
-/** The class of a field an agent may set, or undefined when it may not. */
-export const classOfField = (field: string): EditClass | undefined =>
-  EDIT_CLASSES.find((name) => ASPECT_FIELDS[name].includes(field));
-
-const childrenOf = (node: DesignNode | undefined): string[] => {
-  const children = (node as { children?: unknown } | undefined)?.children;
-  return Array.isArray(children) ? (children as string[]) : [];
-};
-
 /** The layers as the commands so far leave them: enough of the tree to judge the next. */
-class Tree {
+interface Tree {
   readonly nodes: Record<string, DesignNode>;
-  readonly parents: Map<string, string | null>;
-  readonly made = new Set<string>();
-  /** Each copied layer, by the id of the copy. */
-  readonly sources = new Map<string, string>();
+  readonly parents: ReadonlyMap<string, string | null>;
+  readonly made: ReadonlySet<string>;
+}
 
-  constructor(private readonly document: DesignDocument) {
-    this.nodes = { ...document.nodes };
-    this.parents = parentIndex(document);
-  }
-
-  add(nodes: readonly DesignNode[], root: string, parent: string | null): void {
-    for (const node of nodes) {
-      // A taken id makes the command itself fail; it must not turn into a layer of our own.
-      if (Object.hasOwn(this.nodes, node.id)) continue;
-      this.nodes[node.id] = node;
-      this.made.add(node.id);
-    }
-    if (!this.made.has(root)) return;
-    this.parents.set(root, parent);
-    const stack = [root];
-    while (stack.length > 0) {
-      const id = stack.pop() as string;
-      for (const child of childrenOf(this.nodes[id])) {
-        if (!this.made.has(child)) continue;
-        this.parents.set(child, id);
-        stack.push(child);
-      }
-    }
-  }
-
-  /** Forget a deleted layer and what it holds, so that the id is free again. */
-  remove(id: string): void {
-    for (const gone of this.subtree(id)) {
-      delete this.nodes[gone];
-      this.parents.delete(gone);
-      this.made.delete(gone);
-    }
-  }
-
-  set(id: string, props: Record<string, unknown>): void {
-    this.nodes[id] = { ...this.nodes[id], ...props } as DesignNode;
-  }
-
-  clone(id: string) {
-    return cloneSubtree({ ...this.document, nodes: this.nodes }, id);
-  }
-
-  subtree(id: string): string[] {
-    return [...subtreeIds({ ...this.document, nodes: this.nodes }, id)];
-  }
-
-  /** `id` and everything above it. */
-  *chain(id: string): Generator<string> {
-    const seen = new Set<string>();
-    for (let at: string | null | undefined = id; at != null && !seen.has(at); ) {
-      yield at;
-      seen.add(at);
-      at = this.parents.get(at);
-    }
+/** `id` and everything above it. */
+function* chain(tree: Tree, id: string): Generator<string> {
+  const seen = new Set<string>();
+  for (let at: string | null | undefined = id; at != null && !seen.has(at); ) {
+    yield at;
+    seen.add(at);
+    at = tree.parents.get(at);
   }
 }
 
 /** A component above or at `id` that the grant does not list. */
 function sharedOutside(tree: Tree, grant: Grant, id: string): string | undefined {
-  for (const at of tree.chain(id))
+  for (const at of chain(tree, id))
     if (
       tree.nodes[at]?.type === 'component' &&
       !tree.made.has(at) &&
@@ -226,22 +165,10 @@ function sharedOutside(tree: Tree, grant: Grant, id: string): string | undefined
 }
 
 function inScope(tree: Tree, grant: Grant, id: string): boolean {
-  for (const at of tree.chain(id))
+  for (const at of chain(tree, id))
     if (grant.objectIds.includes(at) || grant.sharedDefinitions.includes(at) || tree.made.has(at))
       return true;
   return false;
-}
-
-/** The classes a change of text runs belongs to: links are content, the rest style. */
-export function runClasses(before: unknown, after: unknown): EditClass[] {
-  const runs = (value: unknown) => (Array.isArray(value) ? (value as TextRun[]) : []);
-  const differs = (part: (list: TextRun[]) => unknown) =>
-    canonicalStringify((part(runs(before)) ?? []) as JsonValue) !==
-    canonicalStringify((part(runs(after)) ?? []) as JsonValue);
-  return [
-    ...(differs((list) => linkSpans(list)) ? (['content'] as const) : []),
-    ...(differs((list) => styleRuns(list)) ? (['style'] as const) : []),
-  ];
 }
 
 /**
@@ -268,6 +195,19 @@ function tokenClasses(document: DesignDocument, name: string, type?: string): Ed
   return found.size > 0 ? [...found] : [type === 'number' ? 'geometry' : 'style'];
 }
 
+const isObject = (value: unknown): boolean =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/** Why a path or an id names nothing, with the way that does work. */
+function noSuchLayer(tree: Tree, id: string): string {
+  const [head = '', inner, deeper] = id.split('/');
+  if (inner === undefined || tree.nodes[head]?.type !== 'instance')
+    return 'the design has no such layer';
+  if (deeper !== undefined) return 'a layer of an instance inside an instance cannot be changed';
+  const op = { type: 'set', id: head, props: { overrides: { [inner]: {} } } };
+  return `a layer of an instance is changed by an override: ${clip(JSON.stringify(op).replace('{}', '{...}'), 200)}`;
+}
+
 export interface Judged {
   rejected: Rejection[];
   /** Layers the commands made. */
@@ -287,7 +227,29 @@ export function checkCommands(
   grant: Grant,
   placing: ReadonlySet<number> = new Set(),
 ): Judged {
-  const tree = new Tree(document);
+  // The engine's own steps, so that nested copies have the ids it gives them.
+  const run = stepper(document);
+  const made = new Set<string>();
+  const tree = {
+    get nodes() {
+      return run.draft.nodes;
+    },
+    get parents() {
+      return run.parents;
+    },
+    made,
+  };
+  const subtree = (id: string) => [...subtreeIds(run.draft, id)];
+  /** Apply a command; the layers it made are the agent's own. */
+  const step = (command: Command): void => {
+    const had = run.draft.nodes;
+    const before = new Set(Object.keys(had));
+    if (!run.step(command)) return;
+    if (command.type === 'delete')
+      for (const id of before) if (!Object.hasOwn(run.draft.nodes, id)) made.delete(id);
+    if (command.type === 'insert' || command.type === 'duplicate')
+      for (const id of Object.keys(run.draft.nodes)) if (!before.has(id)) made.add(id);
+  };
   const rejected: Rejection[] = [];
   for (const [op, command] of commands.entries()) {
     const reject = (reason: Rejection['reason'], objectId: unknown, message: string) => {
@@ -302,7 +264,7 @@ export function checkCommands(
     /** Whether an existing or newly made layer may be changed. */
     const target = (id: string): boolean => {
       if (!Object.hasOwn(tree.nodes, id)) {
-        reject('not-allowed', id, 'the design has no such layer');
+        reject('not-allowed', id, noSuchLayer(tree, id));
         return false;
       }
       const shared = sharedOutside(tree, grant, id);
@@ -320,36 +282,70 @@ export function checkCommands(
     };
     switch (command.type) {
       case 'set': {
+        if (!isObject(command.props)) {
+          reject('not-allowed', command.id, 'props is an object of the fields to set');
+          break;
+        }
         if (!target(command.id)) break;
-        const now = tree.nodes[command.id] as unknown as Record<string, unknown>;
-        for (const [field, value] of Object.entries(command.props ?? {})) {
+        const node = tree.nodes[command.id] as DesignNode;
+        const now = node as unknown as Record<string, unknown>;
+        for (const [field, value] of Object.entries(command.props)) {
+          if (field === 'overrides' && node.type === 'instance') {
+            judgeOverrides(
+              { instance: node, nodes: tree.nodes, document, before: now.overrides, after: value },
+              grant.classes,
+              reject,
+            );
+            continue;
+          }
           const name = classOfField(field);
           if (name === undefined)
             reject('not-allowed', command.id, `"${clip(field)}" is not a field an agent may set`);
           else if (placing.has(op)) continue;
-          else if (field === 'runs')
+          else if (field === 'runs') {
+            wholeRuns(value, `$.nodes.${clip(command.id)}.runs`);
             for (const used of runClasses(now.runs, value)) allows(used, command.id);
-          else allows(name, command.id);
+          } else allows(name, command.id);
         }
-        tree.set(command.id, command.props ?? {});
+        step(command);
         break;
       }
       case 'insert': {
-        const root = command.nodes?.[0];
-        if (command.nodes?.some((node) => node?.locks !== undefined))
+        if (!Array.isArray(command.nodes) || !command.nodes.every(isObject)) {
+          reject('not-allowed', undefined, 'nodes is a list of layers');
+          break;
+        }
+        const root = command.nodes[0];
+        if (command.nodes.some((node) => node.locks !== undefined))
           reject('not-allowed', root?.id, 'an agent may not set locks');
         if (command.parent === null) {
           reject('outside-grant', root?.id, 'the canvas itself is not granted');
         } else if (target(command.parent) && root) {
           allows('content', root.id);
-          tree.add(command.nodes, root.id, command.parent);
+          step(command);
+          for (const node of command.nodes) {
+            if (node.type !== 'instance' || !made.has(node.id)) continue;
+            // A layer made again keeps the overrides it had without asking anew.
+            const old = document.nodes[node.id] as { overrides?: unknown } | undefined;
+            judgeOverrides(
+              {
+                instance: node,
+                nodes: tree.nodes,
+                document,
+                before: old?.overrides,
+                after: (node as { overrides?: unknown }).overrides,
+              },
+              grant.classes,
+              reject,
+            );
+          }
         }
         break;
       }
       case 'delete': {
         if (!target(command.id)) break;
         allows('content', command.id);
-        for (const id of tree.subtree(command.id))
+        for (const id of subtree(command.id))
           if (
             tree.nodes[id]?.type === 'component' &&
             !tree.made.has(id) &&
@@ -360,7 +356,7 @@ export function checkCommands(
               id,
               'deleting it would delete a shared definition that is not granted',
             );
-        tree.remove(command.id);
+        step(command);
         break;
       }
       case 'move': {
@@ -372,7 +368,7 @@ export function checkCommands(
           else if (!tree.made.has(command.id))
             reject('outside-grant', command.id, 'the order of the canvas is not granted');
         }
-        tree.parents.set(command.id, command.parent);
+        step(command);
         break;
       }
       case 'duplicate': {
@@ -394,9 +390,7 @@ export function checkCommands(
               `the copy would join the shared definition ${clip(shared)}`,
             );
         }
-        const copy = tree.clone(command.id);
-        for (const [from, to] of copy.ids) tree.sources.set(to, tree.sources.get(from) ?? from);
-        tree.add(copy.nodes, copy.rootId, parent);
+        step(command);
         break;
       }
       case 'setToken': {
@@ -404,6 +398,7 @@ export function checkCommands(
           reject('shared', command.name, 'a token is shared by layers and this one is not granted');
         const type = document.tokens?.[command.name]?.type ?? command.token?.type;
         for (const used of tokenClasses(document, command.name, type)) allows(used, command.name);
+        step(command);
         break;
       }
       default:
@@ -414,12 +409,12 @@ export function checkCommands(
         );
     }
   }
-  return { rejected, made: tree.made, sources: tree.sources };
+  return { rejected, made, sources: run.copies };
 }
 
 /** Which layers of `document` a grant covers. */
 export function scopeOf(document: DesignDocument, grant: Grant) {
-  const tree = new Tree(document);
+  const tree = { nodes: document.nodes, parents: parentIndex(document), made: new Set<string>() };
   return {
     /** Covered, and not part of a shared definition the grant leaves out. */
     covers: (id: string): boolean =>

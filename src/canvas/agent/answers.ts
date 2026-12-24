@@ -49,6 +49,8 @@ export function page<T>(
   all: readonly T[],
   cursor: unknown,
   limit: unknown,
+  // Room is left for the fields around the list.
+  bytes = CANVAS_AGENT_LIMITS.replyBytes - 4096,
 ): { items: T[]; total: number; nextCursor?: string } {
   const start = cursor === undefined ? 0 : Number(cursor);
   if (!Number.isInteger(start) || start < 0) badRequest('cursor is the nextCursor of a reply');
@@ -56,8 +58,7 @@ export function page<T>(
   if (!Number.isInteger(size) || size < 1 || size > CANVAS_AGENT_LIMITS.pageMax)
     badRequest(`limit is a whole number from 1 to ${CANVAS_AGENT_LIMITS.pageMax}`);
   const items: T[] = [];
-  // Room is left for the fields around the list.
-  let room = CANVAS_AGENT_LIMITS.replyBytes - 4096;
+  let room = bytes;
   for (const item of all.slice(start, start + size)) {
     room -= Buffer.byteLength(JSON.stringify(item)) + 1;
     if (room < 0 && items.length > 0) break;

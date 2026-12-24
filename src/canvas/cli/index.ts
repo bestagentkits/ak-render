@@ -22,6 +22,7 @@ export interface CanvasCliFlags {
   format?: string | undefined;
   frame?: string | undefined;
   idempotencyKey?: string | undefined;
+  limit?: string | undefined;
 }
 
 export interface CanvasCommand {

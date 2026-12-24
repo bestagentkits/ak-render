@@ -1,6 +1,6 @@
 /** A change list small enough to read: what was added, removed and which fields moved. */
 import type { Change } from '../../design/commands/types.js';
-import { brief, clip } from './answers.js';
+import { brief, clip, page } from './answers.js';
 import { CANVAS_AGENT_LIMITS } from './limits.js';
 
 export interface DiffEntry {
@@ -13,6 +13,9 @@ export interface DiffEntry {
 export interface Diff {
   entries: DiffEntry[];
   total: number;
+  nextCursor?: string;
+  /** The call that returns the entries left out. */
+  next?: { action: 'diff'; file: unknown; proposalId: string; cursor: string; limit?: number };
 }
 
 const PREFIX = { nodes: '', tokens: 'token:', assets: 'asset:', root: 'design.' } as const;
@@ -49,13 +52,32 @@ function entryOf(change: Change): DiffEntry {
   return { id, change: 'changed', fields };
 }
 
-export function summarize(changes: readonly Change[]): Diff {
-  const entries = changes.slice(0, CANVAS_AGENT_LIMITS.diffEntries).map(entryOf);
-  // Room is left for the rest of the reply.
-  while (
-    entries.length > 1 &&
-    Buffer.byteLength(JSON.stringify(entries)) > CANVAS_AGENT_LIMITS.replyBytes / 2
-  )
-    entries.length = Math.ceil(entries.length / 2);
-  return { entries, total: changes.length };
+/** Every entry of what a batch changed, to keep with its proposal. */
+export const entriesOf = (changes: readonly Change[]): DiffEntry[] => changes.map(entryOf);
+
+export interface DiffPage {
+  file: unknown;
+  proposalId: string;
+  cursor?: unknown;
+  limit?: unknown;
+  /** How much of a reply the entries may take. */
+  room?: number;
+}
+
+/** One page of the entries, and how to get the next when there are more. */
+export function diffPage(all: readonly DiffEntry[], wanted: DiffPage): Diff {
+  const { file, proposalId, cursor, limit, room } = wanted;
+  const size = limit ?? CANVAS_AGENT_LIMITS.diffEntries;
+  const { items, total, nextCursor } = page(all, cursor, size, room);
+  const next =
+    nextCursor === undefined
+      ? undefined
+      : {
+          action: 'diff' as const,
+          file,
+          proposalId,
+          cursor: nextCursor,
+          ...(limit === undefined ? {} : { limit: Number(limit) }),
+        };
+  return { entries: items, total, ...(next ? { nextCursor, next } : {}) };
 }

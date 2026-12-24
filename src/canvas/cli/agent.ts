@@ -28,6 +28,24 @@ const VALUES: Record<string, string> = {
 };
 const SWITCHES: Record<string, string> = { '--once': 'once', '--yes': 'confirm' };
 
+/** Verbs whose list is read a page at a time. */
+const PAGED = new Set(['list', 'inspect', 'query', 'diff', 'audit']);
+
+/** Refuse a flag of the whole command line that this verb would drop. */
+function refuseIgnored(flags: CanvasCliFlags, honoured: readonly string[]): void {
+  for (const [key, value] of Object.entries(flags)) {
+    // Output is JSON anyway, profiling is done around the command, and
+    // theme discovery is on unless it is switched off.
+    if (['json', 'profile', ...honoured].includes(key) || value === undefined) continue;
+    if (value === (key === 'themeDiscovery')) continue;
+    const flag =
+      key === 'themeDiscovery'
+        ? '--no-theme-discovery'
+        : `--${key.replace(/[A-Z]/gu, (c) => `-${c.toLowerCase()}`)}`;
+    throw new Usage(`${flag} does nothing for this command; leave it out`);
+  }
+}
+
 class Usage extends Error {}
 
 function read(args: readonly string[]) {
@@ -127,6 +145,7 @@ function action(name: CanvasAction, usage: string, summary: string): CanvasComma
     summary,
     run: (args: string[], io: CanvasCliIo, flags: CanvasCliFlags) =>
       guarded(usage, io, async () => {
+        refuseIgnored(flags, ['dryRun', 'idempotencyKey', ...(PAGED.has(name) ? ['limit'] : [])]);
         const { values, switches, positional } = read(args);
         const [path, ...extra] = positional;
         if (path === undefined || extra.length > 0)
@@ -145,6 +164,7 @@ function action(name: CanvasAction, usage: string, summary: string): CanvasComma
             ...(values.baseRevision === undefined ? {} : { baseRevision: values.baseRevision }),
             ...(values.under === undefined ? {} : { under: values.under }),
             ...(switches.has('confirm') ? { confirm: true } : {}),
+            ...(flags.limit === undefined ? {} : { limit: Number(flags.limit) }),
             ...(flags.dryRun ? { dryRun: true } : {}),
             ...(flags.idempotencyKey === undefined ? {} : { idempotencyKey: flags.idempotencyKey }),
             action: name,
@@ -181,6 +201,7 @@ export const AGENT_COMMANDS: Record<string, CanvasCommand> = {
     summary: 'Let an agent edit named layers of a design. A person runs this.',
     run: (args, io, flags) =>
       guarded(GRANT_USAGE, io, () => {
+        refuseIgnored(flags, ['dryRun']);
         const { values, switches, positional } = read(args);
         const [path, ...extra] = positional;
         if (path === undefined || extra.length > 0) throw new Usage('name one design file');
@@ -206,8 +227,9 @@ export const AGENT_COMMANDS: Record<string, CanvasCommand> = {
   grants: {
     usage: GRANTS_USAGE,
     summary: 'List what is granted for a design.',
-    run: (args, io) =>
+    run: (args, io, flags) =>
       guarded(GRANTS_USAGE, io, () => {
+        refuseIgnored(flags, ['dryRun']);
         const [path, ...extra] = read(args).positional;
         if (path === undefined || extra.length > 0) throw new Usage('name one design file');
         const { full, document } = load(path);
@@ -220,6 +242,7 @@ export const AGENT_COMMANDS: Record<string, CanvasCommand> = {
     summary: 'End a grant.',
     run: (args, io, flags) =>
       guarded(REVOKE_USAGE, io, () => {
+        refuseIgnored(flags, ['dryRun']);
         const { values, positional } = read(args);
         const [path, ...extra] = positional;
         if (path === undefined || extra.length > 0 || values.grantId === undefined)

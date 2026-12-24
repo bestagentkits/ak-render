@@ -54,27 +54,32 @@ function boxOf(node: DesignNode): Box {
 const meets = (a: Box, b: Box) =>
   a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
 
+const holds = (outer: Box, inner: Box) =>
+  inner.x >= outer.x &&
+  inner.y >= outer.y &&
+  inner.x + inner.width <= outer.x + outer.width &&
+  inner.y + inner.height <= outer.y + outer.height;
+
 /**
  * The first free place for a copy of `source`: in its row to the right, then
- * in the rows below, inside `room` when the copy has a parent.
+ * in the rows below, inside every one of `rooms`.
  */
-function freePlace(
-  source: DesignNode,
-  taken: Box[],
-  room: DesignNode | undefined,
-): Box | undefined {
+function freePlace(source: DesignNode, taken: Box[], rooms: Box[]): Box | undefined {
   const { width, height } = source;
   const across = width + GAP;
   const down = height + GAP;
+  const left = Math.max(...rooms.map((room) => room.x), rooms.length > 0 ? -Infinity : 0);
+  const right = Math.min(...rooms.map((room) => room.x + room.width), Infinity);
+  const bottom = Math.min(...rooms.map((room) => room.y + room.height), Infinity);
   // Enough places to pass every layer beside it.
   const reach = taken.length + CANVAS_AGENT_LIMITS.variants + 1;
   for (let row = 0; row <= reach; row += 1) {
     const y = source.y + row * down;
-    if (room && y + height > room.height) break;
-    const first = row === 0 ? 1 : -Math.max(0, Math.floor(source.x / across));
+    if (y + height > bottom) break;
+    const first = row === 0 ? 1 : -Math.max(0, Math.floor((source.x - left) / across));
     for (let column = first; column <= reach; column += 1) {
       const x = source.x + column * across;
-      if (room && x + width > room.width) break;
+      if (x + width > right) break;
       const box = { x, y, width, height };
       if (!taken.some((other) => meets(box, other))) return box;
     }
@@ -108,7 +113,16 @@ export function variantCommands(
     parent === null ? document.children : (holder as unknown as { children: string[] }).children;
   const at = siblings.indexOf(source.id);
   const inSource = new Set(subtreeIds(document, source.id));
-  const taken = siblings.map((id) => boxOf(document.nodes[id] as DesignNode));
+  // A layer the source lies on is where its copies go, not something in their way.
+  const under = siblings.slice(0, Math.max(0, at)).filter((id) => {
+    const node = document.nodes[id] as DesignNode;
+    return node.type !== 'text' && !node.hidden && holds(boxOf(node), boxOf(source));
+  });
+  const rooms = under.map((id) => boxOf(document.nodes[id] as DesignNode));
+  if (holder) rooms.push({ x: 0, y: 0, width: holder.width, height: holder.height });
+  const taken = siblings
+    .filter((id) => !under.includes(id))
+    .map((id) => boxOf(document.nodes[id] as DesignNode));
   const nodes = { ...document.nodes };
   const commands: Command[] = [];
   const marks: VariantMarks = { placing: [], numbers: [], made: {} };
@@ -129,12 +143,16 @@ export function variantCommands(
     add({ type: 'duplicate', id: source.id, index: at + number });
     // Auto layout places its own; elsewhere the copy goes where nothing is.
     if (!flows) {
-      const place = freePlace(source, taken, holder);
-      if (!place)
+      const place = freePlace(source, taken, rooms);
+      if (!place) {
+        const around = [...under, ...(holder ? [holder.id] : [])].map((id) => clip(id)).join(' and ');
         refuse(
           'DOC_REJECTED',
-          `there is no room for variant ${number} beside ${clip(source.id)}; ask for fewer or enlarge its frame`,
+          index > 0
+            ? `there is room for at most ${index} variant${index === 1 ? '' : 's'} beside ${clip(source.id)}; ask for at most ${index}`
+            : `there is no room for a variant beside ${clip(source.id)}; ask the person to enlarge ${around} or clear space beside it`,
         );
+      }
       taken.push(place as Box);
       marks.placing.push(commands.length);
       add({ type: 'set', id: copy.rootId, props: { x: (place as Box).x, y: (place as Box).y } });
