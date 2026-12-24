@@ -6,10 +6,20 @@ import type { DesignDocument, DesignNode, Override, PathOverride } from './types
  * A free id derived from `id`: `title-c1`, `title-c2`. Deterministic, so the
  * same edit on the same document always produces the same ids.
  */
-export function freshId(id: string, taken: (candidate: string) => boolean): string {
+export function freshId(
+  id: string,
+  taken: (candidate: string) => boolean,
+  /**
+   * By stem, the lowest number that may be free. A caller that only adds ids
+   * keeps it between calls, so that many copies of one layer are not each
+   * counted from 1. It must forget it when an id is freed.
+   */
+  lowest?: Map<string, number>,
+): string {
   const stem = id.replace(/-c\d+$/, '').slice(0, 56);
-  let n = 1;
+  let n = lowest?.get(stem) ?? 1;
   while (taken(`${stem}-c${n}`)) n += 1;
+  lowest?.set(stem, n);
   return `${stem}-c${n}`;
 }
 
@@ -24,12 +34,16 @@ export interface Cloned {
  * Copy `id` and its descendants. Links, instance targets and override keys that
  * point inside the copy are remapped; those that point outside stay.
  */
-export function cloneSubtree(doc: DesignDocument, id: string): Cloned {
+export function cloneSubtree(
+  doc: DesignDocument,
+  id: string,
+  lowest: Map<string, number> = new Map(),
+): Cloned {
   const source = subtreeIds(doc, id);
   const ids = new Map<string, string>();
   const made = new Set<string>();
   for (const old of source) {
-    const next = freshId(old, (c) => made.has(c) || Object.hasOwn(doc.nodes, c));
+    const next = freshId(old, (c) => made.has(c) || Object.hasOwn(doc.nodes, c), lowest);
     made.add(next);
     ids.set(old, next);
   }
