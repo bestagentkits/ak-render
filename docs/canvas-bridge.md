@@ -45,6 +45,14 @@ JavaScript and keeps its designed colours in both themes. A tall frame is scaled
 that it stays on one page with its caption. A narrow screen scales
 the whole frame down, so small text in a wide frame gets small; design narrow frames for phones.
 
+## Deleting a frame in an editor
+
+Undo brings a deleted frame back for as long as the page stays open, and History in
+[Docs Studio](docs-studio.md) restores an earlier version with its copy. After a save and a reload, pasting
+a copy of the frame that was taken before is refused: the status line says that the locked block is not in
+the base spec, and nothing is saved while it is there. Delete the pasted block, then restore the earlier
+version or run `canvas frame embed` again.
+
 ## Page widgets
 
 A widget layer is a placeholder. `widgets` says which block of the page it stands for:

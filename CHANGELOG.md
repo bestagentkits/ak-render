@@ -9,6 +9,16 @@ Release mechanics and the compatibility contract live in
 
 ## [Unreleased]
 
+### Added
+
+- Design frames in pages: a `canvas-frame` block shows one frame of an `.akdesign`
+  from a pinned copy, so the page builds offline and its words are read out in
+  order. `ak-render canvas frame embed`, `status`, `refresh` and `recover` pin,
+  compare, update on request and write the copy back out as a design file. A deck
+  takes the same block and validates its copy, but refuses widget mappings, and
+  no deck renderer draws it yet. See
+  [docs/canvas-bridge.md](./docs/canvas-bridge.md). (#262)
+
 ## [0.6.0] - 2026-12-24
 
 This release adds Docs and Canvas Studio. Slide decks are only a document format
