@@ -275,7 +275,7 @@ export function createCanvasService(options: CanvasServiceOptions): CanvasServic
       .slice(0, 5)
       .map((id) => clip(id))
       .join(', ');
-    return `this change would cover ${under.length} layers outside the grant, such as ${few}; nothing was written. That is more than one grant command here can name. Move or resize what you add or change so that it lies clear of them, or ask the person to grant a frame or group that holds them${lock}`;
+    return `this change would cover ${under.length} layers outside the grant, such as ${few}; nothing was written. That is more than one grant command here can name. Move or resize what you add or change so that it lies clear of them, or ask the person for a new grant that names a frame or group holding them together with the layers already granted${lock}`;
   }
 
   /** Everything a change must pass, against the file as it is now. */

@@ -216,6 +216,17 @@ describe('canvas over MCP and the command line', () => {
 });
 
 describe('the command line says what to do', () => {
+  it('accepts --profile on every verb and changes nothing', async () => {
+    const verbs = ['grant', 'grants', 'revoke', 'list', 'create', 'inspect', 'selection'];
+    verbs.push('query', 'preview', 'variants', 'apply', 'diff', 'audit');
+    for (const verb of verbs) {
+      const plain = await cli(verb);
+      const profiled = await cli(verb, '--profile');
+      expect(profiled.err).not.toContain('--profiler');
+      expect([verb, profiled.code]).toEqual([verb, plain.code]);
+    }
+  });
+
   it('answers a missing folder as a refusal', async () => {
     const answer = await cli('inspect', join(ws.root, 'no-folder', 'x.akdesign'));
     expect(answer).toMatchObject({ code: 1, answer: { ok: false, code: 'DOC_NOT_FOUND' } });

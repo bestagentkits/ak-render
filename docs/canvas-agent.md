@@ -148,7 +148,7 @@ adds to a grant, and grants do not combine, so where a change on it is refused t
 covered, and its lock still protects its own fields.
 A covered component, or a layer inside one, is named to `--shared`. Where the command would be too
 long, or would name more than one grant takes, the answer gives the number of covered layers and a
-few of them instead: move clear of them, or grant a frame or group that holds them.
+few of them instead: move clear of them, or make a new grant that names a frame or group holding them together with the layers already granted.
 
 When more paint lies over one another than can be added up, the change is refused as too large to
 check (`too-large`), which does not say that it covers anything. Locked layers are judged first.
