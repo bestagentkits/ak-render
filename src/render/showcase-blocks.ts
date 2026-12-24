@@ -12,8 +12,8 @@
  * screenshot, or with script disabled.
  */
 
-import type { IrNode, NetworkPolicy } from '../ir.js';
 import { isRightToLeft } from '../deck/direction.js';
+import type { IrNode, NetworkPolicy } from '../ir.js';
 import { isPlainObject, type JsonValue } from '../json.js';
 import {
   blockedReason,
