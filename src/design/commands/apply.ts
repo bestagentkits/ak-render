@@ -58,6 +58,8 @@ function put<T>(map: Record<string, T>, key: string, value: T): void {
  * the whole document or copy the same child list.
  */
 class Batch {
+  /** The ids the latest duplicate gave its copies; an id freed earlier may be one. */
+  made: string[] = [];
   private index: Map<string, string | null> | undefined;
   /** Child lists this batch has already copied and may change in place. */
   private readonly owned = new WeakSet<string[]>();
@@ -192,6 +194,7 @@ function run(batch: Batch, command: Command, copies: Map<string, string>): void 
       const copy = cloneSubtree(doc, command.id);
       for (const node of copy.nodes) batch.added(node);
       for (const [from, to] of copy.ids) copies.set(to, copies.get(from) ?? from);
+      batch.made = [...copy.ids.values()];
       const target = command.parent === undefined ? parent : command.parent;
       const beside = target === parent ? batch.list(parent).indexOf(command.id) + 1 : undefined;
       batch.attach(target, copy.rootId, command.index ?? beside);
@@ -389,6 +392,8 @@ export interface Step {
   parents: ReadonlyMap<string, string | null>;
   /** Each copy made so far, by its id, with the layer it came from. */
   copies: ReadonlyMap<string, string>;
+  /** After a duplicate, the ids it gave. */
+  made: readonly string[];
 }
 
 /**
@@ -455,7 +460,7 @@ export function runCommands(
         relocked.add(command.id);
       }
       run(batch, command, copies);
-      watch?.({ command, index, draft, parents: batch.parents, copies });
+      watch?.({ command, index, draft, parents: batch.parents, copies, made: batch.made });
     } catch (error) {
       if (!(error instanceof Refusal) && !(error instanceof TypeError)) throw error;
       return { ok: false, code: 'INVALID_COMMAND', message: error.message, index };

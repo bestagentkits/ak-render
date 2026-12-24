@@ -37,15 +37,15 @@ function placed(list: string[], made: string[], id: string): string[] {
 export function copyBase(document: DesignDocument, placing: ReadonlySet<number>) {
   const base = { ...document, children: [...document.children], nodes: { ...document.nodes } };
   const held = (id: string) => Object.hasOwn(base.nodes, id);
-  let seen = 0;
 
-  function add({ draft, parents, copies }: Step): void {
-    const made = [...copies.keys()].slice(seen);
-    seen = copies.size;
+  function add({ draft, parents, copies, made }: Step): void {
     for (const id of made) {
+      const copy = kept(draft.nodes[id] as DesignNode);
       // A layer that was deleted gives its id away; its locks stay with it.
-      if (held(id) && (base.nodes[id] as DesignNode).locks !== undefined) continue;
-      base.nodes[id] = kept(draft.nodes[id] as DesignNode);
+      const earlier = held(id) ? (base.nodes[id] as DesignNode) : undefined;
+      base.nodes[id] = earlier?.locks
+        ? ({ ...earlier, locks: { ...copy.locks, ...earlier.locks } } as DesignNode)
+        : copy;
     }
     const fresh = new Set(made);
     let id = made.find((at) => !fresh.has(parents.get(at) ?? ''));
