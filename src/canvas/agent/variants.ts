@@ -5,6 +5,7 @@
  */
 import { cloneSubtree } from '../../design/clone.js';
 import type { Command } from '../../design/commands/types.js';
+import { DESIGN_LIMITS } from '../../design/limits.js';
 import { parentIndex, subtreeIds } from '../../design/tree.js';
 import type { DesignDocument, DesignNode } from '../../design/types.js';
 import { badRequest, clip, refuse } from './answers.js';
@@ -162,7 +163,10 @@ export function variantCommands(
   const taken = siblings
     .filter((id) => !under.includes(id))
     .map((id) => boxOf(document.nodes[id] as DesignNode));
+  if (Object.keys(document.nodes).length + inSource.size * wanted.length > DESIGN_LIMITS.nodes)
+    refuse('DOC_REJECTED', `a design holds at most ${DESIGN_LIMITS.nodes} layers; ask for fewer`);
   const nodes = { ...document.nodes };
+  const lowest = new Map<string, number>();
   const commands: Command[] = [];
   const marks: VariantMarks = { placing: [], numbers: [], made: {} };
   const copies: string[] = [];
@@ -170,7 +174,7 @@ export function variantCommands(
     const number = index + 1;
     const edits = only(variant, ['edits']) ? (variant as { edits?: unknown }).edits : undefined;
     if (!Array.isArray(edits)) badRequest(SHAPE);
-    const copy = cloneSubtree({ ...document, nodes }, source.id);
+    const copy = cloneSubtree({ ...document, nodes }, source.id, lowest);
     for (const node of copy.nodes) {
       nodes[node.id] = node;
       marks.made[node.id] = number;

@@ -8,6 +8,7 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   renameSync,
   rmSync,
   statSync,
@@ -57,6 +58,15 @@ export async function inTurn<T>(state: AgentState, path: string, task: () => T):
   }
 }
 
+/** The file a path leads to, so that a link to it takes the same lock. */
+function real(path: string): string {
+  try {
+    return realpathSync(path);
+  } catch {
+    return path;
+  }
+}
+
 /** A state id made from any text. */
 export const keyId = (text: string): string =>
   stableHash(text)
@@ -102,7 +112,7 @@ export function createAgentState(home: string): AgentState {
     exclusive(name, task) {
       const folder = join(root, 'locks');
       mkdirSync(folder, { recursive: true, mode: 0o700 });
-      const file = join(folder, `${keyId(name)}.lock`);
+      const file = join(folder, `${keyId(real(name))}.lock`);
       return withLock(file, { staleMs: STALE_MS, timeoutMs: WAIT_MS, label: 'canvas' }, task);
     },
     set(kind, id, value) {

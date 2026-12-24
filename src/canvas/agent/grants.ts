@@ -258,8 +258,7 @@ export function checkCommands(
   const subtree = (id: string) => [...subtreeIds(run.draft, id)];
   /** Apply a command; the layers it made are the agent's own. */
   const step = (command: Command, index: number): void => {
-    const had = run.draft.nodes;
-    const before = new Set(Object.keys(had));
+    // Not a list of every layer before each command: copies make that many.
     if (!run.step(command)) return;
     locks.watch({
       command,
@@ -270,9 +269,9 @@ export function checkCommands(
       made: run.made,
     });
     if (command.type === 'delete')
-      for (const id of before) if (!Object.hasOwn(run.draft.nodes, id)) made.delete(id);
-    if (command.type === 'insert' || command.type === 'duplicate')
-      for (const id of Object.keys(run.draft.nodes)) if (!before.has(id)) made.add(id);
+      for (const id of made) if (!Object.hasOwn(run.draft.nodes, id)) made.delete(id);
+    if (command.type === 'insert') for (const node of command.nodes) made.add(node.id);
+    if (command.type === 'duplicate') for (const id of run.made) made.add(id);
   };
   const rejected: Rejection[] = [];
   for (const [op, command] of commands.entries()) {

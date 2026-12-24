@@ -225,7 +225,7 @@ export const AGENT_NOTES = [
 ].join('\n  ');
 
 const GRANT_USAGE =
-  'ak-render canvas grant <file.akdesign> --ids <layer,...> [--allow content,style,geometry] [--shared <component|token:name,...>] [--once] [--dry-run]';
+  'ak-render canvas grant <file.akdesign> [--ids <layer,...>] [--shared <component|token:name,...>] [--allow content,style,geometry] [--once] [--dry-run] (name --ids, --shared or both)';
 const GRANTS_USAGE = 'ak-render canvas grants <file.akdesign>';
 const REVOKE_USAGE = 'ak-render canvas revoke <file.akdesign> --grant <grantId>';
 

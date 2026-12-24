@@ -29,7 +29,7 @@ import { saveDesignFile } from '../studio/studio-save.js';
 import { badRequest, brief, type CanvasAnswer, clip, page, Refused, refuse } from './answers.js';
 import { auditDesign, introduced } from './audit.js';
 import { copyBase } from './copy-locks.js';
-import { checkCovers } from './covering.js';
+import { checkCovers, lockedIn } from './covering.js';
 import { type DiffEntry, diffPage, entriesOf } from './diff.js';
 import { exportDesign } from './export-file.js';
 import {
@@ -86,6 +86,8 @@ interface Proposal {
   variants?: VariantMarks;
   /** All the change list; a reply carries it a page at a time. */
   entries: DiffEntry[];
+  /** Layers outside the grant that a granted component or token newly hides. */
+  hidden?: string[];
   /** What the write gives, to tell later whether it is still in the file. */
   marks: Mark[];
   /** Set before the file is written, so that a lost answer can be told. */
@@ -237,17 +239,41 @@ export function createCanvasService(options: CanvasServiceOptions): CanvasServic
       'this change reaches layers outside the grant; nothing was written. Keep their size and place as they are, or ask the person to grant them too',
     );
     // A token may paint in one mode what it leaves clear in another.
-    let covered = checkCovers(current, grant, judged, scenes);
+    const copied = new Set(Object.keys(variants?.made ?? {}));
+    const covering = (was: typeof scenes.was, now: typeof scenes.now) =>
+      checkCovers(current, grant, judged, { was, now }, copied);
+    const first = covering(scenes.was, scenes.now);
+    let covered = first.rejected;
+    const hidden = new Set(first.hidden);
     for (const mode of otherModes(current, next)) {
       if (covered.length > 0) break;
-      const was = sceneOf(shownIn(current, mode));
-      covered = checkCovers(current, grant, judged, { was, now: sceneOf(shownIn(next, mode)) });
+      const found = covering(sceneOf(shownIn(current, mode)), sceneOf(shownIn(next, mode)));
+      covered = found.rejected;
+      for (const key of found.hidden) hidden.add(key);
     }
     refuseIf(
       covered,
       'this change would cover layers outside the grant; nothing was written. Move or resize what you add or change so that it lies clear of them, or ask the person to grant them',
     );
-    return { next, changes: applied.changes, also: shifts.also, scenes };
+    const locked = lockedIn(current);
+    refuseIf(
+      [...hidden]
+        .filter(locked)
+        .slice(0, CANVAS_AGENT_LIMITS.rejections)
+        .map((key) => ({
+          objectId: clip(key),
+          reason: 'locked' as const,
+          message: 'a granted component or token would newly hide this locked layer',
+        })),
+      'a lock protects what this would hide; nothing was written. Keep the component or token from reaching over it, or ask the person to unlock the layer',
+    );
+    return {
+      next,
+      changes: applied.changes,
+      also: shifts.also,
+      hidden: [...hidden].slice(0, CANVAS_AGENT_LIMITS.rejections).map((key) => clip(key)),
+      scenes,
+    };
   }
 
   /** `judge`, with refusals of variants in the terms the agent sent. */
@@ -296,7 +322,12 @@ export function createCanvasService(options: CanvasServiceOptions): CanvasServic
     if (list.some((op) => typeof op !== 'object' || op === null || Array.isArray(op)))
       badRequest('each op is a design command object');
     const grant = grantFor(state, loaded.path, loaded.document, args.grantId);
-    const { next, changes, also, scenes } = evaluate(loaded.document, list, grant, variants);
+    const { next, changes, also, hidden, scenes } = evaluate(
+      loaded.document,
+      list,
+      grant,
+      variants,
+    );
     const entries = entriesOf(changes);
     const id = `p-${keyId(
       canonicalStringify([
@@ -318,6 +349,7 @@ export function createCanvasService(options: CanvasServiceOptions): CanvasServic
       ...(variants ? { variants } : {}),
       entries,
       marks: marksOf(changes),
+      ...(hidden.length > 0 ? { hidden } : {}),
     } satisfies Proposal);
     const found = introduced(
       auditDesign(loaded.document, undefined, scenes.was),
@@ -335,6 +367,7 @@ export function createCanvasService(options: CanvasServiceOptions): CanvasServic
         room: CANVAS_AGENT_LIMITS.replyBytes / 2,
       }),
       ...(also.length > 0 ? { alsoChanges: also } : {}),
+      ...(hidden.length > 0 ? { hidden } : {}),
       rejected: [],
       audit: { introduced: found.slice(0, 10), total: found.length },
     };
@@ -399,6 +432,7 @@ export function createCanvasService(options: CanvasServiceOptions): CanvasServic
       revision: proposal.nextRevision,
       changed: proposal.entries.length,
       ...(changes ? {} : { unchanged: true }),
+      ...(proposal.hidden ? { hidden: proposal.hidden } : {}),
     };
     const record = () => {
       state.set('proposals', proposal.id, { ...proposal, started: true, answer });

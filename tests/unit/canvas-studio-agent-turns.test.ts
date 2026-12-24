@@ -3,7 +3,7 @@
  * one design. Neither may be acknowledged and then written over.
  */
 import { spawn } from 'node:child_process';
-import { existsSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { build } from 'esbuild';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -27,14 +27,14 @@ const layer = (id: string) => ({
   nodes: [{ id, type: 'shape', shape: 'rectangle', x: 500, y: 20, width: 20, height: 20 }],
 });
 
-const save = (to: CanvasStudio, baseRevision: string, id: string) =>
+const save = (to: CanvasStudio, baseRevision: string, id: string, file = 'cards.akdesign') =>
   fetch(`${to.url}api/save`, {
     method: 'POST',
     headers: {
       'content-type': 'application/json',
       'x-ak-studio': new URL(to.url).pathname.split('/')[2] ?? '',
     },
-    body: JSON.stringify({ file: 'cards.akdesign', baseRevision, commands: [layer(id)] }),
+    body: JSON.stringify({ file, baseRevision, commands: [layer(id)] }),
   });
 
 /** A program that previews one change, waits to be told, and applies it. */
@@ -71,47 +71,52 @@ async function agentProgram(to: string) {
 }
 
 describe('saves in the Studio and applies by an agent', () => {
-  it('keeps every write that was acknowledged', async () => {
-    ws = workspace();
-    const base = join(ws.root, '..');
-    const [program, go, done, ready] = ['agent.mjs', 'go', 'done', 'ready'].map((name) =>
-      join(base, name),
-    ) as [string, string, string, string];
-    await agentProgram(program);
-    const grantId = ws.grant(['board'], { classes: ['content'] });
-    // Between the last check of a save and its write, the agent is let loose.
-    let held = false;
-    const io: StudioIo = {
-      ...nodeIo,
-      replace(file, text, check) {
-        nodeIo.replace(file, text, () => {
-          check();
-          if (held) return;
-          held = true;
-          writeFileSync(go, '');
-          for (let turn = 0; turn < 400 && !existsSync(done); turn += 1) pause(5);
-        });
-      },
-    };
-    studio = await startCanvasStudio({ root: ws.root, io, home: ws.home });
-    const agent = spawn(process.execPath, [program, ws.root, ws.home, grantId, go, done, ready]);
-    let said = '';
-    agent.stdout.on('data', (part) => {
-      said += part;
-    });
-    const ended = new Promise((finished) => agent.on('close', finished));
-    while (!existsSync(ready) && agent.exitCode === null)
-      await new Promise((r) => setTimeout(r, 10));
-    const reply = await save(studio, ws.revision(), 'from-person');
-    await ended;
-    const acknowledged = [
-      ...(reply.ok ? ['from-person'] : []),
-      ...(JSON.parse(said).ok ? ['from-agent'] : []),
-    ];
-    expect(acknowledged.length).toBeGreaterThan(0);
-    const kept = Object.keys(ws.read().nodes).filter((id) => id.startsWith('from-'));
-    expect(kept.sort()).toEqual(acknowledged.sort());
-  }, 60_000);
+  it.each(['cards.akdesign', 'alias.akdesign'])(
+    'keeps every write that was acknowledged, saving as %s',
+    async (name) => {
+      ws = workspace();
+      if (name !== 'cards.akdesign') symlinkSync('cards.akdesign', join(ws.root, name));
+      const base = join(ws.root, '..');
+      const [program, go, done, ready] = ['agent.mjs', 'go', 'done', 'ready'].map((name) =>
+        join(base, name),
+      ) as [string, string, string, string];
+      await agentProgram(program);
+      const grantId = ws.grant(['board'], { classes: ['content'] });
+      // Between the last check of a save and its write, the agent is let loose.
+      let held = false;
+      const io: StudioIo = {
+        ...nodeIo,
+        replace(file, text, check) {
+          nodeIo.replace(file, text, () => {
+            check();
+            if (held) return;
+            held = true;
+            writeFileSync(go, '');
+            for (let turn = 0; turn < 400 && !existsSync(done); turn += 1) pause(5);
+          });
+        },
+      };
+      studio = await startCanvasStudio({ root: ws.root, io, home: ws.home });
+      const agent = spawn(process.execPath, [program, ws.root, ws.home, grantId, go, done, ready]);
+      let said = '';
+      agent.stdout.on('data', (part) => {
+        said += part;
+      });
+      const ended = new Promise((finished) => agent.on('close', finished));
+      while (!existsSync(ready) && agent.exitCode === null)
+        await new Promise((r) => setTimeout(r, 10));
+      const reply = await save(studio, ws.revision(), 'from-person', name);
+      await ended;
+      const acknowledged = [
+        ...(reply.ok ? ['from-person'] : []),
+        ...(JSON.parse(said).ok ? ['from-agent'] : []),
+      ];
+      expect(acknowledged.length).toBeGreaterThan(0);
+      const kept = Object.keys(ws.read().nodes).filter((id) => id.startsWith('from-'));
+      expect(kept.sort()).toEqual(acknowledged.sort());
+    },
+    60_000,
+  );
 
   it('saves once an agent that holds the file lets it go', async () => {
     ws = workspace();

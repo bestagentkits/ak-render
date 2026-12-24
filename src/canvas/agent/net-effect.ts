@@ -113,7 +113,7 @@ export function checkReplaced(
 }
 
 /** Everything that decides how a resolved layer looks and where it sits. */
-function looks(scene: ResolvedScene, key: string): string {
+export function looks(scene: ResolvedScene, key: string): string {
   const item = scene.items.get(key);
   if (item === undefined) return '';
   const { x, y, width, height, matrix } = item.shown;

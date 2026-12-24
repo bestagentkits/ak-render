@@ -65,7 +65,7 @@ argument in `--args`. `--args` and `--args-file` cannot be given together.
 
 | Verb | Flags |
 | --- | --- |
-| `grant <file>` | `--ids` (required), `--allow`, `--shared`, `--once`, `--dry-run` |
+| `grant <file>` | `--ids` or `--shared` or both, `--allow`, `--once`, `--dry-run` |
 | `grants <file>` | none |
 | `revoke <file>` | `--grant` (required), `--dry-run` |
 | `list <folder>` | `--args`, `--args-file`, `--limit` |
@@ -104,7 +104,9 @@ returns the rest.
    the change to a granted component or token, applied alone, gives exactly that result. Those are
    listed in `alsoChanges`.
 4. A granted or new layer may not make noticeably more paint land on a layer outside the grant
-   that is painted below it: see [covering](#covering).
+   that is painted below it: see [covering](#covering). What a granted component or token newly
+   hides through instances and layers that no grant names is
+   [judged apart](#through-a-shared-grant).
 
 ### Covering
 
@@ -128,6 +130,13 @@ It is not new:
 - on the outermost half design unit of the outside layer. This is measured on that layer, so small
   steps cannot add up.
 
+Layers that each pass alone may still add up, so all granted and new paint is also compared as
+one. No more of an outside layer may lie under paint of any strength than did before, or, where
+paint that strong lay on it already, than half of it. A scrim cannot be made darker by copies of
+itself, nor a badge and its copy cover a photo in halves. A copy made by `variants` adds room for
+its own size, no larger than its source, so variants may fill a backdrop. Past a fixed amount of
+overlapping paint the change is refused rather than guessed.
+
 So recolouring, retitling and shrinking in place stay allowed, as do edits inside a card whose soft
 shadow already reaches its neighbour.
 
@@ -143,6 +152,14 @@ stroke, and a frame's shadow only the shadows of what it holds. Two consequences
 - A title retitled or enlarged in place is judged by its line, not its letters. Other letters cover
   other pixels, so the new title can hide part of a layer below that the old one left visible.
 
+### Through a shared grant
+
+A granted component or token is a decision to change every instance and every layer that uses it,
+so a change to them elsewhere is not refused; `alsoChanges` lists them. What such a change newly
+covers, by the same rule, is different: a locked layer refuses the whole change (`locked`), since a
+lock always wins, and an unlocked layer is named in `hidden`, in the preview and in the answer of
+`apply`. A list is cut at 20 names.
+
 An instance is changed through its `overrides`, one entry for each layer of its component:
 `{"type":"set","id":"badge","props":{"overrides":{"chip-label":{"text":"Sold out"}}}}`. Each field
 needs the same kind of change as on a layer, the locks of the instance and of the component's layer
@@ -152,7 +169,7 @@ an instance lists the layers and fields under `overridable`; a long list is cut,
 `overridableMore` then gives the total and the call that reads the rest.
 
 All of this is checked again at `apply`, against the grant and the file as they are then. One
-write of a file runs at a time among callers with the same home: every `apply`, and a save in
+write of a file, by any link to it, runs at a time among callers with the same home: every `apply`, and a save in
 [Canvas Studio](canvas-studio.md), takes the same lock, so two over one revision cannot both write
 and be acknowledged. A save that cannot get the lock in ten seconds answers `BUSY` and writes
 nothing; save again. Where no lock can be made at all, the Studio saves without one. Other programs
@@ -197,7 +214,8 @@ layer is not detected.
 
 ## Limits
 
-One call takes at most 256 KiB of arguments and 100 ops; a reply is at most 48 KiB; lists come in
+One call takes at most 256 KiB of arguments and 100 ops; a copy that would take a design past its
+25,000 layers, or make more than that in one batch, is refused before it is made; a reply is at most 48 KiB; lists come in
 pages of up to 200; 20 layers are read in full at once. The numbers are in
 [`limits.ts`](../src/canvas/agent/limits.ts).
 
