@@ -50,8 +50,12 @@ remembered in the browser, with a way to start over. Autoplay waits while the
 black screen, the key list, the overview or the jump box is open. A jump or a
 link inside the deck moves focus to the chosen slide. After the overview, the
 black screen or a mouse click on a toolbar button, Space and Enter advance the
-deck again; a button reached with Tab keeps them. On a narrow screen a newly
-revealed step is scrolled into view and a new slide starts at the top. If the browser refuses
+deck again; a button reached with Tab keeps them, and Shift+Space moves back.
+Typed digits are dropped after two seconds or any other move. An address ending
+in `#<slide id>` or `#s-<slide id>` opens that slide, over the remembered
+position. Links inside the deck also work when it is framed with `srcdoc`. On a
+narrow screen a newly revealed step is scrolled into view, clear of the toolbar,
+and a new slide starts at the top. If the browser refuses
 fullscreen, the deck hides its own chrome and says so.
 
 ## Other views
@@ -76,20 +80,77 @@ there is room; a card with its own `frame` keeps it. Text shrinks only down to t
 layout's minimum size, and a page block is zoomed only down to its normal size.
 Figures, cards and steps that share a slot take the same size. On a 1920 x 1080
 screen block body and code text is at least 24 px, labels 20 px and the footer
-16 px; a deck table shrinks to no less than 21 px. A chart title takes up to
-three lines and is then cut and reported. Code on a slide has no copy button.
-Content that would be cut off is an error in `validate` and `render`, naming the
+16 px; deck table cells are at least 24 px, header cells at least 20 px, and a
+table that does not fit at that size is reported (`deck/table-overflow`): split
+its rows over two slides, or give it a wider or larger frame. A `fontSize` you
+set below the minimum of its place (at most 24 px) is drawn as written and
+warned about (`deck/font-size-below-minimum`). Line breaks in text, list items
+and table cells are breaks and count towards the height. A chart title wraps in
+full while the plot keeps most of its box, and is otherwise cut and reported.
+Code on a slide has no copy button. Card, stat and KPI columns follow the number
+of items and the width; a value never breaks away from its unit. A diagram with
+no drawing names its components and counts every connection row.
+
+Content that cannot fit is an error in `validate` and `render`, naming the
 slide and object and how to split it: text (`deck/text-overflow`), tables
 (`deck/table-overflow`), blocks (`deck/block-overflow`) and charts
 (`deck/chart-overflow`). `--allow-overflow` turns these into warnings and writes
-the file anyway. A block size is estimated, on the safe side: near the
-limit it may report a block that would still have fitted, and it was checked
-against Chromium with the fonts of one Linux machine. A block with no
+the file anyway.
+
+Column counts, the two sides of a split and the column widths of a block are
+decided when the deck compiles, from the width of its slot
+(`src/deck/html/layout.ts`), and the stage draws exactly those: a split stays
+side by side, a board with too many columns for one row wraps into even rows,
+and a change list in a narrow slot puts each path on its own line. On a phone the
+slide reflows freely. A combination of nested blocks that no browser check covers
+(a container inside a container, for one) is written with a `deck/block-tight`
+warning and is never refused.
+
+Text, tables and blocks are measured three times:
+
+| Height | What it counts | Over the frame |
+| --- | --- | --- |
+| certain | The parts every theme draws, with the narrowest face a stack can lead to | Error: `deck/text-overflow`, `deck/table-overflow` or `deck/block-overflow`; no file without `--allow-overflow` |
+| usual | The reference face of the stack | Warning: `deck/text-likely-cut` or `deck/block-likely-cut`, with about how much is over. `--strict` refuses the slide |
+| upper | The widest face, with room to spare | Warning: `deck/text-tight` or `deck/block-tight`. `--strict` still passes |
+
+A slide is silent only when the upper height fits. The reference face is the
+embedded face itself for a bundled theme font. For a system stack it is Geist
+(sans-serif), Fraunces (serif) or JetBrains Mono (monospace), the faces bundled
+with AK Render; your screen may draw something a little narrower or wider. A
+named font without a width table, and text the reference face has no letters for
+(Arabic, Hebrew or Thai, for one), get no usual height: they are reported as
+tight at most. For blocks the usual height is the reference face's estimate
+scaled, per block type, to what Chromium draws (`src/deck/html/usual-scale.ts`),
+so it is a likelihood and can miss in either direction: look at every warned
+slide. PowerPoint export reports the same text and table verdicts and records a
+likely cut object as a major loss, which `--strict` refuses.
+
+To act on a likely cut, shorten the content, give the object a larger frame or a
+full-width slot, or split the slide.
+
+`tests/browser/deck-fit-sweep.spec.ts` checks the certain, silent and likely-cut
+results against Chromium on one Linux machine; the system faces of macOS and
+Windows were not measured. A block with no
 static form (a dialog, a calendar, or a `chart` or `image` block, which have their
 own object types) is refused. A chart name too long for its place is shortened on
 the slide, reported, and kept in full in the chart's hidden table. A value
 label with no room is left out ([rule](#chart-value-labels)), and the value stays
-in that table. Pie and
+in that table; on a phone such a chart also lists its values under the drawing.
+A line chart sets its highest, lowest and last values further off, tied to their
+points, before it leaves one out. A pie in a narrow box names its slices under it.
+The words on a filled shape are given a readable colour when the default one is
+under 4.5:1; an author's `color` is kept and reported (`ui/text-contrast`), in
+the web deck as in PowerPoint. The label of a line, an arrow or an unfilled
+shape takes the slide's own ink and stands above the stroke. On any slide
+background other than `background`, blocks and tables sit on a panel in the
+page's colours, so their own cards and words read as they do on a page. A table
+column of figures is right aligned; its `n/a`, dash and empty cells do not count.
+A column that starts after one takes a little more room before its words.
+On a phone a table too wide for the screen scrolls sideways, keeping words whole.
+Stats, people and accordion blocks are set at fixed sizes on a slide: stats keep
+two columns with a smaller figure in a narrow slot, and three or more accordion
+sections take two columns where the slot is wide enough. Pie and
 doughnut charts refuse negative or all-zero values (`deck/chart-values`). A link written `#<slide id>` goes
 to that slide; a link to a hidden or unknown slide keeps its words and loses the
 link, with a warning.
@@ -113,7 +174,8 @@ CIEDE2000. Every built-in theme meets this for all eight on `background` and
 Some `accent` and `muted` slide backgrounds cannot hold eight colours that far
 apart. A pair that falls short is also given a second mark in both outputs: the
 later series has a dashed, dotted or dash-dot outline or line, and on lines a
-different marker shape. Contrast is stated for the solid colour: the web deck
+different marker shape. On `accent` and `muted` slides the first two series also
+take different marks when they are not 2:1 apart in lightness. Contrast is stated for the solid colour: the web deck
 fades the foot of a bar and fills an area translucently. Charts on ordinary pages
 keep their own colours.
 

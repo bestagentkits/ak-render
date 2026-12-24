@@ -379,11 +379,11 @@ describe('pptx compatibility report', () => {
     expect(exportDeckPptx(deck([object]), { allowFallback: true }).ok).toBe(true);
   });
 
-  it('fails strict mode on any loss and passes a clean deck', () => {
+  it('fails strict mode when content is lost and passes a clean deck', () => {
     const clean = deck([{ type: 'text', text: 'ok', frame }]);
     expect(exportDeckPptx(clean, { strict: true }).ok).toBe(true);
-    const motion = deck([{ type: 'text', text: 'ok', step: 1, frame }]);
-    expect(exportDeckPptx(motion, { strict: true }).ok).toBe(false);
+    const link = deck([{ type: 'text', text: [{ text: 'ok', href: './a.html' }], frame }]);
+    expect(exportDeckPptx(link, { strict: true }).ok).toBe(false);
   });
 
   it('returns diagnostics, not a report, for an invalid deck', () => {
@@ -567,6 +567,21 @@ describe('pptx losses that must not be silent', () => {
     expect(glyph.ok).toBe(false);
   });
 
+  it.each(['accent', 'muted', 'text'])('lays no wash over a slide filled with %s', (background) => {
+    const slides = [
+      { layout: 'section', background },
+      {
+        layout: 'roadmap',
+        background,
+        objects: ['a', 'b'].map((id) => ({ id, type: 'text', slot: 'phases', text: id })),
+      },
+    ];
+    const { parts } = exported({ ...words('x'), slides }, { allowOverflow: true });
+    for (const slide of ['slide1', 'slide2']) {
+      expect(text(parts, `ppt/slides/${slide}.xml`)).not.toContain('<a:gradFill');
+    }
+  });
+
   it('draws layout decoration as shapes behind the content', () => {
     const slides = [
       {
@@ -678,11 +693,16 @@ describe('ak-render export --format pptx safety', () => {
     writeFileSync(source, FIXTURE);
     symlinkSync(source, join(dir, 'soft.pptx'));
     linkSync(source, join(dir, 'hard.pptx'));
-    for (const out of [source, relative(process.cwd(), source), 'soft.pptx', 'hard.pptx']) {
-      const target = out.includes('/') ? out : join(dir, out);
+    const spellings = [
+      source,
+      relative(process.cwd(), source),
+      join(dir, 'soft.pptx'),
+      join(dir, 'hard.pptx'),
+    ];
+    for (const target of spellings) {
       const c = capture();
       const code = await run(['export', source, '--format', 'pptx', '--out', target], c.io);
-      expect(code, out).toBe(2);
+      expect(code, target).toBe(2);
       expect(c.err()).toContain('is the input');
       expect(readFileSync(source, 'utf8')).toBe(FIXTURE);
     }
@@ -730,10 +750,10 @@ describe('ak-render export --format pptx safety', () => {
       '--allow-fallback',
       '--include-author',
     ]) {
+      // Compile and validate take --strict for a deck, so they read the file first.
       for (const args of [
-        ['validate', 'x.yaml'],
         ['export', 'x.yaml', '--format', 'png', '--out', 'x.png'],
-        ['x.yaml'],
+        ...(flag === '--strict' ? [] : [['validate', 'x.yaml'], ['x.yaml']]),
       ]) {
         const c = capture();
         expect(await run([...args, flag], c.io), `${args} ${flag}`).toBe(2);
@@ -747,6 +767,36 @@ describe('ak-render export --format pptx safety', () => {
     await run(['export', '--help'], c.io);
     expect(c.out()).toContain('--include-author');
     expect(c.out()).toContain('not verified in PowerPoint or Keynote');
+  });
+});
+
+describe('a table column after a column of figures', () => {
+  it('starts further in, and no other margin moves', () => {
+    const { parts } = exported({
+      kind: 'deck',
+      version: 1,
+      meta: { title: 'T' },
+      slides: [
+        {
+          id: 's',
+          layout: 'title-content',
+          objects: [
+            {
+              type: 'table',
+              slot: 'body',
+              columns: ['Share', 'Month', 'Count'],
+              rows: [['18%', 'Tháng 11/2026', 4]],
+            },
+          ],
+        },
+      ],
+    });
+    const margins = [
+      ...text(parts, 'ppt/slides/slide1.xml').matchAll(/<a:tcPr marL="(\d+)" marR="(\d+)"/gu),
+    ].map(([, left, right]) => [Number(left), Number(right)] as const);
+    const plain = margins[0]?.[0] as number;
+    expect(margins.map(([left]) => left > plain)).toEqual([false, true, false, false, true, false]);
+    expect(new Set(margins.map(([, right]) => right))).toEqual(new Set([plain]));
   });
 });
 
@@ -956,5 +1006,36 @@ describe('the staged file beside --out', () => {
     }
     expect(staged(dir)).toEqual([]);
     rmSync(dir, { recursive: true });
+  });
+});
+
+describe('a capped line of body text', () => {
+  it.each([
+    ['left', /<a:pPr marL="0" indent="0" marR="\d+" algn="l">/u],
+    ['center', /<a:pPr marL="(\d+)" indent="0" marR="\1" algn="ctr">/u],
+    ['right', /<a:pPr marL="[1-9]\d*" indent="0" algn="r">/u],
+  ])('is kept as short in PowerPoint as on the web, aligned %s', (align, props) => {
+    const { parts } = exported({
+      kind: 'deck',
+      version: 1,
+      meta: { title: 'Measure', lang: 'en' },
+      theme: 'editorial',
+      slides: [
+        {
+          id: 'a',
+          layout: 'blank',
+          objects: [
+            {
+              type: 'text',
+              text: 'A wide box of small body text. '.repeat(8),
+              frame: { x: 40, y: 200, w: 1200, h: 300 },
+              align,
+              fontSize: 16,
+            },
+          ],
+        },
+      ],
+    });
+    expect(text(parts, 'ppt/slides/slide1.xml')).toMatch(props);
   });
 });

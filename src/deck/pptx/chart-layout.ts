@@ -12,6 +12,7 @@ import { type Box, labelSpace, pointSpots } from '../label-collisions.js';
 import { createMeasurer, type FontChoice } from '../text-metrics.js';
 import type { ChartObject } from '../types.js';
 import { type LegendEntry, legendEntries, wrapper } from './legend-names.js';
+import type { ShareEntry, ShareLayout } from './web-share.js';
 
 /** 12 pt chart type, in stage units. */
 const TEXT = 16;
@@ -45,6 +46,8 @@ export interface LegendPlan {
   drawn?: LegendEntry[];
   /** Type size in stage units. */
   size: number;
+  /** Where the web deck puts each entry and its share, for paired share charts. */
+  spots?: ShareEntry[];
   /** What had to give way, for the report. */
   note?: string;
   /** Some names are drawn shortened. */
@@ -181,10 +184,43 @@ function sliceLegend(
   };
 }
 
+function asOnWeb(chart: ChartObject, web: ShareLayout): ChartPlan {
+  const n = chart.categories.length;
+  const lines = web.entries.map((entry) => entry.lines);
+  const cut = lines.some((entry) => entry.some((line) => line.includes('\u2026')));
+  const x = Math.min(...web.entries.map((entry) => entry.x));
+  const y = Math.min(...web.entries.map((entry) => entry.y)) - KEY_TEXT;
+  const box = {
+    x,
+    y,
+    w: Math.max(...web.entries.map((entry) => entry.end)) - x,
+    h: Math.max(...web.entries.map((entry) => entry.y)) + KEY_TEXT - y,
+  };
+  const note = 'some names are shortened in the drawn legend, not in the chart data';
+  return {
+    plot: web.plot,
+    legend: {
+      box,
+      side: 'r',
+      columns: 1,
+      size: KEY_TEXT,
+      drawn: lines.map((entry) => ({ lines: entry, cut: false })),
+      spots: web.entries,
+      ...(cut ? { cut: true as const, note } : {}),
+    },
+    sharesInLegend: true,
+    labels: chart.series.map(() => Array(n).fill(undefined)),
+    omitted: n,
+    candidates: n,
+  };
+}
+
 export function planChart(
   chart: ChartObject,
   frame: { w: number; h: number },
   font: FontChoice,
+  /** Compose a share chart as the web deck does. */
+  web?: ShareLayout,
 ): ChartPlan {
   const bold = createMeasurer(font, 700);
   const plain = createMeasurer(font, 400);
@@ -196,6 +232,8 @@ export function planChart(
   const k = chart.series.length;
   const title = chart.title === undefined ? 0 : 40;
   const labels: (PointLabel | undefined)[][] = chart.series.map(() => Array(n).fill(undefined));
+
+  if (round && web !== undefined) return asOnWeb(chart, web);
 
   if (round) {
     const values = (chart.series[0]?.values ?? []).map((v) => Math.max(v, 0));

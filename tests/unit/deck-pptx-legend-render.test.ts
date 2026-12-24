@@ -179,16 +179,21 @@ describe.skipIf(!canRender)('pptx legend as LibreOffice draws it', () => {
     'keeps legend part %d inside its box, clear of the plot',
     { timeout: 900_000 },
     (_, all) => {
-      const result = exportDeckPptx({
-        kind: 'deck',
-        version: 1,
-        meta: { title: 'Legends', lang: 'vi' },
-        slides: all.map(({ chart, frame }, i) => ({
-          id: `s${i}`,
-          layout: 'blank',
-          objects: [{ id: `c${i}`, type: 'chart', frame, ...chart }],
-        })),
-      });
+      // Some frames hold more categories than a slide can name; only the drawing
+      // of their legends is measured here.
+      const result = exportDeckPptx(
+        {
+          kind: 'deck',
+          version: 1,
+          meta: { title: 'Legends', lang: 'vi' },
+          slides: all.map(({ chart, frame }, i) => ({
+            id: `s${i}`,
+            layout: 'blank',
+            objects: [{ id: `c${i}`, type: 'chart', frame, ...chart }],
+          })),
+        },
+        { allowOverflow: true },
+      );
       expect(result.ok, JSON.stringify(result.diagnostics.slice(0, 3))).toBe(true);
       const parts = entries(result.bytes as Uint8Array);
       const dir = mkdtempSync(join(tmpdir(), 'pptx-legend-'));

@@ -1,9 +1,10 @@
 /** Slide tree elements: text boxes, shapes, lines, pictures, tables, charts. */
 
 import { type ResolvedTable, TABLE_TEXT } from '../geometry.js';
+import { afterFigures, numericColumns } from '../numeric-columns.js';
 import { type Frame, toEmu } from '../stage.js';
 import type { TableObject } from '../types.js';
-import { colorXml, lineXml } from './color.js';
+import { lineXml, textColorXml } from './color.js';
 import { paragraphXml, points, type TextContext } from './text.js';
 import { esc, NS_C } from './xml.js';
 
@@ -87,9 +88,6 @@ export function chartFrameXml(identity: Identity, frame: Frame, rId: string): st
   return graphicFrame(identity, frame, NS_C, `<c:chart xmlns:c="${NS_C}" r:id="${rId}"/>`);
 }
 
-/** A column of figures is right aligned, as on the web. */
-const NUMERIC = /^[-+−]?[$€£]?\d[\d.,]*\s?(?:%|[A-Za-z]{1,3})?$/u;
-
 export function tableXml(
   identity: Identity,
   frame: Frame,
@@ -106,10 +104,9 @@ export function tableXml(
   const headRule = lineXml('text', 2, context.palette);
   const pad = toEmu(TABLE_TEXT.padding);
   const color = (role: 'text' | 'muted') =>
-    `<a:solidFill>${colorXml(role, context.palette)}</a:solidFill>`;
-  const numeric = object.columns.map((_, c) =>
-    object.rows.every((row) => NUMERIC.test(String(row[c] ?? '').trim())),
-  );
+    `<a:solidFill>${textColorXml(role, context.palette)}</a:solidFill>`;
+  const numeric = numericColumns(object);
+  const before = afterFigures(numeric);
   const line = `<a:lnSpc><a:spcPts val="${points(table.fontSize * TABLE_TEXT.lineHeight)}"/></a:lnSpc>`;
   const rows = [object.columns, ...object.rows].map((row, r) => {
     const head = r === 0;
@@ -123,7 +120,8 @@ export function tableXml(
         font: '+mn' as const,
       };
       const pPr = `<a:pPr algn="${numeric[c] ? 'r' : 'l'}">${line}</a:pPr>`;
-      return `<a:tc><a:txBody><a:bodyPr/><a:lstStyle/>${paragraphXml(String(value), style, context, pPr)}</a:txBody><a:tcPr marL="${pad}" marR="${pad}" marT="${pad}" marB="${pad}" anchor="ctr">${borders}<a:noFill/></a:tcPr></a:tc>`;
+      const left = pad + toEmu(before[c] as number);
+      return `<a:tc><a:txBody><a:bodyPr/><a:lstStyle/>${paragraphXml(String(value), style, context, pPr)}</a:txBody><a:tcPr marL="${left}" marR="${pad}" marT="${pad}" marB="${pad}" anchor="ctr">${borders}<a:noFill/></a:tcPr></a:tc>`;
     });
     return `<a:tr h="${heights[r]}">${cells.join('')}</a:tr>`;
   });

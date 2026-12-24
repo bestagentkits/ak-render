@@ -13,8 +13,16 @@ import type { JsonValue } from '../json.js';
 import { type ResolvedTheme, resolveTheme } from '../theme/load-theme.js';
 import { deckIds } from './identity.js';
 import { BODY_STYLE, getLayout, type Layout, type Slot, type TextStyle } from './layouts.js';
+import { afterFigures, numericColumns } from './numeric-columns.js';
 import { type Box, type Frame, rotatedBounds, round2, STAGE } from './stage.js';
-import { createMeasurer, type FontChoice, fontFromStack, wrapParagraph } from './text-metrics.js';
+import {
+  certainLines,
+  createMeasurer,
+  type FontChoice,
+  fontFromStack,
+  hasReference,
+  wrapParagraph,
+} from './text-metrics.js';
 import {
   COLOR_ROLES,
   type ColorRole,
@@ -28,12 +36,34 @@ import {
 
 /** Text insets inside a frame; adapters must use the same ones. */
 export const TEXT_INSET = { x: 8, y: 4 } as const;
+/** The widest a line of body text runs, in ems of its size: about 75 characters. */
+export const PROSE_EM = 36;
+
+/**
+ * Whether a frame holds prose: the reading measure applies only where there is
+ * room for some lines. A caption, footer or label uses the width of its frame.
+ */
+export const holdsProse = (height: number, size: number, lineHeight: number): boolean =>
+  height - 2 * TEXT_INSET.y >= 3 * size * lineHeight;
+
+/**
+ * The width the words of a line get, as the stylesheet draws it: what is left of
+ * `inner` beside the margin of its list level, kept to the reading measure where
+ * `capped`, less the space for a bullet or number.
+ */
+export const lineRoom = (
+  inner: number,
+  size: number,
+  { margin = 0, pad = 0, capped = false } = {},
+): number => Math.min(inner - margin, capped ? PROSE_EM * size : Number.POSITIVE_INFINITY) - pad;
 /** Gap between objects sharing a slot. */
 export const SLOT_GAP = 16;
 /** Indent of one list level, in multiples of the font size. */
 export const LIST_INDENT = 1.2;
+/** Body text's minimum, 24 px at 1920x1080; a place made for smaller text has its own. */
+const BODY_MIN = 16;
 /** Table cell text: preferred and smallest size. */
-export const TABLE_TEXT = { size: 18, minSize: 14, lineHeight: 1.3, padding: 8 } as const;
+export const TABLE_TEXT = { size: 18, minSize: 16, lineHeight: 1.3, padding: 8 } as const;
 
 export interface ResolvedParagraph {
   text: RichText;
@@ -41,6 +71,8 @@ export interface ResolvedParagraph {
   level?: number;
   /** Where the lines break at `fontSize`; informative, adapters may rewrap. */
   lines: string[];
+  /** The width left empty so that a line stays readable; absent when none is. */
+  spare?: number;
 }
 
 export interface ResolvedText {
@@ -52,8 +84,14 @@ export interface ResolvedText {
   align: TextStyle['align'];
   valign: TextStyle['valign'];
   color: ColorRole;
+  /** Body lines keep to the reading measure; absent where the frame's width is used. */
+  capped?: boolean;
+  /** At its smallest size the text may not fit, though it is not certain. */
+  tight?: boolean;
   /** Height the text needs, insets included. */
   height: number;
+  /** Set on tight text the reference face would not fit either: its height there. */
+  usual?: number;
   overflow: boolean;
 }
 
@@ -216,27 +254,31 @@ function layoutText(
   missing: Set<string>,
 ): ResolvedText {
   const measurer = createMeasurer(font, style.weight);
-  const attempt = (size: number): ResolvedText => {
+  const prose = style.font === 'body' && holdsProse(frame.h, style.size, style.lineHeight);
+  const attempt = (size: number, capped: boolean, face = measurer): ResolvedText => {
     let tall = 0;
     let gaps = 0;
     let tooWide = false;
     const resolved = paragraphs.map((paragraph, index): ResolvedParagraph => {
-      const indent = paragraph.level === undefined ? 0 : (paragraph.level + 1) * LIST_INDENT * size;
-      const width = Math.max(frame.w - 2 * TEXT_INSET.x - indent, size);
+      const margin = (paragraph.level ?? 0) * LIST_INDENT * size;
+      const pad = paragraph.level === undefined ? 0 : LIST_INDENT * size;
       const detail = index > 0 && paragraph.level === undefined ? style.detail : undefined;
       const own = detail?.size(size) ?? size;
+      const inner = frame.w - 2 * TEXT_INSET.x;
+      const width = Math.max(lineRoom(inner, own, { margin, pad, capped }), size);
       const lines = wrapParagraph(
         inlinePlainText(paragraph.text as unknown as JsonValue) ?? '',
         width,
         own,
-        measurer,
+        face,
       );
       tall += lines.length * own * (detail?.lineHeight ?? style.lineHeight);
       // Wrapping splits long words, so only a frame narrower than a glyph overflows.
-      const available = frame.w - 2 * TEXT_INSET.x - indent;
-      tooWide ||= lines.some((line) => measurer.width(line, own) > available + 0.5);
+      const available = inner - margin - pad;
+      tooWide ||= lines.some((line) => face.width(line, own) > available + 0.5);
       if (index > 0 && paragraph.level !== undefined) gaps += size * 0.4;
-      return { ...paragraph, lines };
+      const spare = round2(available - width);
+      return { ...paragraph, lines, ...(spare > 0 ? { spare } : {}) };
     });
     const height = round2(tall + gaps + 2 * TEXT_INSET.y);
     return {
@@ -248,13 +290,49 @@ function layoutText(
       align: style.align,
       valign: style.valign,
       color: style.color,
+      ...(capped ? { capped } : {}),
       height,
       overflow: tooWide || height > frame.h + 0.5,
     };
   };
-  let result = attempt(style.size);
+  // The measure is given up before the text is set smaller than its place asks.
+  let result = attempt(style.size, prose);
+  if (result.overflow && prose) result = attempt(style.size, false);
   while (result.overflow && result.fontSize > style.minSize) {
-    result = attempt(Math.max(style.minSize, result.fontSize - 2));
+    result = attempt(Math.max(style.minSize, result.fontSize - 2), false);
+  }
+  // Refused only where even the tightest breaking does not fit; otherwise said.
+  if (result.overflow) {
+    const size = result.fontSize;
+    let tall = 0;
+    let wide = false;
+    result.paragraphs.forEach((paragraph, index) => {
+      const margin = (paragraph.level ?? 0) * LIST_INDENT * size;
+      const pad = paragraph.level === undefined ? 0 : LIST_INDENT * size;
+      const detail = index > 0 && paragraph.level === undefined ? style.detail : undefined;
+      const own = detail?.size(size) ?? size;
+      const room = lineRoom(frame.w - 2 * TEXT_INSET.x, own, { margin, pad });
+      wide ||= room < own;
+      const text = inlinePlainText(paragraphs[index]?.text as unknown as JsonValue) ?? '';
+      tall +=
+        certainLines(text, Math.max(room, own), own, measurer) *
+        own *
+        (detail?.lineHeight ?? style.lineHeight);
+      if (index > 0 && paragraph.level !== undefined) tall += size * 0.4;
+    });
+    // The lower inset is room a last line is drawn into without being cut.
+    if (!wide && tall + TEXT_INSET.y <= frame.h + 0.5) {
+      result = { ...result, overflow: false, tight: true };
+      const said = paragraphs.every((p) =>
+        hasReference(font, inlinePlainText(p.text as unknown as JsonValue) ?? ''),
+      );
+      if (said) {
+        const face = createMeasurer(font, style.weight, true);
+        const usual = attempt(size, result.capped ?? false, face).height;
+        // The same room for a last line as the certain count is given.
+        if (usual > frame.h + TEXT_INSET.y + 0.5) result = { ...result, usual };
+      }
+    }
   }
   for (const char of measurer.missing) missing.add(char);
   return result;
@@ -269,15 +347,17 @@ function layoutTable(
   const columns = object.columns.length;
   const width = round2(frame.w / columns);
   const rows: (string | number)[][] = [object.columns, ...object.rows];
+  const before = afterFigures(numericColumns(object));
+  const inner = before.map((extra) => width - 2 * TABLE_TEXT.padding - extra);
   const attempt = (size: number) => {
     let tooWide = false;
-    const inner = width - 2 * TABLE_TEXT.padding;
     const rowHeights = rows.map((row, r) => {
       const measurer = createMeasurer(font, r === 0 ? 700 : 400);
       const lines = Math.max(
-        ...row.map((value) => {
-          const wrapped = wrapParagraph(String(value), inner, size, measurer);
-          tooWide ||= wrapped.some((line) => measurer.width(line, size) > inner + 0.5);
+        ...row.map((value, c) => {
+          const room = inner[c] as number;
+          const wrapped = wrapParagraph(String(value), room, size, measurer);
+          tooWide ||= wrapped.some((line) => measurer.width(line, size) > room + 0.5);
           return wrapped.length;
         }),
       );
@@ -293,20 +373,40 @@ function layoutTable(
     size -= 2;
     result = attempt(size);
   }
+  // Refused only where even the narrowest lines do not fit; a table that may
+  // fit is drawn, and the stage's own cell metrics decide whether to say so.
+  const certainly = (): boolean => {
+    const total = rows.reduce((sum, row, r) => {
+      const measurer = createMeasurer(font, r === 0 ? 700 : 400);
+      const lines = Math.max(
+        ...row.map((value, c) =>
+          certainLines(String(value), Math.max(inner[c] as number, size), size, measurer),
+        ),
+      );
+      return sum + lines * size * TABLE_TEXT.lineHeight + 2 * TABLE_TEXT.padding;
+    }, 0);
+    return Math.min(...inner) < size || total > frame.h + 0.5;
+  };
   return {
     fontSize: size,
     columnWidths: object.columns.map(() => width),
     rowHeights: result.rowHeights,
     font,
-    overflow: result.overflow,
+    overflow: result.overflow && certainly(),
   };
 }
+
+/** The same words for text and tables, wherever the verdict is reached. */
+export const likelyCutText = (what: 'text' | 'table', usual: number, height: number): string =>
+  `the ${what} will likely be cut off by about ${Math.max(1, Math.ceil(usual - height))} of its ${Math.round(height)} units of height with the fonts of common systems; shorten it, enlarge the frame or split the slide`;
 
 /** The text style an object starts from, before fitting. */
 function styleFor(object: DeckObject, slot: Slot | undefined): TextStyle {
   let style = slot?.textStyle ?? BODY_STYLE;
   if (object.type === 'shape') {
-    const filled = object.fill === undefined || object.fill === 'accent';
+    // A line has no fill to write on: its label lies on the slide.
+    const linear = object.shape === 'line' || object.shape === 'arrow';
+    const filled = !linear && (object.fill === undefined || object.fill === 'accent');
     style = {
       ...BODY_STYLE,
       size: 20,
@@ -369,6 +469,16 @@ function resolveSlide(
       const style = styleFor(object, slot);
       const font = style.font === 'heading' ? fonts.heading : fonts.body;
       out.text = layoutText(paragraphs, frame, style, font, missing);
+      // An author's size is honoured, but not silently under what the place allows.
+      const place = styleFor({ ...object, fontSize: undefined } as unknown as DeckObject, slot);
+      const least = Math.min(place.minSize, BODY_MIN);
+      if (out.text.fontSize < least && 'fontSize' in object && object.fontSize !== undefined) {
+        report(
+          'deck/font-size-below-minimum',
+          `object "${id}" is drawn at size ${out.text.fontSize}, under the minimum of ${least} for its place; raise its fontSize to at least ${least} or remove it`,
+          { size: out.text.fontSize, minimum: least },
+        );
+      }
       if (out.text.overflow) {
         const tall = out.text.height > frame.h + 0.5;
         report(
@@ -377,6 +487,17 @@ function resolveSlide(
             ? `text needs ${out.text.height} units of height but has ${frame.h} at the smallest size ${out.text.fontSize}; shorten it, enlarge the frame or split the slide`
             : `text is wider than its frame of ${frame.w} units at the smallest size ${out.text.fontSize}; widen the frame`,
           tall ? { needed: out.text.height, available: frame.h } : { availableWidth: frame.w },
+        );
+      } else if (out.text.usual !== undefined) {
+        report('deck/text-likely-cut', likelyCutText('text', out.text.usual, frame.h), {
+          needed: out.text.usual,
+          available: frame.h,
+        });
+      } else if (out.text.tight) {
+        report(
+          'deck/text-tight',
+          `text may need ${out.text.height} units of height and has ${frame.h} at the smallest size ${out.text.fontSize}; look at the slide, and shorten it or split the slide if a line is cut`,
+          { needed: out.text.height, available: frame.h },
         );
       } else if (out.text.fontSize < style.size) {
         report(
@@ -391,7 +512,7 @@ function resolveSlide(
       if (out.table.overflow) {
         report(
           'deck/table-overflow',
-          'table cells do not fit the frame; widen or enlarge it, or split the table over two slides',
+          `table cells do not fit the frame at the smallest size of ${TABLE_TEXT.minSize} units (24 px at 1920x1080); split the rows over two slides, or widen or enlarge the frame`,
         );
       }
     }

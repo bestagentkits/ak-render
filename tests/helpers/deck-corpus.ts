@@ -7,7 +7,7 @@
 import { ADMITTED_EXAMPLES, blockDeck, exampleBlock } from './deck-blocks.js';
 
 export const LANGUAGES = ['en', 'vi', 'long', 'cjk', 'emoji'] as const;
-export type Language = (typeof LANGUAGES)[number];
+export type Language = (typeof LANGUAGES)[number] | 'ja' | 'de' | 'ar' | 'he' | 'th';
 export const FRAMES = [
   [1120, 456],
   [544, 456],
@@ -28,6 +28,15 @@ const VOCABULARY: Record<Language, readonly string[]> = {
     ' ',
   ),
   cjk: '延迟预算在所有区域保持稳定 团队每周发布一次 サービスの可用性 설정 책임'.split(' '),
+  ja: '毎週すべての地域でサービスを公開します 可用性 目標 担当者 確認 改善 ユーザー データ'.split(
+    ' ',
+  ),
+  de: 'Die Aufbewahrungsfrist für Rechnungsdaten über Verfügbarkeit Qualitätssicherung Zuständigkeiten Donaudampfschifffahrtsgesellschaft und jede Woche'.split(
+    ' ',
+  ),
+  ar: 'يمكن للعملاء الآن إلغاء خطتهم من صفحة الإعدادات دون الاتصال بفريق الدعم لدينا'.split(' '),
+  he: 'לקוחות יכולים כעת לבטל את התוכנית שלהם מדף ההגדרות בלי לפנות אלינו בכלל'.split(' '),
+  th: 'ลูกค้าสามารถยกเลิก แผนของตนได้ จากหน้าการตั้งค่า โดยไม่ต้องติดต่อเรา ทุกสัปดาห์'.split(' '),
   emoji: '🚀 ✅ 📈 👩‍💻 done 🇻🇳 ⚠️ shipped 🔥 ok'.split(' '),
 };
 
@@ -66,7 +75,7 @@ function fill(value: unknown, key: string, language: Language, random: () => num
         Array.from(
           { length: line === '' ? 0 : Math.max(1, Math.round(count / value.split('\n').length)) },
           word,
-        ).join(language === 'cjk' ? '' : ' '),
+        ).join(language === 'cjk' || language === 'ja' ? '' : ' '),
       )
       .join('\n');
   }

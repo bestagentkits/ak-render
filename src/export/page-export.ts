@@ -601,8 +601,6 @@ export async function capturePng(
     throw new ExportError('write-failed', `could not write ${capture.out}: ${firstLine(error)}`);
   }
   const { partial } = staged;
-  // A band is captured while the one before it is stitched, so it can fail
-  // before anything awaits it: handled here, and the await still throws.
   const shoot = (y: number): Promise<Buffer> => {
     const shot = page.screenshot({
       type: 'png',
@@ -610,6 +608,8 @@ export async function capturePng(
       timeout: capture.remaining(),
       clip: { x: 0, y, width: size.width, height: Math.min(band, size.height - y) },
     });
+    // It can fail while the band before it is stitched, when nothing awaits it yet:
+    // unhandled, that would end the process. The loop still gets the error.
     shot.catch(() => undefined);
     return shot;
   };

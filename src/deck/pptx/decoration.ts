@@ -10,7 +10,7 @@ import { CAPTION, captionSize } from '../layouts.js';
 import { type Frame, toEmu } from '../stage.js';
 import { createMeasurer } from '../text-metrics.js';
 import type { ColorRole } from '../types.js';
-import { alphaColorXml, type Palette } from './color.js';
+import { alphaColorXml, ownSurface, type Palette, textColorXml } from './color.js';
 import { cNvPr, geometry, xfrm } from './shapes.js';
 import { points, type TextLook } from './text.js';
 import { esc } from './xml.js';
@@ -20,6 +20,8 @@ export interface DecorationInput {
   layout: string;
   /** 1-based position in the file. */
   number: number;
+  /** Whether PowerPoint's own slide number would say the same. */
+  live: boolean;
   /** Count of section slides up to this one. */
   section: number;
   title: string;
@@ -33,6 +35,8 @@ export interface Decoration {
   xml: string;
   /** How the layout restyles the authored text, by object id. */
   looks: Map<string, TextLook>;
+  /** Text written on a card with its own surface. */
+  carded: ReadonlySet<string>;
   /** What the web deck also draws here and the file does not have. */
   undrawn: readonly string[];
 }
@@ -67,10 +71,14 @@ export function decorationXml(input: DecorationInput): Decoration {
   const { slide, layout, palette } = input;
   const parts: string[] = [];
   const looks = new Map<string, TextLook>();
+  const carded = new Set<string>();
+  // A filled slide carries no wash, which would take contrast from its words.
+  const filled = ['accent', 'muted', 'text'].includes(slide.background);
 
   const colour = (role: ColorRole, alpha = 100) => alphaColorXml(role, palette, alpha);
   const solid = (role: ColorRole, alpha?: number) =>
     `<a:solidFill>${colour(role, alpha)}</a:solidFill>`;
+  const ink = (role: ColorRole) => `<a:solidFill>${textColorXml(role, palette)}</a:solidFill>`;
   /** `stops` are percentages of position and opacity; `angle` as in DrawingML. */
   const gradient = (role: ColorRole, angle: number, stops: readonly [number, number][]) =>
     `<a:gradFill rotWithShape="1"><a:gsLst>${stops
@@ -120,7 +128,7 @@ export function decorationXml(input: DecorationInput): Decoration {
       line: `<a:ln w="${toEmu(width)}">${solid('accent', alpha)}</a:ln>`,
     });
 
-  if (layout === 'section') {
+  if (layout === 'section' && !filled) {
     const stops: [number, number][] = [
       [0, 16],
       [46, 3],
@@ -140,7 +148,7 @@ export function decorationXml(input: DecorationInput): Decoration {
   const rule = RULES[layout] ?? (BARE.has(layout) ? undefined : USUAL_RULE);
   if (rule !== undefined) rounded('rule', at(...rule), solid('accent'));
 
-  if (layout === 'section') {
+  if (layout === 'section' && !filled) {
     // The web fades this figure downwards; gradient text does not render everywhere.
     label('number', at(624, 40, 600, 300), two(input.section), {
       size: 300,
@@ -216,7 +224,7 @@ export function decorationXml(input: DecorationInput): Decoration {
   if (layout === 'agenda') {
     for (const object of textIn('body')) {
       const text = object.text;
-      if (!text || text.paragraphs.some((p) => p.level !== 0)) continue;
+      if (!text || text.paragraphs.every((p) => p.level === undefined)) continue;
       // Rows share the height as on the web, none taller than 104.
       const { x, y, w, h, rotation } = object.frame;
       const row = Math.min(104, h / text.paragraphs.length);
@@ -237,6 +245,21 @@ export function decorationXml(input: DecorationInput): Decoration {
     }
   }
   if (layout === 'comparison') {
+    // A card behind each column, under the rules drawn on it. It has its own
+    // surface, so a turned slide does not turn what is drawn on it.
+    const own = (role: ColorRole, alpha = 100) =>
+      `<a:solidFill>${alphaColorXml(role, ownSurface(palette), alpha)}</a:solidFill>`;
+    for (const [name, edge] of [
+      ['left', `<a:ln w="${toEmu(1)}">${own('border')}</a:ln>`],
+      ['right', `<a:ln w="${toEmu(2)}">${own('accent', 55)}</a:ln>`],
+    ] as const) {
+      for (const { frame } of textIn(name)) {
+        const card = { ...frame, x: frame.x - 8, y: frame.y - 6, w: frame.w + 16, h: frame.h + 12 };
+        add('card', card, own('surface'), { line: edge });
+        if (name === 'right') add('card tint', card, own('accent', 9));
+        for (const o of textIn(name)) carded.add(o.id);
+      }
+    }
     for (const [name, rule, color] of [
       ['left', 'border', undefined],
       ['right', 'accent', 'accent'],
@@ -258,19 +281,10 @@ export function decorationXml(input: DecorationInput): Decoration {
         const { x, y, w, rotation } = object.frame;
         const under = COMPARISON.padY + head.lines.length * size * text.lineHeight + size * 0.45;
         if (rotation === 0) {
-          add('underline', at(x + TEXT_INSET.x, y + under, w - 2 * TEXT_INSET.x, 3), solid(rule));
+          add('underline', at(x + TEXT_INSET.x, y + under, w - 2 * TEXT_INSET.x, 3), own(rule));
         }
       }
     }
-  }
-  if (layout === 'comparison') {
-    const fade = gradient('border', 90, [
-      [0, 0],
-      [8, 100],
-      [92, 100],
-      [100, 0],
-    ]);
-    add('divider', at(639, 208, 2, 440), fade);
   }
   if (layout === 'kpi') {
     for (const { frame } of inSlot('metrics').slice(0, -1)) {
@@ -282,6 +296,11 @@ export function decorationXml(input: DecorationInput): Decoration {
     const steps = inSlot('steps').filter((o) => o.type === 'text');
     steps.forEach((object, i) => {
       const { frame } = object;
+      const tint: [number, number][] = [
+        [0, 11],
+        [100, 4],
+      ];
+      add('card', frame, gradient('accent', 90, tint));
       const centre = frame.x + frame.w / 2;
       looks.set(object.id, headed(object, 28));
       if (i < steps.length - 1) {
@@ -311,11 +330,11 @@ export function decorationXml(input: DecorationInput): Decoration {
         [72, 0],
         [100, 0],
       ];
-      add('wash', at(x, y, w, h), gradient('accent', 90, stops));
+      if (!filled) add('wash', at(x, y, w, h), gradient('accent', 90, stops));
       add('bar', at(x, y, w, 6), solid('accent'));
       label('phase', at(x + 8, y + 16, w - 16, 27), two(i + 1), {
         size: 18,
-        fill: solid('accent'),
+        fill: ink('accent'),
         bold: true,
         heading: true,
         spacing: 1.8,
@@ -327,15 +346,15 @@ export function decorationXml(input: DecorationInput): Decoration {
     const measurer = createMeasurer(input.body, 400);
     let foot = input.title;
     while (foot.length > 1 && measurer.width(foot, 14) > 700) foot = `${foot.slice(0, -2)}\u2026`;
-    label('footer', at(80, 681, 720, 21), foot, { size: 14, fill: solid('muted') });
+    label('footer', at(80, 681, 720, 21), foot, { size: 14, fill: ink('muted') });
     label('page number', at(1100, 681, 100, 21), String(input.number), {
       size: 14,
-      fill: solid('muted'),
+      fill: ink('muted'),
       align: 'r',
       spacing: 1.12,
-      number: true,
+      number: input.live,
     });
   }
 
-  return { xml: parts.join(''), looks, undrawn: UNDRAWN[layout] ?? [] };
+  return { xml: parts.join(''), looks, carded, undrawn: UNDRAWN[layout] ?? [] };
 }

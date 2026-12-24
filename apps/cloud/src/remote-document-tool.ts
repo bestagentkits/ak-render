@@ -7,14 +7,22 @@
  * Every action runs the same service functions as `/v1/documents`, behind the
  * same `authorizeDocument`. Reads count against `validate`, writes against
  * `render`. Answers carry ids, revision numbers, hashes, outlines and (only on
- * request) specs, never HTML. Delete stays on REST: ADR 0006 keeps management
- * actions away from agent tools.
+ * request) specs, never HTML. Delete, sharing, grants, visibility and transfer
+ * stay on REST: ADR 0006 keeps management actions away from agent tools, and
+ * the policy refuses them to the `mcp` surface as well.
  */
 
 import { failure, text, ToolArgumentError, type ToolResult } from '../../../src/mcp/mcp-protocol.js';
 import type { McpToolAnnotations, McpToolDefinition } from '../../../src/mcp/mcp-tool-definitions.js';
 import { type DocActor, docRefusal, documentsAvailable, publicRefusal } from './document-contract.js';
-import { createFromSpec, type DocAnswer, documentOp, importBundle, listDocuments } from './document-service.js';
+import {
+  callerOf,
+  createFromSpec,
+  type DocAnswer,
+  documentOp,
+  importBundle,
+  listDocuments,
+} from './document-service.js';
 import { guard, type RemoteTool } from './remote-mcp-guard.js';
 
 export const DOCUMENT_ACTIONS = [
@@ -46,12 +54,13 @@ export const REMOTE_DOCUMENT_DEFINITION: McpToolDefinition = {
   name: 'document',
   annotations: REMOTE_DOCUMENT_ANNOTATIONS,
   description:
-    'Experimental persistent documents with immutable revisions. create: store a spec as revision 1. list: your documents. get: metadata, outline, spec with includeSpec. patch: ops (paths like /blocks/@<id>/title) or a whole spec at baseRevision; a stale base answers DOC_CONFLICT with currentRevision and changedBlocks, so re-read and retry. history, diff (JSON Patch between revisions). restore: bring back revision; undo: back to baseRevision-1; both append. export/import: ak-render.document-export/v1 bundle.',
+    'Experimental persistent documents with immutable revisions. create: store a spec as revision 1. list: your documents (workspaceId: a Workspace\'s). get: metadata, outline, spec with includeSpec. patch: ops (paths like /blocks/@<id>/title) or a whole spec at baseRevision; a stale base answers DOC_CONFLICT with currentRevision and changedBlocks, so re-read and retry. history, diff (JSON Patch between revisions). restore: bring back revision; undo: back to baseRevision-1; both append. export/import: ak-render.document-export/v1 bundle.',
   inputSchema: {
     type: 'object',
     properties: {
       action: { type: 'string', enum: [...DOCUMENT_ACTIONS] },
       documentId: { type: 'string', description: 'doc_… id; every action but create, list and import.' },
+      workspaceId: { type: 'string', description: 'create, list, import: a Workspace instead of your own documents.' },
       baseRevision: { ...WHOLE, description: 'The head you last read (patch, restore, undo).' },
       ops: { type: 'array', items: { type: 'object' }, description: 'RFC 6902 JSON Patch ops (patch).' },
       spec: { description: 'A whole Page Spec (create, or patch instead of ops).', anyOf: [{ type: 'string' }, { type: 'object' }] },
@@ -104,31 +113,36 @@ export const REMOTE_DOCUMENT_TOOL: RemoteTool = {
     }
     const principal = admitted.principal;
     const actor: DocActor = { userId: principal.userId ?? '', via: 'agent', client: 'mcp' };
+    const caller = callerOf(principal, 'mcp');
+    const now = context.now.getTime();
     if (action === 'create') {
-      return reply(await createFromSpec(env, principal, actor, pick(args, ['spec', 'summary', 'idempotencyKey'])));
+      const input = pick(args, ['spec', 'summary', 'idempotencyKey', 'workspaceId']);
+      return reply(await createFromSpec(env, caller, actor, input, now));
     }
     if (action === 'import') {
-      return reply(await importBundle(env, principal, actor, pick(args, ['bundle', 'idempotencyKey'])));
+      return reply(await importBundle(env, caller, actor, pick(args, ['bundle', 'idempotencyKey', 'workspaceId']), now));
     }
-    if (action === 'list') return reply(await listDocuments(env, principal, pick(args, ['cursor', 'limit', 'deleted'])));
+    if (action === 'list') {
+      return reply(await listDocuments(env, caller, pick(args, ['cursor', 'limit', 'deleted', 'workspaceId']), now));
+    }
     if (typeof args.documentId !== 'string') throw new ToolArgumentError(`"${action}" needs documentId`);
     const id = args.documentId;
     switch (action) {
       case 'get':
-        return reply(await documentOp(env, principal, undefined, id, 'get', pick(args, ['revision', 'includeSpec'])));
+        return reply(await documentOp(env, caller, undefined, id, 'get', pick(args, ['revision', 'includeSpec']), now));
       case 'history':
-        return reply(await documentOp(env, principal, undefined, id, 'history', pick(args, ['cursor', 'limit'])));
+        return reply(await documentOp(env, caller, undefined, id, 'history', pick(args, ['cursor', 'limit']), now));
       case 'diff':
-        return reply(await documentOp(env, principal, undefined, id, 'diff', pick(args, ['from', 'to'])));
+        return reply(await documentOp(env, caller, undefined, id, 'diff', pick(args, ['from', 'to']), now));
       case 'export':
-        return reply(await documentOp(env, principal, undefined, id, 'export'));
+        return reply(await documentOp(env, caller, undefined, id, 'export', {}, now));
       case 'patch':
         return reply(
-          await documentOp(env, principal, actor, id, 'write', pick(args, ['baseRevision', 'ops', 'spec', 'summary', 'idempotencyKey'])),
+          await documentOp(env, caller, actor, id, 'write', pick(args, ['baseRevision', 'ops', 'spec', 'summary', 'idempotencyKey']), now),
         );
       case 'restore':
         return reply(
-          await documentOp(env, principal, actor, id, 'restore', pick(args, ['baseRevision', 'revision', 'summary', 'idempotencyKey'])),
+          await documentOp(env, caller, actor, id, 'restore', pick(args, ['baseRevision', 'revision', 'summary', 'idempotencyKey']), now),
         );
       default: {
         // undo: bring back the revision before the head the caller read.
@@ -137,12 +151,12 @@ export const REMOTE_DOCUMENT_TOOL: RemoteTool = {
           throw new ToolArgumentError('"undo" needs baseRevision of 2 or more: the head you last read');
         }
         return reply(
-          await documentOp(env, principal, actor, id, 'restore', {
+          await documentOp(env, caller, actor, id, 'restore', {
             ...pick(args, ['summary', 'idempotencyKey']),
             baseRevision: base,
             revision: base - 1,
             ...(args.summary === undefined ? { summary: `Undo revision ${base}` } : {}),
-          }),
+          }, now),
         );
       }
     }

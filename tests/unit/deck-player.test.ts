@@ -62,6 +62,9 @@ class Node {
   contains(): boolean {
     return false;
   }
+  getBoundingClientRect(): { top: number } {
+    return { top: 0 };
+  }
   focus(): void {}
   blur(): void {}
   scrollIntoView(): void {}

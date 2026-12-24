@@ -41,7 +41,7 @@ function done(transaction) {
 }
 
 /** @returns {Promise<{ backend: object | null, reason?: 'blocked' | 'error' }>} */
-export function openIndexedDbBackend(source) {
+export function openIndexedDbBackend(source, name = DB_NAME) {
   let factory = source;
   try {
     factory ??= globalThis.indexedDB;
@@ -61,7 +61,7 @@ export function openIndexedDbBackend(source) {
     const timer = setTimeout(() => finish({ backend: null, reason: 'blocked' }), OPEN_TIMEOUT_MS);
     let request;
     try {
-      request = factory.open(DB_NAME, DB_VERSION);
+      request = factory.open(name, DB_VERSION);
     } catch {
       clearTimeout(timer);
       finish({ backend: null, reason: 'blocked' });
@@ -147,6 +147,20 @@ function wrap(db) {
       const transaction = tx(store, 'readwrite');
       transaction.objectStore(store).delete(key);
       await done(transaction);
+    },
+    async deleteIf(store, key, matches) {
+      // One transaction, so no tab can write between the read and the delete.
+      const transaction = tx(store, 'readwrite');
+      const objects = transaction.objectStore(store);
+      const request = objects.get(key);
+      let kept = false;
+      request.onsuccess = () => {
+        if (request.result === undefined) return;
+        if (matches(request.result)) objects.delete(key);
+        else kept = true;
+      };
+      await done(transaction);
+      return !kept;
     },
     async keys(store, prefix) {
       const range = IDBKeyRange.bound(prefix, `${prefix}\uffff`);

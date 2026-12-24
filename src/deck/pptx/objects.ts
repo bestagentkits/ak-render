@@ -2,15 +2,28 @@
 
 import { assetReferenceId, decodeBase64, type EmbeddedAsset } from '../../spec/embedded-assets.js';
 import { formatValue, omittedSentence } from '../chart-format.js';
+import { chartSummary } from '../chart-summary.js';
 import { type ResolvedDeck, type ResolvedObject, TEXT_INSET } from '../geometry.js';
 import { BODY_STYLE } from '../layouts.js';
 import type { Frame } from '../stage.js';
 import { createMeasurer } from '../text-metrics.js';
-import type { ChartObject, ImageObject, ShapeKind, ShapeObject } from '../types.js';
+import type { ChartObject, ColorRole, ImageObject, ShapeKind, ShapeObject } from '../types.js';
 import { chartXml } from './chart.js';
 import { type ChartPlan, planChart } from './chart-layout.js';
 import { legendShapesXml } from './chart-legend.js';
-import { colorXml, fillXml, lineXml, type Palette } from './color.js';
+import {
+  colorXml,
+  contrast,
+  fillXml,
+  hex,
+  inkOn,
+  lineXml,
+  ownSurface,
+  type Palette,
+  shapePalette,
+  shownHex,
+  textColorXml,
+} from './color.js';
 import { pixelSize } from './image-info.js';
 import type { SlidePart } from './package.js';
 import { preparePicture, TURNS, type Turn } from './picture.js';
@@ -25,6 +38,7 @@ import {
   tableXml,
 } from './shapes.js';
 import { paragraphXml, type TextContext, type TextLook, textBodyXml } from './text.js';
+import { webShareLayout } from './web-share.js';
 import { workbook } from './workbook.js';
 
 export interface Media {
@@ -44,6 +58,10 @@ export interface Build {
   media: Map<string, Media>;
   charts: { xml: string; workbook: Uint8Array }[];
   allowFallback: boolean;
+  /** The theme's medium corner radius in stage units. */
+  radius: number;
+  /** The colour of the slide being built, as six hex digits. */
+  under?: string;
 }
 
 export interface SlideBuild {
@@ -51,6 +69,9 @@ export interface SlideBuild {
   context: TextContext;
   nvId: number;
   /** How the layout restyles text, by object id. */
+  carded?: ReadonlySet<string>;
+  /** Two or more share charts on the slide, set alike as on the web. */
+  paired?: boolean;
   looks?: ReadonlyMap<string, TextLook>;
 }
 
@@ -68,6 +89,8 @@ interface Outcome {
   report: ObjectReport;
   /** Something the whole-file notes must say about this object. */
   notice?: string;
+  /** The lowest contrast of a label in the author's colour, when too low. */
+  faint?: number;
 }
 
 function identity(slide: SlideBuild, object: ResolvedObject, alt?: string): Identity {
@@ -82,12 +105,31 @@ const report = (
   loss: ObjectReport['loss'] = 'none',
 ): ObjectReport => ({ id: object.id, type: object.type, status, loss, reason });
 
-const rank = { none: 0, minor: 1, critical: 2 } as const;
+const rank = { none: 0, minor: 1, major: 2, critical: 3 } as const;
 
 /** Add a loss to a report without hiding an earlier one. */
 export function degrade(target: ObjectReport, loss: ObjectReport['loss'], reason: string): void {
   if (rank[loss] > rank[target.loss]) target.loss = loss;
   target.reason = `${target.reason}; ${reason}`;
+}
+
+/** How far the panel behind a table reaches past it, in stage units. */
+const PANEL_EDGE = 10;
+
+function tablePanel(build: Build, slide: SlideBuild, objectId: string, frame: Frame): string {
+  const w = frame.w + 2 * PANEL_EDGE;
+  const h = frame.h + 2 * PANEL_EDGE;
+  const radius = build.radius > 0 ? build.radius + PANEL_EDGE : 0;
+  slide.nvId += 1;
+  return shapeXml({
+    identity: { nvId: slide.nvId, name: `${objectId} panel`, decorative: true },
+    frame: { ...frame, x: frame.x - PANEL_EDGE, y: frame.y - PANEL_EDGE, w, h },
+    preset: radius > 0 ? 'roundRect' : 'rect',
+    // Office measures a corner radius as a share of the shorter side.
+    ...(radius > 0 ? { adjust: Math.round((radius / Math.min(w, h)) * 100_000) } : {}),
+    fill: fillXml('background', ownSurface(build.palette, 'background')),
+    line: '<a:ln><a:noFill/></a:ln>',
+  });
 }
 
 /** A labelled box standing for something PowerPoint cannot hold. */
@@ -99,6 +141,7 @@ function placeholder(
   alt: string | undefined,
 ): string {
   const { body } = build.resolved.theme;
+  const palette = ownSurface(build.palette);
   const textBody = textBodyXml(
     {
       paragraphs: [{ text: alt === undefined ? label : `${label}\n${alt}`, lines: [] }],
@@ -112,14 +155,14 @@ function placeholder(
       height: 0,
       overflow: false,
     },
-    slide.context,
+    { ...slide.context, palette },
   );
   return shapeXml({
     identity: identity(slide, object, alt ?? label),
     frame: object.frame,
     preset: 'rect',
-    fill: fillXml('surface', build.palette),
-    line: lineXml('border', 2, build.palette, '<a:prstDash val="dash"/>'),
+    fill: fillXml('surface', palette),
+    line: lineXml('border', 2, palette, '<a:prstDash val="dash"/>'),
     textBody,
   });
 }
@@ -223,6 +266,9 @@ function placed(frame: Frame, turn: Turn): Frame {
   return { x, y, w: frame.h, h: frame.w, rotation };
 }
 
+/** Label text needs this against what it sits on. */
+const MIN_CONTRAST = 4.5;
+
 const PRESETS: Readonly<Record<ShapeKind, string>> = {
   rect: 'rect',
   'round-rect': 'roundRect',
@@ -231,6 +277,30 @@ const PRESETS: Readonly<Record<ShapeKind, string>> = {
   line: 'line',
   arrow: 'line',
 };
+
+/**
+ * The box of a line's label: above the stroke, or below it where the slide has
+ * no room above, and turned with the line. `half` is what the stroke and its
+ * head take on each side.
+ */
+function besideLine(object: ResolvedObject, half: number): Frame {
+  const { x, y, w, h, rotation } = object.frame;
+  const text = object.text as NonNullable<typeof object.text>;
+  const lines = text.paragraphs.reduce((n, p) => n + p.lines.length, 0);
+  const height = lines * text.fontSize * text.lineHeight + 2 * TEXT_INSET.y;
+  const away = height / 2 + half + 4;
+  const turn = (rotation * Math.PI) / 180;
+  const cx = x + w / 2;
+  const cy = y + h / 2;
+  const side = cy - away * Math.cos(turn) < height / 2 ? -1 : 1;
+  return {
+    x: cx + side * away * Math.sin(turn) - w / 2,
+    y: cy - side * away * Math.cos(turn) - height / 2,
+    w,
+    h: height,
+    rotation,
+  };
+}
 
 /** Ellipses and triangles wrap text in a smaller area than their frame. */
 function narrowed(object: ResolvedObject, kind: ShapeKind): boolean {
@@ -250,33 +320,57 @@ function shape(build: Build, slide: SlideBuild, object: ResolvedObject): Outcome
   // background that flips the colours of everything drawn directly on it.
   const fill = source.fill ?? 'accent';
   const filled = source.shape !== 'line' && source.shape !== 'arrow' && fill !== 'none';
+  const paint = shapePalette(build.palette);
   const context =
-    filled && build.palette.remap?.[fill] === undefined
-      ? { ...slide.context, palette: { ...build.palette, remap: {} } }
-      : slide.context;
+    filled && paint.remap?.[fill] === undefined
+      ? { ...slide.context, palette: { ...build.palette, remap: {}, ink: {} } }
+      : { ...slide.context, palette: { ...slide.context.palette, ink: {} } };
+  // What the label sits on: the shape's own fill, else the slide.
+  const behind = filled ? shownHex(fill, paint) : (build.under as string);
+  let faint: number | undefined;
+  const ink = (role: ColorRole): string | undefined => {
+    const contrasted = contrast(shownHex(role, context.palette), behind);
+    if (contrasted >= MIN_CONTRAST) return undefined;
+    if (source.color !== undefined) {
+      faint = Math.min(faint ?? contrasted, contrasted);
+      return undefined;
+    }
+    // A theme colour where one reads, so a recoloured Office theme follows.
+    const { accentInk: _ink, remap: _remap, ...plain } = build.palette;
+    const readable = inkOn(behind, plain);
+    const own = (['accent-contrast', 'text', 'background'] as const).find(
+      (name) => plain[name] === readable,
+    );
+    const xml = own === undefined ? `<a:srgbClr val="${hex(readable)}"/>` : colorXml(own, plain);
+    return `<a:solidFill>${xml}</a:solidFill>`;
+  };
+  const look = slide.looks?.get(object.id);
   const textBody =
-    object.text === undefined
-      ? undefined
-      : textBodyXml(object.text, context, slide.looks?.get(object.id));
+    object.text === undefined ? undefined : textBodyXml(object.text, context, { ...look, ink });
+  const checked = (outcome: Outcome): Outcome =>
+    faint === undefined ? outcome : { ...outcome, faint };
   if (source.shape === 'line' || source.shape === 'arrow') {
     const role = source.stroke ?? (source.fill === 'none' ? undefined : source.fill) ?? 'accent';
     const head = source.shape === 'arrow' ? '<a:tailEnd type="triangle" w="med" len="med"/>' : '';
-    const line = lineXml(role, source.strokeWidth ?? 4, build.palette, head);
+    const line = lineXml(role, source.strokeWidth ?? 4, paint, head);
     let xml = connectorXml(identity(slide, object, source.alt), object.frame, line);
     const out = report(object, 'editable', 'native line');
     if (textBody !== undefined) {
       xml += shapeXml({
         identity: identity(slide, object),
-        frame: object.frame,
+        frame: besideLine(
+          object,
+          (source.strokeWidth ?? 4) * (source.shape === 'arrow' ? 1.5 : 0.5),
+        ),
         preset: 'rect',
         fill: '<a:noFill/>',
         line: '',
         textBody,
         textBox: true,
       });
-      degrade(out, 'minor', 'a line holds no text, so the label is a separate text box');
+      degrade(out, 'none', 'a line holds no text, so the label is a separate text box beside it');
     }
-    return { xml, report: out };
+    return checked({ xml, report: out });
   }
   const { w, h } = object.frame;
   const stroke = source.stroke ?? (source.strokeWidth ? 'border' : 'none');
@@ -288,15 +382,15 @@ function shape(build: Build, slide: SlideBuild, object: ResolvedObject): Outcome
     ...(source.shape === 'round-rect'
       ? { adjust: Math.round((Math.min(20, h / 4) / Math.min(w, h)) * 100_000) }
       : {}),
-    fill: fillXml(fill, build.palette),
-    line: lineXml(stroke, source.strokeWidth ?? 2, build.palette),
+    fill: fillXml(fill, paint),
+    line: lineXml(stroke, source.strokeWidth ?? 2, paint),
     ...(textBody === undefined ? {} : { textBody }),
   });
   const out = report(object, 'editable', 'native shape');
   if (narrowed(object, source.shape)) {
-    degrade(out, 'minor', 'PowerPoint wraps the label inside the outline, so lines may differ');
+    degrade(out, 'none', 'PowerPoint wraps the label inside the outline, so lines may differ');
   }
-  return { xml, report: out };
+  return checked({ xml, report: out });
 }
 
 /**
@@ -326,7 +420,9 @@ function textObject(slide: SlideBuild, object: ResolvedObject, title: boolean): 
     line: '',
     textBody: textBodyXml(
       object.text as NonNullable<typeof object.text>,
-      slide.context,
+      slide.carded?.has(object.id)
+        ? { ...slide.context, palette: ownSurface(slide.context.palette) }
+        : slide.context,
       slide.looks?.get(object.id),
     ),
     textBox: true,
@@ -369,7 +465,7 @@ function doughnutCentre(
     style: {
       size: units,
       bold: strong,
-      color: `<a:solidFill>${colorXml(strong ? 'text' : 'muted', slide.context.palette)}</a:solidFill>`,
+      color: `<a:solidFill>${textColorXml(strong ? 'text' : 'muted', slide.context.palette)}</a:solidFill>`,
       font: strong ? ('+mj' as const) : ('+mn' as const),
     },
   });
@@ -418,15 +514,15 @@ export function objectXml(
         return { xml: '', report: report(object, 'unsupported', NO_ROTATION, 'critical') };
       }
       const table = object.table as NonNullable<typeof object.table>;
-      const xml = tableXml(
-        identity(slide, object, source.alt),
-        frame,
-        source,
-        table,
-        slide.context,
-      );
+      // On a slide with a background the web deck sets a table on a page-coloured panel.
+      const paneled = slide.context.palette.slide !== undefined;
+      const context = paneled
+        ? { ...slide.context, palette: ownSurface(build.palette, 'background') }
+        : slide.context;
+      const panel = paneled ? tablePanel(build, slide, object.id, frame) : '';
+      const xml = tableXml(identity(slide, object, source.alt), frame, source, table, context);
       const out = report(object, 'editable', 'native table');
-      return { xml, report: unrotated(out, object) };
+      return { xml: `${panel}${xml}`, report: unrotated(out, object) };
     }
     case 'chart': {
       const round = source.chart === 'pie' || source.chart === 'doughnut';
@@ -434,14 +530,15 @@ export function objectXml(
       if (frame === undefined) {
         return { xml: '', report: report(object, 'unsupported', NO_ROTATION, 'critical') };
       }
-      const plan = planChart(source, frame, build.resolved.theme.body);
+      const web = round && slide.paired ? webShareLayout(source, object.frame) : undefined;
+      const plan = planChart(source, frame, build.resolved.theme.body, web);
       // The chart and its workbook hold the deck's names; only drawing shortens.
       build.charts.push({
         xml: chartXml(source, build.palette, 'rId1', plan, frame),
         workbook: workbook(source),
       });
       const rId = relate(slide, 'chart', `../charts/chart${build.charts.length}.xml`);
-      let xml = chartFrameXml(identity(slide, object, source.alt ?? source.title), frame, rId);
+      let xml = chartFrameXml(identity(slide, object, chartSummary(source)), frame, rId);
       const out = report(object, 'editable', 'native chart with an embedded workbook');
       const notices: string[] = [];
       if (plan.omitted > 0) {

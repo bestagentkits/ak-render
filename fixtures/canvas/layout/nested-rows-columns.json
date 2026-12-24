@@ -1,0 +1,164 @@
+{
+  "about": "Column of a hugging header row and a filling body row. Boxes are [x, y, width, height] in the parent.",
+  "design": {
+    "format": "akdesign",
+    "version": 1,
+    "id": "d",
+    "children": [
+      "page"
+    ],
+    "nodes": {
+      "icon": {
+        "x": 0,
+        "y": 0,
+        "width": 20,
+        "height": 20,
+        "shape": "rectangle",
+        "id": "icon",
+        "type": "shape"
+      },
+      "title": {
+        "x": 0,
+        "y": 0,
+        "width": 10,
+        "height": 10,
+        "id": "title",
+        "type": "text",
+        "text": "Hello world",
+        "layoutItem": {
+          "width": "hug",
+          "height": "hug"
+        }
+      },
+      "header": {
+        "x": 0,
+        "y": 0,
+        "width": 10,
+        "height": 10,
+        "id": "header",
+        "layout": {
+          "mode": "row",
+          "gap": 5,
+          "padding": 5,
+          "align": "center"
+        },
+        "layoutItem": {
+          "width": "fill",
+          "height": "hug"
+        },
+        "type": "frame",
+        "children": [
+          "icon",
+          "title"
+        ]
+      },
+      "side": {
+        "x": 0,
+        "y": 0,
+        "width": 80,
+        "height": 10,
+        "shape": "rectangle",
+        "id": "side",
+        "layoutItem": {
+          "height": "fill"
+        },
+        "type": "shape"
+      },
+      "main": {
+        "x": 0,
+        "y": 0,
+        "width": 10,
+        "height": 10,
+        "shape": "rectangle",
+        "id": "main",
+        "layoutItem": {
+          "width": "fill",
+          "height": "fill"
+        },
+        "type": "shape"
+      },
+      "body": {
+        "x": 0,
+        "y": 0,
+        "width": 10,
+        "height": 10,
+        "id": "body",
+        "layout": {
+          "mode": "row",
+          "gap": 10
+        },
+        "layoutItem": {
+          "width": "fill",
+          "height": "fill"
+        },
+        "type": "frame",
+        "children": [
+          "side",
+          "main"
+        ]
+      },
+      "page": {
+        "x": 0,
+        "y": 0,
+        "width": 400,
+        "height": 300,
+        "id": "page",
+        "type": "artboard",
+        "layout": {
+          "mode": "column",
+          "gap": 10,
+          "padding": 10
+        },
+        "children": [
+          "header",
+          "body"
+        ]
+      }
+    }
+  },
+  "boxes": {
+    "page": [
+      0,
+      0,
+      400,
+      300
+    ],
+    "header": [
+      10,
+      10,
+      380,
+      30
+    ],
+    "icon": [
+      5,
+      5,
+      20,
+      20
+    ],
+    "title": [
+      30,
+      9,
+      50,
+      12
+    ],
+    "body": [
+      10,
+      50,
+      380,
+      240
+    ],
+    "side": [
+      0,
+      0,
+      80,
+      240
+    ],
+    "main": [
+      90,
+      0,
+      290,
+      240
+    ]
+  },
+  "diagnostics": []
+}

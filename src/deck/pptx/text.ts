@@ -1,10 +1,11 @@
 /** DrawingML text bodies from resolved text: editable runs, never outlines. */
 
 import { isInlineSpans } from '../../inline-text.js';
+import { isRightToLeft } from '../direction.js';
 import { LIST_INDENT, type ResolvedParagraph, type ResolvedText, TEXT_INSET } from '../geometry.js';
 import { toEmu } from '../stage.js';
 import type { ColorRole, RichText } from '../types.js';
-import { colorXml, type Palette } from './color.js';
+import { colorXml, type Palette, textColorXml } from './color.js';
 import { esc } from './xml.js';
 
 export interface Link {
@@ -58,6 +59,8 @@ export interface TextLook {
   paragraph?: (index: number) => ParagraphLook;
   /** A top-level list numbered by the application, with its own spacing. */
   numbered?: { indent: number; before: (index: number) => number };
+  /** The fill of a run in `role`, where the surface calls for another colour. */
+  ink?: (role: ColorRole) => string | undefined;
 }
 
 function runProps(
@@ -87,20 +90,11 @@ export function runsXml(text: RichText, style: RunStyle, context: TextContext): 
       const props = runProps('a:rPr', style, context, span.marks, link);
       return span.text
         .normalize('NFC')
-        .split('\n')
+        .split(/\r\n|\r|\n/u)
         .map((line) => (line === '' ? '' : `<a:r>${props}<a:t>${esc(line)}</a:t></a:r>`))
         .join(`<a:br>${props}</a:br>`);
     })
     .join('');
-}
-
-const RIGHT_TO_LEFT =
-  /[\p{Script=Hebrew}\p{Script=Arabic}\p{Script=Syriac}\p{Script=Thaana}\p{Script=Nko}\p{Script=Adlam}\u200F]/u;
-
-/** The direction of a paragraph is that of its first letter. */
-export function isRightToLeft(text: string): boolean {
-  const first = /[\p{L}\u200E\u200F]/u.exec(text)?.[0];
-  return first !== undefined && RIGHT_TO_LEFT.test(first);
 }
 
 export function paragraphXml(
@@ -120,6 +114,9 @@ export function paragraphXml(
 const ALIGN = { left: 'l', center: 'ctr', right: 'r' } as const;
 const ANCHOR = { top: 't', middle: 'ctr', bottom: 'b' } as const;
 
+/** The web deck sets a nested list item in by this many text sizes a level. */
+const NEST_EM = 1.2;
+
 function paragraphProps(
   paragraph: ResolvedParagraph,
   index: number,
@@ -131,17 +128,22 @@ function paragraphProps(
   const size = look.size ?? resolved.fontSize;
   const spacing = `<a:lnSpc><a:spcPts val="${points(size * (look.lineHeight ?? resolved.lineHeight))}"/></a:lnSpc>`;
   const align = ALIGN[resolved.align];
+  // A capped line is kept short where its alignment puts it, as on the web.
+  const spare = paragraph.spare ?? 0;
+  const before = { left: 0, center: spare / 2, right: spare }[resolved.align];
+  const marR = spare > before ? ` marR="${toEmu(spare - before)}"` : '';
   const above = (units: number) => `<a:spcBef><a:spcPts val="${points(units)}"/></a:spcBef>`;
   if (paragraph.level === undefined) {
-    return `<a:pPr marL="0" indent="0" algn="${align}">${spacing}${above(look.before ?? 0)}<a:buNone/></a:pPr>`;
+    return `<a:pPr marL="${toEmu(before)}" indent="0"${marR} algn="${align}">${spacing}${above(look.before ?? 0)}<a:buNone/></a:pPr>`;
   }
   if (numbered !== undefined) {
     const indent = toEmu(numbered.indent);
-    return `<a:pPr marL="${indent}" indent="${-indent}" algn="${align}">${spacing}${above(numbered.before(index))}<a:buClr>${colorXml('accent', palette)}</a:buClr><a:buFont typeface="+mj-lt"/><a:buAutoNum type="arabicPlain"/></a:pPr>`;
+    const nest = toEmu(paragraph.level * NEST_EM * size);
+    return `<a:pPr marL="${indent + nest + toEmu(before)}" indent="${-indent}"${marR} algn="${align}">${spacing}${above(numbered.before(index))}<a:buClr>${textColorXml('accent', palette)}</a:buClr><a:buFont typeface="+mj-lt"/><a:buAutoNum type="arabicPlain"/></a:pPr>`;
   }
   const step = LIST_INDENT * size;
-  const before = above(index > 0 ? size * 0.4 : 0);
-  return `<a:pPr marL="${toEmu((paragraph.level + 1) * step)}" lvl="${paragraph.level}" indent="${-toEmu(step)}" algn="${align}">${spacing}${before}<a:buClr>${colorXml('accent', palette)}</a:buClr><a:buSzPct val="80000"/><a:buFont typeface="Arial"/><a:buChar char="■"/></a:pPr>`;
+  const gap = above(index > 0 ? size * 0.4 : 0);
+  return `<a:pPr marL="${toEmu((paragraph.level + 1) * step + before)}" lvl="${paragraph.level}" indent="${-toEmu(step)}"${marR} algn="${align}">${spacing}${gap}<a:buClr>${colorXml('accent', palette)}</a:buClr><a:buSzPct val="80000"/><a:buFont typeface="Arial"/><a:buChar char="■"/></a:pPr>`;
 }
 
 export function textBodyXml(
@@ -149,7 +151,8 @@ export function textBodyXml(
   context: TextContext,
   look: TextLook = {},
 ): string {
-  const fill = (role: ColorRole) => `<a:solidFill>${colorXml(role, context.palette)}</a:solidFill>`;
+  const fill = (role: ColorRole) =>
+    look.ink?.(role) ?? `<a:solidFill>${textColorXml(role, context.palette)}</a:solidFill>`;
   const style: RunStyle = {
     size: resolved.fontSize,
     bold: resolved.weight === 700,

@@ -1,0 +1,82 @@
+{
+  "about": "Children that fill a hugged width: text resolves as hug, a shape keeps its authored width, both are diagnosed.",
+  "design": {
+    "format": "akdesign",
+    "version": 1,
+    "id": "d",
+    "children": [
+      "box"
+    ],
+    "nodes": {
+      "label": {
+        "x": 0,
+        "y": 0,
+        "width": 10,
+        "height": 10,
+        "id": "label",
+        "type": "text",
+        "text": "ab cd",
+        "layoutItem": {
+          "width": "fill",
+          "height": "hug"
+        }
+      },
+      "rule": {
+        "x": 0,
+        "y": 0,
+        "width": 12,
+        "height": 2,
+        "shape": "rectangle",
+        "id": "rule",
+        "layoutItem": {
+          "width": "fill"
+        },
+        "type": "shape"
+      },
+      "box": {
+        "x": 0,
+        "y": 0,
+        "width": 10,
+        "height": 10,
+        "id": "box",
+        "layout": {
+          "mode": "column",
+          "padding": 4
+        },
+        "layoutItem": {
+          "width": "hug",
+          "height": "hug"
+        },
+        "type": "frame",
+        "children": [
+          "label",
+          "rule"
+        ]
+      }
+    }
+  },
+  "boxes": {
+    "box": [
+      0,
+      0,
+      28,
+      22
+    ],
+    "label": [
+      4,
+      4,
+      20,
+      12
+    ],
+    "rule": [
+      4,
+      16,
+      12,
+      2
+    ]
+  },
+  "diagnostics": [
+    "LAYOUT_CYCLE label box width hug",
+    "LAYOUT_CYCLE rule box width fixed"
+  ]
+}

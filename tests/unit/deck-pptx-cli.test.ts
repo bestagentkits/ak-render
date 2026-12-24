@@ -40,7 +40,8 @@ const shell = (command: string) =>
   spawnSync('sh', ['-c', command], { cwd: dir, encoding: 'buffer', timeout: 60_000 });
 const cli = `"${process.execPath}" "${built}" export deck.json --format pptx`;
 
-describe('pptx written to standard output', () => {
+// Needs `sh`, a pipe and /dev/stdout, none of which Windows has.
+describe.skipIf(process.platform === 'win32')('pptx written to standard output', () => {
   it.each(['', ' --json'])('pipes the file alone%s', (json) => {
     expect(shell(`${cli} --out file.pptx`).status).toBe(0);
     const piped = shell(`${cli}${json} --out /dev/stdout | cat > piped.pptx`);
@@ -50,7 +51,8 @@ describe('pptx written to standard output', () => {
   });
 });
 
-describe('a signal while the file is written', () => {
+// Windows ends a process on SIGINT and SIGTERM without running its handlers.
+describe.skipIf(process.platform === 'win32')('a signal while the file is written', () => {
   it.each([
     ['SIGINT', 130],
     ['SIGTERM', 143],
@@ -79,7 +81,6 @@ describe('options the pptx format would ignore', () => {
     ['--chromium', '/nonexistent'],
     ['--timeout', '1000'],
     ['--theme-file', 'x.json'],
-    ['--allow-overflow'],
     ['--dry-run'],
     ['--spec-out', 'spec.out'],
     ['--qgp', 'warn'],
@@ -106,5 +107,54 @@ describe('options the pptx format would ignore', () => {
     expect(code).toBe(2);
     expect(err).toContain(flag[0]);
     expect(readdirSync(dir)).not.toContain('refused.pptx');
+  });
+});
+
+describe('content that would be clipped', () => {
+  const overflowing = () => {
+    const file = join(dir, 'long.json');
+    const items = Array.from({ length: 30 }, (_, i) => `Point ${i + 1}`);
+    writeFileSync(
+      file,
+      JSON.stringify({
+        kind: 'deck',
+        version: 1,
+        meta: { title: 'T' },
+        slides: [
+          {
+            id: 's',
+            layout: 'title-content',
+            objects: [{ id: 'l', type: 'text', slot: 'body', items }],
+          },
+        ],
+      }),
+    );
+    return file;
+  };
+  const exportTo = async (out: string, ...flags: string[]) => {
+    let err = '';
+    const io = {
+      stdout: () => true,
+      stderr: (t: string) => {
+        err += t;
+        return true;
+      },
+    };
+    const args = ['export', overflowing(), '--format', 'pptx', '--out', out, ...flags];
+    return { code: await run(args, io), err };
+  };
+
+  it('is refused with the way to allow it, and nothing is written', async () => {
+    const { code, err } = await exportTo(join(dir, 'clipped.pptx'));
+    expect(code).toBe(1);
+    expect(err).toContain('pass --allow-overflow');
+    expect(readdirSync(dir)).not.toContain('clipped.pptx');
+  });
+
+  it('is written with --allow-overflow and reported as a major loss', async () => {
+    const { code, err } = await exportTo(join(dir, 'allowed.pptx'), '--allow-overflow');
+    expect(code, err).toBe(0);
+    expect(err).toContain('major: slide 1 [l]: ');
+    expect(readdirSync(dir)).toContain('allowed.pptx');
   });
 });

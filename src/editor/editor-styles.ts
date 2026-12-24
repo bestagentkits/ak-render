@@ -3,9 +3,9 @@
  * `editable: true`. Token-driven like every other sheet: it reads the theme
  * through `var(--ak-*)` and adds no colour of its own.
  *
- * The editor is invisible until its script runs (`.ak-ed-ready`), and print
- * always shows the compiled page, so no-JS readers and printouts see the
- * saved content.
+ * The editor is invisible until its script runs (`.ak-ed-ready`), so no-JS
+ * readers see the compiled page. Print shows it too, except after a save in
+ * an open tab (`.ak-ed-stale`), where only the editor holds the saved content.
  */
 
 export const EDITOR_CSS = [
@@ -19,15 +19,16 @@ export const EDITOR_CSS = [
   `.ak-ed-tool{position:relative;display:inline-flex}`,
   `.ak-ed-btn{display:inline-flex;align-items:center;justify-content:center;gap:.45em;min-width:36px;min-height:36px;padding:0 .55em;font:inherit;font-weight:500;color:var(--ak-color-text-muted);background:transparent;border:var(--ak-border-width) solid transparent;border-radius:calc(var(--ak-radius-large) - 6px);cursor:pointer;transition:var(--ak-transition)}`,
   `.ak-ed-btn--text{padding:0 .85em}`,
-  `.ak-ed-btn:hover:not(:disabled){color:var(--ak-color-text);background:var(--ak-tint)}`,
+  `.ak-ed-btn:hover:not(:disabled,[aria-disabled="true"]){color:var(--ak-color-text);background:var(--ak-tint)}`,
   `.ak-ed-btn[aria-pressed="true"]{color:var(--ak-color-text);background:var(--ak-color-surface);border-color:var(--ak-color-border);box-shadow:var(--ak-elevation-card)}`,
   `.ak-ed-modes .ak-ed-btn[aria-pressed="true"]{color:var(--ak-color-accent)}`,
   `.ak-ed-btn:focus-visible{outline:2px solid var(--ak-color-accent);outline-offset:2px}`,
-  `.ak-ed-btn:disabled{opacity:.42;cursor:default}`,
+  `.ak-ed-btn:disabled,.ak-ed-btn[aria-disabled="true"]{opacity:.42;cursor:default}`,
   `.ak-ed-icon{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}`,
   `.ak-ed-download:not(:disabled){color:var(--ak-color-accent-contrast);background:var(--ak-color-accent)}`,
   `.ak-ed-download:not(:disabled):hover{color:var(--ak-color-accent-contrast);background:color-mix(in srgb,var(--ak-color-accent) 86%,var(--ak-color-text))}`,
-  `.ak-ed-status{margin:0;padding:0 .4em;max-width:30ch;color:var(--ak-color-text-muted);font-size:.8rem;line-height:1.35;display:flex;align-items:center;gap:.5em}`,
+  `.ak-ed-status{margin:0;padding:0 .4em;max-width:30ch;color:var(--ak-color-text-muted);font-size:.8rem;line-height:1.35;display:flex;align-items:center;gap:.5em;height:2.7em;overflow:hidden;min-width:0;overflow-wrap:anywhere}`,
+  `.ak-ed-status[data-full]{height:auto;min-height:2.7em;max-height:40dvh;overflow-y:auto}`,
   `.ak-ed-status::before{content:"";flex:none;width:.5rem;height:.5rem;border-radius:50%;background:var(--ak-color-border)}`,
   `.ak-ed-status[data-state="dirty"]::before{background:var(--ak-color-warning);box-shadow:0 0 0 3px color-mix(in srgb,var(--ak-color-warning) 22%,transparent)}`,
   `.ak-ed-status[data-state="invalid"]{color:color-mix(in srgb,var(--ak-color-danger) 78%,var(--ak-color-text))}`,
@@ -43,7 +44,7 @@ export const EDITOR_CSS = [
   // The editor replaces the compiled page while it is open.
   `html.ak-ed-on #ak-main-content,html.ak-ed-on .ak-outline{display:none}`,
   `.ak-ed-host{display:none}`,
-  `html.ak-ed-on .ak-ed-host{display:block;padding-bottom:calc(var(--ak-space-unit) * 16)}`,
+  `html.ak-ed-on .ak-ed-host{display:block;padding-bottom:max(var(--ak-space-unit) * 16,var(--ak-ed-bar-height,0px) + var(--ak-space-unit) * 4)}`,
   `.ak-ed-doc{outline:none;max-width:none;margin:0;color:var(--ak-color-text);font-family:var(--ak-font-body);font-size:var(--ak-font-size-base);line-height:var(--ak-line-height);white-space:pre-wrap;white-space:break-spaces;word-wrap:break-word;font-variant-ligatures:none}`,
   `.ak-ed-doc > :not(:first-child),.ak-ed-section > :not(:first-child){margin-top:var(--ak-gap)}`,
   `.ak-ed-doc[contenteditable="true"] > *,.ak-ed-section[data-block-id] > *{position:relative}`,
@@ -86,6 +87,9 @@ export const EDITOR_CSS = [
   `.ak-ed-locked.ProseMirror-selectednode{border-color:var(--ak-color-accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--ak-color-accent) 20%,transparent)}`,
   `.ak-ed-empty::before{content:attr(data-placeholder);float:left;height:0;pointer-events:none;color:color-mix(in srgb,var(--ak-color-text-muted) 70%,transparent)}`,
   `.ak-ed-doc[contenteditable="true"] [data-block-id]:not(.ak-ed-locked):hover{box-shadow:-14px 0 0 -12px color-mix(in srgb,var(--ak-color-accent) 45%,transparent)}`,
+  // The block the toolbar's block commands act on.
+  `.ak-ed-doc[contenteditable="true"] .ak-ed-target{outline:2px solid color-mix(in srgb,var(--ak-color-accent) 75%,transparent);outline-offset:4px;border-radius:var(--ak-radius-small)}`,
+  `@media print{.ak-ed-doc[contenteditable="true"] .ak-ed-target{outline:none}}`,
   // Review: changed and new blocks carry a tinted wash and a label.
   `[data-review]{position:relative;background:color-mix(in srgb,var(--ak-tone) 7%,transparent);box-shadow:0 0 0 6px color-mix(in srgb,var(--ak-tone) 7%,transparent);border-radius:var(--ak-radius-small)}`,
   `[data-review="changed"]{--ak-tone:var(--ak-color-warning)}`,
@@ -96,7 +100,15 @@ export const EDITOR_CSS = [
   `.ak-ed-menu-item{padding:.55em .8em;border-radius:var(--ak-radius-small);color:var(--ak-color-text);cursor:pointer}`,
   `.ak-ed-menu-item[aria-selected="true"],.ak-ed-menu-item:hover{background:var(--ak-tint);color:var(--ak-color-accent)}`,
   `@media (pointer:coarse){.ak-ed-btn{min-width:44px;min-height:44px}}`,
-  `@media (max-width:640px){.ak-ed-format{order:3;flex-basis:100%;flex-wrap:nowrap;justify-content:flex-start;overflow-x:auto;scrollbar-width:none;overscroll-behavior-x:contain}.ak-ed-format::-webkit-scrollbar{display:none}.ak-ed-group{flex:none}.ak-ed-download .ak-ed-btn-label{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}.ak-ed-bar{left:var(--ak-space-unit);right:var(--ak-space-unit);width:auto;max-width:none;bottom:calc(var(--ak-space-unit) + env(safe-area-inset-bottom,0px))}.ak-ed-status{order:5;flex-basis:100%;justify-content:center;max-width:none}.ak-ed-tip{display:none}.ak-ed-hero-title{font-size:calc(var(--ak-font-size-base) * 2)}}`,
+  `.ak-ed-tools{display:none}`,
+  `@media (max-width:640px){.ak-ed-tools{display:inline-flex}.ak-ed-bar:not([data-more]) :is(.ak-ed-format,.ak-ed-overflow,.ak-ed-link){display:none}.ak-ed-format,.ak-ed-overflow,.ak-ed-link{order:-1}.ak-ed-format{flex-basis:100%;justify-content:center}.ak-ed-group{flex-wrap:wrap}.ak-ed-modes .ak-ed-btn,.ak-ed-bar .ak-ed-btn--text{padding-inline:.5em}.ak-ed-modes svg{display:none}.ak-ed-bar[data-more]::after{content:"";order:-1;flex-basis:100%}.ak-ed-group{border:0;margin:0;padding:0}.ak-ed-save-group [data-action="more"]{font-size:0;min-width:44px}.ak-ed-save-group [data-action="more"]::after{content:"▾" / "";font-size:1rem}.ak-ed-download .ak-ed-btn-label{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}.ak-ed-bar{left:var(--ak-space-unit);right:var(--ak-space-unit);width:auto;max-width:none;gap:calc(var(--ak-space-unit) * .5) var(--ak-space-unit);bottom:calc(var(--ak-space-unit) + env(safe-area-inset-bottom,0px))}.ak-ed-status{order:5;flex-basis:100%;justify-content:center;max-width:none;line-height:1.2;height:2.4em}.ak-ed-status[data-full]{height:auto;min-height:2.4em}.ak-ed-tip{display:none}.ak-ed-hero-title{font-size:calc(var(--ak-font-size-base) * 2)}}`,
+  // Between phone and desktop the bar is two rows: modes and tools, then the
+  // status with the file actions.
+  `@media (min-width:641px) and (max-width:1100px){.ak-ed-bar .ak-ed-modes svg{display:none}.ak-ed-bar .ak-ed-modes .ak-ed-btn{padding-inline:.5em}.ak-ed-bar .ak-ed-format{gap:var(--ak-space-unit);flex-wrap:nowrap}.ak-ed-bar .ak-ed-group{gap:0}.ak-ed-bar .ak-ed-group + .ak-ed-group{padding-left:calc(var(--ak-space-unit) * .5)}}`,
+  // One row does not hold the longest status below 1440px: the status and
+  // actions take a second row at once, so the bar does not grow while typing.
+  `@media (min-width:641px) and (max-width:1439px){.ak-ed-bar:has(.ak-ed-format:not([hidden]))::after{content:"";order:1;flex-basis:100%}.ak-ed-bar:has(.ak-ed-format:not([hidden])) > :is(.ak-ed-status,.ak-ed-history-btn,.ak-ed-save-group,.ak-ed-tool){order:2}.ak-ed-bar:has(.ak-ed-format:not([hidden])) > .ak-ed-status{flex:1 1 0;max-width:none}}`,
   `@media (prefers-reduced-motion:reduce){.ak-ed-tip,.ak-ed-btn{transition-duration:0ms}}`,
   `@media print{.ak-ed-bar,.ak-ed-host,.ak-ed-menu{display:none !important}html.ak-ed-on #ak-main-content{display:block !important}}`,
+  `@media print{html.ak-ed-stale #ak-main-content{display:none !important}html.ak-ed-stale .ak-ed-host{display:block !important;padding-bottom:0}.ak-ed-widget-head,.ak-ed-widget-note{display:none !important}}`,
 ].join('\n');

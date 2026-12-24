@@ -47,11 +47,25 @@ export class MemoryStorage implements DurableObjectStorage {
   async get<T>(key: string): Promise<T | undefined> {
     return structuredClone(this.data.get(key)) as T | undefined;
   }
-  async put(key: string, value: unknown): Promise<void> {
-    this.data.set(key, structuredClone(value));
+  /** Makes the next write naming a matching key throw, storing nothing. */
+  failPut: ((key: string) => boolean) | undefined;
+  async put(key: string | Record<string, unknown>, value?: unknown): Promise<void> {
+    const entries = typeof key === 'string' ? { [key]: value } : key;
+    if (this.failPut !== undefined && Object.keys(entries).some(this.failPut)) {
+      this.failPut = undefined;
+      throw new Error('injected storage failure');
+    }
+    if (Object.keys(entries).length > 128) throw new Error('at most 128 keys per put');
+    for (const [name, entry] of Object.entries(entries))
+      this.data.set(name, structuredClone(entry));
   }
-  async delete(key: string): Promise<boolean> {
-    return this.data.delete(key);
+  async delete(key: string | string[]): Promise<boolean> {
+    const keys = typeof key === 'string' ? [key] : key;
+    if (keys.length > 128) throw new Error('at most 128 keys per delete');
+    return keys.map((name) => this.data.delete(name)).includes(true);
+  }
+  async getAlarm(): Promise<number | null> {
+    return this.alarm ?? null;
   }
   async setAlarm(time: number): Promise<void> {
     this.alarm = time;
@@ -89,6 +103,13 @@ export class FakeNamespace<T extends FakeObject> implements DurableObjectNamespa
     }
     const object = entry.object;
     return { fetch: (request) => object.fetch(request) };
+  }
+  /** Deliver the alarm as the platform does: it is no longer set while the handler runs. */
+  async fire(name: string): Promise<void> {
+    const entry = this.objects.get(name);
+    if (entry === undefined) return;
+    entry.storage.alarm = undefined;
+    await entry.object.alarm();
   }
   /** Simulate an eviction: a new instance over the same storage. */
   evict(name: string): void {

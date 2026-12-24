@@ -65,7 +65,7 @@ export function validateDeck(
 
   const layoutFindings = resolveDeck(deck).diagnostics.map(
     (d): Diagnostic =>
-      options.strict === true && String(d.details?.rule).endsWith('overflow')
+      options.strict === true && /(?:overflow|likely-cut)$/u.test(String(d.details?.rule))
         ? { ...d, severity: 'error' }
         : d,
   );

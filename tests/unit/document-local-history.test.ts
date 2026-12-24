@@ -16,8 +16,10 @@ import {
   listSnapshots,
   loadSnapshot,
   readDraft,
+  reclaimMedia,
   restoreSnapshot,
   scanDrafts,
+  writeDraft,
 } from '../../src/document/index.js';
 import type { JsonValue } from '../../src/json.js';
 import { assetDigest, contentAssetId, decodeBase64 } from '../../src/spec/embedded-assets.js';
@@ -106,6 +108,23 @@ function bus() {
 describe('spec hash', () => {
   it('the light module hashes exactly like patch()', () => {
     expect(lightSpecHash(spec())).toBe(specHash(spec()));
+  });
+});
+
+describe('diffSpecs after blocks come and go', () => {
+  const page = (...ids: string[]) => ({
+    version: 1,
+    meta: { title: 'Order' },
+    blocks: ids.map((id) => ({ type: 'text', id, text: id })),
+  });
+
+  it('does not call a block moved because another was added or removed above it', () => {
+    expect(diffSpecs(page('a', 'b', 'c'), page('a', 'c')).blocks).toEqual([
+      { id: 'b', type: 'text', kind: 'removed' },
+    ]);
+    expect(diffSpecs(page('a', 'c'), page('a', 'b', 'c')).blocks).toEqual([
+      { id: 'b', type: 'text', kind: 'added' },
+    ]);
   });
 });
 
@@ -248,6 +267,25 @@ describe('draft controller', () => {
     }
   });
 
+  it('writes changes that never pause after the longest wait', async () => {
+    vi.useFakeTimers();
+    try {
+      const backend = createMemoryBackend();
+      const put = vi.spyOn(backend, 'put');
+      const drafts = createDraftController({ ...base, backend, session: 's1' });
+      // A keystroke every 400 ms keeps restarting the one-second debounce.
+      for (let i = 0; i < 8; i += 1) {
+        drafts.change(spec('a'.repeat(i + 1)));
+        await vi.advanceTimersByTimeAsync(400);
+      }
+      expect(put).toHaveBeenCalledTimes(1);
+      const stored = await readDraft(backend, await backend.get('drafts', drafts.key));
+      expect(stored.ok && stored.draft.spec).toEqual(spec('a'.repeat(8)));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('reports quota errors and keeps the previous draft intact', async () => {
     const memory = createMemoryBackend();
     const fail = { name: null as string | null, on: 'put' };
@@ -334,13 +372,18 @@ describe('draft controller', () => {
     const old = createDraftController({ ...base, backend, session: 'old' });
     old.change(spec('recover me'));
     await old.flush();
+    const loaded = await stored(backend, old.key);
     const fail = { name: 'QuotaExceededError' as string | null, on: 'put' };
     const fresh = createDraftController({
       ...base,
-      backend: failing(backend, fail),
+      backend: {
+        ...failing(backend, fail),
+        ...(backend.deleteIf === undefined ? {} : { deleteIf: backend.deleteIf.bind(backend) }),
+      },
       session: 'new',
+      tabOpen: async () => false,
     });
-    fresh.adopt(old.key);
+    fresh.adopt(old.key, loaded);
     fresh.change(spec('recover me'));
     await fresh.flush();
     expect(await backend.get('drafts', old.key)).toBeDefined();
@@ -349,6 +392,77 @@ describe('draft controller', () => {
     await fresh.flush();
     expect(await backend.get('drafts', old.key)).toBeUndefined();
     expect(await backend.get('drafts', fresh.key)).toBeDefined();
+  });
+
+  async function stored(backend: LocalBackend, key: string) {
+    const read = await readDraft(backend, await backend.get('drafts', key));
+    if (!read.ok) throw new Error('no draft');
+    return read.draft;
+  }
+
+  it.each([
+    ['its tab wrote more since it was loaded', async () => false, true],
+    ['its tab is still open', async () => true, false],
+    ['nobody can tell whether its tab is open', async () => undefined, false],
+    ['there is no way to ask', undefined, false],
+  ])('keeps an adopted draft when %s', async (_why, tabOpen, typedMore) => {
+    const backend = createMemoryBackend();
+    const old = createDraftController({ ...base, backend, session: 'old' });
+    old.change(spec('recover me'));
+    await old.flush();
+    const loaded = await stored(backend, old.key);
+    if (typedMore) {
+      old.change(spec('recover me, and this'));
+      await old.flush();
+    }
+    const fresh = createDraftController({
+      ...base,
+      backend,
+      session: 'new',
+      ...(tabOpen === undefined ? {} : { tabOpen }),
+    });
+    fresh.adopt(old.key, loaded);
+    fresh.change(spec('recover me'));
+    await fresh.flush();
+    expect(await backend.get('drafts', old.key)).toBeDefined();
+    expect(await backend.get('drafts', fresh.key)).toBeDefined();
+  });
+
+  it('says saved only once the newest content is stored', async () => {
+    const memory = createMemoryBackend();
+    const gates: (() => void)[] = [];
+    const backend: LocalBackend = {
+      ...memory,
+      put: async (store, key, value) => {
+        if (store === 'drafts') await new Promise<void>((open) => gates.push(open));
+        return memory.put(store, key, value);
+      },
+    };
+    const drafts = createDraftController({ ...base, backend, session: 's1' });
+    drafts.change(spec('one'));
+    const first = drafts.flush();
+    await vi.waitFor(() => expect(gates).toHaveLength(1));
+    drafts.change(spec('one two LASTWORDS'));
+    const second = drafts.flush();
+    gates[0]?.();
+    await first;
+    expect(drafts.status().state).toBe('pending');
+    await vi.waitFor(() => expect(gates).toHaveLength(2));
+    gates[1]?.();
+    await second;
+    expect(drafts.status().state).toBe('saved');
+  });
+
+  it('writes its record again when it has gone', async () => {
+    const backend = createMemoryBackend();
+    const drafts = createDraftController({ ...base, backend, session: 's1' });
+    drafts.change(spec('mine'));
+    await drafts.flush();
+    await backend.delete('drafts', drafts.key);
+    await drafts.verify();
+    expect(drafts.status().state).toBe('pending');
+    await drafts.flush();
+    expect(await backend.get('drafts', drafts.key)).toBeDefined();
   });
 });
 
@@ -900,5 +1014,283 @@ describe('concurrent snapshots', () => {
     for (const meta of list.heads) {
       expect((await loadSnapshot(backend, 'doc-r', meta.id)).ok).toBe(true);
     }
+  });
+});
+
+describe('media removed from outside while the page stays open', () => {
+  const draftsOn = (backend: LocalBackend) =>
+    createDraftController({
+      documentId: 'doc-o',
+      location: '/notes.html',
+      baseHash: specHash(spec()),
+      clock: () => T0,
+      backend,
+      session: 's1',
+    });
+  const snapshot = (backend: LocalBackend, content: JsonValue, baseRevision: string | null) =>
+    createSnapshot(backend, {
+      documentId: 'doc-o',
+      baseRevision,
+      spec: content,
+      name: 'saved',
+      actor,
+      at: T0,
+    });
+  const clear = async (backend: LocalBackend, stores = ['assets'] as const) => {
+    for (const store of stores as readonly ('drafts' | 'snapshots' | 'assets')[])
+      for (const { key } of await backend.list(store, '')) await backend.delete(store, key);
+  };
+  const recovered = async (backend: LocalBackend) =>
+    (await scanDrafts(backend, { documentId: 'doc-o', location: '/notes.html', baseHash: '' }))
+      .drafts[0]?.draft.spec;
+  const withoutKeys = ({ keys: _keys, ...rest }: LocalBackend): LocalBackend => rest;
+
+  it.each([
+    ['a backend that lists keys', (backend: LocalBackend) => backend],
+    ['a backend without keys()', withoutKeys],
+  ])('stores the media again for the next draft and snapshot on %s', async (_name, wrap) => {
+    const backend = wrap(createMemoryBackend());
+    const drafts = draftsOn(backend);
+    drafts.change(spec('one'));
+    await drafts.flush();
+    const first = await snapshot(backend, spec('one'), null);
+    if (!first.ok) throw new Error(first.message);
+
+    await clear(backend);
+    drafts.change(spec('two'));
+    await drafts.flush();
+    expect(await recovered(backend)).toEqual(spec('two'));
+
+    await clear(backend);
+    const second = await snapshot(backend, spec('three'), first.snapshot.id);
+    if (!second.ok) throw new Error(second.message);
+    expect(await loadSnapshot(backend, 'doc-o', second.snapshot.id)).toMatchObject({ ok: true });
+  });
+
+  it('puts the media back when the content is already the newest snapshot', async () => {
+    const backend = createMemoryBackend();
+    const first = await snapshot(backend, spec(), null);
+    if (!first.ok) throw new Error(first.message);
+    await clear(backend);
+    const again = await snapshot(backend, spec(), first.snapshot.id);
+    expect(again).toMatchObject({ ok: true, unchanged: true });
+    expect(await loadSnapshot(backend, 'doc-o', first.snapshot.id)).toMatchObject({ ok: true });
+  });
+
+  it('saves complete records after the whole storage was cleared', async () => {
+    const backend = createMemoryBackend();
+    const first = await snapshot(backend, spec('one'), null);
+    if (!first.ok) throw new Error(first.message);
+    await clear(backend, ['drafts', 'snapshots', 'assets'] as never);
+    const second = await snapshot(backend, spec('two'), null);
+    if (!second.ok) throw new Error(second.message);
+    expect(await loadSnapshot(backend, 'doc-o', second.snapshot.id)).toMatchObject({ ok: true });
+  });
+
+  it('does not read stored media back to rewrite a draft', async () => {
+    const memory = createMemoryBackend();
+    const read: string[] = [];
+    const drafts = draftsOn({
+      ...memory,
+      get: async (store, key) => {
+        if (store === 'assets' && !key.startsWith('~')) read.push(key);
+        return memory.get(store, key);
+      },
+    });
+    for (const text of ['one', 'two', 'three']) {
+      drafts.change(spec(text));
+      await drafts.flush();
+    }
+    expect(read).toHaveLength(1);
+  });
+
+  const restore = (backend: LocalBackend, revision: string, current: JsonValue) =>
+    restoreSnapshot(backend, {
+      documentId: 'doc-o',
+      revision,
+      current,
+      actor,
+      at: '2026-12-20T11:00:00.000Z',
+      keptName: 'kept',
+      restoredName: 'restored',
+    });
+  const plain = { version: 1, meta: { title: 'Notes', locale: 'en' }, blocks: [] } as JsonValue;
+
+  it('keeps the open content loadable when a restore relies on the newest snapshot', async () => {
+    const backend = createMemoryBackend();
+    const first = await snapshot(backend, plain, null);
+    if (!first.ok) throw new Error(first.message);
+    const second = await snapshot(backend, spec(), first.snapshot.id);
+    if (!second.ok) throw new Error(second.message);
+    await clear(backend);
+    expect(await restore(backend, first.snapshot.id, spec())).toMatchObject({ ok: true });
+    expect(await loadSnapshot(backend, 'doc-o', second.snapshot.id)).toMatchObject({ ok: true });
+  });
+
+  it('restores the snapshot that equals the open content after its media were removed', async () => {
+    const backend = createMemoryBackend();
+    const first = await snapshot(backend, spec(), null);
+    if (!first.ok) throw new Error(first.message);
+    const second = await snapshot(backend, plain, first.snapshot.id);
+    if (!second.ok) throw new Error(second.message);
+    await clear(backend);
+    expect(await restore(backend, first.snapshot.id, spec())).toMatchObject({
+      ok: true,
+      spec: spec(),
+    });
+    expect(await loadSnapshot(backend, 'doc-o', first.snapshot.id)).toMatchObject({ ok: true });
+  });
+
+  it('refuses a restore when the open content media cannot be stored again', async () => {
+    const memory = createMemoryBackend();
+    const fail = { full: false };
+    const backend: LocalBackend = {
+      ...memory,
+      add: async (store, key, value) => {
+        if (fail.full && store === 'assets')
+          throw Object.assign(new Error('full'), { name: 'QuotaExceededError' });
+        return memory.add(store, key, value);
+      },
+    };
+    const first = await snapshot(backend, plain, null);
+    if (!first.ok) throw new Error(first.message);
+    const second = await snapshot(backend, spec(), first.snapshot.id);
+    if (!second.ok) throw new Error(second.message);
+    await clear(backend);
+    fail.full = true;
+    expect(await restore(backend, first.snapshot.id, spec())).toMatchObject({
+      ok: false,
+      code: 'STORAGE',
+      reason: 'quota',
+    });
+    expect((await listSnapshots(backend, 'doc-o')).snapshots).toHaveLength(2);
+  });
+
+  const photos = (count: number) =>
+    spec(
+      'Many.',
+      Array.from({ length: count }, (_, index) => ({
+        type: 'image',
+        id: `p${index}`,
+        src: `${IMAGE}${index}`,
+        alt: 'A photo',
+      })) as JsonValue[],
+    );
+  const counting = (memory: LocalBackend) => {
+    const calls = { keys: 0 };
+    const backend: LocalBackend = {
+      ...memory,
+      keys: async (store, prefix) => {
+        calls.keys += 1;
+        return (await memory.keys?.(store, prefix)) ?? [];
+      },
+    };
+    return { backend, calls };
+  };
+
+  it.each([2, 12])('lists the stored media a fixed number of times for %i files', async (count) => {
+    const { backend, calls } = counting(createMemoryBackend());
+    const drafts = draftsOn(backend);
+    drafts.change(photos(count));
+    await drafts.flush();
+    calls.keys = 0;
+    drafts.change({ ...(photos(count) as Record<string, JsonValue>), x: 1 });
+    await drafts.flush();
+    // Once to see what is stored, once after the record is written.
+    expect(calls.keys).toBe(2);
+  });
+
+  const emptyAssets = async (backend: LocalBackend) => clear(backend);
+  /** Media removed from outside just before the record naming them is written. */
+  const removedBefore = (
+    memory: LocalBackend,
+    target: 'drafts' | 'snapshots',
+    lost: { keep: boolean },
+  ): LocalBackend => ({
+    ...memory,
+    put: async (store, key, value) => {
+      if (store === target) await emptyAssets(memory);
+      return memory.put(store, key, value);
+    },
+    add: async (store, key, value) => {
+      if (store === target) await emptyAssets(memory);
+      if (store === 'assets' && lost.keep && (await memory.list('drafts', '')).length > 0) return;
+      return memory.add(store, key, value);
+    },
+  });
+  const fields = (content: JsonValue) => ({
+    documentId: 'doc-o',
+    location: '/notes.html',
+    session: 's1',
+    baseHash: '',
+    spec: content,
+    savedAt: T0,
+  });
+
+  it('stores media removed while the draft record was written', async () => {
+    const memory = createMemoryBackend();
+    const record = await writeDraft(
+      removedBefore(memory, 'drafts', { keep: false }),
+      fields(spec()),
+    );
+    expect(await readDraft(memory, await memory.get('drafts', record.key))).toMatchObject({
+      ok: true,
+    });
+  });
+
+  it('reports a failed draft when the media cannot be kept', async () => {
+    const memory = createMemoryBackend();
+    const backend = removedBefore(memory, 'drafts', { keep: true });
+    await expect(writeDraft(backend, fields(spec()))).rejects.toThrow('removed while saving');
+  });
+
+  it('stores media removed while the snapshot record was written', async () => {
+    const memory = createMemoryBackend();
+    const saved = await snapshot(removedBefore(memory, 'snapshots', { keep: false }), spec(), null);
+    if (!saved.ok) throw new Error(saved.message);
+    expect(await loadSnapshot(memory, 'doc-o', saved.snapshot.id)).toMatchObject({ ok: true });
+  });
+
+  it('stores media removed while an unchanged snapshot was repaired', async () => {
+    const memory = createMemoryBackend();
+    let armed = false;
+    const backend: LocalBackend = {
+      ...memory,
+      keys: async (store, prefix) => {
+        const found = (await memory.keys?.(store, prefix)) ?? [];
+        if (armed) await emptyAssets(memory);
+        armed = false;
+        return found;
+      },
+    };
+    const first = await snapshot(backend, spec(), null);
+    if (!first.ok) throw new Error(first.message);
+    armed = true;
+    const again = await snapshot(backend, spec(), first.snapshot.id);
+    expect(again).toMatchObject({ ok: true, unchanged: true });
+    expect(await loadSnapshot(memory, 'doc-o', first.snapshot.id)).toMatchObject({ ok: true });
+  });
+
+  it('keeps imported media when a cleanup starts during the import', async () => {
+    const source = createMemoryBackend();
+    const saved = await snapshot(source, spec(), null);
+    if (!saved.ok) throw new Error(saved.message);
+    const history = await exportHistory(source, 'doc-o');
+    const memory = createMemoryBackend();
+    let cleanup: ReturnType<typeof reclaimMedia> | undefined;
+    const backend: LocalBackend = {
+      ...memory,
+      add: async (store, key, value) => {
+        await memory.add(store, key, value);
+        if (store === 'assets' && cleanup === undefined) {
+          cleanup = reclaimMedia(backend);
+          // Long enough for a cleanup that nothing holds back to finish.
+          await Promise.race([cleanup, new Promise((resolve) => setTimeout(resolve, 20))]);
+        }
+      },
+    };
+    expect(await importHistory(backend, 'doc-o', history)).toMatchObject({ imported: 1 });
+    await cleanup;
+    expect(await loadSnapshot(memory, 'doc-o', saved.snapshot.id)).toMatchObject({ ok: true });
   });
 });

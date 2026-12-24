@@ -6,7 +6,7 @@ way: edits made in PowerPoint or Keynote are not read back into the deck.
 
 ```bash
 ak-render export <deck|-> --format pptx --out talk.pptx \
-  [--strict] [--allow-fallback] [--include-notes] [--include-hidden] \
+  [--strict] [--allow-fallback] [--allow-overflow] [--include-notes] [--include-hidden] \
   [--include-author] [--scheme <light|dark>] [--theme <preset>] [--json]
 ```
 
@@ -25,15 +25,21 @@ export in turn takes only `--format`, `--out`, those options, `--scheme`,
 
 `--json` prints the report: one entry per visible object, by slide and id, with a
 `status` (`editable`, `vector`, `bitmap`, `unsupported`), a `loss` (`none`,
-`minor`, `critical`) and a reason. `vector` is reserved: nothing is exported that
+`minor`, `major`, `critical`) and a reason. `vector` is reserved: nothing is exported that
 way yet. `bitmap` means an authored picture stored as a picture. No slide, text or
 table is ever rendered to an image.
 
 - A **critical** loss fails the export. `--allow-fallback` is the explicit
   alternative: a labelled placeholder (with the alt text), or a table or chart
   without its rotation.
-- `--strict` fails on any loss in authored content: any object loss, a missing
-  glyph, or a dropped speaking-time target. What comes from the theme is only
+- Content that would be clipped fails the export with the web deck's finding:
+  text or a table that does not fit at the smallest size, or a chart with more
+  categories than can be named. `--allow-overflow` writes the file anyway and
+  reports each such object as a **major** loss.
+- `--strict` fails when authored content is lost, and names each object: an
+  object with a `minor`, `major` or `critical` loss (text or a table
+  likely to be cut with common fonts, `deck/text-likely-cut`, is a major one), a
+  missing glyph, or a dropped speaking-time target. What comes from the theme is only
   reported: font substitution (fonts are never embedded) and decoration with no
   native form. Leaving out private content (notes, hidden slides and objects,
   author) is not a loss.
@@ -64,27 +70,27 @@ what [was checked](#verification).
 
 | Deck content | PowerPoint object | Editable | Loss |
 | --- | --- | --- | --- |
-| Text, bullets, bold, italic, code, Vietnamese, right-to-left | Text box; the slide title uses the title placeholder | Text runs | none; minor if it does not fit |
+| Text, bullets, bold, italic, code, Vietnamese, right-to-left | Text box; the slide title uses the title placeholder | Text runs | none; refused if it does not fit, major with `--allow-overflow` |
 | `http`, `https`, `mailto` links; `#slide-id` | Hyperlink; slide jump | Yes | relative, omitted-slide or over 2000 characters: minor, text kept |
 | PNG, JPEG, GIF, with `cover` or `contain` | Picture with the original pixels and alt text; EXIF orientation becomes rotation and flip | Swap, crop | none; damaged file: critical |
 | Other picture types (WebP, AVIF, SVG) | none | | critical |
-| Rect, round rect, ellipse, triangle | Preset shape with its label | Yes | minor if an ellipse or triangle label may wrap differently |
-| Line, arrow | Connector | Yes | a label becomes a separate text box: minor |
-| Table | Native table | Cells | rotated: critical |
+| Rect, round rect, ellipse, triangle | Preset shape with its label | Yes | none; the reason says when an ellipse or triangle label may wrap differently |
+| Line, arrow | Connector | Yes | none; a label is a separate text box beside the line |
+| Table | Native table; on a slide with a background, on a page-coloured panel | Cells | rotated: critical; does not fit: as for text |
 | Bar, column, line, area, pie, doughnut | Native chart with an embedded workbook and the web deck's value axis; [value labels](#chart-labels-and-legends) where they fit; a doughnut's total and series name as a text box over the hole | Data and style | rotated: critical |
 | `block` objects (diagrams, mockups and other page blocks) | none | | critical |
 | Rotation of text, pictures and shapes | Rotation | Yes | none |
 | Theme colours and fonts | Theme colour slots and major/minor fonts | Yes | fonts are not embedded |
-| Reveal steps, motion | Not exported; the finished slide is shown | | minor per object |
+| Reveal steps, motion | Not exported; the finished slide is shown | | none; a `reveal-steps` note names the objects |
 | Deck title and description | File properties (title, description); the author only with `--include-author` | Yes | none |
-| Hidden slide | Left out unless `--include-hidden`, which keeps it hidden | Yes, when included | reported |
+| Hidden slide | Left out unless `--include-hidden`, which keeps it hidden; it does not advance page or section numbers | Yes, when included | reported |
 | Hidden object | Left out | | reported |
 | Speaker notes | Left out unless `--include-notes` | Yes, when included | reported |
 
 Layout decoration is drawn as native shapes behind the content, in the web
 deck's stage positions: accent rules, footer, live slide number, section number
-and wash, quote mark and bar, comparison divider and heading underlines, cover
-and closing circles, KPI separators, process step circles and connectors,
+and wash, quote mark and bar, comparison cards and heading underlines, cover
+and closing circles, KPI separators, process cards, step circles and connectors,
 roadmap bars, washes and phase numbers. They are marked decorative and are not
 listed as objects. The web's text hierarchy is applied as run and paragraph
 styling in plain text boxes: large accented key figures over small muted labels,
@@ -98,12 +104,27 @@ A paragraph whose first
 letter is right-to-left is marked so; table column order is not mirrored. A
 turned picture keeps its rotation when swapped in an Office application.
 
+Muted and accent words take the web deck's mix on tinted and border slides,
+and elsewhere where the theme's own colour is under 4.5:1. A chart with no
+`alt` is described by the same summary of its data as on the web. Two or more
+pie or doughnut charts on one slide are composed as on the web: the same
+diameter, type size and legend with a column of shares.
+
 ## Privacy
 
 Everything in the file comes from `audienceDeck`: speaker notes, hidden slides,
 hidden objects, timing, locks and the assets only they use are not written.
 `--include-notes` and `--include-hidden` add notes and hidden slides back; a
-hidden slide is not a privacy boundary for whoever has the file. Link targets
+hidden slide is not a privacy boundary for whoever has the file. Page and
+section numbers count only the slides the show presents, as the web deck does; a
+hidden slide itself shows the number the next shown slide takes. PowerPoint's
+own slide number field counts hidden slides, so from the first hidden slide on
+the page number is written as fixed text and does not follow reordering.
+Comparison, process and roadmap text takes the size and placement the web deck
+gives it, on the same cards. A shape label with no `color` of its own takes an
+ink that reads at 4.5:1 or better on the shape's fill, or on the slide where the
+shape has none; an author's `color` is kept, with a `ui/text-contrast` warning
+when it reads worse than that. Link targets
 are limited to `http`, `https` and `mailto` when relationships are written.
 
 Pictures lose EXIF, XMP, IPTC, comments, text chunks, thumbnails and appended

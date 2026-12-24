@@ -10,6 +10,33 @@ const EN = {
   close: 'Close',
   // Status line. A draft never updates the file, so no message says it did.
   draftPending: 'Unsaved changes · saving a draft in this browser…',
+  // Said instead when a service, not a file, keeps the document.
+  remote: {
+    draftSaved: (time) => `Draft kept in this browser at ${time} · not yet in AK Cloud`,
+    recoverCurrent: (time) => `Saved in this browser ${time}. It is not yet in AK Cloud.`,
+    recoverStale: (time) =>
+      `Saved in this browser ${time}, on an older revision. Compare before you restore it.`,
+    recoverChanges: (count) =>
+      `${count} block${count === 1 ? ' differs' : 's differ'} from this document`,
+    recoverSame: 'Only page settings differ from this document',
+    saveDraftAsNew: 'Save as new',
+    draftHelp:
+      'While you edit, a draft is kept in this browser about a second after each change. It survives a reload or a crash, but it is not in AK Cloud: the document there changes only when you save. Drafts stay until you discard them or your changes match the document again.',
+    storageFailed:
+      'Browser storage stopped working, so this did not happen. Your open edits are still in this tab: save them or download a copy to keep them, then reload the page.',
+    snapshotFailed: {
+      quota:
+        'Snapshot not saved: this browser is out of storage space. Your edits are still in this tab; save them or download a copy to keep them',
+      blocked: 'Snapshot not saved: this browser blocks storage',
+      error: 'Snapshot not saved',
+    },
+    fileEntry: 'Saved in AK Cloud',
+    fileEntryHelp: 'What AK Cloud holds: as opened, or as last saved here',
+    restoreNotKept:
+      'Nothing was restored, because what is open now could not be kept first. It is still in this tab: save it or download a copy, then reload the page.',
+    restoreRefused:
+      'The draft was not restored, because what is open now could not be kept first. It is still in this tab: save it or download a copy, then reload the page.',
+  },
   draftSaved: (time) => `Draft kept in this browser at ${time} · the file is unchanged`,
   draftSavedInvalid: (time) =>
     `Draft kept in this browser at ${time}, problem included · fix it before you save`,
@@ -30,6 +57,19 @@ const EN = {
     `Saved in this browser ${time}, on an older version of this file. Compare before you restore it.`,
   recoverCopy: (time, where) =>
     `Saved ${time} in another copy of this document (${where}). Compare before you restore it.`,
+  recoverOtherFolder: (time) =>
+    `Saved in this browser ${time}, in another copy of this document. Compare before you restore it.`,
+  recoverGone: (time, file) =>
+    `Written in ${file}, which is no longer there, and saved in this browser ${time}. Nothing changes until you restore it.`,
+  recoverMissing: (time) =>
+    `Saved in this browser ${time}. The file is not there; nothing is written to it until you restore it and save.`,
+  recoverTypedAs: (file) => `It was typed when the file was ${file}.`,
+  recoverRetired: (time, file) =>
+    `Written in ${file}, an exported copy that has since been replaced, and saved in this browser ${time}. Nothing was applied to any file.`,
+  saveDraftAsNew: 'Save as a new file',
+  downloadDraft: 'Download draft',
+  draftSavedAsNew: (name) => `Draft saved as ${name}`,
+  draftNotSavedAsNew: (why) => `The draft is still kept here. ${why}`,
   recoverCount: (index, total) => `${index} of ${total}`,
   recoverChanges: (count) =>
     `${count} block${count === 1 ? ' differs' : 's differ'} from this file`,
@@ -67,8 +107,11 @@ const EN = {
   snapshotUnchanged: 'Nothing changed since the last snapshot',
   snapshotInvalid: 'Fix the highlighted problem before saving a snapshot',
   snapshotRetry: 'Another tab saved a snapshot meanwhile; saved yours after it',
+  storageFailed:
+    'Browser storage stopped working, so this did not happen. Your open edits are still in this tab: save or download the file to keep them, then reload the page.',
   snapshotFailed: {
-    quota: 'Snapshot not saved: this browser is out of storage space',
+    quota:
+      'Snapshot not saved: this browser is out of storage space. Your edits are still in this tab; save or download the file to keep them',
     blocked: 'Snapshot not saved: this browser blocks storage',
     error: 'Snapshot not saved',
   },
@@ -81,6 +124,15 @@ const EN = {
   compareBranch: (name) => `Compare “${name}” with the newest branch`,
   branchDiff: (from, to) => `Changes from “${from}” to “${to}”`,
   fileEntry: 'File on disk',
+  snapshotInTab: (name) =>
+    `Snapshot “${name}” is kept only while this tab is open. To keep it, export an editable copy with history.`,
+  importNotStored:
+    'The history in this file was not copied into this browser. It is still in the file, so keep a copy of this file.',
+  importUnreadable: 'The history in this file could not be read. Keep a copy of this file.',
+  restoreNotKept:
+    'Nothing was restored, because what is open now could not be kept first. It is still in this tab: save or download the file, then reload the page.',
+  restoreRefused:
+    'The draft was not restored, because what is open now could not be kept first. It is still in this tab: save or download the file, then reload the page.',
   fileEntryHelp: 'What this file holds: as opened, or as last saved here',
   by: { person: 'you', agent: 'an agent', system: 'the editor' },
   restore: 'Restore',
@@ -125,6 +177,32 @@ const VI = {
   history: 'Lịch sử',
   historyTip: 'Bản nháp, ảnh chụp và khôi phục',
   close: 'Đóng',
+  remote: {
+    draftSaved: (time) => `Đã giữ bản nháp trong trình duyệt lúc ${time} · chưa có trên AK Cloud`,
+    recoverCurrent: (time) =>
+      `Đã lưu trong trình duyệt ${time}. Nội dung này chưa có trên AK Cloud.`,
+    recoverStale: (time) =>
+      `Đã lưu trong trình duyệt ${time}, trên một bản sửa cũ hơn. Hãy so sánh trước khi khôi phục.`,
+    recoverChanges: (count) => `${count} khối khác với tài liệu này`,
+    recoverSame: 'Chỉ phần cài đặt trang khác với tài liệu này',
+    saveDraftAsNew: 'Lưu thành bản mới',
+    draftHelp:
+      'Khi bạn sửa, trình duyệt giữ một bản nháp khoảng một giây sau mỗi thay đổi. Bản nháp còn sau khi tải lại hoặc khi trình duyệt bị lỗi, nhưng nó chưa ở trên AK Cloud: tài liệu trên đó chỉ thay đổi khi bạn lưu. Bản nháp còn cho đến khi bạn bỏ nó hoặc thay đổi trùng lại với tài liệu.',
+    storageFailed:
+      'Bộ nhớ của trình duyệt ngừng hoạt động nên thao tác này chưa thực hiện được. Thay đổi đang mở vẫn còn trong thẻ này: hãy lưu hoặc tải một bản sao về để giữ lại, rồi tải lại trang.',
+    snapshotFailed: {
+      quota:
+        'Chưa lưu được ảnh chụp: trình duyệt đã hết dung lượng. Thay đổi vẫn còn trong thẻ này; hãy lưu hoặc tải một bản sao về để giữ lại',
+      blocked: 'Chưa lưu được ảnh chụp: trình duyệt chặn bộ nhớ',
+      error: 'Chưa lưu được ảnh chụp',
+    },
+    fileEntry: 'Bản trên AK Cloud',
+    fileEntryHelp: 'Nội dung AK Cloud đang có: khi mở, hoặc khi lưu gần nhất tại đây',
+    restoreNotKept:
+      'Chưa khôi phục gì, vì không giữ lại được nội dung đang mở. Nội dung đó vẫn còn trong thẻ này: hãy lưu hoặc tải một bản sao về, rồi tải lại trang.',
+    restoreRefused:
+      'Chưa khôi phục bản nháp, vì không giữ lại được nội dung đang mở. Nội dung đó vẫn còn trong thẻ này: hãy lưu hoặc tải một bản sao về, rồi tải lại trang.',
+  },
   draftPending: 'Có thay đổi chưa lưu · đang lưu bản nháp trong trình duyệt…',
   draftSaved: (time) => `Đã giữ bản nháp trong trình duyệt lúc ${time} · tệp chưa thay đổi`,
   draftSavedInvalid: (time) =>
@@ -145,6 +223,19 @@ const VI = {
     `Đã lưu trong trình duyệt ${time}, trên một phiên bản cũ hơn của tệp này. Hãy so sánh trước khi khôi phục.`,
   recoverCopy: (time, where) =>
     `Đã lưu ${time} trong một bản sao khác của tài liệu này (${where}). Hãy so sánh trước khi khôi phục.`,
+  recoverOtherFolder: (time) =>
+    `Đã lưu trong trình duyệt ${time}, từ một bản sao khác của tài liệu này. Hãy so sánh trước khi khôi phục.`,
+  recoverGone: (time, file) =>
+    `Được viết trong ${file}, tệp này không còn nữa, và đã lưu trong trình duyệt ${time}. Chưa có gì thay đổi cho đến khi bạn khôi phục.`,
+  recoverMissing: (time) =>
+    `Đã lưu trong trình duyệt ${time}. Tệp không còn ở đó; không có gì được ghi vào tệp cho đến khi bạn khôi phục rồi lưu.`,
+  recoverTypedAs: (file) => `Nội dung này được gõ khi tệp còn tên là ${file}.`,
+  recoverRetired: (time, file) =>
+    `Được viết trong ${file}, một bản xuất đã bị thay thế, và đã lưu trong trình duyệt ${time}. Chưa có gì được áp dụng vào tệp nào.`,
+  saveDraftAsNew: 'Lưu thành tệp mới',
+  downloadDraft: 'Tải bản nháp về',
+  draftSavedAsNew: (name) => `Đã lưu bản nháp thành ${name}`,
+  draftNotSavedAsNew: (why) => `Bản nháp vẫn được giữ ở đây. ${why}`,
   recoverCount: (index, total) => `${index} / ${total}`,
   recoverChanges: (count) => `${count} khối khác với tệp này`,
   recoverSame: 'Chỉ phần cài đặt trang khác với tệp này',
@@ -179,8 +270,11 @@ const VI = {
   snapshotUnchanged: 'Không có gì thay đổi từ ảnh chụp gần nhất',
   snapshotInvalid: 'Hãy sửa lỗi đang được đánh dấu trước khi lưu ảnh chụp',
   snapshotRetry: 'Một thẻ khác vừa lưu ảnh chụp; ảnh chụp của bạn được lưu ngay sau đó',
+  storageFailed:
+    'Bộ nhớ của trình duyệt ngừng hoạt động nên thao tác này chưa thực hiện được. Thay đổi đang mở vẫn còn trong thẻ này: hãy lưu hoặc tải tệp về để giữ lại, rồi tải lại trang.',
   snapshotFailed: {
-    quota: 'Chưa lưu được ảnh chụp: trình duyệt đã hết dung lượng',
+    quota:
+      'Chưa lưu được ảnh chụp: trình duyệt đã hết dung lượng. Thay đổi vẫn còn trong thẻ này; hãy lưu hoặc tải tệp về để giữ lại',
     blocked: 'Chưa lưu được ảnh chụp: trình duyệt chặn bộ nhớ',
     error: 'Chưa lưu được ảnh chụp',
   },
@@ -193,6 +287,15 @@ const VI = {
   compareBranch: (name) => `So sánh “${name}” với nhánh mới nhất`,
   branchDiff: (from, to) => `Thay đổi từ “${from}” đến “${to}”`,
   fileEntry: 'Tệp trên đĩa',
+  snapshotInTab: (name) =>
+    `Ảnh chụp “${name}” chỉ được giữ khi thẻ này còn mở. Để giữ lại, hãy xuất bản có thể sửa kèm lịch sử.`,
+  importNotStored:
+    'Lịch sử trong tệp này chưa được chép vào trình duyệt. Lịch sử vẫn nằm trong tệp, nên hãy giữ một bản của tệp này.',
+  importUnreadable: 'Không đọc được lịch sử trong tệp này. Hãy giữ một bản của tệp này.',
+  restoreNotKept:
+    'Chưa khôi phục gì, vì không giữ lại được nội dung đang mở. Nội dung đó vẫn còn trong thẻ này: hãy lưu hoặc tải tệp về, rồi tải lại trang.',
+  restoreRefused:
+    'Chưa khôi phục bản nháp, vì không giữ lại được nội dung đang mở. Nội dung đó vẫn còn trong thẻ này: hãy lưu hoặc tải tệp về, rồi tải lại trang.',
   fileEntryHelp: 'Nội dung tệp đang có: khi mở, hoặc khi lưu gần nhất tại đây',
   by: { person: 'bạn', agent: 'một agent', system: 'trình soạn thảo' },
   restore: 'Khôi phục',

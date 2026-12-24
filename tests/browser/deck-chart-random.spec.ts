@@ -115,3 +115,160 @@ test.describe('random deck charts', () => {
     });
   }
 });
+
+const MONTHS = Array.from({ length: 12 }, (_, i) => `T${i + 1}`);
+/** Three series close enough that their figures compete for the same room. */
+const MONTHLY = [
+  [6.1, 4.8, 6.9, 7.2, 7.5, 7.9, 8.4, 8.6, 8.8, 9.3, 9.9, 10.4],
+  [3.2, 2.4, 3.5, 3.7, 3.6, 3.9, 4.2, 4.4, 4.9, 5.3, 5.8, 6.1],
+  [1.1, 0.9, 1.3, 1.6, 2.1, 2.8, 3.1, 2.9, 1.9, 1.5, 1.4, 1.7],
+];
+
+/** Line and area charts of many points, each value written once in its chart. */
+function dense(seed: number, total: number): ChartObject[] {
+  const next = random(seed);
+  const pick = <T>(list: readonly T[]): T => list[Math.floor(next() * list.length)] as T;
+  return Array.from({ length: total }, (_, at) => {
+    const count = pick([8, 12, 18, 30]);
+    const used = new Set<number>();
+    const unused = (from: number): number => {
+      let value = from;
+      while (used.has(value)) value += 1;
+      used.add(value);
+      return value;
+    };
+    const series = Array.from({ length: pick([2, 3, 4]) }, (_, s) => {
+      let value = 100 + s * pick([20, 60, 150]);
+      return {
+        name: `S${s + 1}`,
+        values: Array.from({ length: count }, () => {
+          value = Math.max(1, value + Math.floor(next() * 90) - 40);
+          return unused(value);
+        }),
+      };
+    });
+    const categories = Array.from({ length: count }, (_, i) => `T${i + 1}`);
+    return { type: 'chart', chart: at % 3 === 2 ? 'area' : 'line', categories, series };
+  });
+}
+
+/**
+ * Figures that read as another series' point, and ties drawn through words.
+ * Marks come series by series, one circle to a category.
+ */
+function misread(charts: { id: string; series: string[][] }[]) {
+  const found: string[] = [];
+  let drawn = 0;
+  let tied = 0;
+  for (const chart of charts) {
+    for (const svg of document.querySelectorAll<SVGSVGElement>(`#${chart.id} svg.ak-plot`)) {
+      if (svg.getBoundingClientRect().width === 0) continue;
+      const points = [...svg.querySelectorAll<SVGCircleElement>('circle.ak-chart-point')].map(
+        (circle, at) => {
+          const n = (chart.series[0] as string[]).length;
+          const s = Math.floor(at / n);
+          return {
+            s,
+            x: circle.cx.baseVal.value,
+            y: circle.cy.baseVal.value,
+            text: chart.series[s]?.[at % n],
+          };
+        },
+      );
+      if (points.length === 0) continue;
+      const far = (box: DOMRect, p: { x: number; y: number }): number =>
+        Math.hypot(box.x + box.width / 2 - p.x, box.y + box.height / 2 - p.y);
+      for (const text of svg.querySelectorAll<SVGTextElement>('text.ak-chart-value')) {
+        drawn += 1;
+        const box = text.getBBox();
+        const own = points
+          .filter((p) => p.text === text.textContent)
+          .sort((a, b) => far(box, a) - far(box, b))[0];
+        if (own === undefined) {
+          found.push(`${chart.id} "${text.textContent}" has no point`);
+          continue;
+        }
+        const rival = points.find((p) => p.s !== own.s && far(box, p) < far(box, own) - 1);
+        if (rival) found.push(`${chart.id} "${own.text}" is nearer "${rival.text}"`);
+      }
+      for (const tie of svg.querySelectorAll<SVGLineElement>('line.ak-chart-tie')) {
+        tied += 1;
+        const [x1, y1, x2, y2] = [tie.x1, tie.y1, tie.x2, tie.y2].map((v) => v.baseVal.value) as [
+          number,
+          number,
+          number,
+          number,
+        ];
+        for (const text of svg.querySelectorAll<SVGTextElement>('text')) {
+          if (text === tie.nextElementSibling || text.textContent === '') continue;
+          const box = text.getBBox();
+          const [top, bottom] = [box.y + box.height * 0.14, box.y + box.height * 0.86];
+          const crosses = Array.from({ length: 401 }, (_, i) => i / 400).some((t) => {
+            const x = x1 + (x2 - x1) * t;
+            const y = y1 + (y2 - y1) * t;
+            return x > box.x + 1 && x < box.x + box.width - 1 && y > top + 1 && y < bottom - 1;
+          });
+          if (crosses) {
+            found.push(
+              `${chart.id} tie of "${tie.nextElementSibling?.textContent}" crosses "${text.textContent}"`,
+            );
+          }
+        }
+      }
+    }
+  }
+  return { found, drawn, tied };
+}
+
+test.describe('figures of line charts', () => {
+  test.use({ javaScriptEnabled: false, viewport: { width: 1280, height: 800 } });
+
+  const monthly: ChartObject = {
+    type: 'chart',
+    chart: 'line',
+    categories: MONTHS,
+    series: MONTHLY.map((values, s) => ({ name: `Chuỗi ${s + 1}`, values })),
+  };
+  const cases: [string, string, ChartObject[]][] = [
+    ['monthly editorial', 'editorial', [monthly]],
+    ['monthly blueprint', 'blueprint', [monthly]],
+    ['dense, editorial', 'editorial', dense(11, 36)],
+    ['dense, blueprint', 'blueprint', dense(4321, 36)],
+  ];
+  for (const [name, theme, made] of cases) {
+    test(`stay by their own points and clear of ties (${name})`, async ({ page }) => {
+      test.setTimeout(120_000);
+      const frames = made.length === 1 ? FRAMES : [undefined];
+      const slides = frames.flatMap((only) =>
+        made.map((chart, i) => ({ chart, frame: only ?? (FRAMES[i % 3] as (typeof FRAMES)[0]) })),
+      );
+      const html = compileDeck(
+        {
+          kind: 'deck',
+          version: 1,
+          theme,
+          meta: { title: 'Figures', lang: 'vi' },
+          slides: slides.map(({ chart, frame }, i) => ({
+            id: `r${i}`,
+            layout: 'blank',
+            objects: [{ id: `o${i}`, ...chart, frame }],
+          })),
+        },
+        { allowOverflow: true },
+      ).html;
+      const file = test.info().outputPath('figures.html');
+      writeFileSync(file, html);
+      await page.goto(pathToFileURL(file).href);
+      const written = slides.map(({ chart }, i) => ({
+        id: `s-r${i}`,
+        series: chart.series.map((s) => s.values.map((v) => String(v))),
+      }));
+      for (const width of [1280, 390]) {
+        await page.setViewportSize({ width, height: 800 });
+        const { found, drawn } = await page.evaluate(misread, written);
+        expect(found).toEqual([]);
+        expect(drawn).toBeGreaterThan(0);
+      }
+    });
+  }
+});

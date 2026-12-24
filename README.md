@@ -67,7 +67,7 @@ Requires Node.js >= 20.11.
 
 ### Find the blocks you need
 
-There are 92 block types in eight categories (layout, content, data,
+There are 107 block types in eight categories (layout, content, data,
 interaction, media, showcase, engineering, product), from primitives (`section`,
 `grid`, `split`, `text`) to semantic blocks that carry the design for you
 (`hero`, `steps`, `timeline`, `kpi`, `data-table`, `chart`, `kanban`,
@@ -187,6 +187,11 @@ served folder with its hash and never writes, overwrites or deletes any other,
 so a publish that meets another store's pages (another user or environment) or
 a hand-written page fails with `STORE_MISMATCH` instead of deleting published
 version permalinks. See [docs/publish-destinations.md](./docs/publish-destinations.md).
+
+**Local documents.** `ak-render docs studio <folder>` edits a folder of Page
+Specs with history, offline; see [docs/docs-studio.md](./docs/docs-studio.md).
+`ak-render docs cloud` does the same for documents in AK Cloud; see
+[docs/cloud-docs-editing.md](./docs/cloud-docs-editing.md).
 
 ### Start from a page recipe
 
@@ -590,7 +595,7 @@ import {
 | `repair(spec, { mode: 'safe' })` | Apply only semantics-preserving fixes, revalidate, log changes | Available |
 | `patch(spec, ops, { baseHash, stableIds })`, `patchSpecText(text, ops)`, `specHash(spec)` | JSON Patch a spec, blocks addressed as `/blocks/@<id>`, with a content hash for optimistic concurrency; `stableIds` keeps block ids through structural edits | Available |
 | `createMemoryDocumentStore()`, `projectSpec(spec)`, `applyProjection(base, blocks)` | Documents with stable ids and revisions behind one `DocumentStore` contract, and the editor projection that keeps unknown blocks locked ([document model](docs/document-model.md)) | Available |
-| `compileEditable(spec)`, `ak-render spec.yaml --editable` (`compile(spec, { editable: true })` without Save) | One offline page with a Tiptap block editor: Read, Edit and Review modes, a registry-driven insert menu, an inspector for KPIs, charts and media, local images, audio, video and files embedded in the spec, undo, browser drafts with recovery, named snapshots with a block diff and safe restore, Save and Save As to a file, and separate editable and published exports compiled offline in the page; ordinary pages carry none of it ([editable pages](docs/document-model.md#editable-pages)) | Available |
+| `compileEditable(spec)`, `ak-render spec.yaml --editable` (`compile(spec, { editable: true })` without Save) | One offline page with a Tiptap block editor: Read, Edit and Review modes, a registry-driven insert menu, an inspector for KPIs, charts and media, local images, audio, video and files embedded in the spec, undo, browser drafts with recovery, named snapshots with a block diff and safe restore, Save and Save As to a file, and separate editable and published exports compiled offline in the page; ordinary pages carry none of it ([editable pages](docs/document-model.md#editable-pages), [user guide and support matrix](docs/editable-html.md)) | Available |
 | `normalize(spec)` | Produce the flat internal IR | Available |
 | `catalog(options)` | Compact list of blocks and actions, optionally one `category` | Available |
 | `searchCatalog(query)` | Block types ranked by intent words | Available |
@@ -602,11 +607,28 @@ import {
 | `loadTheme(input)` | Validate and resolve a theme preset | Available |
 | `exportDeckPptx(deck, options)` | A deck as a native `.pptx` with a per-object compatibility report ([PowerPoint export](docs/slides-pptx.md); not verified in PowerPoint or Keynote) | Available |
 | `buildThemeCatalog(options)` | Discover built-in, user, project, and explicit presets | Available |
+| `parseDesign`, `resolveLayout`, `resolveScene`, `sceneToSvg` and related canvas exports | Read, lay out and draw `.akdesign` design files ([design files](docs/design-files.md), [Canvas Studio](docs/canvas-studio.md), [import and export](docs/canvas-export.md), [libraries](docs/canvas-libraries.md)) | Available |
+
+## Web decks and PowerPoint
+
+A slide deck is a YAML or JSON file with `kind: deck` ([format](docs/deck.md);
+`ak-render describe deck` prints the contract):
+
+```bash
+ak-render validate deck.yaml
+ak-render deck.yaml --out deck.html                        # one offline web deck
+ak-render export deck.yaml --format pptx --out deck.pptx   # native PowerPoint
+```
+
+[docs/slides.md](docs/slides.md) covers the web deck and
+[docs/slides-pptx.md](docs/slides-pptx.md) the PowerPoint export (not verified in
+PowerPoint or Keynote).
 
 ## CLI reference
 
 ```bash
 ak-render page.yaml --out page.html
+ak-render deck.yaml --out deck.html       # web deck (docs/slides.md)
 ak-render - --out page.html < page.yaml   # read the spec from stdin
 ak-render validate page.json [--suggest]
 ak-render compose <input|-> [--out <file.html>] [--spec-out <spec.yaml>] [--dry-run]
@@ -614,6 +636,7 @@ ak-render compose intents
 ak-render publish <input|spec|-> --out <file.html> [--quality <draft|standard|strict>] [--idempotency-key <key>] [--spec-out <spec.yaml>]
 ak-render repair page.yaml --out page.yaml   # apply safe fixes only
 ak-render patch page.yaml '[{"op":"replace","path":"/blocks/@intro/text","value":"..."}]' [--base-hash <hash>] [--dry-run]
+ak-render document <outline|read|patch|diff|history|...>  # revision-checked edits (docs/document-editing.md)
 ak-render catalog [--category <c>]
 ak-render search-catalog <terms...>
 ak-render icons <search <terms...>|describe <icon>|packs>
@@ -629,6 +652,10 @@ ak-render recipe <name>                   # YAML by default
 ak-render resolve-post <post-url>         # authoring time: post URL -> social-post block
 ak-render themes
 ak-render mcp [--live]                    # MCP server over stdio; --live adds the live-preview tool
+ak-render canvas studio <file.akdesign|folder> [--port <n>]  # local design editor
+ak-render canvas export <file.akdesign> [--format <package|yaml|json>] [--out <file>]  # portable copy
+ak-render canvas export <file.akdesign> --format <svg|png|jpeg|pdf|html> [--frame <id|name>] [--out <file>]  # one frame
+ak-render canvas import <package.zip|design.yaml|design.json> [--out <file.akdesign>]
 
 ak-render <command> --help
 ak-render --version

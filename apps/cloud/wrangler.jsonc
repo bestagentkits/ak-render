@@ -137,7 +137,9 @@
         "OAUTH_RESOURCE": "https://render.agentkit.best/mcp",
         "SHARE_RETENTION_DAYS": "30",
         // Persistent documents (experimental, staging only).
-        "DOCUMENTS_ENABLED": "1"
+        "DOCUMENTS_ENABLED": "1",
+        // Workspace membership; needs the WORKSPACE_MEMBERSHIP_SECRET secret.
+        "WORKSPACE_MEMBERSHIP_URL": "https://staging.agentkit.best/api/agentkit/workspaces"
       },
       "r2_buckets": [
         { "binding": "RENDER_SHARES", "bucket_name": "ak-render-shares-staging" },

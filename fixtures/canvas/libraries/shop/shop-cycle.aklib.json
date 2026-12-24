@@ -1,0 +1,107 @@
+{
+  "kind": "ak-library",
+  "version": 1,
+  "id": "shop",
+  "release": 1,
+  "name": "Shop kit",
+  "license": {
+    "spdx": "MIT",
+    "holder": "Example Shop"
+  },
+  "children": [
+    "button",
+    "card"
+  ],
+  "nodes": {
+    "button": {
+      "children": [
+        "face",
+        "label",
+        "loop"
+      ],
+      "height": 40,
+      "id": "button",
+      "name": "Buy button",
+      "type": "component",
+      "width": 160,
+      "x": 0,
+      "y": 0
+    },
+    "face": {
+      "fills": [
+        {
+          "color": {
+            "token": "brand"
+          },
+          "kind": "solid"
+        }
+      ],
+      "height": 40,
+      "id": "face",
+      "name": "Face",
+      "shape": "rectangle",
+      "type": "shape",
+      "width": 160,
+      "x": 0,
+      "y": 0
+    },
+    "label": {
+      "height": 40,
+      "id": "label",
+      "name": "Label",
+      "text": "Mua ngay",
+      "type": "text",
+      "width": 160,
+      "x": 0,
+      "y": 0
+    },
+    "card": {
+      "children": [
+        "title",
+        "cta"
+      ],
+      "height": 160,
+      "id": "card",
+      "name": "Price card",
+      "type": "component",
+      "width": 240,
+      "x": 0,
+      "y": 80
+    },
+    "title": {
+      "height": 40,
+      "id": "title",
+      "name": "Title",
+      "text": "Gói cơ bản",
+      "type": "text",
+      "width": 240,
+      "x": 0,
+      "y": 0
+    },
+    "cta": {
+      "component": "button",
+      "height": 40,
+      "id": "cta",
+      "name": "Action",
+      "type": "instance",
+      "width": 160,
+      "x": 0,
+      "y": 100
+    },
+    "loop": {
+      "id": "loop",
+      "type": "instance",
+      "component": "card",
+      "x": 0,
+      "y": 0,
+      "width": 10,
+      "height": 10
+    }
+  },
+  "tokens": {
+    "brand": {
+      "type": "color",
+      "value": "#0a58ca"
+    }
+  }
+}

@@ -143,7 +143,7 @@ for (const locale of ['en', 'vi'] as const) {
       );
       const reported = new Set(
         diagnostics
-          .filter((d) => /overflow/.test(String(d.details?.rule)))
+          .filter((d) => /overflow|likely-cut/.test(String(d.details?.rule)))
           .map((d) => String(d.details?.slide)),
       );
       // The smallest case is never an error.

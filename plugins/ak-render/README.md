@@ -27,7 +27,7 @@ Inside a session, `/plugin` opens the same marketplace and install flow.
 | Component | What it does |
 | --- | --- |
 | Skill `ak-render` | Teaches Claude the loop: brief, Page Spec, validate, render, inspect. Includes three example specs (report, dashboard, architecture review). |
-| Local MCP server `ak-render` | Runs `npx -y @bestagentkits/render@0.5.0 mcp` on your machine and exposes its tools, among them `catalog`, `search-catalog`, `describe`, `recipes`, `recipe`, `validate`, `render` and `themes`, which the skill uses. |
+| Local MCP server `ak-render` | Runs `npx -y @bestagentkits/render@0.6.0 mcp` on your machine and exposes its tools, among them `catalog`, `search-catalog`, `describe`, `recipes`, `recipe`, `validate`, `render` and `themes`, which the skill uses. |
 
 There are no hooks, commands, agents or remote servers.
 
@@ -47,7 +47,7 @@ AK Render service needs an AgentKit account and is not part of this plugin.
 
 - Node.js 20.11 or later, with `npx` on `PATH`.
 - Network access to the npm registry the first time `npx` fetches
-  `@bestagentkits/render@0.5.0`. After that, compiling is fully offline.
+  `@bestagentkits/render@0.6.0`. After that, compiling is fully offline.
 
 If Node is missing or too old, the MCP server fails to start and the skill
 tells you to install Node.js; it does not fall back to hand-written HTML.
@@ -78,7 +78,7 @@ data.
 
 ## What runs, what is sent, and privacy
 
-- **What runs:** `npx` downloads the pinned package `@bestagentkits/render@0.5.0`
+- **What runs:** `npx` downloads the pinned package `@bestagentkits/render@0.6.0`
   and its one runtime dependency from the npm registry, then runs it as a local
   process. The package version is pinned so the skill text and the compiler
   always match; its own dependencies resolve when npm installs it.

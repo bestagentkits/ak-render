@@ -10,6 +10,7 @@ import { createModelResolver } from '../../assets/model-assets.js';
 import { createPointCloudResolver } from '../../assets/point-cloud-assets.js';
 import type { Diagnostic } from '../../diagnostics.js';
 import { isRenderError } from '../../errors.js';
+import { printable } from '../../printable.js';
 import { parseSpec } from '../../spec/parse.js';
 import { isStandardOutput } from '../../write-whole.js';
 import { isDeckDocument, validateDeck } from '../validate.js';
@@ -25,6 +26,10 @@ export interface DeckCliContext {
   json: boolean;
   /** Downgrade clipped content from an error to a warning. */
   allowOverflow?: boolean;
+  /** Fail on content likely to be cut with the fonts of common systems. */
+  strict?: boolean;
+  /** A preset named on the command line, used instead of the deck's own theme. */
+  theme?: string;
   io: { stdout: (text: string) => void; stderr: (text: string) => void };
 }
 
@@ -45,19 +50,28 @@ function report(context: DeckCliContext, diagnostics: readonly Diagnostic[]): vo
   }
 }
 
+/** The deck as written, or with the theme the command line asked for. */
+function deckInput(context: DeckCliContext): unknown {
+  if (context.theme === undefined) return context.text;
+  // A deck that is wrong as written is reported as it is written.
+  if (!validateDeck(context.text, { source: context.source }).ok) return context.text;
+  return { ...(parseSpec(context.text) as object), theme: context.theme };
+}
+
 function compileFor(context: DeckCliContext): ReturnType<typeof compileDeck> {
-  return compileDeck(context.text, {
+  return compileDeck(deckInput(context), {
     source: context.source,
     modelResolver: createModelResolver(context.dir),
     pointCloudResolver: createPointCloudResolver(context.dir),
     localAssetCheck: createLocalAssetCheck(context.dir),
     ...(context.allowOverflow === true ? { allowOverflow: true } : {}),
+    ...(context.strict === true ? { strict: true } : {}),
   });
 }
 
 /** Validation includes what only rendering can tell: whether everything fits. */
 export function validateDeckCommand(context: DeckCliContext): number {
-  const checked = validateDeck(context.text, { source: context.source });
+  const checked = validateDeck(deckInput(context), { source: context.source });
   const { deck } = checked;
   let { ok, diagnostics } = checked;
   if (ok) {
@@ -86,7 +100,9 @@ export function validateDeckCommand(context: DeckCliContext): number {
   } else {
     if (ok)
       context.io.stdout(
-        `ok: ${context.source}\n  title: ${deck?.meta.title}\n  slides: ${deck?.slides.length}\n`,
+        printable(
+          `ok: ${context.source}\n  title: ${deck?.meta.title}\n  slides: ${deck?.slides.length}\n`,
+        ),
       );
     report(context, diagnostics);
   }

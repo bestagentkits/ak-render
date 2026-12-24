@@ -34,7 +34,7 @@ on:
         type: choice
         options:
           - https://render.agentkit.best
-          - https://ak-render-cloud.digitop-vn.workers.dev
+          - https://ak-render-cloud.digitop.workers.dev
         default: https://render.agentkit.best
 
 permissions:
@@ -113,7 +113,7 @@ jobs:
         run: |
           set -euo pipefail
           case "${BASE_URL}" in
-            https://render.agentkit.best|https://ak-render-cloud.digitop-vn.workers.dev) ;;
+            https://render.agentkit.best|https://ak-render-cloud.digitop.workers.dev) ;;
             *) echo "::error::base-url ${BASE_URL} is not an allowed smoke host"; exit 1 ;;
           esac
           if [ -z "${TOKEN}" ]; then

@@ -27,6 +27,7 @@ export {
 } from './audit/ui-audit-rules.js';
 export type { PosterSvgOptions } from './blocks/three/poster-export.js';
 export { export3dPosterSvg } from './blocks/three/poster-export.js';
+export * from './canvas/index.js';
 export type {
   ComposeInput,
   ComposeIntent,
@@ -84,6 +85,21 @@ export type {
 export { DIAGRAM_CAPABILITIES } from './diagram/adapter-manifest.js';
 export type { DiagramSvgOptions } from './diagram/diagram-export.js';
 export { exportDiagramSvg } from './diagram/diagram-export.js';
+export { assignBlockIds } from './document/block-ids.js';
+export type {
+  CreateDocumentRequest,
+  FileDocumentInfo,
+  FileDocumentStore,
+  FileDocumentStoreOptions,
+  FileSaveRequest,
+  FileSaveResult,
+  FileStatus,
+  FileStoreErrorCode,
+  IdempotencyMark,
+  IdempotentRevision,
+  RecoverHistoryRequest,
+} from './document/file-store.js';
+export { createFileDocumentStore, FileStoreError } from './document/file-store.js';
 export * from './document/index.js';
 export type { CompileEditableOptions } from './editor/editable-compiler.js';
 export { compileEditable, editorCompilerBundle } from './editor/editable-compiler.js';

@@ -2,6 +2,7 @@
 
 import type { TickBounds } from '../../render/chart-scales.js';
 import { tickFormat } from '../chart-format.js';
+import { isRightToLeft } from '../direction.js';
 import { seriesSlot } from '../series-colors.js';
 import type { ChartObject } from '../types.js';
 import type { ChartPlan } from './chart-layout.js';
@@ -14,9 +15,10 @@ import {
   seriesColorXml,
   seriesMark,
   slideSeries,
+  textColorXml,
 } from './color.js';
 import { connectorXml, type Identity, shapeXml } from './shapes.js';
-import { isRightToLeft, points } from './text.js';
+import { points } from './text.js';
 import { columnName } from './workbook.js';
 import { esc, HEADER, NS_A, NS_C, NS_R } from './xml.js';
 
@@ -238,7 +240,7 @@ function layoutXml(plan: ChartPlan, frame: { w: number; h: number }): string {
 }
 
 const textProps = (size: number, palette: Palette): string =>
-  `<c:txPr><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="${points(size)}"><a:solidFill>${colorXml('muted', palette)}</a:solidFill><a:latin typeface="+mn-lt"/></a:defRPr></a:pPr><a:endParaRPr lang="en-US"/></a:p></c:txPr>`;
+  `<c:txPr><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="${points(size)}"><a:solidFill>${textColorXml('muted', palette)}</a:solidFill><a:latin typeface="+mn-lt"/></a:defRPr></a:pPr><a:endParaRPr lang="en-US"/></a:p></c:txPr>`;
 
 /** The legend in the box the plan reserved for it. */
 function legendXml(

@@ -116,7 +116,11 @@ export interface BrowserRun {
 export interface DurableObjectStorage {
   get<T = unknown>(key: string): Promise<T | undefined>;
   put(key: string, value: unknown): Promise<void>;
-  delete(key: string): Promise<boolean>;
+  /** Up to 128 keys, committed together or not at all. */
+  put(entries: Record<string, unknown>): Promise<void>;
+  delete(key: string | string[]): Promise<boolean | number>;
+  /** When the alarm is set to ring; null when none is, and while it is being handled. */
+  getAlarm(): Promise<number | null>;
   setAlarm(scheduledTime: number): Promise<void>;
 }
 
@@ -253,4 +257,12 @@ export interface Env {
    * expiry rules of RENDER_SHARES.
    */
   DOCUMENT_BODIES?: R2Bucket;
+  /**
+   * AgentKit's membership lookup for Workspace documents
+   * (docs/document-membership-contract.md) and, as a secret, the service token
+   * it expects (32+ characters). AgentKit does not serve it yet, so no
+   * deployment sets them and every Workspace operation is refused.
+   */
+  WORKSPACE_MEMBERSHIP_URL?: string;
+  WORKSPACE_MEMBERSHIP_SECRET?: string;
 }

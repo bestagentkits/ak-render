@@ -42,10 +42,14 @@ export function lineMeets(from: Point, to: Point, box: Box): boolean {
 export interface LabelSpace {
   /** Something a label may not cover. */
   block(box: Box): void;
-  /** A series line through these points. */
+  /** Words already in the drawing, such as an axis number. */
+  write(box: Box): void;
+  /** A series line or a tie through these points. */
   blockLine(points: readonly Point[]): void;
   /** Returns whether the label is clear, and if so takes its place. */
   claim(box: Box): boolean;
+  /** Whether a segment would be drawn through words written or claimed. */
+  strikes(from: Point, to: Point): boolean;
   /** Returns how to give up every place claimed from here on. */
   checkpoint(): () => void;
 }
@@ -54,19 +58,27 @@ export interface LabelSpace {
 export function labelSpace(area: Box): LabelSpace {
   const blocked: Box[] = [];
   const lines: (readonly Point[])[] = [];
+  const words: Box[] = [];
   return {
     checkpoint: () => {
       const taken = blocked.length;
+      const written = words.length;
       return () => {
         blocked.length = taken;
+        words.length = written;
       };
     },
     block: (box) => {
       blocked.push(box);
     },
+    write: (box) => {
+      blocked.push(box);
+      words.push(box);
+    },
     blockLine: (points) => {
       lines.push(points);
     },
+    strikes: (from, to) => words.some((box) => lineMeets(from, to, box)),
     claim: (box) => {
       const clear =
         box.l >= area.l &&
@@ -78,7 +90,10 @@ export function labelSpace(area: Box): LabelSpace {
           points.some((to, i) => i > 0 && lineMeets(points[i - 1] as Point, to, box)),
         );
       // Neighbouring labels keep a small gap, so two numbers never read as one.
-      if (clear) blocked.push({ l: box.l - 2, r: box.r + 2, t: box.t, b: box.b });
+      if (clear) {
+        blocked.push({ l: box.l - 2, r: box.r + 2, t: box.t, b: box.b });
+        words.push(box);
+      }
       return clear;
     },
   };

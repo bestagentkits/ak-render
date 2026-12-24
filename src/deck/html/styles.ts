@@ -9,6 +9,7 @@
  */
 
 import { CAPTION } from '../layouts.js';
+import { AFTER_FIGURES } from '../numeric-columns.js';
 import { SERIES_CSS } from '../series-colors.js';
 import {
   AGENDA,
@@ -30,8 +31,12 @@ const tint = (amount: number, token = 'accent', over = 'transparent'): string =>
 const TEXT_LIST = ':is(.ak-obj-text,.ak-shape-text)';
 
 /** Stage, slide surfaces and objects: shared by every view. */
+/** The page's own colours, for what must not take a slide's inverted ones. */
+const PAGE_PALETTE =
+  '--ak-color-text:var(--ak-page-text);--ak-color-text-muted:var(--ak-page-muted);--ak-color-accent:var(--ak-page-accent);--ak-color-accent-contrast:var(--ak-page-contrast);--ak-color-border:var(--ak-page-border);--ak-deck-accent-text:var(--ak-page-accent-text)';
+
 const STAGE_CSS = `:root{color-scheme:light dark}
-.ak-frame{--ak-deck-muted:color-mix(in srgb,var(--ak-color-text-muted) 65%,var(--ak-color-text));--ak-deck-accent-text:color-mix(in srgb,var(--ak-color-accent) 72%,var(--ak-color-text))}
+.ak-frame{--ak-deck-muted:color-mix(in srgb,var(--ak-color-text-muted) 65%,var(--ak-color-text));--ak-deck-accent-text:color-mix(in srgb,var(--ak-color-accent) 72%,var(--ak-color-text));--ak-page-text:var(--ak-color-text);--ak-page-muted:var(--ak-deck-muted);--ak-page-accent:var(--ak-color-accent);--ak-page-contrast:var(--ak-color-accent-contrast);--ak-page-border:var(--ak-color-border);--ak-page-accent-text:var(--ak-deck-accent-text)}
 .ak-stage{--ak-color-text-muted:var(--ak-deck-muted)}
 :root[data-theme="light"]{color-scheme:light}
 :root[data-theme="dark"]{color-scheme:dark}
@@ -44,15 +49,27 @@ body{background:${tint(7, 'text', 'var(--ak-color-background)')};color:var(--ak-
 .ak-frame{position:relative;container-type:inline-size;aspect-ratio:16/9;width:100%;overflow:hidden;background:var(--ak-color-background)}
 .ak-stage{position:absolute;left:0;top:0;width:1280px;height:720px;overflow:hidden;transform-origin:0 0;transform:scale(var(--k,tan(atan2(100cqw,1280px))));isolation:isolate;color:var(--ak-color-text)}
 .ak-bg-surface{background:var(--ak-color-surface)}
-.ak-bg-muted{background:var(--ak-color-text-muted)}
+.ak-bg-muted{background:var(--ak-color-text-muted);--ak-slide:var(--ak-color-text-muted)}
 .ak-bg-text{background:var(--ak-color-text)}
-.ak-bg-accent{background:var(--ak-color-accent)}
+.ak-bg-accent{background:var(--ak-color-accent);--ak-slide:var(--ak-color-accent)}
 .ak-bg-info{background:${tint(14, 'info', 'var(--ak-color-background)')}}
 .ak-bg-success{background:${tint(14, 'success', 'var(--ak-color-background)')}}
 .ak-bg-warning{background:${tint(14, 'warning', 'var(--ak-color-background)')}}
 .ak-bg-danger{background:${tint(14, 'danger', 'var(--ak-color-background)')}}
 .ak-bg-border{background:var(--ak-color-border)}
 .ak-bg-accent-contrast{background:var(--ak-color-accent-contrast)}
+.ak-frame:not(.ak-bg-background) :is(.ak-obj-block,.ak-obj-table){${PAGE_PALETTE};color:var(--ak-color-text);background:var(--ak-color-background);border-radius:var(--ak-radius-medium);box-shadow:0 0 0 10px var(--ak-color-background)}
+/* A block's panel ends where its content does, and a block that draws its own frame gets no second one. */
+@media screen and (min-width:600.02px),print{
+.ak-frame:not(.ak-bg-background) .ak-obj-block{height:auto!important;max-height:var(--ak-h)}
+.ak-frame:not(.ak-bg-background) .ak-obj-block :is(.ak-widget,.ak-widget>:only-child){height:auto}
+.ak-frame:not(.ak-bg-background) .ak-obj-block:has(>.ak-widget>:is(.ak-card,.ak-code,.ak-callout,.ak-alert):only-child){box-shadow:none}
+}
+.ak-l-comparison .ak-frame:not(.ak-bg-background) :is(.ak-slot-left,.ak-slot-right).ak-obj-text{--ak-color-text:var(--ak-page-text);--ak-color-text-muted:var(--ak-page-muted);--ak-color-accent:var(--ak-page-accent);--ak-color-accent-contrast:var(--ak-page-contrast);--ak-color-border:var(--ak-page-border);--ak-deck-accent-text:var(--ak-page-accent-text);color:var(--ak-color-text)}
+.ak-bg-border .ak-stage{--ak-color-text-muted:var(--ak-color-text);--ak-deck-accent-text:var(--ak-color-text)}
+.ak-stage .ak-widget td.ak-del{color:color-mix(in srgb,var(--ak-color-danger) 75%,var(--ak-color-text))}
+.ak-stage .ak-code.ak-block pre code .ak-line::before{opacity:1;color:var(--ak-color-text-muted)}
+.ak-widget :is(.ak-3d-mark,.ak-net-labels,.ak-tl-tag,.ak-product-pin) text{fill:var(--ak-color-text);paint-order:stroke;stroke:var(--ak-color-background);stroke-width:4px;stroke-linejoin:round}
 :is(.ak-bg-accent,.ak-bg-muted) .ak-stage{--ak-color-text:var(--ak-color-accent-contrast);--ak-color-text-muted:var(--ak-color-accent-contrast);--ak-deck-accent-text:var(--ak-color-accent-contrast);--ak-color-accent:var(--ak-color-accent-contrast);--ak-color-border:${tint(30, 'accent-contrast')};color:var(--ak-color-text)}
 .ak-bg-text .ak-stage{--ak-color-text:var(--ak-color-background);--ak-color-text-muted:var(--ak-color-background);--ak-color-border:${tint(24, 'background')};color:var(--ak-color-text)}
 .ak-decor{position:absolute;inset:0;z-index:0;pointer-events:none}
@@ -62,19 +79,33 @@ body{background:${tint(7, 'text', 'var(--ak-color-background)')};color:var(--ak-
 .ak-foot{left:80px;bottom:18px;max-width:720px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:14px;color:var(--ak-color-text-muted)}
 .ak-obj{position:absolute;margin:0}
 .ak-shape-alt{display:none}
-.ak-obj-text,.ak-shape-text{display:flex;flex-direction:column;justify-content:flex-start;padding:4px 8px;font-size:var(--fs);line-height:var(--lh);color:var(--ink);overflow-wrap:break-word}
+.ak-obj-text,.ak-shape-text{display:flex;flex-direction:column;justify-content:flex-start;padding:4px 8px;font-size:var(--fs);line-height:var(--lh);color:var(--ink);overflow-wrap:anywhere}
 .ak-valign-middle{justify-content:center}
 .ak-valign-bottom{justify-content:flex-end}
 .ak-f-head{font-family:var(--ak-font-heading);letter-spacing:-.018em}
-.ak-obj p,.ak-obj h2,.ak-obj ul{margin:0;font:inherit;text-wrap:pretty}
+/* Body text keeps to a readable line in a wide place, as it was measured. */
+.ak-f-body.ak-measure :is(p,li){max-width:36em}
+/* A capped right-to-left line starts at the right edge of its place. */
+.ak-f-body.ak-measure :is(p,li)[dir=rtl]{margin-left:auto}
+.ak-obj-block p.ak-block{max-width:var(--ak-measure)}
+/* A widget keeps the spacing and markers it has on a page; the slide's own
+   text takes none of the page's, and every word takes the slide's size. */
+${TEXT_LIST} :is(p,h2,ul){margin:0}
+${TEXT_LIST} ul{list-style:none;padding:0}
+:where(.ak-obj) :where(p,h2,ul){margin:0}
+:where(.ak-obj) :where(ul){list-style:none;padding:0}
+.ak-obj p,.ak-obj h2,.ak-obj ul{font:inherit;text-wrap:pretty}
 .ak-obj h2{text-wrap:balance}
-.ak-obj ul{list-style:none;padding:0}
-${TEXT_LIST} li{position:relative;padding-left:1.2em}
+/* A key figure stays a figure. */
+.ak-obj-block .ak-kpi-card>.ak-kpi-value{font:700 calc(var(--ak-font-size-base) * pow(var(--ak-font-scale),4))/1 var(--ak-font-heading)}
+/* An author's line breaks inside a list item or a cell are kept. */
+.ak-obj-text :is(li,p),.ak-obj-table :is(th,td){white-space:pre-line}
+${TEXT_LIST} li{position:relative;padding-inline-start:1.2em}
 ${TEXT_LIST} li+li{margin-top:.4em}
-${TEXT_LIST} li::before{content:"";position:absolute;left:.18em;top:calc(var(--lh) * .5em - .2em);width:.4em;height:.4em;border-radius:.12em;background:var(--ak-color-accent)}
-.ak-level-1{margin-left:1.2em}.ak-level-2{margin-left:2.4em}.ak-level-3{margin-left:3.6em}.ak-level-4{margin-left:4.8em}
+${TEXT_LIST} li::before{content:"";position:absolute;inset-inline-start:.18em;top:calc(var(--lh) * .5em - .2em);width:.4em;height:.4em;border-radius:.12em;background:var(--ak-color-accent)}
+.ak-level-1{margin-inline-start:1.2em}.ak-level-2{margin-inline-start:2.4em}.ak-level-3{margin-inline-start:3.6em}.ak-level-4{margin-inline-start:4.8em}
 ${TEXT_LIST} li:not(.ak-level-0){color:var(--ak-color-text-muted)}
-.ak-obj code{font-family:var(--ak-font-mono);font-size:.86em;padding:.05em .3em;border-radius:.25em;background:${tint(8, 'text')}}
+.ak-obj :not(pre)>code{font-family:var(--ak-font-mono);font-size:.86em;padding:.05em .3em;border-radius:.25em;background:${tint(8, 'text')}}
 .ak-obj a{color:var(--ak-color-accent)}
 .ak-obj-image img{display:block;width:100%;height:100%;border-radius:var(--ak-radius-medium)}
 .ak-fit-cover{object-fit:cover}
@@ -83,14 +114,42 @@ ${TEXT_LIST} li:not(.ak-level-0){color:var(--ak-color-text-muted)}
 .ak-placeholder svg{width:56px;height:56px;fill:none;stroke:var(--ak-color-accent);stroke-width:1.2}
 .ak-obj-shape>.ak-shape{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
 .ak-shape-text{position:absolute;inset:0;justify-content:center;text-align:center}
+.ak-obj-shape.ak-linear>.ak-shape-text{top:auto;bottom:calc(50% + 12px);justify-content:flex-end}
 .ak-table-scroll{height:100%}
 .ak-obj-table table{width:100%;border-collapse:collapse;table-layout:fixed;line-height:1.3}
-.ak-obj-table :is(th,td){padding:${CELL.y}px ${CELL.x}px;text-align:left;vertical-align:middle;border-bottom:${CELL.rule}px solid var(--ak-color-border);overflow-wrap:break-word}
+.ak-obj-table :is(th,td){padding:${CELL.y}px ${CELL.x}px;text-align:start;vertical-align:middle;border-bottom:${CELL.rule}px solid var(--ak-color-border);overflow-wrap:break-word}
 .ak-obj-table th{font-weight:700;font-size:max(${CELL.headScale}em,${CELL.headMin}px);letter-spacing:${CELL.headSpacingEm}em;text-transform:uppercase;color:var(--ak-color-text-muted);border-bottom:${CELL.headRule}px solid var(--ak-color-text)}
 .ak-obj-table td:first-child{font-weight:600}
 .ak-obj-table table{height:min(100%,380px)}
 .ak-obj-table .ak-num{text-align:right;font-variant-numeric:tabular-nums}
+.ak-obj-table .ak-after-num{padding-left:${CELL.x + AFTER_FIGURES}px}
 .ak-obj-block{overflow:auto}
+/* The first step's number and its ring stand above and beside the list: room for them. */
+.ak-obj-block .ak-steps{padding:6px 0 0 4px}
+/* Stats, people and disclosures at fixed sizes, so that the fit can add them up. */
+.ak-obj-block :is(.ak-accordion,.ak-block:has(>.ak-stats),.ak-block:has(>.ak-people))>.ak-section-head{margin:0 0 10px}
+.ak-obj-block :is(.ak-accordion,.ak-block:has(>.ak-stats),.ak-block:has(>.ak-people))>.ak-section-head h2{margin:0;font-size:22px;line-height:28px}
+.ak-obj-block .ak-kanban-cols{grid-auto-flow:row;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:12px}
+.ak-obj-block :is(.ak-grid,.ak-split,.ak-stack){gap:16px}
+/* A label that wraps does not push its value below the values beside it. */
+.ak-obj-block .ak-stat{display:grid;grid-row:span 2;grid-template-rows:subgrid;row-gap:0;align-content:start;padding:12px 16px}
+.ak-obj-block .ak-stat dt{font-size:14px;line-height:18px;letter-spacing:.08em}
+.ak-obj-block .ak-stat dd{margin:6px 0 0;line-height:1.1}
+.ak-obj-block .ak-people{gap:12px}
+.ak-obj-block .ak-person{display:grid;grid-template-columns:40px minmax(0,1fr);grid-auto-rows:max-content;align-content:start;gap:0 10px;padding:12px 14px}
+.ak-obj-block .ak-person>*{grid-column:1/-1;margin:0}
+.ak-obj-block .ak-person>.ak-avatar{grid-column:1;grid-row:span 2;width:40px;height:40px}
+.ak-obj-block .ak-person>:is(h3,.ak-person-role){grid-column:2}
+.ak-obj-block .ak-person>h3{font-size:16px;line-height:22px}
+.ak-obj-block .ak-person>.ak-person-role{font:400 16px/22px var(--ak-font-body);letter-spacing:0;text-transform:none;color:var(--ak-color-text-muted);padding-top:2px}
+.ak-obj-block .ak-person>.ak-person-bio{font-size:16px;line-height:22px;padding-top:6px}
+.ak-obj-block .ak-person>.ak-person-links{font-size:16px;line-height:24px;padding:6px 0 0}
+.ak-obj-block .ak-person-links a{min-height:24px}
+.ak-obj-block .ak-accordion{gap:8px}
+.ak-obj-block .ak-accordion>.ak-section-head{grid-column:1/-1;margin:0}
+.ak-obj-block .ak-accordion>details>summary{min-height:36px;padding:6px 14px;font-size:15px;line-height:22px}
+.ak-obj-block .ak-accordion>details>summary::after{width:18px;height:18px}
+.ak-obj-block .ak-accordion>details>:not(summary){padding:0 14px 10px;max-width:none;font-size:16px;line-height:23px}
 .ak-widget{height:100%;overflow-wrap:break-word}
 .ak-widget>*{margin:0}
 .ak-widget :is(div,p,span,li,dt,dd,h2,h3,h4,cite,code,pre,ul,ol,dl,figure,figcaption,section,article){min-width:0}
@@ -98,11 +157,32 @@ ${TEXT_LIST} li:not(.ak-level-0){color:var(--ak-color-text-muted)}
 .ak-widget :is(p,li,cite,dt,dd,h2,h3,h4,figcaption,.ak-label){white-space:normal}
 .ak-widget th{white-space:normal}
 .ak-widget :is(.ak-badge,.ak-kbd,kbd){max-width:100%;flex-wrap:wrap;white-space:normal;overflow-wrap:anywhere}
+/* A status word beside longer text keeps its width; the text wraps instead. */
+.ak-widget .ak-badge{flex-shrink:0}
+/* A long title wraps; the language beside it keeps its own width. */
+.ak-widget .ak-code-lang{flex:none;max-width:50%;overflow-wrap:anywhere}
+/* A right-to-left tree indents from the right. Left as written for the other
+   direction, each row is pulled past the edge it starts from. */
+.ak-widget[dir="rtl"] .ak-tree ul{margin-left:0;margin-right:.5em;padding-left:0;padding-right:1.15em;border-left:0;border-right:var(--ak-border-width) solid var(--ak-color-border)}
+.ak-widget[dir="rtl"] .ak-tree :is(li[data-status],summary){margin-left:0;margin-right:-.45em}
+.ak-widget[dir="rtl"] .ak-tree-note{margin-left:0;margin-right:auto}
+/* A table column is sized by its longest word, so a status is not one that breaks. */
+.ak-widget td .ak-badge{white-space:nowrap;overflow-wrap:normal}
 .ak-obj-block.ak-centred{display:flex;flex-direction:column;justify-content:safe center}
 .ak-centred>.ak-widget,.ak-centred>.ak-widget>:only-child{height:auto}
 .ak-widget .ak-tabs :is(h2,h3,h4){font-weight:700}
 .ak-widget .ak-kv{grid-template-columns:minmax(0,35%) minmax(0,1fr)}
 .ak-widget pre,.ak-widget pre code{white-space:pre-wrap;overflow-wrap:anywhere}
+/* A wrapped line of code or command goes on under its own text, clear of the
+   line number or prompt before it. */
+.ak-widget .ak-code pre:has(.ak-line~.ak-line) .ak-line{display:inline-block;width:100%;padding-inline-start:3.6em;text-indent:-3.6em;vertical-align:top}
+.ak-widget .ak-code pre .ak-line::before{text-indent:0}
+.ak-widget :is(.ak-sc-min,.ak-sc-max){white-space:nowrap}
+.ak-widget .ak-sc-ramp{flex-wrap:wrap}
+/* The rules beside a divider's label give way before its words are broken. */
+.ak-widget .ak-block:has(>.ak-divider+.ak-label)>.ak-label{flex:0 1 auto}
+.ak-widget .ak-block>.ak-divider{min-width:12px}
+.ak-widget .ak-term-line:is([data-kind=command],[data-kind=success]){padding-inline-start:3ch;text-indent:-3ch}
 .ak-widget .ak-3d-stage svg text{paint-order:stroke;stroke:var(--ak-color-background);stroke-width:6px;stroke-linejoin:round;font-size:16px}
 .ak-widget .ak-flow{flex-wrap:wrap}
 .ak-widget>:only-child{height:100%}
@@ -130,11 +210,12 @@ const CHART_CSS = `.ak-deck-chart{display:flex;flex-direction:column;height:100%
 .ak-plot-legend--1{grid-template-columns:minmax(0,1fr)}
 .ak-plot-legend--2{grid-template-columns:repeat(2,minmax(0,1fr))}
 .ak-plot-legend--3{grid-template-columns:repeat(3,minmax(0,1fr))}
-.ak-plot-legend li::before{content:"";width:14px;height:14px;border-radius:4px;background:var(--s)}
+.ak-plot-legend li::before{content:"";width:14px;height:14px;border-radius:4px;background:var(--s);forced-color-adjust:none}
 .ak-plot{display:block;width:100%;flex:1;min-height:0;overflow:visible;font-family:var(--ak-font-body);font-variant-numeric:tabular-nums}
-.ak-plot--compact{display:none}
+.ak-plot--compact,.ak-plot-values{display:none}
 ${SERIES_CSS}
 .ak-chart-grid{stroke:var(--ak-color-border);stroke-width:1;opacity:.7}
+.ak-chart-tie{stroke:var(--s,var(--ak-color-text-muted));stroke-width:1.5}
 .ak-chart-axis{stroke:var(--ak-color-text-muted);stroke-width:1.5}
 .ak-chart-label{fill:var(--ak-color-text-muted);font-size:18px}
 .ak-chart-value{fill:var(--ak-color-text);font-size:18px;font-weight:700}
@@ -164,7 +245,7 @@ const LAYOUT_CSS = `.ak-l-cover .ak-stage{background:radial-gradient(900px 620px
 .ak-l-agenda .ak-slot-body ul{counter-reset:ak-agenda;display:flex;flex:1;min-height:0;flex-direction:column}
 .ak-l-agenda .ak-slot-body li{counter-increment:ak-agenda;flex:0 1 ${AGENDA.basis}px;align-content:center;margin-block:0;padding:${AGENDA.padEm}em 0 ${AGENDA.padEm}em ${AGENDA.indentEm}em;border-bottom:${AGENDA.rule}px solid var(--ak-color-border)}
 .ak-l-agenda .ak-slot-body li:last-child{border-bottom:0}
-.ak-l-agenda .ak-slot-body li::before{content:counter(ak-agenda,decimal-leading-zero);left:0;top:50%;translate:0 -50%;width:auto;height:auto;background:none;color:var(--ak-color-accent);font-family:var(--ak-font-heading);font-weight:700;font-variant-numeric:tabular-nums}
+.ak-l-agenda .ak-slot-body li::before{content:counter(ak-agenda,decimal-leading-zero);left:0;top:50%;translate:0 -50%;width:auto;height:auto;background:none;color:var(--ak-deck-accent-text);font-family:var(--ak-font-heading);font-weight:700;font-variant-numeric:tabular-nums}
 .ak-l-quote .ak-stage{background:radial-gradient(820px 520px at 50% 34%,${tint(14)},transparent 72%)}
 .ak-mark{left:0;right:0;top:40px;text-align:center;font:700 200px/1 var(--ak-font-heading);color:${tint(42)}}
 .ak-l-quote .ak-slot-attribution::before{content:"";width:40px;height:${ATTRIBUTION.bar}px;margin:0 auto ${ATTRIBUTION.gap}px;border-radius:3px;background:var(--ak-color-accent)}
@@ -193,14 +274,27 @@ const LAYOUT_CSS = `.ak-l-cover .ak-stage{background:radial-gradient(900px 620px
 .ak-l-process .ak-stage{counter-reset:ak-step}
 .ak-l-process .ak-slot-steps.ak-obj-text{counter-increment:ak-step;padding-top:${PROCESS_TOP}px;border-radius:var(--ak-radius-medium);background:linear-gradient(${tint(11)},${tint(4)} 200px,transparent)}
 .ak-l-process .ak-slot-steps.ak-obj-text::before{content:counter(ak-step);position:absolute;left:calc(50% - 26px);top:-30px;width:52px;height:52px;border-radius:50%;display:grid;place-items:center;font:700 22px var(--ak-font-heading);background:var(--ak-color-accent);color:var(--ak-color-accent-contrast);box-shadow:0 0 0 8px ${tint(16)}}
+.ak-l-process .ak-frame:is(.ak-bg-accent,.ak-bg-muted) .ak-slot-steps.ak-obj-text::before{color:var(--ak-slide)}
 .ak-l-process .ak-slot-steps.ak-obj-text:has(~.ak-slot-steps)::after{content:"";position:absolute;left:calc(50% + 40px);width:calc(100% - 64px);top:-5px;height:2px;border-radius:2px;background:${tint(38)}}
 .ak-l-roadmap .ak-stage{counter-reset:ak-phase}
 .ak-l-roadmap .ak-slot-phases.ak-obj-text{counter-increment:ak-phase;padding-top:${ROADMAP.top}px;border-top:${ROADMAP.rule}px solid var(--ak-color-accent);padding-inline:${ROADMAP.side}px;padding-bottom:${ROADMAP.bottom}px;background:linear-gradient(${tint(11)},${tint(4)});border-radius:var(--ak-radius-small)}
-.ak-l-roadmap .ak-slot-phases.ak-obj-text::before{content:counter(ak-phase,decimal-leading-zero);position:absolute;left:${ROADMAP.side}px;top:16px;font:700 18px var(--ak-font-heading);letter-spacing:.1em;color:var(--ak-color-accent)}
+.ak-l-roadmap .ak-slot-phases.ak-obj-text::before{content:counter(ak-phase,decimal-leading-zero);position:absolute;left:${ROADMAP.side}px;top:16px;font:700 18px var(--ak-font-heading);letter-spacing:.1em;color:var(--ak-deck-accent-text)}
+.ak-l-roadmap .ak-frame:is(.ak-bg-accent,.ak-bg-muted,.ak-bg-text) .ak-slot-phases.ak-obj-text{background:none}
 .ak-l-closing .ak-stage{background:radial-gradient(880px 560px at 50% 108%,${tint(30)},transparent 70%),radial-gradient(600px 360px at 50% -8%,${tint(12, 'info')},transparent 72%)}
-.ak-l-closing .ak-orb{left:280px;top:430px;width:720px;height:720px}
+.ak-l-closing .ak-orb{left:280px;top:662px;width:720px;height:720px}
 .ak-l-closing .ak-rule{left:604px;top:148px;width:72px;height:6px}
-.ak-frame:is(.ak-bg-accent,.ak-bg-muted,.ak-bg-text) .ak-stage{background:none}`;
+.ak-frame:is(.ak-bg-accent,.ak-bg-muted,.ak-bg-text) .ak-stage{background:none}
+/* Forced colours repaint backgrounds and text but not drawings: shapes take a system colour. */
+@media (forced-colors:active){.ak-stage .ak-shape-body{fill:Canvas;stroke:CanvasText!important}.ak-stage .ak-shape[stroke-width="0"] .ak-shape-body{stroke-width:2px}.ak-stage .ak-linear .ak-shape-body{fill:none}}
+/* The browser forces every slide's background to one colour, so an inverted
+   slide takes the page's own palette back and its drawings stay visible. */
+@media (forced-colors:active){.ak-frame:not(.ak-bg-background) .ak-stage{${PAGE_PALETTE}}
+.ak-stage svg text{fill:CanvasText}.ak-stage .ak-chart-axis{stroke:CanvasText}}
+/* A bullet is a filled box and a card's edge a shadow, both of which forced
+   colours take away. */
+@media (forced-colors:active){${TEXT_LIST} li::before{forced-color-adjust:none;background:CanvasText}
+.ak-l-agenda .ak-slot-body li::before{forced-color-adjust:auto}
+.ak-l-comparison :is(.ak-slot-left,.ak-slot-right).ak-obj-text::before{border:1px solid CanvasText}}`;
 
 /** The player: one slide filling the window, its toolbar and overlays. */
 const PLAYER_CSS = `@media screen{
@@ -240,7 +334,8 @@ body>.ak-progress::-webkit-progress-bar{background:transparent}
 body>.ak-progress::-webkit-progress-value{background:var(--ak-color-accent)}
 body>.ak-progress::-moz-progress-bar{background:var(--ak-color-accent)}
 .ak-overview body>.ak-progress{display:none}
-.ak-veil{position:fixed;inset:0;z-index:30;background:#000;cursor:pointer;border:0;width:100%}
+@media (forced-colors:active){body>.ak-bar button[aria-pressed="true"]{forced-color-adjust:none;background:Highlight;color:HighlightText}body>.ak-progress{forced-color-adjust:none}body>.ak-progress::-webkit-progress-value{background:Highlight}body>.ak-progress::-moz-progress-bar{background:Highlight}}
+.ak-veil{position:fixed;inset:0;z-index:30;background:#000;cursor:pointer;border:0;width:100%;forced-color-adjust:none}
 .ak-panel{position:fixed;inset:0;z-index:25;display:grid;place-items:center;background:#0008}
 .ak-panel .ak-card{min-width:min(360px,92vw);max-height:90vh;overflow:auto;padding:24px;border-radius:16px;background:var(--ak-color-surface);color:var(--ak-color-text);border:1px solid var(--ak-color-border);box-shadow:0 30px 80px -30px #000a}
 .ak-panel .ak-card h2{margin:0 0 12px;font:700 20px var(--ak-font-heading)}
@@ -268,7 +363,7 @@ const REFLOW_CSS = `@media screen and (max-width:600px){
 .ak-doc{gap:16px;padding:12px 10px}
 .ak-frame{container-type:normal;aspect-ratio:auto;overflow:visible;border-radius:12px}
 .ak-stage{position:relative;transform:none;width:auto;height:auto;min-height:56.25vw;display:flex;flex-direction:column;justify-content:center;gap:16px;padding:28px 18px;border-radius:12px}
-.ak-play .ak-slide.is-current{display:block;height:100%;overflow:auto;padding:12px 10px 88px}
+.ak-play .ak-slide.is-current{display:block;height:100%;overflow:auto;padding:12px 10px var(--ak-bar-room,88px)}
 .ak-play .ak-slide .ak-frame{width:100%}
 .ak-overview .ak-doc{grid-template-columns:1fr}
 .ak-overview .ak-stage{max-height:260px;overflow:hidden;justify-content:flex-start}
@@ -278,7 +373,7 @@ const REFLOW_CSS = `@media screen and (max-width:600px){
 .ak-l-kpi .ak-slot-metrics::after,.ak-obj-text::before,.ak-obj-text::after,.ak-l-process .ak-slot-steps.ak-obj-text::before,.ak-l-process .ak-slot-steps.ak-obj-text::after{display:none!important}
 .ak-l-kpi .ak-slot-metrics p+p{font-size:15px}
 .ak-l-agenda .ak-slot-body li::before{display:block}
-.ak-l-process .ak-slot-steps.ak-obj-text,.ak-l-roadmap .ak-slot-phases.ak-obj-text{padding:12px 0 0 14px;border:0;border-left:3px solid var(--ak-color-accent);background:none;border-radius:0;text-align:left!important}
+.ak-l-process .ak-slot-steps.ak-obj-text,.ak-l-roadmap .ak-slot-phases.ak-obj-text{padding:12px 0 0 14px;border:0;border-left:3px solid var(--ak-color-accent);background:none;border-radius:0;text-align:start!important}
 .ak-l-kpi .ak-slot-body,.ak-l-quote .ak-obj,.ak-l-closing .ak-obj{text-align:center}
 .ak-obj-image{aspect-ratio:4/3}
 .ak-obj-shape{min-height:64px}
@@ -292,17 +387,24 @@ const REFLOW_CSS = `@media screen and (max-width:600px){
 .ak-obj-shape.ak-described.ak-bare:not(.ak-linear)>.ak-shape{position:static;display:block;height:96px}
 .ak-obj-shape.ak-described.ak-bare.ak-ellipse>.ak-shape{width:min(100%,calc(96px * var(--ar,1)));height:auto;aspect-ratio:var(--ar,1);margin:0 auto}
 .ak-shape-alt{display:block;font-size:14px;text-align:center;color:var(--ak-color-text-muted)}
-rect.ak-shape-body{rx:8px;ry:22px;vector-effect:non-scaling-stroke}
+rect.ak-shape-body{rx:8px;ry:8px;vector-effect:non-scaling-stroke}
+rect.ak-shape-body.ak-round{rx:16px;ry:16px}
 body>.ak-bar{flex-wrap:wrap;justify-content:center;width:max-content;border-radius:26px}
 body>.ak-bar i{display:none}
 .ak-shape-text{position:relative;min-height:64px;justify-content:center;padding:12px}
+.ak-obj-shape.ak-linear>.ak-shape-text{bottom:auto}
+.ak-l-comparison .ak-frame:not(.ak-bg-background) :is(.ak-slot-left,.ak-slot-right).ak-obj-text{background:var(--ak-color-surface);border-radius:var(--ak-radius-medium);padding:8px}
 .ak-table-scroll{overflow-x:auto}
 .ak-obj-table table{table-layout:auto;height:auto;font-size:13px!important}
 .ak-obj-table tr{height:auto!important}
-.ak-obj-table :is(th,td){padding:8px 4px;overflow-wrap:anywhere}
+.ak-obj-table :is(th,td){padding:8px 4px;overflow-wrap:break-word}
+.ak-obj-table .ak-after-num{padding-left:12px}
+.ak-widget :is(th,td),.ak-widget.ak-widget :is(th,td) :is(code,span,p,strong),.ak-widget.ak-widget :is(.ak-schema-row,.ak-schema-row *){overflow-wrap:break-word;word-break:normal}
+.ak-table-scroll,.ak-widget .ak-table-wrap{background-image:linear-gradient(to left,var(--ak-color-background),transparent),radial-gradient(farthest-side at 100% 50%,${tint(28, 'text')},transparent);background-position:right,right;background-repeat:no-repeat;background-size:32px 100%,12px 100%;background-attachment:local,scroll}
 .ak-obj-table th{font-size:11px;letter-spacing:0}
 .ak-plot--wide{display:none}
 .ak-plot--compact{display:block;height:auto;flex:none}
+.ak-plot-values{display:block;margin:8px 0 0;padding:0;list-style:none;font-size:14px;color:var(--ak-color-text-muted)}
 .ak-plot-title span{display:inline;white-space:normal}
 .ak-plot-legend{height:auto;margin-bottom:8px}
 .ak-plot-legend{white-space:normal}
@@ -312,6 +414,11 @@ body>.ak-bar i{display:none}
 .ak-plot--compact .ak-chart-key,.ak-plot--compact .ak-chart-share{font-size:14px}
 .ak-obj-block{overflow:visible}
 .ak-widget{height:auto}
+/* A page keeps a table 560 px wide; a phone gives a short one its own width. */
+.ak-doc .ak-widget .ak-table-wrap table:not(:has(tr>:nth-child(5))):not(:has(td+td>.ak-badge)){min-width:0}
+.ak-doc .ak-widget .ak-table-wrap table:not(:has(tr>:nth-child(5))):not(:has(td+td>.ak-badge)) :is(th,td){padding-inline:6px}
+/* The resume notice sits over the controls' own room, clear of the title. */
+.ak-toast{top:auto;bottom:var(--ak-bar-room,88px)}
 }`;
 
 /** Paper: one slide per page, every step shown, no controls. */

@@ -18,6 +18,10 @@ beforeAll(() => {
     join(dir, 'deck.json'),
     '{"kind":"deck","version":1,"meta":{"title":"D"},"slides":[{"id":"a","layout":"section","objects":[{"type":"text","slot":"title","text":"a"}]}]}',
   );
+  writeFileSync(
+    join(dir, 'fixable.json'),
+    '{"version":1,"meta":{"title":"T"},"blocks":[{"type":"text","txt":"a"}]}',
+  );
   copyFileSync(resolve('fixtures/compose/investment-report.input.yaml'), join(dir, 'input.yaml'));
   buildSync({
     entryPoints: [resolve('src/cli.ts')],
@@ -74,5 +78,50 @@ describe.skipIf(process.platform === 'win32')('a page written to standard output
   it('compose --json without --out has no page on standard output, so the receipt stays', () => {
     const { stdout } = piped('compose input.yaml --json');
     expect(JSON.parse(stdout)).toMatchObject({ ok: true, out: null });
+  });
+
+  it.each([
+    ['compose input.yaml --spec-out /dev/stdout --out c.html', 'wrote '],
+    ['compose input.yaml --spec-out /dev/stdout --out c.html --json', '"hash"'],
+    ['compose input.yaml --spec-out /dev/stdout --dry-run --json', '"specOut"'],
+    ['compose input.yaml --spec-out /dev/stdout --json', '"specOut"'],
+  ])('%s: nothing follows the spec', (command, receipt) => {
+    const { stdout, stderr } = piped(command);
+    expect(stdout).toMatch(/^version: 1$/mu);
+    expect(stdout).not.toContain('wrote ');
+    expect(stdout).not.toContain('"specOut"');
+    expect(stderr).toContain(receipt);
+  });
+
+  it.each(['', ' --json'])('repair --out /dev/stdout%s: only the spec', (options) => {
+    const { stdout, stderr } = piped(`repair fixable.json --out /dev/stdout${options}`);
+    expect(JSON.parse(stdout)).toMatchObject({ version: 1 });
+    expect(stderr).toContain(options === '' ? 'safe change(s)' : '"changes"');
+  });
+
+  it('repair --out file --json still prints the report on standard output', () => {
+    const { stdout } = piped('repair fixable.json --out fixed.json --json');
+    expect(JSON.parse(stdout)).toMatchObject({ out: 'fixed.json' });
+  });
+
+  it.each([
+    'compose input.yaml --spec-out /dev/stdout',
+    'compose input.yaml --spec-out /dev/stdout --out /dev/stdout',
+    'compose input.yaml --spec-out /dev/stdout --out /dev/stdout --json',
+  ])('%s: two documents are refused before anything is written', (command) => {
+    const done = spawnSync('sh', ['-c', `"${process.execPath}" "${built}" ${command} | cat`], {
+      cwd: dir,
+      encoding: 'utf8',
+      timeout: 60_000,
+    });
+    const said = command.endsWith('--json') ? done.stdout : done.stderr;
+    expect(said).toMatch(/--spec-out.*--out.*--out page\.html/u);
+    expect(done.stdout).not.toContain('version: 1');
+    expect(done.stdout).not.toContain('<!DOCTYPE');
+  });
+
+  it('compose --dry-run --spec-out /dev/stdout is one document', () => {
+    const { stdout } = piped('compose input.yaml --spec-out /dev/stdout --dry-run');
+    expect(stdout).toMatch(/^version: 1$/mu);
   });
 });

@@ -24,15 +24,18 @@ import { verifyDocument } from '../../render/verify.js';
 import { parseEmbeddedAssets } from '../../spec/embedded-assets.js';
 import { VERSION } from '../../version.js';
 import { audienceDeck } from '../audience.js';
-import { type ResolvedDeck, resolveDeck, resolveDeckTheme } from '../geometry.js';
+import { likelyCutText, type ResolvedDeck, resolveDeck, resolveDeckTheme } from '../geometry.js';
 import { seriesCss } from '../series-colors.js';
 import { fontFromStack } from '../text-metrics.js';
 import { type ValidateDeckOptions, validateDeck } from '../validate.js';
-import { accentCss } from './accent-css.js';
+import { accentCss, type ShapeText, shapeInkCss } from './accent-css.js';
 import { type AudienceSlide, audienceSlides } from './audience.js';
 import { renderSlideBlocks, type SlideBlock } from './blocks.js';
 import { type ChartIssues, omittedLabelFinding } from './charts.js';
-import { fitBlock, refusal, refusedTypes } from './fit.js';
+import { slideDiagram } from './diagram-slide.js';
+import { proseMeasure, useFaces } from './face-widths.js';
+import { columnRules, fitBlock, fitFinding, refusal, refusedTypes } from './fit.js';
+import { identified } from './layout.js';
 import {
   frameRules,
   type ObjectContext,
@@ -161,6 +164,9 @@ function decor(slide: AudienceSlide, number: number, section: number, deckTitle:
   return `<div class="ak-decor" aria-hidden="true">${parts.join('')}</div>`;
 }
 
+/** What `strict` refuses although it may fit: cut with the fonts of common systems. */
+const LIKELY_CUT = new Set(['deck/text-likely-cut', 'deck/block-likely-cut']);
+
 /** Findings the stage adds to the geometry's own: all with what to do next. */
 function advice(resolved: ResolvedDeck): Diagnostic[] {
   const out: Diagnostic[] = resolved.diagnostics.map((d) => {
@@ -269,7 +275,8 @@ function resolveLinks(
 }
 
 export function compileDeck(input: unknown, options: CompileDeckOptions = {}): CompileDeckResult {
-  const validated = validateDeck(input, options);
+  // Strictness is applied to the finished verdicts below, not to the geometry's.
+  const validated = validateDeck(input, { ...options, strict: false });
   const deck = validated.deck;
   if (deck === undefined) {
     const first = validated.diagnostics.find((d) => d.severity === 'error');
@@ -284,6 +291,15 @@ export function compileDeck(input: unknown, options: CompileDeckOptions = {}): C
   }
   const resolved = resolveDeck(deck);
   const theme = resolveDeckTheme(deck, new DiagnosticBag());
+  useFaces(
+    {
+      heading: theme.light['font-heading'] ?? '',
+      body: theme.light['font-body'] ?? '',
+      mono: theme.light['font-mono'] ?? '',
+    },
+    theme.light.measure,
+    theme.light['font-scale'],
+  );
   const slides = audienceSlides(resolved);
   if (slides.length === 0) {
     throw new RenderError('SPEC_VALIDATION_ERROR', 'every slide is hidden; unhide at least one', {
@@ -298,7 +314,8 @@ export function compileDeck(input: unknown, options: CompileDeckOptions = {}): C
             {
               id: object.id,
               path: `slides[${slide.source}].objects[${object.paint}]`,
-              block: object.source.block,
+              // Nested blocks are named so that the stage can lay each one out.
+              block: identified(object.source.block, objectDomId(object.id)),
             },
           ]
         : [],
@@ -314,40 +331,46 @@ export function compileDeck(input: unknown, options: CompileDeckOptions = {}): C
       [...rendered.markup].map(([id, html]) => [
         id,
         // A slide shows its disclosures open and has no handler for a copy button.
-        html
+        slideDiagram(html)
           .replace(/<details(?![^>]*\sopen)/gu, '<details open')
           .replace(/<button type="button" class="ak-code-copy"[^>]*>Copy<\/button>/gu, ''),
       ]),
     ),
     heading: resolved.theme.heading,
-    mono: fontFromStack(theme.light['font-body'] ?? '').family.includes('Mono'),
   };
 
   const chartIssues = new Map<string, ChartIssues>();
   context.chartIssues = chartIssues;
   const geometry: string[] = [];
+  const named = new Map(widgets.map((widget) => [widget.id, widget.block]));
   const overflow: Diagnostic[] = [];
   for (const slide of slides) {
     for (const object of slide.objects) {
       if (object.source.type !== 'block') continue;
-      const markup = rendered.markup.get(object.id) ?? '';
-      const fit = fitBlock(object.source.block, markup, object.frame);
-      geometry.push(`#${objectDomId(object.id)} .ak-widget{zoom:${fit.zoom}}`);
-      if (fit.fits) continue;
-      const type = String(object.source.block.type);
-      const needs = Number.isFinite(fit.needed) ? `about ${fit.needed}` : 'more';
+      const markup = context.widgets.get(object.id) ?? '';
+      const block = named.get(object.id) ?? object.source.block;
+      const fit = fitBlock(block, markup, object.frame);
+      const id = `#${objectDomId(object.id)}`;
+      geometry.push(`${id} .ak-widget{zoom:${fit.zoom}}`);
+      for (const [selector, declaration] of columnRules(block, object.frame.w, fit)) {
+        geometry.push(`${id} ${selector}{${declaration}}`);
+      }
+      const finding = fitFinding(String(object.source.block.type), object.frame, fit);
+      if (finding === undefined) continue;
       overflow.push({
         code: 'SPEC_BOUNDS_ERROR',
-        severity: 'error',
+        severity: finding.severity,
         path: `slides[${slide.source}].objects[${object.paint}].block`,
         nodeId: object.id,
-        message: `the "${type}" block does not fit its frame at a readable size: it needs ${needs} of ${Math.round(object.frame.h)} units of height. To split: copy the slide and divide its items between the two, or shorten the text`,
-        details: { rule: 'deck/block-overflow', slide: slide.id },
+        message: finding.message,
+        details: { rule: finding.rule, slide: slide.id },
       });
     }
   }
   const ink: string[] = [];
   const headingFont = fontFromStack(theme.light['font-heading'] ?? '');
+  /** Objects whose layout measure replaces the geometry's word on fitting. */
+  const judged = new Set<string>();
   /* What the layout draws around text is measured before anything is written. */
   const fitted = slides.map((slide) =>
     arrangeCards(slide.layout, slide.objects, headingFont).map((object) => {
@@ -363,16 +386,56 @@ export function compileDeck(input: unknown, options: CompileDeckOptions = {}): C
           details: { rule: fit.overflow.rule, slide: slide.id },
         });
       }
+      if (fit.judged === true) judged.add(object.id);
+      if (fit.likely !== undefined) {
+        const what = object.table === undefined ? 'text' : 'table';
+        overflow.push({
+          code: 'SPEC_BOUNDS_ERROR',
+          severity: 'warning',
+          path: `slides[${slide.source}].objects[${object.paint}]`,
+          nodeId: object.id,
+          message: likelyCutText(what, fit.likely, object.frame.h),
+          details: { rule: 'deck/text-likely-cut', slide: slide.id },
+        });
+      } else if (fit.tight !== undefined) {
+        overflow.push({
+          code: 'SPEC_BOUNDS_ERROR',
+          severity: 'warning',
+          path: `slides[${slide.source}].objects[${object.paint}]`,
+          nodeId: object.id,
+          message: `the text may need ${fit.tight} of ${Math.round(object.frame.h)} units of height at the smallest readable size; look at the slide, and shorten it or split the slide if a line is cut`,
+          details: { rule: 'deck/text-tight', slide: slide.id },
+        });
+      }
       return { ...fit.object, paint: object.paint };
     }),
   );
   let section = 0;
+  const shapes: (ShapeText & { path: string; slideId: string; nodeId: string })[] = [];
   const body = slides.map((slide, i) => {
     if (slide.layout === 'section') section += 1;
     const objects = fitted[i] ?? [];
     for (const object of objects) {
       geometry.push(frameRules(object));
       ink.push(textRules(object), shapeRules(object), tableRules(object));
+      const shape = object.source;
+      if (shape.type === 'shape') {
+        const linear = shape.shape === 'line' || shape.shape === 'arrow';
+        shapes.push({
+          id: objectDomId(object.id),
+          slide: slide.background,
+          fill: linear ? 'none' : (shape.fill ?? 'accent'),
+          words: object.text !== undefined,
+          wanted: object.text?.color ?? 'text',
+          chosen: shape.color !== undefined,
+          detail:
+            (slide.layout === 'process' && object.slot === 'steps') ||
+            (slide.layout === 'roadmap' && object.slot === 'phases'),
+          path: `slides[${slide.source}].objects[${object.paint}]`,
+          slideId: slide.id,
+          nodeId: object.id,
+        });
+      }
     }
     const name = slideName(slide);
     const label = `Slide ${i + 1} of ${slides.length}${name === '' ? '' : `: ${name}`}`;
@@ -386,6 +449,18 @@ export function compileDeck(input: unknown, options: CompileDeckOptions = {}): C
   });
 
   overflow.push(...chartFindings(slides, chartIssues));
+  const shapeInks = shapeInkCss(theme, shapes);
+  for (const shape of shapes) {
+    if (!shapeInks.faint.has(shape.id)) continue;
+    overflow.push({
+      code: 'SPEC_VALIDATION_ERROR',
+      severity: 'warning',
+      path: shape.path,
+      nodeId: shape.nodeId,
+      message: `the label of "${shape.nodeId}" is under 4.5:1 against what it sits on; change its color or fill, or remove color`,
+      details: { rule: 'ui/text-contrast', slide: shape.slideId },
+    });
+  }
   const linked = resolveLinks(body, slides);
   overflow.push(...linked.findings);
   const markup = `<h1 class="ak-sr">${escapeText(deck.meta.title)}</h1>${linked.body.join('\n')}`;
@@ -401,7 +476,9 @@ export function compileDeck(input: unknown, options: CompileDeckOptions = {}): C
         accentCss(
           theme,
           slides.map((slide) => slide.background),
-        ),
+        ) +
+        shapeInks.css +
+        `\n.ak-obj-block{--ak-measure:${proseMeasure()}}`,
     ),
     policy,
   );
@@ -469,16 +546,32 @@ export function compileDeck(input: unknown, options: CompileDeckOptions = {}): C
     ...validated.diagnostics.filter(
       (d) => !resolved.diagnostics.some((r) => r.message === d.message),
     ),
-    ...advice(resolved),
+    ...advice(resolved).filter(
+      (d) =>
+        !judged.has(d.nodeId ?? '') ||
+        (d.details?.rule !== 'deck/text-tight' && d.details?.rule !== 'deck/text-likely-cut'),
+    ),
     ...overflow,
     ...rendered.diagnostics,
   ].map((d): Diagnostic => {
-    if (!CLIPPED.has(String(d.details?.rule))) return d;
+    const rule = String(d.details?.rule);
+    if (options.strict === true && LIKELY_CUT.has(rule)) return { ...d, severity: 'error' };
+    if (!CLIPPED.has(rule)) return d;
     return { ...d, severity: options.allowOverflow === true ? 'warning' : 'error' };
   });
   const clipped = diagnostics.filter(
     (d) => d.severity === 'error' && CLIPPED.has(String(d.details?.rule)),
   );
+  const likely = diagnostics.filter(
+    (d) => d.severity === 'error' && LIKELY_CUT.has(String(d.details?.rule)),
+  );
+  if (likely.length > 0 && clipped.length === 0) {
+    throw new RenderError(
+      'SPEC_BOUNDS_ERROR',
+      `${likely.length} object(s) would likely be cut off with the fonts of common systems; fix them or drop --strict`,
+      { path: likely[0]?.path ?? '$', details: { diagnostics } },
+    );
+  }
   if (clipped.length > 0) {
     throw new RenderError(
       'SPEC_BOUNDS_ERROR',

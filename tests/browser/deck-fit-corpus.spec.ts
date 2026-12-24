@@ -91,7 +91,9 @@ for (const [index, type] of CORPUS_TYPES.entries()) {
         refused += 1;
         continue;
       }
-      const flagged = result.diagnostics.some((d) => d.details?.rule === 'deck/block-overflow');
+      const flagged = result.diagnostics.some((d) =>
+        /^deck\/block-(?:overflow|tight|likely-cut)$/u.test(String(d.details?.rule)),
+      );
       const clipped = await lost(context, result.html);
       const name = `${item.length} ${item.language} ${item.frame.join('x')}`;
       drawn += 1;
@@ -175,7 +177,8 @@ for (const [name, block] of Object.entries(HALF_COLUMNS)) {
           },
           { allowOverflow: true },
         );
-        if (result.diagnostics.some((d) => d.details?.rule === 'deck/block-overflow')) continue;
+        if (result.diagnostics.some((d) => /^deck\/block-/u.test(String(d.details?.rule))))
+          continue;
         expect(await lost(context, result.html), `${layout} ${h ?? 'full'}`).toBeUndefined();
       }
     }
