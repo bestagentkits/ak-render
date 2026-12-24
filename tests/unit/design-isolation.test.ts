@@ -39,13 +39,26 @@ describe('design module boundary', () => {
     expect(inputs.filter((path) => /render\/|compose|icons|theme/.test(path))).toEqual([]);
   });
 
-  it('is imported from outside only by the CLI and library entries, never by a page', () => {
-    const importers = readdirSync(src, { recursive: true, encoding: 'utf8' })
+  const sources = () =>
+    readdirSync(src, { recursive: true, encoding: 'utf8' })
       .filter((file) => file.endsWith('.ts'))
       .map((file) => file.replaceAll('\\', '/'))
-      .filter((file) => crossesBoundary(file, readFileSync(join(src, file), 'utf8')));
-    // The two entry points offer `canvas` commands and exports; nothing else may.
-    expect(importers.sort()).toEqual(['cli.ts', 'index.ts']);
+      .map((file) => [file, readFileSync(join(src, file), 'utf8')] as const);
+
+  it('is imported from outside only by the entries that offer it, never by a page', () => {
+    const importers = sources()
+      .filter(([file, source]) => crossesBoundary(file, source))
+      .map(([file]) => file);
+    // The CLI and library offer `canvas` commands and exports, the local MCP
+    // server the `canvas` tool; nothing else may.
+    expect(importers.sort()).toEqual(['cli.ts', 'index.ts', 'mcp/mcp-canvas-tool.ts']);
+  });
+
+  it('keeps the canvas tool to the local MCP server', () => {
+    const importers = sources()
+      .filter(([, source]) => /\bimport (?!type\b)[^;]*mcp-canvas-tool/.test(source))
+      .map(([file]) => file);
+    expect(importers).toEqual(['mcp/mcp-stdio-transport.ts']);
   });
 
   it('refuses every kind of import from outside, matching whole folder names', () => {
