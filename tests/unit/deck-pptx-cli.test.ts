@@ -1,5 +1,13 @@
 import { spawnSync } from 'node:child_process';
-import { linkSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  linkSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { buildSync } from 'esbuild';
@@ -69,6 +77,30 @@ describe.skipIf(process.platform === 'win32')('pptx written to standard output',
       expect(shell(`${cli}${json} --out /dev/stdout ${redirect}`).status).toBe(0);
       expect(readFileSync(join(dir, 'merged.pptx'))).toEqual(readFileSync(join(dir, 'file.pptx')));
     }
+  });
+});
+
+// The refusal must not be written to the output that has just failed.
+describe.skipIf(process.platform === 'win32')('standard output that cannot be written', () => {
+  const failing = (redirect: string) => {
+    shell(`{ sleep 1; ${cli} --json --out /dev/stdout ${redirect}; echo $? > status; } | true`);
+    return readFileSync(join(dir, 'status'), 'utf8').trim();
+  };
+
+  it('a closed pipe is refused on standard error', () => {
+    expect(failing('2> said')).toBe('2');
+    expect(JSON.parse(readFileSync(join(dir, 'said'), 'utf8')).code).toBe('write');
+  });
+
+  it('a closed pipe that standard error joins ends quietly', () => {
+    expect(failing('2>&1')).toBe('2');
+  });
+
+  it.runIf(existsSync('/dev/full'))('a full device is refused on standard error', () => {
+    const done = shell(`${cli} --json --out /dev/stdout > /dev/full`);
+    expect(done.status, String(done.stderr)).toBe(2);
+    expect(JSON.parse(String(done.stderr)).code).toBe('write');
+    expect(shell(`${cli} --json --out /dev/stdout > /dev/full 2>&1`).status).toBe(2);
   });
 });
 

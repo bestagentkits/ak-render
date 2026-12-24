@@ -1052,6 +1052,12 @@ async function exportCommand(args: string[], io: CliIo, flags: Flags): Promise<n
     );
     return 2;
   }
+  const out = resolve(flags.out);
+  // When the file goes to standard output, the receipt does not, and nothing
+  // is said where standard error joins it. Asked before the export, which may
+  // replace the file standard output is.
+  const merged = takesStandardError(out);
+  const warn: CliIo = merged ? { ...io, stderr: () => {} } : io;
   let html: string;
   try {
     const result = staged(flags, 'compile', () =>
@@ -1062,12 +1068,12 @@ async function exportCommand(args: string[], io: CliIo, flags: Flags): Promise<n
         pointCloudResolver: createPointCloudResolver(specDir(file)),
         localAssetCheck: createLocalAssetCheck(specDir(file)),
         ...(flags.theme === undefined ? {} : { theme: flags.theme }),
-        themeCatalog: themeCatalogFor(flags, io),
+        themeCatalog: themeCatalogFor(flags, warn),
       }),
     );
     html = result.html;
     for (const warning of result.warnings)
-      io.stderr(`warning: ${warning.path}: ${warning.message}\n`);
+      warn.stderr(`warning: ${warning.path}: ${warning.message}\n`);
   } catch (error) {
     if (!isRenderError(error)) throw error;
     const renderError = error as RenderError;
@@ -1083,10 +1089,6 @@ async function exportCommand(args: string[], io: CliIo, flags: Flags): Promise<n
     if (!flags.json) reportDiagnostics(io, diagnostics);
     return 1;
   }
-  const out = resolve(flags.out);
-  // When the file goes to standard output, the receipt does not. Asked before
-  // the export, which may replace the file standard output is.
-  const merged = takesStandardError(out);
   const say = merged ? () => {} : receiptStream(io, out);
   try {
     const browserExport = () =>
@@ -1121,8 +1123,14 @@ async function exportCommand(args: string[], io: CliIo, flags: Flags): Promise<n
     return 0;
   } catch (error) {
     if (!(error instanceof ExportError)) throw error;
-    fail(error.code, error.message);
-    return 1;
+    // A refusal is not written onto standard output where the file was to go.
+    const unwritten = error.code === 'write-failed' && isStandardOutput(out);
+    if (unwritten && flags.json) {
+      io.stderr(
+        `${JSON.stringify({ ok: false, code: error.code, message: error.message }, null, 2)}\n`,
+      );
+    } else fail(error.code, error.message);
+    return unwritten ? 2 : 1;
   }
 }
 /**
@@ -1914,6 +1922,12 @@ function parseArgs(args: string[]): ParsedArgs | { error: string } {
   return { flags, positional };
 }
 
+/** Under --json a terminal may show the answer; a page or spec is left as written. */
+const jsonSafe = (io: CliIo): CliIo => ({
+  ...io,
+  stdout: (text) => io.stdout(/^[[{]/u.test(text) ? printableJson(text) : text),
+});
+
 /**
  * Run the CLI. Returns the process exit code, or a promise of it for a command
  * that has to wait (the publication audit drives a browser).
@@ -1946,9 +1960,11 @@ export function run(argv: readonly string[], to: CliIo = defaultIo): number | Pr
   }
 
   // `document` owns its options, so they reach it unparsed.
-  if (first === 'document') return runDocumentCommand(args.slice(1), io);
-  // `docs` owns its own options.
-  if (first === 'docs') return runDocsCommand(args.slice(1), io);
+  if (first === 'document' || first === 'docs') {
+    const answers = args.includes('--json') ? jsonSafe(io) : io;
+    const command = first === 'document' ? runDocumentCommand : runDocsCommand;
+    return command(args.slice(1), answers);
+  }
 
   const parsed = parseArgs(args.slice(1));
   if ('error' in parsed) {
@@ -1991,13 +2007,7 @@ export function run(argv: readonly string[], to: CliIo = defaultIo): number | Pr
     return code;
   };
 
-  // Under --json a terminal may show the answer; a page or spec is left as written.
-  const output = parsed.flags.json
-    ? {
-        ...io,
-        stdout: (text: string) => io.stdout(/^[[{]/u.test(text) ? printableJson(text) : text),
-      }
-    : io;
+  const output = parsed.flags.json ? jsonSafe(io) : io;
 
   let outcome: number | Promise<number>;
   try {
@@ -2029,6 +2039,8 @@ function isMainModule(): boolean {
 }
 
 if (isMainModule()) {
+  // Where standard error cannot be written either, the exit code still says it.
+  process.stderr.on('error', () => {});
   const code = run(process.argv.slice(2));
   if (typeof code === 'number') process.exitCode = code;
   else {

@@ -8,7 +8,7 @@
 import { formatNumber, niceBounds, type TickBounds } from '../../render/chart-scales.js';
 import { tickFormat, valueLabel } from '../chart-format.js';
 import { placeLabels, shares, wantedLabels } from '../chart-labels.js';
-import { type Box, labelSpace, pointSpots } from '../label-collisions.js';
+import { type Box, labelSpace, pointSpots, readsAsOwn } from '../label-collisions.js';
 import { createMeasurer, type FontChoice } from '../text-metrics.js';
 import type { ChartObject } from '../types.js';
 import { type LegendEntry, legendEntries, wrapper } from './legend-names.js';
@@ -419,7 +419,9 @@ export function planChart(
     if (pointed) {
       const point = points[s]?.[i] ?? { x: 0, y: 0 };
       const others = points.flat().filter((p) => p !== point);
+      const rivals = points.flatMap((series, other) => (other === s ? [] : series));
       for (const spot of pointSpots(point, wide, 17, others)) {
+        if (!readsAsOwn(spot.box, point, rivals)) continue;
         const label = place(spot.box, spot.side);
         if (label !== undefined) return label;
       }
@@ -430,7 +432,7 @@ export function planChart(
         const shift = (i === 0 ? 1 : -1) * (wide / 2 + 2);
         const l = point.x + shift - wide / 2;
         const box = { l, r: l + wide, t: point.y - 22 - rise, b: point.y - 6 - rise };
-        if (space.claim(box)) {
+        if (readsAsOwn(box, point, rivals) && space.claim(box)) {
           const offset = { x: shift / frame.w, y: -rise / frame.h };
           return { format, position: 't', offset };
         }

@@ -40,14 +40,15 @@ export function runPptxExport(
   io: CliIo,
 ): number {
   const refuse = (code: string, message: string): number => {
-    if (json) io.stdout(`${JSON.stringify({ ok: false, code, message }, null, 2)}\n`);
+    // Not onto the output that has just failed, where it is standard output.
+    if (json) say(`${JSON.stringify({ ok: false, code, message }, null, 2)}\n`);
     else io.stderr(`ak-render: ${message}\n`);
     return 2;
   };
-  const result = exportDeckPptx(text, options);
-  const { bytes, report, diagnostics } = result;
   // When the file goes to standard output, everything said about it does not.
   const say = isStandardOutput(out) ? io.stderr : io.stdout;
+  const result = exportDeckPptx(text, options);
+  const { bytes, report, diagnostics } = result;
   // Asked before the write, which may replace the file standard output is.
   const merged = takesStandardError(out);
   if (bytes !== undefined) {

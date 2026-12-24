@@ -20,6 +20,9 @@ export const CELL = {
 /** Numbered agenda rows. */
 export const AGENDA = { indentEm: 2.6, padEm: 0.2, rule: 1, basis: 104 } as const;
 
+/** How far a comparison card reaches past the sides of its column's frame. */
+export const CARD_REACH = 8;
+
 /** Comparison cards: a ruled heading over hairline rows. */
 export const COMPARISON = {
   side: 16,
