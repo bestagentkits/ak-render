@@ -59,9 +59,9 @@ const TAKES: Record<string, Takes> = {
 /** Refuse a flag of the whole command line that this verb would drop. */
 function refuseIgnored(flags: CanvasCliFlags, honoured: readonly string[]): void {
   for (const [key, value] of Object.entries(flags)) {
-    // Output is JSON anyway, profiling is done around the command, and
-    // theme discovery is on unless it is switched off.
-    if (['json', 'profile', ...honoured].includes(key) || value === undefined) continue;
+    // Output is JSON anyway, profiling is done around the command, `given` only
+    // records what was typed, and theme discovery is on unless switched off.
+    if (['json', 'profile', 'given', ...honoured].includes(key) || value === undefined) continue;
     if (value === (key === 'themeDiscovery')) continue;
     const flag =
       key === 'themeDiscovery'
