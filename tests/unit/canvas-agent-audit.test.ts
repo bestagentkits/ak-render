@@ -49,7 +49,8 @@ describe('design audit', () => {
 
   it('finds a layer cut by the edge of its artboard, clipping or not', () => {
     for (const clip of [false, true]) {
-      const moved = (x: number) => changed({ board: { clip }, card: { clip: false }, title: { x } });
+      const moved = (x: number) =>
+        changed({ board: { clip }, card: { clip: false }, title: { x } });
       expect(found(moved(1400), 'overflow'), `clip ${clip}`).toMatchObject([
         { objectId: 'title', severity: 'warning' },
       ]);
