@@ -14,7 +14,7 @@ import {
   embeddedDataUri,
 } from '../../spec/embedded-assets.js';
 import { isRightToLeft } from '../direction.js';
-import type { ResolvedObject, ResolvedText } from '../geometry.js';
+import { type ResolvedObject, type ResolvedText, startsAtEdge } from '../geometry.js';
 import { afterFigures, numericColumns } from '../numeric-columns.js';
 import type { ShapeObject, TableObject } from '../types.js';
 import { type ChartIssues, slideChart } from './charts.js';
@@ -196,9 +196,9 @@ export function tableRules(object: ResolvedObject): string {
   const table = object.table;
   if (table === undefined) return '';
   const id = objectDomId(object.id);
-  const [head = 0, ...rest] = table.rowHeights;
-  const rows = rest.map((h, r) => `#${id} tbody tr:nth-child(${r + 1}){height:${px(h)}}`);
-  return `#${id} table{font-size:${px(table.fontSize)}}#${id} thead tr{height:${px(head)}}${rows.join('')}`;
+  // Body rows take the height of what they hold. A height estimated for each
+  // would share the frame's spare room by lines that are not there.
+  return `#${id} table{font-size:${px(table.fontSize)}}#${id} thead tr{height:${px(table.rowHeights[0] ?? 0)}}`;
 }
 
 const PICTURE =
@@ -256,6 +256,7 @@ export function objectMarkup(
     `ak-obj-${source.type}`,
     object.slot === undefined ? 'ak-slot-free' : `ak-slot-${object.slot}`,
     ...(isTitle ? ['ak-is-title'] : []),
+    ...(startsAtEdge(object) ? ['ak-at-edge'] : []),
     ...(object.text === undefined
       ? []
       : [

@@ -3,7 +3,7 @@
  * deck document and hands it here, so no new command or flag is needed.
  */
 
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { createLocalAssetCheck } from '../../assets/local-asset-check.js';
 import { createModelResolver } from '../../assets/model-assets.js';
@@ -12,7 +12,7 @@ import type { Diagnostic } from '../../diagnostics.js';
 import { isRenderError } from '../../errors.js';
 import { printable } from '../../printable.js';
 import { parseSpec } from '../../spec/parse.js';
-import { isStandardOutput } from '../../write-whole.js';
+import { isStandardOutput, writeNamed } from '../../write-whole.js';
 import { isDeckDocument, validateDeck } from '../validate.js';
 import { compileDeck } from './compile.js';
 
@@ -58,7 +58,10 @@ function deckInput(context: DeckCliContext): unknown {
   return { ...(parseSpec(context.text) as object), theme: context.theme };
 }
 
-type CheckOptions = Pick<DeckCliContext, 'dir' | 'allowOverflow' | 'strict'> & { source: string };
+type CheckOptions = Pick<DeckCliContext, 'dir' | 'allowOverflow' | 'strict'> & {
+  source: string;
+  overflowOption?: string;
+};
 
 function compileInput(input: unknown, context: CheckOptions): ReturnType<typeof compileDeck> {
   return compileDeck(input, {
@@ -68,6 +71,7 @@ function compileInput(input: unknown, context: CheckOptions): ReturnType<typeof 
     localAssetCheck: createLocalAssetCheck(context.dir),
     ...(context.allowOverflow === true ? { allowOverflow: true } : {}),
     ...(context.strict === true ? { strict: true } : {}),
+    ...(context.overflowOption === undefined ? {} : { overflowOption: context.overflowOption }),
   });
 }
 
@@ -99,7 +103,10 @@ export function checkDeck(input: unknown, context: CheckOptions) {
 }
 
 export function validateDeckCommand(context: DeckCliContext): number {
-  const { ok, deck, diagnostics } = checkDeck(deckInput(context), context);
+  const { ok, deck, diagnostics } = checkDeck(deckInput(context), {
+    ...context,
+    overflowOption: '--allow-overflow',
+  });
   if (context.json) {
     context.io.stdout(
       `${JSON.stringify({ ok, kind: 'deck', slides: deck?.slides.length ?? 0, diagnostics }, null, 2)}\n`,
@@ -119,7 +126,10 @@ export function validateDeckCommand(context: DeckCliContext): number {
 export function renderDeckCommand(context: DeckCliContext): number {
   let result: ReturnType<typeof compileDeck>;
   try {
-    result = compileInput(deckInput(context), context);
+    result = compileInput(deckInput(context), {
+      ...context,
+      overflowOption: '--allow-overflow',
+    });
   } catch (error) {
     if (!isRenderError(error)) throw error;
     context.io.stderr(`ak-render: ${error.message} (${error.path ?? '$'})\n`);
@@ -137,7 +147,7 @@ export function renderDeckCommand(context: DeckCliContext): number {
   if (context.out !== undefined) {
     try {
       mkdirSync(dirname(resolve(context.out)), { recursive: true });
-      writeFileSync(context.out, html, 'utf8');
+      writeNamed(context.out, html);
     } catch (error) {
       context.io.stderr(
         `ak-render: cannot write ${context.out}: ${error instanceof Error ? error.message : String(error)}\n`,

@@ -924,6 +924,18 @@ test('a deck says what to run for it, and a broken one says what is wrong', asyn
       await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
     ).toBe(true);
 
+    // It validates, but no page can be made of it: the words do not fit.
+    writeFileSync(
+      file,
+      deck(
+        `\n  - layout: title-content\n    objects: [{ type: text, slot: title, text: ${'Too much '.repeat(400)}}]`,
+      ),
+    );
+    await page.locator('#problem-reload').click();
+    await expect(next).toContainText('No page can be made of this deck');
+    await expect(next).toContainText(`ak-render validate ${file}`);
+    await expect(next).not.toContainText('--out');
+
     writeFileSync(file, deck(' none'));
     await page.locator('#problem-reload').click();
     await expect(page.locator('#problem-text')).toContainText('slides');
@@ -2545,3 +2557,44 @@ for (const lang of ['en', 'vi'] as const) {
     );
   });
 }
+
+// Studio offers no history for a deck, so the server's refusal is played to the app.
+test('a restore that would override deck locks asks about them by name', async ({ page }) => {
+  const root = join(workspace.dir(), 'lock-ask');
+  rmSync(root, { recursive: true, force: true });
+  mkdirSync(root, { recursive: true });
+  const file = join(root, 'notes.yaml');
+  writeFileSync(file, PLAIN);
+  const studio = await startDocsStudio({ root, editorCompiler: bundle });
+  const sent: boolean[] = [];
+  try {
+    await page.route('**/api/restore', async (route) => {
+      const { locks } = route.request().postDataJSON() as { locks: boolean };
+      sent.push(locks);
+      if (locks) return route.continue();
+      return route.fulfill({
+        json: { status: 'locked', locks: [{ object: 'a-title', locks: ['content', 'geometry'] }] },
+      });
+    });
+    await page.goto(studio.url);
+    await expect(editor(page).locator('.ak-ed-doc')).toBeVisible();
+    writeFileSync(file, PLAIN.replace('Words.', 'Other words.'));
+    await page.reload();
+    await expect(editor(page).locator('.ak-ed-doc')).toBeVisible();
+    await page.locator('#history-toggle').click();
+    for (const [lang, words] of [
+      ['en', 'overrides locks on “a-title” (content, geometry)'],
+      ['vi', 'ghi đè khóa của “a-title” (content, geometry)'],
+    ] as const) {
+      if (lang === 'vi') await page.locator('#language').click();
+      await page.locator('#revisions .rev:not(.head) button').last().click();
+      await page.locator('#confirm-yes').click();
+      await expect(page.locator('#confirm-dialog')).toContainText(words);
+      await page.locator('#confirm-dialog button[value="no"]').click();
+      await expect(page.locator('#confirm-dialog')).toBeHidden();
+    }
+    expect(sent).toEqual([false, false]);
+  } finally {
+    await studio.close();
+  }
+});

@@ -156,6 +156,8 @@ const EN = {
   restoreOverwrite:
     ' The file on disk is replaced; its current bytes are kept in the backup folder.',
   restoreDirty: ' Unsaved changes stay as a draft in this browser.',
+  restoreLocks: 'Restoring this version overrides locks on {0}. Restore anyway?',
+  restoreLocksYes: 'Override locks and restore',
   restoreConflict: 'The document changed meanwhile. Reload, then restore.',
   restored: 'Restored the version from {0}',
   versionFrom: 'Version from {0}',
@@ -213,6 +215,10 @@ const EN = {
   nextDeck:
     'To see what it holds, change it and render it, run these in a terminal. The second sets the title; write yours in its place.',
   deckProblem: 'This deck has a problem. {0}',
+  nextDeckCheck:
+    'No page can be made of this deck as it is. Run these in a terminal: the first shows what it holds, the second sets the title (write yours in its place), and the last says what to fix.',
+  nextDeckSealed:
+    'This folder cannot be written. Run these in a terminal to look at the deck; make the folder writable to change or render it.',
   nextDeckFix:
     'Correct the file in a text editor, save it, and check it with this command. Then choose “Reload from disk”.',
   nextDeckRun:
@@ -455,6 +461,8 @@ const VI: typeof EN = {
   restoreText: 'Phiên bản lúc {0} được lưu lại thành bản mới nhất. Lịch sử không mất gì.',
   restoreOverwrite: ' Tệp trên đĩa sẽ bị thay; bản hiện tại được giữ trong thư mục sao lưu.',
   restoreDirty: ' Thay đổi chưa lưu được giữ làm bản nháp trong trình duyệt này.',
+  restoreLocks: 'Khôi phục phiên bản này sẽ ghi đè khóa của {0}. Vẫn khôi phục?',
+  restoreLocksYes: 'Ghi đè khóa và khôi phục',
   restoreConflict: 'Tài liệu vừa thay đổi. Hãy tải lại rồi khôi phục.',
   restored: 'Đã khôi phục phiên bản lúc {0}',
   versionFrom: 'Phiên bản lúc {0}',
@@ -513,6 +521,10 @@ const VI: typeof EN = {
   nextDeck:
     'Để xem nội dung, sửa và dựng bộ slide, hãy chạy các lệnh sau trong terminal. Lệnh thứ hai đặt tiêu đề; hãy viết tiêu đề của bạn vào đó.',
   deckProblem: 'Bộ slide này có lỗi. {0}',
+  nextDeckCheck:
+    'Chưa dựng được trang từ bộ slide này. Chạy các lệnh sau trong terminal: lệnh đầu cho xem nội dung, lệnh thứ hai đặt tiêu đề (hãy viết tiêu đề của bạn vào đó), lệnh cuối cho biết cần sửa gì.',
+  nextDeckSealed:
+    'Không ghi được vào thư mục này. Chạy các lệnh sau trong terminal để xem bộ slide; muốn sửa hoặc dựng thì hãy cho phép ghi vào thư mục.',
   nextDeckFix:
     'Sửa tệp bằng trình soạn văn bản, lưu lại rồi kiểm tra bằng lệnh này. Sau đó chọn “Tải lại từ đĩa”.',
   nextDeckRun:

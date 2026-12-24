@@ -114,7 +114,8 @@ share the URL while it runs.
 
 - **Back up** by copying the folder, including `.ak-docs/`.
 - **Undo a change**: `docs history`, then `docs restore`. A restore adds a
-  revision; it removes nothing.
+  revision; it removes nothing. A deck restore that would override a lock is
+  refused, naming the locks; `--overwrite` accepts that.
 - **Damaged history record**: nothing is changed on its own. `docs recover
   <path>` (or **Recover history** in Studio) records the file as a new revision
   and keeps the damaged record.

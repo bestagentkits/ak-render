@@ -12,6 +12,7 @@ import { createLocalAssetCheck } from '../assets/local-asset-check.js';
 import { createModelResolver } from '../assets/model-assets.js';
 import { createPointCloudResolver } from '../assets/point-cloud-assets.js';
 import { compileDeck } from '../deck/html/compile.js';
+import type { Diagnostic } from '../diagnostics.js';
 import { isRenderError } from '../errors.js';
 import { sha256Hex } from '../hash.js';
 import { compile } from '../render/render.js';
@@ -70,9 +71,12 @@ export const DOCUMENT_ARGUMENTS: readonly string[] = [
   'out',
   'confirm',
   'dryRun',
+  'allowOverflow',
 ];
 
 export interface DocumentWorkspaceOptions {
+  /** How this surface spells the option that lets a cut-off deck be exported. */
+  overflowOption?: string;
   /** The approved directory: documents live in it and paths may not leave it. */
   root: string;
   actor: DocumentActor;
@@ -90,6 +94,25 @@ const CHANGES: ReadonlySet<string> = new Set(['create', 'patch', 'restore', 'und
 
 const SPEC_OUT = /\.(?:ya?ml|json)$/iu;
 const HTML_OUT = /\.html?$/iu;
+
+/** What a copy of this deck spec carries that its audience copy drops, in words. */
+function privateParts(spec: unknown): string[] {
+  const deck = spec as { brand?: unknown; slides?: Array<Record<string, unknown>> };
+  const slides = Array.isArray(deck.slides) ? deck.slides : [];
+  const some = (key: string) => slides.some((slide) => slide[key] !== undefined);
+  const objects = slides.flatMap((slide) =>
+    Array.isArray(slide.objects) ? (slide.objects as Array<{ hidden?: unknown }>) : [],
+  );
+  return [
+    some('notes') && 'speaker notes',
+    some('sources') && 'sources',
+    slides.some((slide) => slide.hidden === true) && 'hidden slides',
+    objects.some((object) => object.hidden === true) && 'hidden objects',
+    (some('duration') || some('section')) && 'timing and sections',
+    some('narration') && 'narration',
+    deck.brand !== undefined && 'the brand kit',
+  ].filter((part) => typeof part === 'string');
+}
 
 /**
  * The absolute path of an export target inside `root`. Hidden names are
@@ -251,7 +274,11 @@ export function createDocumentWorkspace(options: DocumentWorkspaceOptions): Docu
       };
       // A deck's reading copy is built from its audience copy, without notes.
       text = isDeckSpec(at.spec)
-        ? compileDeck(at.spec, compileOptions).html
+        ? compileDeck(at.spec, {
+            ...compileOptions,
+            overflowOption: options.overflowOption ?? 'allowOverflow: true',
+            ...(args.allowOverflow === true ? { allowOverflow: true } : {}),
+          }).html
         : compile(at.spec, compileOptions).html;
     } else {
       text = extension === '.json' ? `${JSON.stringify(at.spec, null, 2)}\n` : stringify(at.spec);
@@ -276,10 +303,17 @@ export function createDocumentWorkspace(options: DocumentWorkspaceOptions): Docu
     }
     if (kept === false) atomicWrite(out, text, stillFree);
     else text = kept;
+    const held = !html && isDeckSpec(at.spec) ? privateParts(at.spec) : [];
     return {
       ok: true,
       documentId: at.documentId,
       revision: at.revision,
+      ...(held.length === 0
+        ? {}
+        : {
+            privateFields: held,
+            note: `this is the full deck spec and holds private fields: ${held.join(', ')}. To show the deck to others, export .html`,
+          }),
       ...(at.warning === undefined ? {} : { file: at.file, warning: at.warning }),
       out: relative(root, out).split(sep).join('/'),
       bytes: Buffer.byteLength(text),
@@ -315,6 +349,9 @@ export function createDocumentWorkspace(options: DocumentWorkspaceOptions): Docu
     if (args.dryRun !== undefined && action !== 'patch') {
       return refusal('DOC_BAD_REQUEST', `${action} has no dryRun; nothing was done`);
     }
+    if (args.allowOverflow !== undefined && action !== 'export') {
+      return refusal('DOC_BAD_REQUEST', `${action} takes no allowOverflow; nothing was done`);
+    }
     try {
       switch (action) {
         case 'list':
@@ -343,15 +380,23 @@ export function createDocumentWorkspace(options: DocumentWorkspaceOptions): Docu
         );
       }
       if (isRenderError(error)) {
+        // A deck that does not fit says which text is cut, and by how much.
+        const found = error.details?.diagnostics;
+        const errors = Array.isArray(found)
+          ? (found as Diagnostic[]).filter((item) => item.severity === 'error')
+          : [];
         return refusal('DOC_REJECTED', error.message, {
-          diagnostics: [
-            {
-              code: error.code,
-              severity: 'error',
-              message: error.message,
-              path: error.path ?? '$',
-            },
-          ],
+          diagnostics:
+            errors.length > 0
+              ? errors.slice(0, DOCUMENT_SERVICE_LIMITS.diagnostics)
+              : [
+                  {
+                    code: error.code,
+                    severity: 'error',
+                    message: error.message,
+                    path: error.path ?? '$',
+                  },
+                ],
         });
       }
       throw error;

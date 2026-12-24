@@ -45,15 +45,29 @@ afterAll(() => {
   rmSync(built, { force: true });
 });
 
-/** What a pipe receives and what standard error says. */
-function piped(args: string, node = ''): { stdout: string; stderr: string } {
-  const done = spawnSync(
-    'sh',
-    ['-c', `"${process.execPath}" ${node} "${built}" ${args} | cat > piped.out`],
-    { cwd: dir, encoding: 'utf8', timeout: 60_000 },
+const sh = (command: string) =>
+  spawnSync('sh', ['-c', command], { cwd: dir, encoding: 'utf8', timeout: 60_000 });
+const read = (name: string) => readFileSync(join(dir, name), 'utf8');
+
+/** What a pipe receives and what standard error says; `reader` drains the pipe. */
+function piped(
+  args: string,
+  node = '',
+  reader = 'cat',
+  status = '0',
+): { stdout: string; stderr: string } {
+  // The pipeline ends with the reader's status, so the CLI's own is kept apart.
+  const done = sh(
+    `{ "${process.execPath}" ${node} "${built}" ${args}; echo $? > status; } | ${reader} > piped.out`,
   );
-  expect(done.status, done.stderr).toBe(0);
-  return { stdout: readFileSync(join(dir, 'piped.out'), 'utf8'), stderr: done.stderr };
+  expect(read('status').trim(), done.stderr).toBe(status);
+  return { stdout: read('piped.out'), stderr: done.stderr };
+}
+
+/** The page `compile page.json` writes to a file, to compare streamed copies with. */
+function reference(): string {
+  expect(sh(`"${process.execPath}" "${built}" compile page.json --out whole.html`).status).toBe(0);
+  return read('whole.html');
 }
 
 describe.skipIf(process.platform === 'win32')('a page written to standard output', () => {
@@ -96,6 +110,72 @@ describe.skipIf(process.platform === 'win32')('a page written to standard output
     },
   );
 
+  /**
+   * macOS opening /dev/stdout hands back the stream's own descriptor, so a
+   * non-blocking pipe stays non-blocking. Linux opens a new one, so the preload
+   * stands in for both halves.
+   */
+  const nonBlocking = () =>
+    writeFileSync(
+      join(dir, 'non-blocking.cjs'),
+      `const fs = require('node:fs'); const real = fs.writeFileSync;
+      fs.writeFileSync = (path, ...rest) =>
+        real(/^\\/dev\\/(stdout|fd\\/1)$/.test(String(path)) ? 1 : path, ...rest);
+      require('node:module').syncBuiltinESMExports();
+      process.stdout._handle.setBlocking(false);`,
+    );
+
+  it.each(['/dev/stdout', '/dev/fd/1'])(
+    '%s delivers the whole page through a non-blocking pipe with a slow reader',
+    (name) => {
+      nonBlocking();
+      const whole = reference();
+      expect(whole.length).toBeGreaterThan(65_536);
+      const slow = '(sleep 1; cat)';
+      const { stdout } = piped(`compile page.json --out ${name}`, '-r ./non-blocking.cjs', slow);
+      expect(stdout).toBe(whole);
+    },
+  );
+
+  it('reports a reader that has gone away', () => {
+    nonBlocking();
+    const done = sh(
+      `{ "${process.execPath}" -r ./non-blocking.cjs "${built}" compile page.json --out /dev/stdout; echo $? > status; } | head -c 10 > piped.out`,
+    );
+    expect(read('status').trim()).toBe('2');
+    expect(done.stderr).toContain('EPIPE');
+  });
+
+  it('is appended after what a log already holds', () => {
+    const whole = reference();
+    writeFileSync(join(dir, 'log'), 'earlier\n');
+    expect(
+      sh(`"${process.execPath}" "${built}" compile page.json --out /dev/stdout >> log`).status,
+    ).toBe(0);
+    expect(read('log')).toBe(`earlier\n${whole}`);
+  });
+
+  it('is followed, not overwritten, by the next command of a redirected group', () => {
+    const whole = reference();
+    const done = sh(
+      `{ echo first; "${process.execPath}" "${built}" compile page.json --out /dev/stdout; echo last; } > group`,
+    );
+    expect(done.status, done.stderr).toBe(0);
+    expect(read('group')).toBe(`first\n${whole}last\n`);
+  });
+
+  // Node gives a child it spawns a socket, which cannot be opened by name.
+  it('reaches a parent process that reads through a socket', () => {
+    const whole = reference();
+    const done = spawnSync(
+      process.execPath,
+      [built, 'compile', 'page.json', '--out', '/dev/stdout'],
+      { cwd: dir, encoding: 'utf8', timeout: 60_000 },
+    );
+    expect(done.status, done.stderr).toBe(0);
+    expect(done.stdout).toBe(whole);
+  });
+
   it.each(['compile page.json', 'compose input.yaml', 'deck.json'])(
     '%s --out file --json still prints the receipt on standard output',
     (command) => {
@@ -123,13 +203,15 @@ describe.skipIf(process.platform === 'win32')('a page written to standard output
   });
 
   it.each(['', ' --json'])('repair --out /dev/stdout%s: only the spec', (options) => {
-    const { stdout, stderr } = piped(`repair fixable.json --out /dev/stdout${options}`);
+    // The spec is still wrong after the safe fixes, which exit status 1 says.
+    const command = `repair fixable.json --out /dev/stdout${options}`;
+    const { stdout, stderr } = piped(command, '', 'cat', '1');
     expect(JSON.parse(stdout)).toMatchObject({ version: 1 });
     expect(stderr).toContain(options === '' ? 'safe change(s)' : '"changes"');
   });
 
   it('repair --out file --json still prints the report on standard output', () => {
-    const { stdout } = piped('repair fixable.json --out fixed.json --json');
+    const { stdout } = piped('repair fixable.json --out fixed.json --json', '', 'cat', '1');
     expect(JSON.parse(stdout)).toMatchObject({ out: 'fixed.json' });
   });
 

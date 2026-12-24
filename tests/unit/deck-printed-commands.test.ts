@@ -116,6 +116,13 @@ describe('commands printed for a deck', () => {
     for (const command of commands) await succeeds(command);
   });
 
+  it('from the panel of a deck that cannot be drawn: no render command', async () => {
+    writeFileSync(file, stringify(STATES.overflowing));
+    const { commands } = await panel();
+    expect(commands.length).toBeGreaterThan(0);
+    for (const command of commands) await works(command);
+  });
+
   it('from the panel of a broken deck: the check says what is wrong', async () => {
     await workspace({ action: 'list' });
     writeFileSync(file, stringify({ ...deck, slides: 'none' }));
@@ -267,6 +274,18 @@ const STATES = {
   valid: deck,
   broken: { ...deck, slides: [{ layout: 'nope' }] },
   'without slides': { ...deck, slides: [] },
+  // It validates, but no page can be made of it: the words do not fit.
+  overflowing: {
+    ...deck,
+    slides: [
+      {
+        ...deck.slides[0],
+        objects: [
+          { id: 'where-we-are-title', type: 'text', slot: 'title', text: 'Too much '.repeat(400) },
+        ],
+      },
+    ],
+  },
 };
 
 describe('every refusal of a deck, in each state, runs as printed', () => {

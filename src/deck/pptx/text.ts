@@ -59,6 +59,8 @@ export interface TextLook {
   paragraph?: (index: number) => ParagraphLook;
   /** A top-level list numbered by the application, with its own spacing. */
   numbered?: { indent: number; before: (index: number) => number };
+  /** The words start at the frame's edge; the inset goes to the far side. */
+  atEdge?: boolean;
   /** The fill of a run in `role`, where the surface calls for another colour. */
   ink?: (role: ColorRole) => string | undefined;
 }
@@ -159,11 +161,12 @@ export function textBodyXml(
     color: fill(resolved.color),
     font: resolved.font.family === context.headingFamily ? '+mj' : '+mn',
   };
-  const x = toEmu(TEXT_INSET.x);
+  const x = toEmu(look.atEdge ? 0 : TEXT_INSET.x);
+  const right = toEmu((look.atEdge ? 2 : 1) * TEXT_INSET.x);
   const y = toEmu(TEXT_INSET.y);
   const top = toEmu(look.top ?? TEXT_INSET.y);
   const anchor = look.anchorTop ? 't' : ANCHOR[resolved.valign];
-  const body = `<a:bodyPr wrap="square" lIns="${x}" tIns="${top}" rIns="${x}" bIns="${y}" anchor="${anchor}" rtlCol="0"><a:noAutofit/></a:bodyPr>`;
+  const body = `<a:bodyPr wrap="square" lIns="${x}" tIns="${top}" rIns="${right}" bIns="${y}" anchor="${anchor}" rtlCol="0"><a:noAutofit/></a:bodyPr>`;
   const paragraphs = resolved.paragraphs.map((p, i) => {
     // List items keep the list style; themed looks are for plain paragraphs.
     const own = p.level === undefined ? (look.paragraph?.(i) ?? {}) : {};

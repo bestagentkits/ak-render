@@ -803,7 +803,10 @@ function showDeck(info) {
   var commands = (info.commands || []).join('\\n\\n');
   var first = (info.problems || [])[0];
   var sound = info.status === 'clean' || info.status === 'untracked' || info.status === 'changed';
-  if (sound && !first && !info.blocked) return showPanel(info.path, t('deckOnly'), t('nextDeck') + '\\n\\n' + commands, '');
+  if (sound && !first && !info.blocked) {
+    var about = info.unwritable ? 'nextDeckSealed' : info.undrawable ? 'nextDeckCheck' : 'nextDeck';
+    return showPanel(info.path, t('deckOnly'), t(about) + '\\n\\n' + commands, '');
+  }
   var found = info.problems || info.reason ? explain(info) : null;
   var text = info.blocked ? t('bannerBlocked', info.path, standing(info.blocked))
     : first && first.code !== 'SPEC_PARSE_ERROR' ? t('deckProblem', first.path + ': ' + first.message)
@@ -813,6 +816,11 @@ function showDeck(info) {
   // A damaged history waits for the file to be there and to validate.
   if (info.status === 'damaged' && info.file) how = info.file === 'missing' ? 'nextDeckRecreate' : 'nextDeckFixFirst';
   var next = info.blocked ? t('nextFix') : t(how, info.path) + '\\n\\n' + commands;
+  // Recovering and restoring write, so a sealed folder comes before them.
+  if (info.unwritable && (info.status === 'missing' || info.status === 'damaged')) {
+    text = t(info.status === 'missing' ? 'bannerMissingSealed' : 'bannerDamagedSealed', info.path);
+    next = commands;
+  }
   showPanel(info.path, text, next, found ? found.detail : '');
 }
 // What is wrong with the open file, if anything: a panel when there is no page
@@ -1277,6 +1285,13 @@ function changesList(diff) {
   if (diff.document.length) list.append(el('li', '', t('pageSettings')));
   return list;
 }
+// Which locks, by the object that holds them; the first ten, then a count.
+function lockNames(locks) {
+  var named = locks.slice(0, 10).map(function (item) {
+    return '\\u201c' + item.object + '\\u201d (' + item.locks.join(', ') + ')';
+  }).join(', ');
+  return locks.length > 10 ? named + ' ' + t('andMore', locks.length - 10) : named;
+}
 function restore(h, revision) {
   var overwrite = h.status === 'invalid' || h.status === 'missing';
   var text = t('restoreText', when(revision.at));
@@ -1288,8 +1303,18 @@ function restore(h, revision) {
   }).then(function (yes) {
     if (!yes || !onScreen(h)) return null;
     var agreed = dirty() ? words() : '';
-    return api('api/restore', { id: h.id, opened: h.path, revision: revision.id, base: h.base, overwrite: overwrite })
+    var send = function (locks) {
+      return api('api/restore', { id: h.id, opened: h.path, revision: revision.id, base: h.base, overwrite: overwrite, locks: locks });
+    };
+    return send(false)
       .then(function (reply) {
+        if (reply.status !== 'locked') return reply;
+        // A deck lock is overridden only once the person has read which ones.
+        return ask(t('restoreTitle'), t('restoreLocks', lockNames(reply.locks)), t('restoreLocksYes'), null, h.id)
+          .then(function (yes) { return yes && onScreen(h) ? send(true) : null; });
+      })
+      .then(function (reply) {
+        if (!reply) return null;
         if (reply.status === 'conflict') {
           // Said even when the newer revision was already announced; the banner
           // that follows a look at it offers Reload.

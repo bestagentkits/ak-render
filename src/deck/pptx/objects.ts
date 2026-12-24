@@ -5,7 +5,7 @@ import type { InlineSpan } from '../../inline-text.js';
 import { assetReferenceId, decodeBase64, type EmbeddedAsset } from '../../spec/embedded-assets.js';
 import { formatValue, omittedSentence } from '../chart-format.js';
 import { chartSummary } from '../chart-summary.js';
-import { type ResolvedDeck, type ResolvedObject, TEXT_INSET } from '../geometry.js';
+import { type ResolvedDeck, type ResolvedObject, startsAtEdge, TEXT_INSET } from '../geometry.js';
 import { BODY_STYLE } from '../layouts.js';
 import type { Frame } from '../stage.js';
 import { createMeasurer } from '../text-metrics.js';
@@ -519,7 +519,7 @@ function textObject(slide: SlideBuild, object: ResolvedObject, title: boolean): 
       slide.carded?.has(object.id)
         ? { ...slide.context, palette: ownSurface(slide.context.palette) }
         : slide.context,
-      slide.looks?.get(object.id),
+      { ...slide.looks?.get(object.id), atEdge: startsAtEdge(object) },
     ),
     textBox: true,
     ...(title ? { placeholder: 'title' as const } : {}),

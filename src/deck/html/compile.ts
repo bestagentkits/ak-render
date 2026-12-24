@@ -55,6 +55,8 @@ export interface CompileDeckOptions
     Pick<RenderOptions, 'modelResolver' | 'pointCloudResolver' | 'localAssetCheck'> {
   /** Write the deck although content will be clipped; the findings become warnings. */
   allowOverflow?: boolean;
+  /** How the caller spells `allowOverflow`, to suggest it; unset, none is named. */
+  overflowOption?: string;
 }
 
 export interface CompileDeckResult {
@@ -606,7 +608,7 @@ export function compileDeck(input: unknown, options: CompileDeckOptions = {}): C
   if (clipped.length > 0) {
     throw new RenderError(
       'SPEC_BOUNDS_ERROR',
-      `${clipped.length} object(s) would be clipped on the slide; fix them or pass --allow-overflow (allowOverflow)`,
+      `${clipped.length} object(s) would be clipped on the slide; fix them${options.overflowOption === undefined ? '' : ` or pass ${options.overflowOption}`}`,
       { path: clipped[0]?.path ?? '$', details: { diagnostics } },
     );
   }

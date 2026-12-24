@@ -143,6 +143,22 @@ describe('control characters in deck text', () => {
     expect(result.err).not.toMatch(raw);
     expect(result.out).not.toMatch(raw);
   });
+
+  it('are escaped in the title validate prints for a page', async () => {
+    const page = join(dir, 'nasty-page.json');
+    writeFileSync(
+      page,
+      JSON.stringify({
+        version: 1,
+        meta: { title: `${nasty}Title` },
+        blocks: [{ type: 'text', text: 'a' }],
+      }),
+    );
+    const result = await cli('validate', page);
+    expect(result.code, result.err).toBe(0);
+    expect(result.out).toContain('title: \\u001b]0;owned');
+    expect(result.out).not.toMatch(raw);
+  });
 });
 
 describe('command line options on a deck', () => {

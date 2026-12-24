@@ -24,9 +24,11 @@ import {
   rmSync,
   statSync,
   writeFileSync,
+  writeSync,
 } from 'node:fs';
 import { constants as osConstants, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
+import { isatty } from 'node:tty';
 
 const SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const;
 
@@ -116,6 +118,7 @@ function descriptorNamed(out: string): number | undefined {
   try {
     for (let hops = 0; hops < 40; hops += 1) {
       if (at === '/dev/stdout') return 1;
+      if (at === '/dev/stderr') return 2;
       const named = /^\/(?:dev|proc\/(?:self|thread-self))\/fd\/(\d+)$/u.exec(at);
       if (named) return Number(named[1]);
       if (lstatSync(at, { throwIfNoEntry: false })?.isSymbolicLink() !== true) break;
@@ -125,6 +128,54 @@ function descriptorNamed(out: string): number | undefined {
     // Unreadable on the way: not a name for a descriptor.
   }
   return undefined;
+}
+
+/** Longest pause before asking a full pipe again. */
+const RETRY_MS = 50;
+
+/**
+ * Write every byte to an open descriptor. It may be non-blocking (macOS shares
+ * a pipe's flags with whoever writes it, Node with a child's socket), so a full
+ * one answers EAGAIN after taking a part: wait, asleep, and go on.
+ */
+function writeDescriptor(descriptor: number, bytes: Uint8Array): void {
+  const asleep = new Int32Array(new SharedArrayBuffer(4));
+  let pause = 1;
+  for (let at = 0; at < bytes.length; ) {
+    try {
+      at += writeSync(descriptor, bytes, at, bytes.length - at);
+      pause = 1;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EAGAIN') throw error;
+      Atomics.wait(asleep, 0, 0, pause);
+      pause = Math.min(pause * 2, RETRY_MS);
+    }
+  }
+}
+
+/**
+ * `writeFileSync` for a name the caller chose. A name for an open descriptor is
+ * written through the descriptor: opening it again would truncate what a shell
+ * appends to or shares, and a socket cannot be opened at all.
+ */
+export function writeNamed(out: string, data: string | Uint8Array): void {
+  const descriptor = descriptorNamed(out);
+  if (descriptor === undefined) writeFileSync(out, data);
+  else writeDescriptor(descriptor, typeof data === 'string' ? Buffer.from(data) : data);
+}
+
+/**
+ * Whether `out` is standard output and standard error goes to the same file or
+ * pipe, so that anything said on either would end up inside what was written.
+ */
+export function takesStandardError(out: string): boolean {
+  try {
+    if (isatty(2) || !isStandardOutput(out)) return false;
+    const [stdout, stderr] = [fstatSync(1), fstatSync(2)];
+    return stdout.dev === stderr.dev && stdout.ino === stderr.ino;
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -196,7 +247,8 @@ export function stageOutput(out: string, suffix = '.tmp'): StagedOutput {
   // to the rename, which refuses it.
   const direct = isPipeOrDevice(out);
   const target = direct ? out : linkTarget(out);
-  if (found?.isFile() === true) {
+  // An open descriptor's file needs no permission of its own to be written.
+  if (!direct && found?.isFile() === true) {
     // A rename would replace what a plain write may not touch. No write bit at
     // all is refused even for an administrator, who passes the access check.
     if ((found.mode & 0o222) === 0) throw new Error(`EACCES: ${out} is read-only`);
@@ -217,7 +269,7 @@ export function stageOutput(out: string, suffix = '.tmp'): StagedOutput {
       if (direct) {
         const bytes = readFileSync(partial);
         drop(partial);
-        writeFileSync(out, bytes);
+        writeNamed(out, bytes);
       } else {
         if (found !== undefined) chmodSync(partial, found.mode & 0o7777);
         renameSync(partial, target);
@@ -234,7 +286,7 @@ export function stageOutput(out: string, suffix = '.tmp'): StagedOutput {
 export function writeWhole(out: string, bytes: Uint8Array, suffix?: string): void {
   // The bytes are already here: nothing to stage, and nothing to leave behind.
   if (isPipeOrDevice(out)) {
-    writeFileSync(out, bytes);
+    writeNamed(out, bytes);
     return;
   }
   const staged = stageOutput(out, suffix);

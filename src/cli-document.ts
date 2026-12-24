@@ -31,7 +31,7 @@ export const DOCUMENT_USAGE = [
   '  ak-render document history <id> [--limit <n>] | diff <id> [--from <revision>] [--to <revision>]',
   '  ak-render document restore <id> --revision <n> --base <revision> --confirm | undo <id> --base <revision> --confirm',
   '  ak-render document recover <id> --confirm  (when the newest revision cannot be read)',
-  '  ak-render document export <id> --out <file.yaml|json|html> [--revision <n>] [--confirm]',
+  '  ak-render document export <id> --out <file.yaml|json|html> [--revision <n>] [--confirm] [--allow-overflow]',
   '  Common: [--root <dir>] (default: AK_RENDER_DOCUMENTS_DIR or .) [--actor <person|agent>] [--json]',
 ].join('\n');
 
@@ -54,6 +54,7 @@ const VALUE_FLAGS: Readonly<Record<string, string>> = {
 };
 const SWITCHES: Readonly<Record<string, string>> = {
   '--confirm': 'confirm',
+  '--allow-overflow': 'allowOverflow',
   '--spec': 'includeSpec',
   '--json': 'json',
 };
@@ -198,6 +199,7 @@ export async function runDocumentCommand(
       root,
       actor: { kind: actor, name: 'cli' },
       namesRoot: true,
+      overflowOption: '--allow-overflow',
       say: (next) => `run \`${commandFor(next, root, given)}\``,
     });
     return report(await workspace.run(call), json, io, root, given);

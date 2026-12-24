@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { resolveDeck } from '../../src/deck/geometry.js';
+import { type ResolvedObject, resolveDeck } from '../../src/deck/geometry.js';
 import { compileDeck } from '../../src/deck/html/index.js';
+import { fitRows } from '../../src/deck/html/rows.js';
 import { exportDeckPptx } from '../../src/deck/pptx/index.js';
 
 const MISSING = ['n/a', 'N/A', 'na', '–', '—', '-', '−', ''];
@@ -38,7 +39,7 @@ describe('the alignment of table columns', () => {
 });
 
 describe('a column that starts after a column of figures', () => {
-  const resolve = (first: string, words: string) =>
+  const resolved = (first: string, words: string) =>
     resolveDeck({
       kind: 'deck',
       version: 1,
@@ -57,11 +58,29 @@ describe('a column that starts after a column of figures', () => {
           ],
         },
       ],
-    } as never).slides[0]?.objects[0]?.table?.rowHeights[1] as number;
+    } as never).slides[0]?.objects[0] as ResolvedObject;
 
-  it('is measured with the room it gives up', () => {
+  /** The row height the shared geometry gives. */
+  const geometry = (first: string, words: string) =>
+    resolved(first, words).table?.rowHeights[1] as number;
+
+  /**
+   * The row height the web deck measures. A header row said to be as tall as the
+   * frame makes it write its own rows.
+   */
+  const web = (first: string, words: string) => {
+    const object = resolved(first, words);
+    const table = object.table as NonNullable<ResolvedObject['table']>;
+    const full = { ...object, table: { ...table, rowHeights: [object.frame.h, 0] } };
+    return fitRows('blank', full, table.font).object.table?.rowHeights[1] as number;
+  };
+
+  it.each([
+    ['the shared geometry', geometry],
+    ['the web deck', web],
+  ])('is measured with the room it gives up in %s', (_, height) => {
     const words = Array.from({ length: 90 }, (_, i) => 'i '.repeat(45).slice(0, i + 1));
-    const after = words.map((w) => resolve('18%', w) - resolve('Now', w));
+    const after = words.map((w) => height('18%', w) - height('Now', w));
     expect(Math.min(...after)).toBe(0);
     expect(Math.max(...after)).toBeGreaterThan(0);
   });

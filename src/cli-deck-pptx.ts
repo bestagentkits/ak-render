@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 import type { CliIo } from './cli.js';
 import { exportDeckPptx, type PptxOptions } from './deck/pptx/index.js';
 import { sha256Bytes } from './spec/sha256.js';
-import { isStandardOutput, writeWhole } from './write-whole.js';
+import { isStandardOutput, takesStandardError, writeWhole } from './write-whole.js';
 
 export const PPTX_USAGE = `ak-render export <deck|-> --format pptx --out <file> [--strict] [--allow-fallback] [--allow-overflow] [--include-notes] [--include-hidden] [--include-author] [--scheme <light|dark>] [--theme <preset>] [--json]
       PowerPoint output is not verified in PowerPoint or Keynote. --strict fails on object losses,
@@ -48,6 +48,8 @@ export function runPptxExport(
   const { bytes, report, diagnostics } = result;
   // When the file goes to standard output, everything said about it does not.
   const say = isStandardOutput(out) ? io.stderr : io.stdout;
+  // Asked before the write, which may replace the file standard output is.
+  const merged = takesStandardError(out);
   if (bytes !== undefined) {
     try {
       writeWhole(out, bytes);
@@ -56,6 +58,8 @@ export function runPptxExport(
       return refuse('write', `cannot write ${out}: ${reason}`);
     }
   }
+  // Anything said now would follow the archive inside the same file.
+  if (merged && bytes !== undefined) return result.ok ? 0 : 1;
   const code = result.ok ? undefined : report === undefined ? 'invalid-spec' : 'export-loss';
   if (json) {
     const file =

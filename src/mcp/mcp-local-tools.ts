@@ -356,6 +356,16 @@ const LOCAL_PUBLISH_TOOL: McpTool<McpContext, Promise<ToolResult>> = {
 /** `validate` that also reports local image and media files missing under the working directory. */
 const LOCAL_VALIDATE_TOOL: McpTool<McpContext> = {
   ...VALIDATE_TOOL,
+  inputSchema: {
+    ...VALIDATE_TOOL.inputSchema,
+    properties: {
+      ...(VALIDATE_TOOL.inputSchema.properties as Record<string, unknown>),
+      allowOverflow: {
+        type: 'boolean',
+        description: 'Deck only: accept cut-off content, as --allow-overflow does.',
+      },
+    },
+  },
   run: (args, context) =>
     isDeckInput(args.spec)
       ? validateDeckTool(args, context.cwd)

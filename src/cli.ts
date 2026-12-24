@@ -11,7 +11,7 @@
  * known command is optional.
  */
 
-import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -90,7 +90,7 @@ import {
 } from './motion/motion-audit.js';
 import { describeMotion, motionCatalog, searchMotions } from './motion/motion-catalog.js';
 import { startMotionStudio } from './motion/studio/studio-server.js';
-import { printable } from './printable.js';
+import { printable, printableJson } from './printable.js';
 import { nodeMemorySampler } from './profile/node-memory.js';
 import {
   createStageProfiler,
@@ -118,7 +118,7 @@ import { repair } from './spec/repair.js';
 import { validate } from './spec/validate.js';
 import { buildThemeCatalog, type ThemeCatalog } from './theme/theme-catalog.js';
 import { PACKAGE_NAME, VERSION } from './version.js';
-import { isStandardOutput } from './write-whole.js';
+import { isStandardOutput, takesStandardError, writeNamed } from './write-whole.js';
 
 export interface CliIo {
   stdout: (text: string) => void;
@@ -296,7 +296,7 @@ function repairCommand(args: string[], io: CliIo, flags: Flags): number {
   if (flags.out !== undefined && parsed) {
     try {
       mkdirSync(dirname(resolve(flags.out)), { recursive: true });
-      writeFileSync(flags.out, repaired, 'utf8');
+      writeNamed(flags.out, repaired);
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
       io.stderr(`ak-render: cannot write ${flags.out}: ${reason}\n`);
@@ -413,7 +413,7 @@ function compileCommand(args: string[], io: CliIo, flags: Flags): number {
         const out = flags.out;
         staged(flags, 'handoff', () => {
           mkdirSync(dirname(resolve(out)), { recursive: true });
-          writeFileSync(out, result.html, 'utf8');
+          writeNamed(out, result.html);
         });
       } catch (error) {
         const reason = error instanceof Error ? error.message : String(error);
@@ -1108,7 +1108,8 @@ async function exportCommand(args: string[], io: CliIo, flags: Flags): Promise<n
   const out = resolve(flags.out);
   // When the file goes to standard output, the receipt does not. Asked before
   // the export, which may replace the file standard output is.
-  const say = receiptStream(io, out);
+  const merged = takesStandardError(out);
+  const say = merged ? () => {} : receiptStream(io, out);
   try {
     const browserExport = () =>
       exportPage({
@@ -1127,7 +1128,7 @@ async function exportCommand(args: string[], io: CliIo, flags: Flags): Promise<n
       flags.profiler === undefined
         ? await browserExport()
         : await flags.profiler.timeAsync('export', browserExport);
-    if (receipt.missingAssets > 0)
+    if (receipt.missingAssets > 0 && !merged)
       io.stderr(`warning: ${receipt.missingAssets} asset(s) were not found next to the spec\n`);
     if (flags.json) say(`${JSON.stringify({ ok: true, ...receipt }, null, 2)}\n`);
     else {
@@ -1204,7 +1205,7 @@ function refuseOutput(message: string, flags: Flags, io: CliIo): number {
 function writeOutput(path: string, text: string, io: CliIo): boolean {
   try {
     mkdirSync(dirname(resolve(path)), { recursive: true });
-    writeFileSync(path, text, 'utf8');
+    writeNamed(path, text);
     return true;
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
@@ -2051,9 +2052,17 @@ export function run(argv: readonly string[], to: CliIo = defaultIo): number | Pr
     return code;
   };
 
+  // Under --json a terminal may show the answer; a page or spec is left as written.
+  const output = parsed.flags.json
+    ? {
+        ...io,
+        stdout: (text: string) => io.stdout(/^[[{]/u.test(text) ? printableJson(text) : text),
+      }
+    : io;
+
   let outcome: number | Promise<number>;
   try {
-    outcome = resolved === undefined ? 2 : resolved.run(positional, io, parsed.flags);
+    outcome = resolved === undefined ? 2 : resolved.run(positional, output, parsed.flags);
   } catch (error) {
     if (isRenderError(error)) {
       io.stderr(`ak-render: ${error.message}\n`);

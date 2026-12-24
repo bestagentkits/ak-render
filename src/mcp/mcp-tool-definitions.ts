@@ -67,7 +67,13 @@ import { repair } from '../spec/repair.js';
 import { validate } from '../spec/validate.js';
 import { builtinPresetEntries } from '../theme/presets.js';
 import type { ThemeCatalog } from '../theme/theme-catalog.js';
-import { failure, ToolArgumentError, type ToolResult, text } from './mcp-protocol.js';
+import {
+  boundedDiagnostics,
+  failure,
+  ToolArgumentError,
+  type ToolResult,
+  text,
+} from './mcp-protocol.js';
 
 /**
  * MCP tool hints. Clients such as ChatGPT gate confirmations on them and their
@@ -157,7 +163,7 @@ export function optionalTheme(args: Record<string, unknown>): string | undefined
   return typeof theme === 'string' && theme !== '' ? theme : undefined;
 }
 
-function optionalBoolean(args: Record<string, unknown>, key: string): boolean {
+export function optionalBoolean(args: Record<string, unknown>, key: string): boolean {
   const value = args[key];
   if (value === undefined) return false;
   if (typeof value !== 'boolean') throw new ToolArgumentError(`"${key}" must be a boolean`);
@@ -428,7 +434,8 @@ export function validateToolResult(
     suggest: optionalBoolean(args, 'suggest'),
     ...(localAssetCheck === undefined ? {} : { localAssetCheck }),
   });
-  return result.ok ? text(result) : failure(result);
+  const reply = { ...result, ...boundedDiagnostics(result.diagnostics) };
+  return result.ok ? text(reply) : failure(reply);
 }
 
 export const REPAIR_TOOL: McpTool<unknown> = {
@@ -881,7 +888,7 @@ export function composeToolStep(
     themeCatalog === undefined ? {} : { themeCatalog },
   );
   if (!composed.ok || composed.spec === undefined) {
-    return failure({ ok: false, diagnostics: composed.diagnostics });
+    return failure({ ok: false, ...boundedDiagnostics(composed.diagnostics) });
   }
   return {
     composed: { ...composed, spec: composed.spec },
@@ -956,6 +963,10 @@ export const LOCAL_RENDER_DEFINITION: McpToolDefinition = {
           'HTML file to write (.html or .htm). A relative path resolves against the server working directory; an absolute path is used as given.',
       },
       theme: THEME_INPUT,
+      allowOverflow: {
+        type: 'boolean',
+        description: 'Deck only: render although content is cut off, as --allow-overflow does.',
+      },
     },
     required: ['spec', 'out'],
     additionalProperties: false,

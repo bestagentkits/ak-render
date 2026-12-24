@@ -8,6 +8,7 @@
  * below 600px, a reflowed column in reading order.
  */
 
+import { TEXT_INSET } from '../geometry.js';
 import { CAPTION } from '../layouts.js';
 import { AFTER_FIGURES } from '../numeric-columns.js';
 import { SERIES_CSS } from '../series-colors.js';
@@ -81,6 +82,7 @@ body{background:${tint(7, 'text', 'var(--ak-color-background)')};color:var(--ak-
 .ak-obj{position:absolute;margin:0}
 .ak-shape-alt{display:none}
 .ak-obj-text,.ak-shape-text{display:flex;flex-direction:column;justify-content:flex-start;padding:4px 8px;font-size:var(--fs);line-height:var(--lh);color:var(--ink);overflow-wrap:anywhere}
+.ak-obj-text:where(.ak-at-edge){padding-inline:0 ${2 * TEXT_INSET.x}px}
 .ak-valign-middle{justify-content:center}
 .ak-valign-bottom{justify-content:flex-end}
 .ak-f-head{font-family:var(--ak-font-heading);letter-spacing:-.018em}
