@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { smallestText } from '../../src/canvas/bridge/smallest-text.js';
+import { smallestText } from '../../src/canvas/bridge/reading-order.js';
 import type { PreparedFrame } from '../../src/canvas/io/export-frame.js';
 
 describe('the smallest text of a drawing', () => {

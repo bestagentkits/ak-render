@@ -14,8 +14,12 @@ import { anonymise } from '../io/export-svg.js';
 import { sceneToSvg } from '../render/scene-svg.js';
 import type { FontDecompressors } from '../text/font-container.js';
 import { canvasFontFaceCss } from '../text/font-face.js';
-import { type ReadingEntry, readingOrder } from './reading-order.js';
-import { type SmallestText, smallestText } from './smallest-text.js';
+import {
+  type ReadingEntry,
+  readingOrder,
+  type SmallestText,
+  smallestText,
+} from './reading-order.js';
 import { BridgeError } from './snapshot.js';
 
 export interface DrawnFrame {

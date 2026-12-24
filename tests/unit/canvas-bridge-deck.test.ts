@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
-import { resolveCanvasFrame } from '../../src/canvas/bridge/resolve.js';
+import { resolveCanvasFrame } from '../../src/blocks/canvas/drawing.js';
 import { audienceDeck } from '../../src/deck/audience.js';
 import { resolveDeck, TEXT_INSET } from '../../src/deck/geometry.js';
 import { compileDeck } from '../../src/deck/html/compile.js';
