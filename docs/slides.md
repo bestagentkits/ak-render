@@ -187,6 +187,14 @@ last point, where those fit. An area chart with several series labels the top
 edge and the last point of each series. A large number takes the value axis's
 short form (`1.25T`), and the data keeps full precision.
 
+A label is left out when it would leave the chart, cover another label, a mark,
+axis text or a series line, or could be read as another series' value. On line
+and area charts that last test asks a label to be clearly nearer its own point
+than any other series' point. A label above the upper of two points in one
+category, or below the lower, only has to be nearer, so lines that run close
+together keep their labels. A value left out stays in the chart's data, and the
+export report says how many were left out.
+
 ## Visual snapshots
 
 `fixtures/decks/snapshots/` holds contact sheets of the keynote decks (light,
