@@ -96,6 +96,12 @@ Release mechanics and the compatibility contract live in
 
 ### Fixed
 
+- Renaming a document whose place is taken by a folder or a link no longer moves
+  that folder or link; the refusal names the step that works. (#374)
+- A document in a folder that can be read but not written no longer answers
+  that its revision history is damaged: it is shown as it is (revision 0, not
+  recorded), nothing is written, a change says the folder is not writable, and
+  Docs Studio says the same while keeping typed words as a draft.
 - Docs Studio no longer misses a change after a reload, and shows your own
   restore, rename or replacement without waiting for an earlier check to answer.
   A large broken file, and a link or folder standing in a file's place, are named
