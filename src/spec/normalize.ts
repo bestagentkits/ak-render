@@ -11,6 +11,7 @@
 import { checkSeriesLengths } from '../blocks/chart/chart.js';
 import type { DataRow } from '../data/dataset-types.js';
 import { resolveKpiCites } from '../data/kpi-cite.js';
+import { type NumberMarks, numberMarks } from '../data/number-marks.js';
 import { type BlockDataInput, resolveBlockData } from '../data/resolve-block-data.js';
 import { validateDatasets } from '../data/validate-datasets.js';
 import {
@@ -95,6 +96,8 @@ interface BuildContext {
   registry: BlockRegistry;
   state: Record<string, JsonValue>;
   datasets: Record<string, DataRow[]>;
+  /** How the page's language writes the figures the compiler fills in. */
+  marks: NumberMarks;
 }
 
 export interface NormalizeOptions extends ParseOptions {
@@ -811,7 +814,7 @@ function buildNode(
     }
   }
   if (definition.type === 'kpi') {
-    resolveKpiCites(node, rawProps.items, context.datasets, context.bag);
+    resolveKpiCites(node, rawProps.items, context.datasets, context.bag, context.marks);
   }
   if (definition.data !== undefined) {
     const data = resolveBlockData(dataInput, context.datasets, path, context.bag, {
@@ -1186,6 +1189,7 @@ export function normalizeSpec(input: unknown, options: NormalizeOptions = {}): N
     registry,
     state: envelope?.state ?? {},
     datasets: envelope?.datasets ?? {},
+    marks: numberMarks(envelope?.meta.locale),
   };
   const rootChildren: string[] = [];
 

@@ -4,6 +4,7 @@
  * shapes carry classes and the stylesheet maps them onto tokens.
  */
 
+import { type NumberMarks, withMarks } from '../data/number-marks.js';
 import {
   clampTo,
   type Frame,
@@ -122,8 +123,13 @@ export function categoryLabels(
   return parts.join('');
 }
 
-export function pointTitle(label: string, series: ChartSeries, index: number): string {
-  return `${label}: ${series.label} ${series.values[index] ?? 0}`;
+export function pointTitle(
+  label: string,
+  series: ChartSeries,
+  index: number,
+  marks?: NumberMarks,
+): string {
+  return `${label}: ${series.label} ${withMarks(String(series.values[index] ?? 0), marks)}`;
 }
 
 /**

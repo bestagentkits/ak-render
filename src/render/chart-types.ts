@@ -9,6 +9,7 @@
  */
 
 import type { FormatSpec } from '../data/format-value.js';
+import type { NumberMarks } from '../data/number-marks.js';
 
 export interface ChartSeries {
   label: string;
@@ -84,6 +85,8 @@ export interface ChartInput {
   title?: string;
   description?: string;
   encoded?: EncodedChart;
+  /** The document language's marks. Omitted: English. */
+  marks?: NumberMarks | undefined;
 }
 
 /** One legend row: its text and the class that colours its swatch. */

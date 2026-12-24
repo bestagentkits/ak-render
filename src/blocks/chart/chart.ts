@@ -1,5 +1,6 @@
 /** Chart block: a deterministic SVG chart with a text summary. */
 
+import { numberMarks } from '../../data/number-marks.js';
 import { authoredIndex, authoredLength, type DiagnosticBag } from '../../diagnostics.js';
 import type { IrNode } from '../../ir.js';
 import { isPlainObject } from '../../json.js';
@@ -81,9 +82,9 @@ export const chartBlock: BlockModule = {
     a11y: 'SVG carries role="img" plus a generated text summary; the same values are available as a table for assistive technology.',
     serializer: 'Serializes to the labels/series data or the encodings, never to rendered SVG.',
   }),
-  render: (node) =>
+  render: (node, context) =>
     `<div${renderAttributes(nodeAttributes(node, { class: 'ak-block' }))}>${renderChart(
-      buildChartInput(node),
+      buildChartInput(node, numberMarks(context.ir.meta.locale)),
     )}</div>`,
   check(node, { bag }) {
     checkSeriesLengths(node, bag);
