@@ -37,8 +37,9 @@ table is ever rendered to an image.
   categories than can be named. `--allow-overflow` writes the file anyway and
   reports each such object as a **major** loss.
 - `--strict` fails when authored content is lost, and names each object: an
-  object with a `minor`, `major` or `critical` loss, a missing
-  glyph, or a dropped speaking-time target. What comes from the theme is only
+  object with a `minor`, `major` or `critical` loss (text or a table
+  likely to be cut with common fonts, `deck/text-likely-cut`, is a major one), a
+  missing glyph, or a dropped speaking-time target. What comes from the theme is only
   reported: font substitution (fonts are never embedded) and decoration with no
   native form. Leaving out private content (notes, hidden slides and objects,
   author) is not a loss.

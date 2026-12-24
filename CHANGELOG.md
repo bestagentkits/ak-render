@@ -13,7 +13,9 @@ Release mechanics and the compatibility contract live in
 
 - Web decks: a deck compiles to one offline HTML file with responsive slide
   layouts, block and chart fitting, stage controls, reveal steps and offline
-  playback; a slide that would be cut off is refused unless `--allow-overflow`.
+  playback; a slide that would be cut off is refused unless `--allow-overflow`,
+  and one likely to be cut with common fonts is warned about and refused with
+  `--strict`.
   See [docs/slides.md](./docs/slides.md). (#231, #235)
 - PowerPoint export: `ak-render export <deck> --format pptx` writes native
   slides, with chart alt text taken from the data. Content that does not fit is

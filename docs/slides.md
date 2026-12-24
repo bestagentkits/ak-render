@@ -106,22 +106,32 @@ slide reflows freely. A combination of nested blocks that no browser check cover
 (a container inside a container, for one) is written with a `deck/block-tight`
 warning and is never refused.
 
-A block's height has two estimates, from the advance widths of the theme's own
-faces (system stacks use widths measured by
-`scripts/measure-deck-fallback-faces.mjs`). Under the upper one it is silent.
-Above the lower one it does not fit and is an error. Between them it compiles
-with a `deck/block-tight` warning, which `--strict` does not turn into an error:
-look at that slide, since part of the block may be cut off below its frame.
-Text follows the same two bounds, with a `deck/text-tight` warning. The lower
-estimate counts the parts every theme draws
-(`src/deck/html/fit-certain.ts`), so it falls short mainly where a face on the
-viewer's machine decides where lines break. With a system font stack the lower
-estimate allows for the narrowest face in it, so a warned slide can be well past
-its frame on your screen. A script no width table covers (Arabic, Hebrew or
-Thai, for one) is never refused for how its lines wrap, only warned about.
-`tests/browser/deck-fit-sweep.spec.ts` checks both promises
-against Chromium on one Linux machine; the system faces of macOS and Windows were
-not measured. A block with no
+Text, tables and blocks are measured three times:
+
+| Height | What it counts | Over the frame |
+| --- | --- | --- |
+| certain | The parts every theme draws, with the narrowest face a stack can lead to | Error: `deck/text-overflow`, `deck/table-overflow` or `deck/block-overflow`; no file without `--allow-overflow` |
+| usual | The reference face of the stack | Warning: `deck/text-likely-cut` or `deck/block-likely-cut`, with about how much is over. `--strict` refuses the slide |
+| upper | The widest face, with room to spare | Warning: `deck/text-tight` or `deck/block-tight`. `--strict` still passes |
+
+A slide is silent only when the upper height fits. The reference face is the
+embedded face itself for a bundled theme font. For a system stack it is Geist
+(sans-serif), Fraunces (serif) or JetBrains Mono (monospace), the faces bundled
+with AK Render; your screen may draw something a little narrower or wider. A
+named font without a width table, and text the reference face has no letters for
+(Arabic, Hebrew or Thai, for one), get no usual height: they are reported as
+tight at most. For blocks the usual height is the reference face's estimate
+scaled, per block type, to what Chromium draws (`src/deck/html/usual-scale.ts`),
+so it is a likelihood and can miss in either direction: look at every warned
+slide. PowerPoint export reports the same text and table verdicts and records a
+likely cut object as a major loss, which `--strict` refuses.
+
+To act on a likely cut, shorten the content, give the object a larger frame or a
+full-width slot, or split the slide.
+
+`tests/browser/deck-fit-sweep.spec.ts` checks the certain, silent and likely-cut
+results against Chromium on one Linux machine; the system faces of macOS and
+Windows were not measured. A block with no
 static form (a dialog, a calendar, or a `chart` or `image` block, which have their
 own object types) is refused. A chart name too long for its place is shortened on
 the slide, reported, and kept in full in the chart's hidden table. A value

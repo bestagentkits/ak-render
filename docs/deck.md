@@ -43,7 +43,8 @@ object type and layout. `schema/deck.v1.json` is generated from
   refuse the matching change. A geometry-locked object also keeps its frame and
   slot when its neighbours or the layout change.
 - **Text.** Auto-fit shrinks only down to the slot's minimum size and says so;
-  text that still does not fit is `deck/text-overflow` (an error with `strict`).
+  text that still does not fit is `deck/text-overflow`, and text the reference
+  face would not fit either is `deck/text-likely-cut` (both errors with `strict`).
   Widths come from the bundled faces' advance tables, without kerning, so
   overflow is a close estimate and not a rendering proof. System font stacks map
   to Geist, Fraunces or JetBrains Mono. Block widgets are estimated twice, with
