@@ -46,11 +46,7 @@ describe('design module boundary', () => {
       .filter((file) => crossesBoundary(file, readFileSync(join(src, file), 'utf8')));
     // The two entry points offer `canvas` commands and exports; nothing else may.
     // A pinned design frame draws with the design model, through this one module.
-    expect(importers.sort()).toEqual([
-      'blocks/canvas/drawing.ts',
-      'cli.ts',
-      'index.ts',
-    ]);
+    expect(importers.sort()).toEqual(['blocks/canvas/drawing.ts', 'cli.ts', 'index.ts']);
   });
 
   it('refuses every kind of import from outside, matching whole folder names', () => {
