@@ -20,6 +20,8 @@ import { type PatchTextResult, patchSpecText } from './patch-text.js';
 export interface PatchFileOptions extends PatchOptions {
   /** Report what the patch would do without writing. */
   dryRun?: boolean;
+  /** The text the ops were written against; any other is refused as a conflict. */
+  expect?: string;
 }
 
 export interface PatchFileResult extends Omit<PatchTextResult, 'spec' | 'text'> {
@@ -51,7 +53,7 @@ export function patchSpecFile(
   if (!SPEC_FILE.test(file)) throw new TypeError('the spec file must end in .yaml, .yml or .json');
   const before = readFileSync(file, 'utf8');
   if (!isPageSpec(before, file)) throw new TypeError(`${file} is not a Page Spec`);
-  const { dryRun = false, ...patchOptions } = options;
+  const { dryRun = false, expect, ...patchOptions } = options;
   const {
     spec: _spec,
     text,
@@ -60,6 +62,21 @@ export function patchSpecFile(
     source: file,
     ...patchOptions,
   });
+  const conflict: PatchFileResult = {
+    ...result,
+    ok: false,
+    written: false,
+    diagnostics: [
+      {
+        code: 'SPEC_PATCH_CONFLICT',
+        severity: 'error',
+        message: `${file} changed while it was being patched; patch again`,
+        path: '$',
+      },
+      ...result.diagnostics,
+    ],
+  };
+  if (expect !== undefined && expect !== before) return conflict;
   const write =
     !dryRun && result.applied && result.changes.length > 0 && result.errors <= result.baseErrors;
   if (!write) return { ...result, written: false };
@@ -71,20 +88,7 @@ export function patchSpecFile(
     });
   } catch (error) {
     if (error !== changed) throw error;
-    return {
-      ...result,
-      ok: false,
-      written: false,
-      diagnostics: [
-        {
-          code: 'SPEC_PATCH_CONFLICT',
-          severity: 'error',
-          message: `${file} changed while it was being patched; patch again`,
-          path: '$',
-        },
-        ...result.diagnostics,
-      ],
-    };
+    return conflict;
   }
   return { ...result, written: true };
 }
