@@ -166,6 +166,8 @@ const EN = {
     'The history of the deleted {0} still holds that name. Choose another name, or open the missing document and use Replace file.',
   errorLocked: 'Another program is writing here; try again.',
   errorPath: 'That file name is not allowed.',
+  errorBlocked:
+    'Something else stands where the file was. Remove or move it, then press “Replace file”.',
   errorWrong:
     'Nothing was written: this is no longer the document you opened. Choose it again from the list.',
   errorDeep: 'That name is too many folders deep to be listed. Use at most 8 folders.',
@@ -422,6 +424,8 @@ const VI: typeof EN = {
     'Lịch sử của tệp {0} đã xóa vẫn đang giữ tên này. Hãy chọn tên khác, hoặc mở tài liệu đang thiếu tệp và dùng “Ghi đè tệp”.',
   errorLocked: 'Một chương trình khác đang ghi; hãy thử lại.',
   errorPath: 'Tên tệp này không được phép.',
+  errorBlocked:
+    'Có thứ khác đang nằm ở chỗ của tệp. Hãy xoá hoặc chuyển nó đi, rồi chọn “Ghi đè tệp”.',
   errorWrong: 'Chưa ghi gì: đây không còn là tài liệu bạn đã mở. Hãy chọn lại trong danh sách.',
   errorDeep:
     'Tên này nằm quá sâu nên sẽ không hiện trong danh sách. Dùng tối đa 8 thư mục lồng nhau.',
