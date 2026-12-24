@@ -66,3 +66,21 @@ test('a page tree writes the slash after a right-to-left folder name', async ({ 
   expect(drawn.find((folder) => folder.name === 'src/billing/')?.slashRight).toBe(true);
   expect(drawn.find((folder) => folder.name === 'مجلد/')?.slashLeft).toBe(true);
 });
+
+test('a page in a right-to-left language keeps its tree inside the panel', async ({ page }) => {
+  for (const width of [1280, 375]) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.setContent(compile(arabic).html);
+    // Pages are laid out left to right in every language, so the rows that
+    // indent from the left cannot run past the panel's right edge.
+    expect(await page.evaluate(() => getComputedStyle(document.body).direction)).toBe('ltr');
+    const over = await page.locator('.ak-tree-panel').evaluate((panel) => {
+      const edge = panel.getBoundingClientRect();
+      return [...panel.querySelectorAll('*')].filter((node) => {
+        const box = node.getBoundingClientRect();
+        return box.width > 0 && (box.left < edge.left - 0.5 || box.right > edge.right + 0.5);
+      }).length;
+    });
+    expect(over, `${width}px`).toBe(0);
+  }
+});
