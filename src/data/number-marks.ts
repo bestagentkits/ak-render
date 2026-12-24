@@ -64,9 +64,17 @@ export function withMarks(figure: string, marks: NumberMarks = ENGLISH_MARKS): s
  */
 export function toEnglishMarks(text: string, marks: NumberMarks): string {
   // A person types a plain space where the compiler writes a no-break one.
-  const group = marks.group === '\u00a0' ? '[ \\u00a0\\u202f]' : `[${marks.group}]`;
+  // Nor does a person reach for the curly apostrophe: accept the straight one.
+  const group =
+    marks.group === '\u00a0'
+      ? '[ \\u00a0\\u202f]'
+      : marks.group === '\u2019'
+        ? "[\\u2019']"
+        : `[${marks.group}]`;
+  // A leading zero starts a decimal, so `0.125` is never one hundred and twenty-five.
+  const leadingZero = `(?<![\\d.,])0\\d*`;
   return text
-    .replace(new RegExp(`(?<=\\d)${group}(?=\\d{3}(?!\\d))`, 'gu'), '\u0000')
+    .replace(new RegExp(`(?<=\\d)(?<!${leadingZero})${group}(?=\\d{3}(?!\\d))`, 'gu'), '\u0000')
     .replace(new RegExp(`(?<=\\d)[${marks.decimal}](?=\\d)`, 'gu'), '.')
     .replaceAll('\u0000', ',');
 }

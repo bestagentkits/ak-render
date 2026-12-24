@@ -166,6 +166,13 @@ is a warning at `.value` whose `details` carry `rule: kpi-cite`, the `cited`
 number, the `expected` text and the `authored` text. The page still compiles
 with the authored value; the compiler never rewrites a number it was given.
 
+The written figures are read with the marks of the page language (see
+[Value formats](#value-formats)). On a Vietnamese page `1.480` is 1480, not
+1.48, and `1,480` is 1.48. A spelling that only reads one way, such as `1.48`,
+is still accepted. A leading zero never starts a group, so `0.125` is a
+decimal. On a page whose group mark is an apostrophe, the straight `'` counts
+too.
+
 ## Value formats
 
 Every data-bound block formats values through one function,
@@ -180,11 +187,12 @@ table cell, a chart axis and a metric. Columns and encodings take `format`,
   page, `meta.lang` on a deck) through a
   [fixed table](../src/data/number-marks.ts): `1.480,5` in Vietnamese or German,
   `1 480,5` in French, and `1,480.5` in English and every language not listed.
-  Text you wrote yourself is never rewritten; a cited `value` may be written
-  either way. PowerPoint chart number formats show in the reader's Office
-  locale. `progress`, a slider's readout and the `bars-3d`, `scatter-3d`,
-  `point-cloud-3d`, `globe-3d` and `particles-3d` blocks use the same marks; a
-  number they print as written gains no grouping.
+  Text you wrote yourself is never rewritten; a cited `value` is read in the
+  page language. PowerPoint chart number formats show in the reader's Office
+  locale. `progress`, a slider's readout, the `bars-3d`, `scatter-3d`,
+  `point-cloud-3d`, `globe-3d`, `particles-3d`, `terrain-3d` and `shader-3d`
+  blocks, and the row counts of folded 3D tables use the same marks; a number
+  they print as written gains no grouping.
 - Months use fixed English names, and nothing reads `Intl`, the host locale or
   the clock. That is what keeps a compiled page byte-identical across
   machines.
