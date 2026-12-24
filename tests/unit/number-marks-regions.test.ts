@@ -75,6 +75,18 @@ describe('figures in the other 3D blocks', () => {
     expect(render('en', network)).toContain('Show 1,080 more rows');
   });
 
+  it('groups the folded row count of a scatter table with the page marks', () => {
+    const axis = Array.from({ length: 1100 }, (_, i) => i);
+    const scatter = {
+      type: 'scatter-3d',
+      summary: 'Points',
+      axes: { x: { label: 'A' }, y: { label: 'B' }, z: { label: 'C' } },
+      data: { x: axis, y: axis, z: axis },
+    };
+    expect(render('vi', scatter)).toContain('Show 1.080 more rows');
+    expect(render('en', scatter)).toContain('Show 1,080 more rows');
+  });
+
   it('rewrites the runtime readout and row count', () => {
     const marked = localizeThreeRuntime(THREE_RUNTIME, numberMarks('vi'));
     expect(marked).toMatch(/String\(Number\([\w$]+\.toFixed\(2\)\)\)\.replace\("\.",","\)/u);

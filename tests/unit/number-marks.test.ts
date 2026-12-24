@@ -78,6 +78,21 @@ describe('a page in another language', () => {
     expect(english).not.toContain('akOwn');
   });
 
+  it('reads a typed straight apostrophe as the Swiss group mark', () => {
+    const swiss = numberMarks('de-CH');
+    expect(toEnglishMarks("1'480.5", swiss)).toBe('1,480.5');
+    expect(toEnglishMarks('1\u2019480.5', swiss)).toBe('1,480.5');
+  });
+
+  it('never reads the digits after a leading zero as a group', () => {
+    const vi = numberMarks('vi');
+    expect(toEnglishMarks('0.125', vi)).toBe('0.125');
+    expect(toEnglishMarks('-0.125', vi)).toBe('-0.125');
+    expect(toEnglishMarks('10.125', vi)).toBe('10,125');
+    expect(toEnglishMarks('1.000.480', vi)).toBe('1,000,480');
+    expect(toEnglishMarks('0 125', numberMarks('fr'))).toBe('0 125');
+  });
+
   it('accepts an authored cited figure written either way', () => {
     const datasets = { sales: [{ amount: 1480 }] };
     for (const value of ['1.480', '1480']) {
