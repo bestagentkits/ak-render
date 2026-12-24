@@ -138,9 +138,9 @@ test('opens a recovered copy of a deleted source with the same layers', async ({
 });
 
 test('opens in an editable copy with the drawing in place', async ({ page, studio }) => {
-  await buildEditorCompiler();
+  const editorCompiler = await buildEditorCompiler();
   const file = join(studio.folder, 'editable.html');
-  writeFileSync(file, compileEditable(fixture('canvas-frame.yaml')).html);
+  writeFileSync(file, compileEditable(fixture('canvas-frame.yaml'), { editorCompiler }).html);
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   await page.goto(pathToFileURL(file).href);
@@ -172,8 +172,8 @@ test('loads and republishes a page with a compressed design font', async ({ page
   writeFileSync(host, HOST);
   embedFrame(host, { design: source, frame: 'board', alt: 'The release path' });
   const file = join(studio.folder, 'brand.html');
-  await buildEditorCompiler();
-  writeFileSync(file, compileEditable(readFileSync(host, 'utf8')).html);
+  const editorCompiler = await buildEditorCompiler();
+  writeFileSync(file, compileEditable(readFileSync(host, 'utf8'), { editorCompiler }).html);
   await page.goto(pathToFileURL(file).href);
 
   // The browser's own font checks accept the rewritten file.
