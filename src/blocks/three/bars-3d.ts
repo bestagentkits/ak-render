@@ -412,7 +412,7 @@ export function barsTable(
     caption,
   )}</caption><thead><tr><th scope="col">Category</th>${head.join(
     '',
-  )}</tr></thead><tbody>${foldRows(body)}</tbody></table></div>${foldDisclosure(body.length)}`;
+  )}</tr></thead><tbody>${foldRows(body)}</tbody></table></div>${foldDisclosure(body.length, marks)}`;
 }
 
 /** A series without a tone takes its hue slot, so a dozen series stay apart in color. */

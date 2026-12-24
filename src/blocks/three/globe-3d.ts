@@ -652,7 +652,7 @@ function markerTable(
         : ''
     }${hasValue ? `<td>${formatValue(m.value, marks)}</td>` : ''}${hasTime ? `<td>${escapeText(m.time)}</td>` : ''}</tr>`;
   });
-  return `<div class="ak-net-table ak-globe-table" tabindex="0" role="region" aria-label="Places"><table><caption>${count(p.markers.length, 'place')}</caption><thead><tr>${head}</tr></thead><tbody>${foldRows(body)}</tbody></table></div>${foldDisclosure(body.length)}`;
+  return `<div class="ak-net-table ak-globe-table" tabindex="0" role="region" aria-label="Places"><table><caption>${count(p.markers.length, 'place')}</caption><thead><tr>${head}</tr></thead><tbody>${foldRows(body)}</tbody></table></div>${foldDisclosure(body.length, marks)}`;
 }
 
 /** Every route with its great-circle distance. */
@@ -674,7 +674,7 @@ function arcTable(p: Prepared, valueLabel: string, marks: NumberMarks): string {
         : ''
     }${hasValue ? `<td>${formatValue(a.value, marks)}</td>` : ''}${hasTime ? `<td>${escapeText(a.time)}</td>` : ''}</tr>`;
   });
-  return `<div class="ak-net-table ak-globe-table" tabindex="0" role="region" aria-label="Routes"><table><caption>${count(p.arcs.length, 'route')}</caption><thead><tr>${head}</tr></thead><tbody>${foldRows(body)}</tbody></table></div>${foldDisclosure(body.length)}`;
+  return `<div class="ak-net-table ak-globe-table" tabindex="0" role="region" aria-label="Routes"><table><caption>${count(p.arcs.length, 'route')}</caption><thead><tr>${head}</tr></thead><tbody>${foldRows(body)}</tbody></table></div>${foldDisclosure(body.length, marks)}`;
 }
 
 export function renderGlobe(node: IrNode, context: RenderContext): string {

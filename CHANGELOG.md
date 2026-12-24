@@ -46,11 +46,22 @@ Release mechanics and the compatibility contract live in
   `1.480,5` under `locale: vi` or `lang: de`, on pages, web decks and in the text
   PowerPoint export draws. Output changes for existing documents whose language
   is in [the table](./src/data/number-marks.ts); English and unlisted languages
-  are byte-identical. Native PowerPoint chart labels follow the reader's Office
+  are byte-identical in pages and figures (every deck gains the file-tree rule
+  above). Native PowerPoint chart labels follow the reader's Office
   locale. (#385)
 - The same marks reach `progress`, a slider's readout and the `bars-3d`,
   `scatter-3d`, `point-cloud-3d`, `globe-3d` and `particles-3d` blocks,
-  including what they write while the page runs. English is unchanged. (#389)
+  including what they write while the page runs, and the `terrain-3d` elevations,
+  the `shader-3d` readouts and the row count of a folded 3D table. English is
+  unchanged. (#389)
+- Latin American Spanish regions write numbers as CLDR does: `es-419`, `es-PE`,
+  `es-CU`, `es-BZ` and `es-BR` use `1,480.5`, and `es-CR` uses `1 480,5`.
+- On a page whose language groups digits with a space or an apostrophe, the
+  table, list and filter-bar searches also match a figure typed with a plain
+  space or `'`. Only those pages get the changed search script.
+- A KPI `value` is checked against its citation as the page language reads it,
+  so `1.480` on a Vietnamese page no longer passes for 1.48, nor `1,480` for
+  1480.
 
 ## [0.6.0] - 2026-12-24
 

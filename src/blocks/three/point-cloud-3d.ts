@@ -507,7 +507,7 @@ function sampleTable(layout: CloudLayout, selected: number, marks?: NumberMarks)
     .map((h) => `<th scope="col">${escapeText(h)}</th>`)
     .join(
       '',
-    )}</tr></thead><tbody>${foldRows(rows)}</tbody></table></div>${foldDisclosure(rows.length)}`;
+    )}</tr></thead><tbody>${foldRows(rows)}</tbody></table></div>${foldDisclosure(rows.length, marks)}`;
 }
 
 function selectedIndex(

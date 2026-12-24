@@ -80,7 +80,7 @@ describe('a page in another language', () => {
 
   it('accepts an authored cited figure written either way', () => {
     const datasets = { sales: [{ amount: 1480 }] };
-    for (const value of ['1.480', '1,480', '1480']) {
+    for (const value of ['1.480', '1480']) {
       const { warnings } = page(
         [
           {

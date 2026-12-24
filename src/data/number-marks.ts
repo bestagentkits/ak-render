@@ -28,7 +28,12 @@ const LANGUAGES: ReadonlyMap<string, NumberMarks> = new Map([
 
 /** Where a country writes its language's numbers differently. */
 const REGIONS: ReadonlyMap<string, NumberMarks> = new Map([
-  ...byLanguage(ENGLISH_MARKS, 'es-do es-gt es-hn es-mx es-ni es-pa es-pr es-sv es-us'),
+  // Latin American Spanish, as CLDR has it; regions not listed write `1.480,5`.
+  ...byLanguage(
+    ENGLISH_MARKS,
+    'es-419 es-br es-bz es-cu es-do es-gt es-hn es-mx es-ni es-pa es-pe es-pr es-sv es-us',
+  ),
+  ...byLanguage(SPACE_COMMA, 'es-cr'),
   ...byLanguage(APOSTROPHE_POINT, 'de-ch de-li it-ch'),
   ...byLanguage(SPACE_COMMA, 'de-at pt-pt'),
 ]);
@@ -36,7 +41,8 @@ const REGIONS: ReadonlyMap<string, NumberMarks> = new Map([
 /** The marks for a BCP 47 language tag such as `vi` or `de-CH`. */
 export function numberMarks(lang: string | undefined): NumberMarks {
   const [language = '', ...rest] = (lang ?? '').toLowerCase().split(/[-_]/u);
-  const region = rest.find((part) => part.length === 2);
+  // A region is two letters, or three digits such as `419` for Latin America.
+  const region = rest.find((part) => /^(?:[a-z]{2}|\d{3})$/u.test(part));
   return (
     (region === undefined ? undefined : REGIONS.get(`${language}-${region}`)) ??
     LANGUAGES.get(language) ??

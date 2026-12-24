@@ -180,14 +180,12 @@ function sameText(left: string, right: string): boolean {
 export function citeAgrees(authored: string, cited: DataScalar, format: FormatSpec): boolean {
   if (sameText(authored, formatValue(cited, format))) return true;
   if (typeof cited !== 'number') return sameText(authored, String(cited ?? ''));
-  // Either spelling agrees: the document language's, or the English one.
-  const readings = [authored];
-  if (format.marks !== undefined && format.marks !== ENGLISH_MARKS) {
-    readings.push(toEnglishMarks(authored, format.marks));
-  }
-  return readings
-    .flatMap((text) => parseAuthoredNumbers(text, format))
-    .some((parsed) => Math.abs(parsed.value - cited) <= parsed.tolerance + Math.abs(cited) * 1e-9);
+  // Read as the page's readers read it. A figure that two languages read the
+  // same way is unchanged by this; `1.480` on a Vietnamese page is 1480.
+  const text = format.marks === undefined ? authored : toEnglishMarks(authored, format.marks);
+  return parseAuthoredNumbers(text, format).some(
+    (parsed) => Math.abs(parsed.value - cited) <= parsed.tolerance + Math.abs(cited) * 1e-9,
+  );
 }
 
 // Matches the kpi item's `value` maxLength in the roster.

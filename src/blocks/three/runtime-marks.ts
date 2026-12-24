@@ -15,6 +15,13 @@ export function localizeThreeRuntime(code: string, marks: NumberMarks): string {
   const point = `.replace(".",${decimal})`;
   return (
     code
+      // The shader slider readout.
+      .replace(/=>String\(Number\([\w$]+\.toFixed\(2\)\)\)/g, (shown) => `${shown}${point}`)
+      // The "Show N more rows" count of a folded table.
+      .replace(
+        /(\.replace\(\/\\B\(\?=\(\\d\{3\}\)\+\(\?!\\d\)\)\/g,)","\)/g,
+        (_, head) => `${head}${group})`,
+      )
       // Point counts in the scatter and point-cloud status lines.
       .replaceAll('.toLocaleString("en-US")', () => `.toLocaleString("en-US")${swap}`)
       // The point-cloud section height.

@@ -22,6 +22,7 @@ import { DIAGRAM_VIEWER_RUNTIME } from './diagram-viewer.js';
 import { serializeJsonForScript } from './escape.js';
 import { LIVE_MEDIA_RUNTIME } from './live-media-runtime.js';
 import { LIVE_RECONCILE_RUNTIME, LIVE_SCOPED_QA } from './live-reconcile-runtime.js';
+import { localizeSearch } from './search-marks.js';
 
 /** Features that produce user-facing feedback and therefore need a live region. */
 const ANNOUNCING_FEATURES: readonly RuntimeFeature[] = ['copy', 'filter', 'theme'];
@@ -631,7 +632,7 @@ export function buildRuntime(options: RuntimeOptions): string {
   if (theme) parts.push(THEME);
   if (features.has('copy')) parts.push(COPY);
   if (features.has('dialog')) parts.push(motion.has('dialog-pop') ? MOTION_DIALOG : DIALOG);
-  if (features.has('filter')) parts.push(FILTER);
+  if (features.has('filter')) parts.push(localizeSearch(FILTER, marks));
   if (features.has('carousel')) parts.push(CAROUSEL);
   if (features.has('slider')) parts.push(withFigureMarks(SLIDER, marks));
   if (features.has('tabs')) parts.push(TABS);
