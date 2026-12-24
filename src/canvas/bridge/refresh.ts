@@ -147,7 +147,7 @@ function readPage(file: string, missing = 'check the page path'): Page {
   if (isPlainObject(spec) && spec.kind === 'deck')
     throw new BridgeError(
       'NOT_A_SPEC',
-      `${file} is a deck, and decks do not take canvas frames yet`,
+      `${file} is a deck, and \`canvas frame\` works on Page Specs only`,
     );
   if (!isPlainObject(spec) || !Array.isArray(spec.blocks))
     throw new BridgeError(

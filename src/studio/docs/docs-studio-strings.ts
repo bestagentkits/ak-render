@@ -180,7 +180,7 @@ const EN = {
   errorConflict: 'The document changed meanwhile; reload it and apply the edit again.',
   errorInvalid: 'The document does not pass validation',
   errorDrawingLink:
-    'A drawing still points to a section you deleted. Undo, or delete the drawing, then save again.',
+    'A drawing still points to a block you deleted. Undo, or delete the drawing, then save again.',
   errorDenied: 'This folder cannot be written to. Make it writable, then try again.',
   errorUnreadable: 'A file this needs cannot be read. Make it readable, then try again.',
   errorExists: 'A file with that name already exists.',
@@ -464,7 +464,7 @@ const VI: typeof EN = {
   errorConflict: 'Tài liệu vừa thay đổi; hãy tải lại rồi sửa lại.',
   errorInvalid: 'Tài liệu không hợp lệ',
   errorDrawingLink:
-    'Một hình vẽ vẫn trỏ đến mục bạn đã xoá. Hãy hoàn tác hoặc xoá hình vẽ đó, rồi lưu lại.',
+    'Một hình vẽ vẫn trỏ đến khối bạn đã xoá. Hãy hoàn tác hoặc xoá hình vẽ đó, rồi lưu lại.',
   errorDenied: 'Không ghi được vào thư mục này. Hãy cho phép ghi vào thư mục rồi thử lại.',
   errorUnreadable: 'Không đọc được một tệp cần dùng. Hãy cho phép đọc tệp rồi thử lại.',
   errorExists: 'Đã có tệp cùng tên.',

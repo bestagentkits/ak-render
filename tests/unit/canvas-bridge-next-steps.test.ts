@@ -150,9 +150,11 @@ describe('an embed that cannot start', () => {
     expect(refused.err).not.toContain('YAML');
   });
 
-  it('says that decks do not take canvas frames', () => {
+  it('says the command, not a deck itself, is what lacks canvas frames', () => {
     dir.write('deck.yaml', 'kind: deck\nversion: 1\nmeta: {title: A deck}\nslides: []\n');
-    expect(frame('status', dir.at('deck.yaml')).err).toContain('decks do not take canvas frames');
+    expect(frame('status', dir.at('deck.yaml')).err).toContain(
+      'is a deck, and `canvas frame` works on Page Specs only',
+    );
   });
 });
 
