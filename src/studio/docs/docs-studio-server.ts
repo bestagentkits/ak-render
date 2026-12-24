@@ -354,10 +354,21 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
   }: Awaited<ReturnType<typeof loadDocument>>): Promise<void> {
     if (!isDeckSpec(document.spec)) return;
     const info = (await store.find(document.id)) as FileDocumentInfo;
-    const [outline, patch, render] = deckSteps(store.root, info, titleOfDeck(document.spec));
+    const { outline, patch, render, check } = deckSteps(
+      store.root,
+      info,
+      titleOfDeck(document.spec),
+    );
+    const next = [
+      `See what it holds with \`${outline}\``,
+      patch && `change it with \`${patch}\``,
+      render && `render it with \`${render}\``,
+      check && `find why it cannot be rendered with \`${check}\``,
+      info.unwritable && 'make the folder writable to change or render it',
+    ].filter(Boolean);
     throw new HttpError(
       409,
-      `${path} is a slide deck, which Docs Studio does not open. See what it holds with \`${outline}\`, change it with \`${patch}\`, and render it with \`${render}\``,
+      `${path} is a slide deck, which Docs Studio does not open. ${next.join(', ')}`,
       'DECK_DOCUMENT',
     );
   }
@@ -372,7 +383,13 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
     // Reading records an untracked or outside edit, so `--base` is the head.
     const { document } = await loadDocument(store, info.id);
     const now = (await store.find(info.id)) as FileDocumentInfo;
-    return { ...now, commands: deckSteps(store.root, now, titleOfDeck(document.spec)) };
+    const steps = deckSteps(store.root, now, titleOfDeck(document.spec));
+    const { outline, patch, render, check } = steps;
+    return {
+      ...now,
+      ...(check === undefined ? {} : { undrawable: true }),
+      commands: [outline, patch, render, check].filter((step) => step !== undefined),
+    };
   }
 
   /** The editable page of a document, marked with the app it saves through. */

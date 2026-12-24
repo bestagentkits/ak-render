@@ -924,6 +924,18 @@ test('a deck says what to run for it, and a broken one says what is wrong', asyn
       await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
     ).toBe(true);
 
+    // It validates, but no page can be made of it: the words do not fit.
+    writeFileSync(
+      file,
+      deck(
+        `\n  - layout: title-content\n    objects: [{ type: text, slot: title, text: ${'Too much '.repeat(400)}}]`,
+      ),
+    );
+    await page.locator('#problem-reload').click();
+    await expect(next).toContainText('No page can be made of this deck');
+    await expect(next).toContainText(`ak-render validate ${file}`);
+    await expect(next).not.toContainText('--out');
+
     writeFileSync(file, deck(' none'));
     await page.locator('#problem-reload').click();
     await expect(page.locator('#problem-text')).toContainText('slides');

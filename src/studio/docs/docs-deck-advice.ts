@@ -6,6 +6,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { extname, join } from 'node:path';
 import {
+  checkDeckFile,
   documentStep,
   editSteps,
   exportStep,
@@ -13,15 +14,44 @@ import {
   renderStep,
   validateStep,
 } from '../../cli-deck-steps.js';
-import { validateDeck } from '../../deck/validate.js';
 import type { FileDocumentInfo } from '../../document/file-store.js';
 
-/** A deck that opens: see it, change it, render it. */
-export function deckSteps(root: string, info: FileDocumentInfo, title: string): string[] {
-  return [
-    ...editSteps(root, info.id, Math.max(info.headRevision, 1), title),
-    renderStep(join(root, info.path)),
+export interface DeckSteps {
+  /** What the deck holds. */
+  outline: string;
+  /** Changing it; absent where the folder cannot be written. */
+  patch?: string;
+  /** Making a page of it; absent where that cannot be done. */
+  render?: string;
+  /** Why no page can be made of it. */
+  check?: string;
+}
+
+function drawable(file: string): boolean {
+  try {
+    return checkDeckFile(file, readFileSync(file, 'utf8')).ok;
+  } catch {
+    return false;
+  }
+}
+
+/** A deck that opens: see it, and change and render it where that works. */
+export function deckSteps(root: string, info: FileDocumentInfo, title: string): DeckSteps {
+  const [outline, patch] = editSteps(root, info.id, Math.max(info.headRevision, 1), title) as [
+    string,
+    string,
   ];
+  const file = join(root, info.path);
+  const writable = info.unwritable !== true;
+  return {
+    outline,
+    ...(writable ? { patch } : {}),
+    ...(drawable(file)
+      ? writable
+        ? { render: renderStep(file) }
+        : {}
+      : { check: validateStep(file) }),
+  };
 }
 
 /** The revision before the unreadable one, written out under a free name. */
@@ -36,6 +66,10 @@ function readableStep(root: string, info: FileDocumentInfo): string {
 /** A deck with something wrong: the commands that show it or mend it, in order. */
 export function deckRepairSteps(root: string, info: FileDocumentInfo): string[] {
   if (info.blocked !== undefined) return [];
+  // Recovering and restoring write: only a check runs where nothing can be.
+  if (info.unwritable && (info.status === 'missing' || info.status === 'damaged')) {
+    return info.file === 'invalid' ? [validateStep(join(root, info.path))] : [];
+  }
   const head = String(info.headRevision);
   if (info.status === 'damaged') {
     const recover = documentStep(root, ['recover', info.id]);
@@ -51,14 +85,6 @@ export function deckRepairSteps(root: string, info: FileDocumentInfo): string[] 
   return [validateStep(join(root, info.path))];
 }
 
-function validates(file: string): boolean {
-  try {
-    return validateDeck(readFileSync(file, 'utf8')).ok;
-  } catch {
-    return false;
-  }
-}
-
 /** Why `docs export` will not take a deck, and the next step that works. */
 export function deckExportRefusal(root: string, info: FileDocumentInfo, out: string): string {
   if (info.blocked !== undefined) {
@@ -69,6 +95,9 @@ export function deckExportRefusal(root: string, info: FileDocumentInfo, out: str
   const asks = (what: string, step: string) =>
     `${refuse(what, step)}, which asks the person before it writes`;
   const file = join(root, info.path);
+  const sealed = () =>
+    `docs export does not work on a deck; ${info.path} is in a folder that cannot be written, so make the folder writable and run it again`;
+  if (info.unwritable && (info.status === 'missing' || info.status === 'damaged')) return sealed();
   const [mend = validateStep(file)] = deckRepairSteps(root, info);
   if (info.status === 'missing') return asks('bring the deleted file back', mend);
   if (info.status === 'damaged') {
@@ -81,8 +110,9 @@ export function deckExportRefusal(root: string, info: FileDocumentInfo, out: str
     // A file with the very content of the readable revision needs no recovery.
     return `docs export does not work on a deck; ${before}. If the history still cannot be read then, recover it with \`${then}\`, which asks the person before it writes`;
   }
-  if (info.status === 'invalid' || info.status === 'unreadable' || !validates(file)) {
+  if (info.status === 'invalid' || info.status === 'unreadable' || !drawable(file)) {
     return refuse('fix the file, checking it', validateStep(file));
   }
+  if (info.unwritable) return sealed();
   return asks('export it', exportStep(root, info.path, out));
 }

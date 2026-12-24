@@ -803,7 +803,10 @@ function showDeck(info) {
   var commands = (info.commands || []).join('\\n\\n');
   var first = (info.problems || [])[0];
   var sound = info.status === 'clean' || info.status === 'untracked' || info.status === 'changed';
-  if (sound && !first && !info.blocked) return showPanel(info.path, t('deckOnly'), t('nextDeck') + '\\n\\n' + commands, '');
+  if (sound && !first && !info.blocked) {
+    var about = info.unwritable ? 'nextDeckSealed' : info.undrawable ? 'nextDeckCheck' : 'nextDeck';
+    return showPanel(info.path, t('deckOnly'), t(about) + '\\n\\n' + commands, '');
+  }
   var found = info.problems || info.reason ? explain(info) : null;
   var text = info.blocked ? t('bannerBlocked', info.path, standing(info.blocked))
     : first && first.code !== 'SPEC_PARSE_ERROR' ? t('deckProblem', first.path + ': ' + first.message)
@@ -813,6 +816,11 @@ function showDeck(info) {
   // A damaged history waits for the file to be there and to validate.
   if (info.status === 'damaged' && info.file) how = info.file === 'missing' ? 'nextDeckRecreate' : 'nextDeckFixFirst';
   var next = info.blocked ? t('nextFix') : t(how, info.path) + '\\n\\n' + commands;
+  // Recovering and restoring write, so a sealed folder comes before them.
+  if (info.unwritable && (info.status === 'missing' || info.status === 'damaged')) {
+    text = t(info.status === 'missing' ? 'bannerMissingSealed' : 'bannerDamagedSealed', info.path);
+    next = commands;
+  }
   showPanel(info.path, text, next, found ? found.detail : '');
 }
 // What is wrong with the open file, if anything: a panel when there is no page

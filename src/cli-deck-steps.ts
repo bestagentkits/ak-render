@@ -5,9 +5,9 @@
  */
 
 import { existsSync } from 'node:fs';
-import { basename, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { quote } from './cli-document.js';
-import { validateDeck } from './deck/validate.js';
+import { checkDeck } from './deck/html/cli.js';
 
 const line = (words: readonly string[]) => ['ak-render', ...words.map(quote)].join(' ');
 
@@ -22,7 +22,11 @@ export const validateStep = (file: string) => line(['validate', file]);
 export const pptxStep = (file: string) =>
   line(['export', file, '--format', 'pptx', '--out', pageFor(file).replace(/html$/u, 'pptx')]);
 
-/** The two files a deck that validates can be turned into. */
+/** Whether a page can be made of the deck in `file`, which validating alone does not tell. */
+export const checkDeckFile = (file: string, text: string) =>
+  checkDeck(text, { source: file, dir: file === '-' ? process.cwd() : dirname(resolve(file)) });
+
+/** The two files a deck that can be drawn is turned into. */
 const deliverSteps = (file: string) =>
   `render it with \`${renderStep(file)}\` or export PowerPoint with \`${pptxStep(file)}\``;
 
@@ -77,9 +81,9 @@ export function exportStep(root: string, path: string, out: string): string {
 export const notForDecks = (command: string, what: string, step: string) =>
   `${command} does not work on a deck; ${what} with \`${step}\``;
 
-/** A deck that validates can be rendered; any other has to be checked first. */
+/** A deck that can be drawn can be rendered; any other has to be checked first. */
 export function renderRefusal(command: string, file: string, text: string): string {
-  return validateDeck(text).ok
+  return checkDeckFile(file, text).ok
     ? `${command} does not work on a deck; ${deliverSteps(file)}`
     : notForDecks(command, 'fix the file, checking it', validateStep(file));
 }
@@ -87,12 +91,12 @@ export function renderRefusal(command: string, file: string, text: string): stri
 /** A motion command reads pages; a deck gets its static audit instead. */
 export function motionRefusal(command: string, file: string, text: string): string {
   const checked = notForDecks(command, 'check it', auditStep(file));
-  return validateDeck(text).ok ? `${checked}, then ${deliverSteps(file)}` : checked;
+  return checkDeckFile(file, text).ok ? `${checked}, then ${deliverSteps(file)}` : checked;
 }
 
 /** `repair` mends pages only: say how a deck is checked, then changed. */
 export function repairRefusal(file: string, text: string): string {
-  const { ok, deck } = validateDeck(text);
+  const { ok, deck } = checkDeckFile(file, text);
   const title = deck?.meta.title;
   // `patch` edits a file, so what came on standard input is saved to one first.
   const target = file === '-' ? freeName('deck') : file;

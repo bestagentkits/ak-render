@@ -213,6 +213,10 @@ const EN = {
   nextDeck:
     'To see what it holds, change it and render it, run these in a terminal. The second sets the title; write yours in its place.',
   deckProblem: 'This deck has a problem. {0}',
+  nextDeckCheck:
+    'No page can be made of this deck as it is. Run these in a terminal: the first shows what it holds, the second sets the title (write yours in its place), and the last says what to fix.',
+  nextDeckSealed:
+    'This folder cannot be written. Run these in a terminal to look at the deck; make the folder writable to change or render it.',
   nextDeckFix:
     'Correct the file in a text editor, save it, and check it with this command. Then choose “Reload from disk”.',
   nextDeckRun:
@@ -513,6 +517,10 @@ const VI: typeof EN = {
   nextDeck:
     'Để xem nội dung, sửa và dựng bộ slide, hãy chạy các lệnh sau trong terminal. Lệnh thứ hai đặt tiêu đề; hãy viết tiêu đề của bạn vào đó.',
   deckProblem: 'Bộ slide này có lỗi. {0}',
+  nextDeckCheck:
+    'Chưa dựng được trang từ bộ slide này. Chạy các lệnh sau trong terminal: lệnh đầu cho xem nội dung, lệnh thứ hai đặt tiêu đề (hãy viết tiêu đề của bạn vào đó), lệnh cuối cho biết cần sửa gì.',
+  nextDeckSealed:
+    'Không ghi được vào thư mục này. Chạy các lệnh sau trong terminal để xem bộ slide; muốn sửa hoặc dựng thì hãy cho phép ghi vào thư mục.',
   nextDeckFix:
     'Sửa tệp bằng trình soạn văn bản, lưu lại rồi kiểm tra bằng lệnh này. Sau đó chọn “Tải lại từ đĩa”.',
   nextDeckRun:
