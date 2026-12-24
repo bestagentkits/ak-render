@@ -96,18 +96,19 @@ describe.skipIf(process.platform === 'win32')('a page written to standard output
     },
   );
 
-  // A rename over the name would leave the redirected file without the page.
-  it('--out /dev/stdout redirected to a file writes into the stream', () => {
-    const done = spawnSync(
-      'sh',
-      [
-        '-c',
-        `"${process.execPath}" "${built}" compile page.json --out /dev/stdout > redirected.html`,
-      ],
-      { cwd: dir, encoding: 'utf8', timeout: 60_000 },
-    );
+  // A rename over the name would leave the stream's own file without the page.
+  it('--out /dev/stdout redirected to a file writes into that file', () => {
+    writeFileSync(join(dir, 'redirected.html'), '');
+    rmSync(join(dir, 'same-file.html'), { force: true });
+    linkSync(join(dir, 'redirected.html'), join(dir, 'same-file.html'));
+    const command = `"${process.execPath}" "${built}" compile page.json --out /dev/stdout`;
+    const done = spawnSync('sh', ['-c', `${command} > redirected.html`], {
+      cwd: dir,
+      encoding: 'utf8',
+      timeout: 60_000,
+    });
     expect(done.status, done.stderr).toBe(0);
-    const html = readFileSync(join(dir, 'redirected.html'), 'utf8');
+    const html = readFileSync(join(dir, 'same-file.html'), 'utf8');
     expect(html.trimEnd().endsWith('</html>')).toBe(true);
     expect(done.stderr).toContain('wrote ');
   });
