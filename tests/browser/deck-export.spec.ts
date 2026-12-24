@@ -129,7 +129,11 @@ function frameDeck(dir: string, mime: string, data: string): string {
   );
   writeFileSync(join(dir, 'frame.akdesign'), designText(design));
   writeFileSync(join(dir, 'host.yaml'), PAGE);
-  embedFrame(join(dir, 'host.yaml'), { design: join(dir, 'frame.akdesign'), frame: 'board', alt: 'Bars' });
+  embedFrame(join(dir, 'host.yaml'), {
+    design: join(dir, 'frame.akdesign'),
+    frame: 'board',
+    alt: 'Bars',
+  });
   const page = parse(readFileSync(join(dir, 'host.yaml'), 'utf8'));
   return compileDeck({
     kind: 'deck',
@@ -139,7 +143,9 @@ function frameDeck(dir: string, mime: string, data: string): string {
     slides: [
       {
         layout: 'title-content',
-        objects: [{ type: 'block', block: page.blocks.at(-1), frame: { x: 80, y: 80, w: 800, h: 560 } }],
+        objects: [
+          { type: 'block', block: page.blocks.at(-1), frame: { x: 80, y: 80, w: 800, h: 560 } },
+        ],
       },
     ],
   }).html;
