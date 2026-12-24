@@ -84,13 +84,13 @@ const titleOf = (block: IrNode, registry: BlockRegistry): string => {
 
 /** A widget layer the page maps to one of its own blocks is named after it. */
 function related(node: IrNode, context: RenderContext) {
-  return widgetLinks(node).flatMap(({ layer, block }) => {
+  return widgetLinks(node).flatMap(({ block }) => {
     const target = context.byId(block);
     if (!target) return [];
     const text = titleOf(target, context.registry);
     // Only sections carry an anchor a link can go to.
     const href = target.type === 'section' ? `#${sectionAnchor(target.id)}` : undefined;
-    return [{ layer, text, href }];
+    return [{ text, href }];
   });
 }
 
@@ -98,14 +98,11 @@ function render(node: IrNode, context: RenderContext): string {
   const drawn = draw(node, assetMap(context.ir.assets), context.byId, context.registry);
   for (const [family, rules] of drawn.faces) context.fontFaces?.set(family, rules);
   const alt = stringProp(node, 'alt');
-  const blocks = new Map(related(node, context).map((entry) => [entry.layer, entry]));
-  const words = drawn.text.map((entry) => {
-    const named = blocks.get(entry.layer);
-    return `<li>${escapeText(named ? `${named.text}, on this page` : entry.text)}</li>`;
-  });
+  // A mapped widget layer already reads as the title of its block.
+  const words = drawn.text.map((entry) => `<li>${escapeText(entry.text)}</li>`);
   const links = [
     ...drawn.text.flatMap((entry) => entry.links ?? []),
-    ...[...blocks.values()].flatMap(({ text, href }) => (href ? [{ text, href }] : [])),
+    ...related(node, context).flatMap(({ text, href }) => (href ? [{ text, href }] : [])),
   ].map(
     ({ text, href }) =>
       `<li><a href="${escapeAttribute(escapeUrl(href))}" rel="noreferrer noopener">${escapeText(text)}</a></li>`,
@@ -169,7 +166,8 @@ function check(node: IrNode, { bag, byId, assets, registry }: CheckContext): voi
   for (const [index, { layer, block }] of widgetLinks(node).entries()) {
     const at = `widgets[${index}]`;
     const shown = drawn.text.some(
-      (entry) => entry.kind === 'widget' && entry.layer.endsWith(layer),
+      // A layer drawn through instances is keyed by their path.
+      (entry) => entry.kind === 'widget' && entry.layer.split('/').at(-1) === layer,
     );
     if (!layers.has(layer) || !shown)
       refuse(at, `the pinned frame shows no widget layer "${layer.slice(0, 64)}"`);

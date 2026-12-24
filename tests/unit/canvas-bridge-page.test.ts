@@ -107,9 +107,44 @@ describe('a design frame pinned in a page', () => {
     const page = spec();
     page.blocks.at(-1).widgets = [{ layer: 'numbers', block: 'revenue' }];
     const out = compile(page).html;
-    expect(out).toContain('Revenue, on this page');
-    expect(out).toContain('href="#ak-sec-revenue"');
+    expect(out).toContain('<li>Revenue</li>');
+    expect(out).toContain('<a href="#ak-sec-revenue" rel="noreferrer noopener">Revenue</a>');
     expect(out).not.toContain('page-spec');
+  });
+
+  it('names a widget drawn by an instance of a definition, too', () => {
+    const design = JSON.parse(designText());
+    const { numbers } = design.nodes;
+    design.nodes.card = {
+      id: 'card',
+      type: 'component',
+      x: 500,
+      y: 100,
+      width: 180,
+      height: 70,
+      children: ['numbers'],
+    };
+    design.nodes.numbers = { ...numbers, x: 0, y: 0 };
+    design.nodes['card-1'] = {
+      id: 'card-1',
+      type: 'instance',
+      x: numbers.x,
+      y: numbers.y,
+      width: 180,
+      height: 70,
+      component: 'card',
+    };
+    design.nodes.board.children = design.nodes.board.children.map((id: string) =>
+      id === 'numbers' ? 'card-1' : id,
+    );
+    design.children.push('card');
+    dir.write('art.akdesign', JSON.stringify(design));
+    expect(embed().err).toBe('');
+    const page = spec();
+    page.blocks.at(-1).widgets = [{ layer: 'numbers', block: 'revenue' }];
+    const out = compile(page).html;
+    expect(out).toContain('<li>Revenue</li>');
+    expect(out).toContain('href="#ak-sec-revenue"');
   });
 
   it('says which mapping is wrong', () => {
