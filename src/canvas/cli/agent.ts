@@ -61,7 +61,8 @@ function refuseIgnored(flags: CanvasCliFlags, honoured: readonly string[]): void
   for (const [key, value] of Object.entries(flags)) {
     // Output is JSON anyway, profiling is done around the command (`profiler` is its recorder), `given` only
     // records what was typed, and theme discovery is on unless switched off.
-    if (['json', 'profile', 'profiler', 'given', ...honoured].includes(key) || value === undefined) continue;
+    if (['json', 'profile', 'profiler', 'given', ...honoured].includes(key) || value === undefined)
+      continue;
     if (value === (key === 'themeDiscovery')) continue;
     const flag =
       key === 'themeDiscovery'
