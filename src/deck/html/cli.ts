@@ -3,7 +3,7 @@
  * deck document and hands it here, so no new command or flag is needed.
  */
 
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { createLocalAssetCheck } from '../../assets/local-asset-check.js';
 import { createModelResolver } from '../../assets/model-assets.js';
@@ -12,7 +12,7 @@ import type { Diagnostic } from '../../diagnostics.js';
 import { isRenderError } from '../../errors.js';
 import { printable } from '../../printable.js';
 import { parseSpec } from '../../spec/parse.js';
-import { isStandardOutput } from '../../write-whole.js';
+import { isStandardOutput, writeNamed } from '../../write-whole.js';
 import { isDeckDocument, validateDeck } from '../validate.js';
 import { compileDeck } from './compile.js';
 
@@ -147,7 +147,7 @@ export function renderDeckCommand(context: DeckCliContext): number {
   if (context.out !== undefined) {
     try {
       mkdirSync(dirname(resolve(context.out)), { recursive: true });
-      writeFileSync(context.out, html, 'utf8');
+      writeNamed(context.out, html);
     } catch (error) {
       context.io.stderr(
         `ak-render: cannot write ${context.out}: ${error instanceof Error ? error.message : String(error)}\n`,

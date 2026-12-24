@@ -4,7 +4,7 @@
  * one object.
  */
 
-import { readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
+import { readFileSync, realpathSync, statSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import type { CliIo } from './cli.js';
@@ -32,7 +32,7 @@ import {
 import { deckExportRefusal } from './studio/docs/docs-deck-advice.js';
 import { importEditablePage } from './studio/docs/docs-import.js';
 import { startDocsStudio } from './studio/docs/docs-studio-server.js';
-import { isPipeOrDevice, isStandardOutput } from './write-whole.js';
+import { isPipeOrDevice, isStandardOutput, writeNamed } from './write-whole.js';
 
 export const DEFAULT_DOCS_PORT = 4873;
 
@@ -433,7 +433,7 @@ async function exportDocument(args: Args, io: CliIo): Promise<number> {
   try {
     // A pipe or device is written into, never replaced. A file is replaced
     // whole: a hard link to a history record keeps its own content.
-    if (isPipeOrDevice(out)) writeFileSync(out, html, 'utf8');
+    if (isPipeOrDevice(out)) writeNamed(out, html);
     else atomicWrite(target, html, undefined, out);
   } catch (error) {
     throw new Refusal('IO_ERROR', `cannot write ${out}: ${(error as Error).message}`);

@@ -58,6 +58,18 @@ describe.skipIf(process.platform === 'win32')('pptx written to standard output',
     expect(done.status, String(done.stderr)).toBe(0);
     expect(readFileSync(join(dir, 'same-file.pptx')).subarray(0, 2).toString()).toBe('PK');
   });
+
+  // The receipt would land after the archive's end, in the same file.
+  it.each([
+    ['a file', '> merged.pptx 2>&1'],
+    ['a pipe', '2>&1 | cat > merged.pptx'],
+  ])('is the file alone when standard error joins it in %s', (_, redirect) => {
+    expect(shell(`${cli} --out file.pptx`).status).toBe(0);
+    for (const json of ['', ' --json']) {
+      expect(shell(`${cli}${json} --out /dev/stdout ${redirect}`).status).toBe(0);
+      expect(readFileSync(join(dir, 'merged.pptx'))).toEqual(readFileSync(join(dir, 'file.pptx')));
+    }
+  });
 });
 
 // Windows ends a process on SIGINT and SIGTERM without running its handlers.

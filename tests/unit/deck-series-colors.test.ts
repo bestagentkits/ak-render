@@ -146,6 +146,32 @@ describe('deck series colours', () => {
     );
   });
 
+  it('does not give the third series a shade of the first one', () => {
+    /** Degrees between the hues of two `#rrggbb` colours. */
+    const turn = (a: string, b: string): number => {
+      const hue = (color: string): number => {
+        const [r, g, blue] = [1, 3, 5].map((i) => Number.parseInt(color.slice(i, i + 2), 16));
+        return (
+          (Math.atan2(
+            Math.sqrt(3) * ((g as number) - (blue as number)),
+            2 * (r as number) - (g as number) - (blue as number),
+          ) *
+            180) /
+          Math.PI
+        );
+      };
+      const apart = Math.abs(hue(a) - hue(b));
+      return Math.min(apart, 360 - apart);
+    };
+    for (const theme of presetNames()) {
+      for (const scheme of ['light', 'dark'] as const) {
+        const [first, , third] = seriesColors(rolesOn(themeColors(theme, scheme), 'background'))
+          .colors as [string, string, string];
+        expect(turn(first, third), `${theme} ${scheme}`).toBeGreaterThan(20);
+      }
+    }
+  }, 120_000);
+
   it('never gives the last slice of a pie the colour of the first', () => {
     for (let total = 2; total <= 50; total += 1) {
       expect(seriesSlot(total - 1, total), String(total)).not.toBe(seriesSlot(0, total));
