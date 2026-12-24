@@ -80,8 +80,10 @@ function overflow(scene: ResolvedScene, item: SceneItem): Finding[] {
 }
 
 /**
- * The nearest clipping box above a layer that cuts it, with the layer's upright
- * box in that box's space. Turns and places along the way are counted.
+ * The nearest box above a layer that cuts it, with the layer's upright box in
+ * that box's space. A clipping box cuts, and so does the edge of a top artboard
+ * or frame, which is all that export draws of it. Turns and places along the way
+ * are counted.
  */
 function cutBy(scene: ResolvedScene, item: SceneItem) {
   const spare = 0.5;
@@ -90,7 +92,9 @@ function cutBy(scene: ResolvedScene, item: SceneItem) {
     const holder = scene.items.get(at);
     if (!holder) break;
     at = holder.shown.parent;
-    const inverse = holder.shown.clip ? invert(holder.shown.matrix) : undefined;
+    const exported =
+      at === null && (holder.node.type === 'artboard' || holder.node.type === 'frame');
+    const inverse = holder.shown.clip || exported ? invert(holder.shown.matrix) : undefined;
     if (!inverse) continue;
     const into = multiply(inverse, matrix);
     const corners = [

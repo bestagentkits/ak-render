@@ -36,7 +36,7 @@ tool without a shell, or run it in an environment that cannot reach the folder o
 
 | Action | What it does |
 | --- | --- |
-| `list`, `create` | List design files; make a new one with one artboard. |
+| `list`, `create` | List design files; make a new one with one artboard, which clips like one made in the Studio. |
 | `inspect` | An outline (id, type, name, parent, box, locks) in pages, or named layers in full. |
 | `query` | The outline narrowed by `type`, `name`, `text`, `token` or `under`. |
 | `selection` | The granted ids, with as many of those layers in full as fit; the rest are listed in `omitted`, to read with `inspect`. Canvas Studio does not publish its live selection. |
@@ -120,7 +120,7 @@ the same.
 
 | Rule | Finds |
 | --- | --- |
-| `overflow` | Text that does not fit its box; a layer cut off by any clipping frame around it, turns counted. |
+| `overflow` | Text that does not fit its box; a layer cut off by the edge of its artboard or frame, which is all export draws, or by any clipping frame around it, turns counted. |
 | `contrast` | Text below 4.5:1, or 3:1 when large, against the solid colour behind it, its own fills and the opacity of the layers around it included. |
 | `token-drift` | A literal colour or font equal (`info`) or close (`warning`) to a token. |
 | `missing-font` | A font family or glyphs the design cannot draw. |

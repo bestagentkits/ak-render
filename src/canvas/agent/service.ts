@@ -481,6 +481,8 @@ export function createCanvasService(options: CanvasServiceOptions): CanvasServic
       y: 0,
       width: size(args.width, 1200),
       height: size(args.height, 800),
+      // As in the Studio, so that the editor shows the board as export draws it.
+      clip: true,
       fills: [{ kind: 'solid' as const, color: '#ffffff' }],
       children: [],
     };

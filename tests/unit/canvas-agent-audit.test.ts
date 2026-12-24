@@ -47,6 +47,17 @@ describe('design audit', () => {
     ]);
   });
 
+  it('finds a layer cut by the edge of its artboard, clipping or not', () => {
+    for (const clip of [false, true]) {
+      const moved = (x: number) => changed({ board: { clip }, card: { clip: false }, title: { x } });
+      expect(found(moved(1400), 'overflow'), `clip ${clip}`).toMatchObject([
+        { objectId: 'title', severity: 'warning' },
+      ]);
+      // Wholly past the edge, so that export draws none of it.
+      expect(found(moved(5000), 'overflow'), `clip ${clip}`).toMatchObject([{ objectId: 'title' }]);
+    }
+  });
+
   it('measures contrast against what is behind the text', () => {
     const pale = { textStyle: { fontSize: 16, color: '#bbbbbb' } };
     expect(found(changed({ title: pale }), 'contrast')).toMatchObject([
