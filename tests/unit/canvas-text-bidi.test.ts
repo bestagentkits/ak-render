@@ -4,8 +4,8 @@ import { describe, expect, it } from 'vitest';
 import { resolveScene } from '../../src/canvas/render/resolved.js';
 import { sceneToSvg } from '../../src/canvas/render/scene-svg.js';
 import {
-  type FontMetrics,
   createFontRegistry,
+  type FontMetrics,
   layoutText,
   selectionRects,
   type TextBlock,
@@ -94,7 +94,7 @@ describe('right-to-left text', () => {
 
 describe('wrapped right-to-left lines', () => {
   it.each(['left', 'center', 'right', 'justify'] as const)(
-    'share the last line\'s ink edge when %s aligned',
+    "share the last line's ink edge when %s aligned",
     (align) => {
       const text = [SHALOM, SHALOM, SHALOM].join(' ');
       const width = set(SHALOM).width * 1.5;
