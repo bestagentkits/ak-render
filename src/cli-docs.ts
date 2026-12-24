@@ -17,6 +17,7 @@ import {
   type FileDocumentStore,
   FileStoreError,
   heldMessage,
+  UNRECORDED,
   UNVERSIONED_NEXT,
 } from './document/file-store.js';
 import { atomicWrite } from './document/file-store-fs.js';
@@ -161,7 +162,7 @@ async function list(args: Args, io: CliIo): Promise<number> {
   const width = Math.max(0, ...documents.map((item) => item.path.length));
   const lines = documents.map(
     (item) =>
-      `${item.id}  ${item.path.padEnd(width)}  ${item.status.padEnd(9)}  ${item.title}${item.unversioned ? `  (${UNVERSIONED_NEXT})` : ''}`,
+      `${item.id}  ${item.path.padEnd(width)}  ${item.status.padEnd(9)}  ${item.title}${item.unversioned ? `  (${UNVERSIONED_NEXT})` : ''}${item.note === UNRECORDED ? `  (${UNRECORDED})` : ''}`,
   );
   return print(
     io,
@@ -243,9 +244,10 @@ async function restore(args: Args, io: CliIo): Promise<number> {
   const revision = required(args, 1, 'a revision id (see ak-render docs history)');
   const look = suggest(args, `history ${quote(info.path)}`);
   if (info.blocked !== undefined) {
+    const then = info.status === 'damaged' ? `recreate ${info.path} and recover` : 'restore';
     throw new Refusal(
       'DOC_FILE_MISSING',
-      `${info.path} is ${info.blocked}, not a file; remove or move it, then restore`,
+      `${info.path} is ${info.blocked}, not a file; ${info.unwritable ? 'make the folder writable, then ' : ''}remove or move it, then ${then}`,
       look,
     );
   }
@@ -373,6 +375,20 @@ async function exportDocument(args: Args, io: CliIo): Promise<number> {
         : info.status === 'missing'
           ? `${info.path} was deleted outside AK Render`
           : undefined;
+  // A damaged history cannot be recovered until a file is back under the name.
+  if (info.blocked !== undefined && info.status === 'damaged' && named === undefined) {
+    const readable = await store.revisions(info.id, { limit: 1 });
+    const good = readable.ok ? readable.revisions[0]?.id : undefined;
+    const older =
+      good === undefined
+        ? ''
+        : `. Or export an earlier revision by name with --revision: the last good one is ${good}`;
+    throw new Refusal(
+      'DOC_FILE_MISSING',
+      `${info.path} is ${info.blocked}, not a file; nothing was exported. ${info.unwritable ? 'Make the folder writable, then remove' : 'Remove'} or move it, then recreate ${info.path} and recover the history${older}`,
+      suggest(args, `history ${quote(info.path)}`),
+    );
+  }
   if (problem !== undefined && named === undefined) {
     const good = (await loadDocument(store, info.id)).document.revision.id;
     throw new Refusal(

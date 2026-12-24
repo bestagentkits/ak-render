@@ -23,6 +23,7 @@ import {
   refusal,
 } from './document-service.js';
 import type { DocumentActor, DocumentStore } from './document-types.js';
+import { NOT_WRITABLE_NEXT } from './document-types.js';
 import { exportRefusal } from './export-guard.js';
 import {
   createFileDocumentStore,
@@ -30,7 +31,7 @@ import {
   heldMessage,
   UNVERSIONED_NEXT,
 } from './file-store.js';
-import { atomicWrite, confine, FileStoreError } from './file-store-fs.js';
+import { atomicWrite, confine, FileStoreError, oneOperation } from './file-store-fs.js';
 
 export const DOCUMENT_ACTIONS = [
   'create',
@@ -76,6 +77,9 @@ export interface DocumentWorkspaceOptions {
   store?: DocumentStore;
 }
 
+/** The actions whose refusal by the folder leaves a change to make again. */
+const CHANGES: ReadonlySet<string> = new Set(['create', 'patch', 'restore', 'undo', 'recover']);
+
 const SPEC_OUT = /\.(?:ya?ml|json)$/iu;
 const HTML_OUT = /\.html?$/iu;
 
@@ -114,6 +118,7 @@ export function createDocumentWorkspace(options: DocumentWorkspaceOptions): Docu
       ? {}
       : {
           sequences: (id) => files.sequences(id),
+          snapshot: (id) => files.snapshot(id),
           findKey: (id, key) => files.findIdempotent(id, key),
           usedIds: (id) => files.usedIds(id),
           damaged: async (id) => (await files.find(id))?.status === 'damaged',
@@ -235,50 +240,60 @@ export function createDocumentWorkspace(options: DocumentWorkspaceOptions): Docu
     };
   }
 
-  return {
-    async run(args) {
-      const action = args.action as DocumentAction;
-      if (!DOCUMENT_ACTIONS.includes(action)) {
-        return refusal('DOC_BAD_REQUEST', `action must be one of ${DOCUMENT_ACTIONS.join(', ')}`);
+  async function perform(args: Record<string, unknown>): Promise<DocAnswer> {
+    const action = args.action as DocumentAction;
+    if (!DOCUMENT_ACTIONS.includes(action)) {
+      return refusal('DOC_BAD_REQUEST', `action must be one of ${DOCUMENT_ACTIONS.join(', ')}`);
+    }
+    const unknown = Object.keys(args).filter(
+      (name) => args[name] !== undefined && !DOCUMENT_ARGUMENTS.includes(name),
+    );
+    if (unknown.length > 0) {
+      const named = unknown.join(', ');
+      return refusal('DOC_BAD_REQUEST', `unknown argument ${named}; nothing was done`);
+    }
+    try {
+      switch (action) {
+        case 'list':
+          return await list(args);
+        case 'export':
+          return await exportFile(args);
+        default:
+          return await service[action](args);
       }
-      const unknown = Object.keys(args).filter(
-        (name) => args[name] !== undefined && !DOCUMENT_ARGUMENTS.includes(name),
-      );
-      if (unknown.length > 0) {
-        const named = unknown.join(', ');
-        return refusal('DOC_BAD_REQUEST', `unknown argument ${named}; nothing was done`);
+    } catch (error) {
+      if (error instanceof FileStoreError) {
+        // Advice about the folder only where a write was refused; a file
+        // that cannot be read is named by the error itself.
+        const next =
+          error.refusedWrite && CHANGES.has(action) && !error.message.includes(NOT_WRITABLE_NEXT)
+            ? `; ${NOT_WRITABLE_NEXT}`
+            : '';
+        return refusal(
+          error.code === 'PATH_NOT_ALLOWED'
+            ? 'DOC_FORBIDDEN'
+            : error.code === 'FILE_BLOCKED'
+              ? 'DOC_FILE_MISSING'
+              : 'DOC_REJECTED',
+          `${error.message}${next}`,
+          error.code === 'IO_ERROR' ? { next: { action: 'list' } } : {},
+        );
       }
-      try {
-        switch (action) {
-          case 'list':
-            return await list(args);
-          case 'export':
-            return await exportFile(args);
-          default:
-            return await service[action](args);
-        }
-      } catch (error) {
-        if (error instanceof FileStoreError) {
-          return refusal(
-            error.code === 'PATH_NOT_ALLOWED' ? 'DOC_FORBIDDEN' : 'DOC_REJECTED',
-            error.message,
-            error.code === 'IO_ERROR' ? { next: { action: 'list' } } : {},
-          );
-        }
-        if (isRenderError(error)) {
-          return refusal('DOC_REJECTED', error.message, {
-            diagnostics: [
-              {
-                code: error.code,
-                severity: 'error',
-                message: error.message,
-                path: error.path ?? '$',
-              },
-            ],
-          });
-        }
-        throw error;
+      if (isRenderError(error)) {
+        return refusal('DOC_REJECTED', error.message, {
+          diagnostics: [
+            {
+              code: error.code,
+              severity: 'error',
+              message: error.message,
+              path: error.path ?? '$',
+            },
+          ],
+        });
       }
-    },
-  };
+      throw error;
+    }
+  }
+
+  return { run: (args) => oneOperation(() => perform(args)) };
 }
