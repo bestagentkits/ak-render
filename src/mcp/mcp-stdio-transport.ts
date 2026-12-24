@@ -19,6 +19,7 @@ import { createInterface } from 'node:readline';
 import { nodeMemorySampler } from '../profile/node-memory.js';
 import { createStageProfiler, type ProfileStage } from '../profile/stage-profile.js';
 import { appsSurfaceFromEnv } from './apps/mcp-app-view.js';
+import { CANVAS_INSTRUCTIONS, designsFromEnv, LOCAL_CANVAS_TOOL } from './mcp-canvas-tool.js';
 import {
   DOCUMENT_INSTRUCTIONS,
   documentsFromEnv,
@@ -60,14 +61,17 @@ export async function handleMcpMessage(
   message: unknown,
   context: McpContext,
 ): Promise<JsonRpcResponse | undefined> {
-  // `live` is listed only by a server started with --live, and `document`
-  // only when a documents directory was approved.
+  // `live` is listed only by a server started with --live; `document` and
+  // `canvas` only when their folder was approved.
   const live = context.live !== undefined;
   const base = live ? LOCAL_LIVE_TOOLS : LOCAL_TOOLS;
   const guide = live ? LOCAL_LIVE_INSTRUCTIONS : LOCAL_INSTRUCTIONS;
-  const documents = context.documents !== undefined;
-  const route = routeMcpMessage(message, documents ? [...base, LOCAL_DOCUMENT_TOOL] : base, {
-    instructions: documents ? `${guide}\n${DOCUMENT_INSTRUCTIONS}` : guide,
+  const extra = [
+    context.documents && { tool: LOCAL_DOCUMENT_TOOL, note: DOCUMENT_INSTRUCTIONS },
+    context.designs && { tool: LOCAL_CANVAS_TOOL, note: CANVAS_INSTRUCTIONS },
+  ].filter((entry) => entry !== undefined);
+  const route = routeMcpMessage(message, [...base, ...extra.map((entry) => entry.tool)], {
+    instructions: [guide, ...extra.map((entry) => entry.note)].join('\n'),
     skills: SERVED_SKILLS,
     ...(context.apps === undefined ? {} : { apps: context.apps }),
   });
@@ -152,10 +156,14 @@ export function serveMcp(
   const documents =
     given.documents ??
     documentsFromEnv(process.env, given.cwd, given.home, (line) => process.stderr.write(line));
+  const designs =
+    given.designs ??
+    designsFromEnv(process.env, given.cwd, given.home, (line) => process.stderr.write(line));
   const context: McpContext = {
     ...given,
     ...(apps === undefined ? {} : { apps }),
     ...(documents === undefined ? {} : { documents }),
+    ...(designs === undefined ? {} : { designs }),
   };
   const lines = createInterface({ input: process.stdin, crlfDelay: Number.POSITIVE_INFINITY });
   lines.on('line', (line) => {

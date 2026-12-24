@@ -24,6 +24,18 @@ function crossesBoundary(file: string, source: string): boolean {
   );
 }
 
+/** Statements that import or re-export only types, which load nothing. */
+const TYPES_ONLY = /\b(?:import|export)\s+type\s[^;'"`]*\bfrom\s*(['"`])[^'"`]*\1/g;
+
+/** Whether `file` loads the `canvas` MCP tool, by any kind of import. */
+function loadsCanvasTool(file: string, source: string): boolean {
+  return [...source.replace(TYPES_ONLY, '').matchAll(SPECIFIER)].some(
+    (match) =>
+      posix.join(posix.dirname(file), match[2] as string).replace(/\.[jt]s$/, '') ===
+      'mcp/mcp-canvas-tool',
+  );
+}
+
 describe('design module boundary', () => {
   it('bundles for a browser with no Node built-ins', async () => {
     const result = await build({
@@ -39,14 +51,52 @@ describe('design module boundary', () => {
     expect(inputs.filter((path) => /render\/|compose|icons|theme/.test(path))).toEqual([]);
   });
 
-  it('is imported from outside only by the CLI and library entries, never by a page', () => {
-    const importers = readdirSync(src, { recursive: true, encoding: 'utf8' })
+  const sources = () =>
+    readdirSync(src, { recursive: true, encoding: 'utf8' })
       .filter((file) => file.endsWith('.ts'))
       .map((file) => file.replaceAll('\\', '/'))
-      .filter((file) => crossesBoundary(file, readFileSync(join(src, file), 'utf8')));
-    // The two entry points offer `canvas` commands and exports; nothing else may.
-    // A pinned design frame draws with the design model, through this one module.
-    expect(importers.sort()).toEqual(['blocks/canvas/drawing.ts', 'cli.ts', 'index.ts']);
+      .map((file) => [file, readFileSync(join(src, file), 'utf8')] as const);
+
+  it('is imported from outside only by the entries that offer it, never by a page', () => {
+    const importers = sources()
+      .filter(([file, source]) => crossesBoundary(file, source))
+      .map(([file]) => file);
+    // The CLI and library offer `canvas` commands and exports, the local MCP
+    // server the `canvas` tool; a pinned design frame draws with the design
+    // model, through one module. Nothing else may.
+    expect(importers.sort()).toEqual([
+      'blocks/canvas/drawing.ts',
+      'cli.ts',
+      'index.ts',
+      'mcp/mcp-canvas-tool.ts',
+    ]);
+  });
+
+  it('keeps the canvas tool to the local MCP server', () => {
+    const importers = sources()
+      .filter(([file, source]) => loadsCanvasTool(file, source))
+      .map(([file]) => file);
+    expect(importers).toEqual(['mcp/mcp-stdio-transport.ts']);
+  });
+
+  it('sees every kind of import of the canvas tool', () => {
+    for (const source of [
+      "import { x } from './mcp-canvas-tool.js';",
+      "import './mcp-canvas-tool.js';",
+      "export { x } from './mcp-canvas-tool.js';",
+      "export * from './mcp-canvas-tool.js';",
+      "const m = await import('./mcp-canvas-tool.js');",
+      'const m = await import(\n  `./mcp-canvas-tool.js`\n);',
+      "import type { A } from './a.js';\nexport * from './mcp-canvas-tool.js';",
+    ])
+      expect(loadsCanvasTool('mcp/mcp-http-transport.ts', source), source).toBe(true);
+    expect(loadsCanvasTool('index.ts', "export * from './mcp/mcp-canvas-tool.js';")).toBe(true);
+    for (const source of [
+      "import type { X } from './mcp-canvas-tool.js';",
+      "export type { X } from './mcp-canvas-tool.js';",
+      "import { x } from './mcp-canvas-tools-list.js';",
+    ])
+      expect(loadsCanvasTool('mcp/mcp-local-tools.ts', source), source).toBe(false);
   });
 
   it('refuses every kind of import from outside, matching whole folder names', () => {

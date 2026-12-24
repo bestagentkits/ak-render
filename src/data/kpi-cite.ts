@@ -20,6 +20,7 @@ import { isPlainObject, type JsonValue } from '../json.js';
 import type { PropSchema } from '../registry/prop-schema.js';
 import { type DataRow, type DataScalar, fieldValue } from './dataset-types.js';
 import { FORMAT_FIELDS, type FormatSpec, formatValue, type ValueFormat } from './format-value.js';
+import { ENGLISH_MARKS, type NumberMarks, toEnglishMarks } from './number-marks.js';
 import { reportUnknownField, resolveBlockData } from './resolve-block-data.js';
 
 export type CiteAggregate = 'last' | 'first' | 'sum' | 'mean' | 'min' | 'max' | 'count';
@@ -179,7 +180,10 @@ function sameText(left: string, right: string): boolean {
 export function citeAgrees(authored: string, cited: DataScalar, format: FormatSpec): boolean {
   if (sameText(authored, formatValue(cited, format))) return true;
   if (typeof cited !== 'number') return sameText(authored, String(cited ?? ''));
-  return parseAuthoredNumbers(authored, format).some(
+  // Read as the page's readers read it. A figure that two languages read the
+  // same way is unchanged by this; `1.480` on a Vietnamese page is 1480.
+  const text = format.marks === undefined ? authored : toEnglishMarks(authored, format.marks);
+  return parseAuthoredNumbers(text, format).some(
     (parsed) => Math.abs(parsed.value - cited) <= parsed.tolerance + Math.abs(cited) * 1e-9,
   );
 }
@@ -187,8 +191,8 @@ export function citeAgrees(authored: string, cited: DataScalar, format: FormatSp
 // Matches the kpi item's `value` maxLength in the roster.
 const KPI_VALUE_MAX_LENGTH = 40;
 
-function formatOf(cite: Record<string, JsonValue>): FormatSpec {
-  const spec: FormatSpec = {};
+function formatOf(cite: Record<string, JsonValue>, marks: NumberMarks): FormatSpec {
+  const spec: FormatSpec = { marks };
   if (typeof cite.format === 'string') spec.format = cite.format as ValueFormat;
   if (typeof cite.unit === 'string') spec.unit = cite.unit;
   if (typeof cite.currency === 'string') spec.currency = cite.currency;
@@ -208,6 +212,7 @@ export function resolveKpiCites(
   rawItems: unknown,
   datasets: Record<string, DataRow[]>,
   bag: DiagnosticBag,
+  marks: NumberMarks = ENGLISH_MARKS,
 ): void {
   const items = node.props.items;
   if (!Array.isArray(items)) return;
@@ -250,7 +255,7 @@ export function resolveKpiCites(
       return;
     }
     const cited = citeAggregate(data.rows, field, aggregate);
-    const format = formatOf(cite);
+    const format = formatOf(cite, marks);
     const expected = formatValue(cited, format);
     const details = {
       rule: 'kpi-cite',

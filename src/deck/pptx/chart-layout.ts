@@ -238,7 +238,8 @@ export function planChart(
   if (round) {
     const values = (chart.series[0]?.values ?? []).map((v) => Math.max(v, 0));
     const parts = shares(values);
-    const shareText = (i: number) => `${formatNumber(Math.round((parts[i] ?? 0) * 1000) / 10)}%`;
+    const share = (i: number) => Math.round((parts[i] ?? 0) * 1000) / 10;
+    const shareText = (i: number) => `${formatNumber(share(i), chart.marks)}%`;
     const named = chart.categories.map((name, i) => `${name} (${shareText(i)})`);
     const sizes = (text: string, size: number) => plain.width(text, size);
     const planned = sliceLegend(named, frame, title, sizes);
@@ -278,7 +279,8 @@ export function planChart(
           );
         });
       if (inside) {
-        const format = text.includes('.') ? '0.0%' : '0%';
+        // The format code is written the English way, whatever the text reads.
+        const format = String(share(i)).includes('.') ? '0.0%' : '0%';
         slices[i] = { format, ...(inner > 0 ? {} : { position: 'ctr' as const }) };
       }
     });
@@ -328,7 +330,7 @@ export function planChart(
   const bounds = niceBounds(chart.series.map((s) => ({ label: s.name, values: s.values })));
   const share = (v: number) => (v - bounds.min) / (bounds.max - bounds.min || 1);
   const steps = Math.round((bounds.max - bounds.min) / bounds.step);
-  const tick = tickFormat(bounds).format;
+  const tick = tickFormat(bounds, chart.marks).format;
   const ticks = Array.from({ length: steps + 1 }, (_, i) => tick(bounds.min + i * bounds.step));
   const values = chart.series.flatMap((s) => s.values);
   const horizontal = chart.chart === 'bar';
@@ -341,7 +343,7 @@ export function planChart(
   }
   const head = title + (legend?.side === 't' ? legend.box.h + 8 : 0);
   const width = legend?.side === 'r' ? legend.box.x - 8 : frame.w;
-  const short = (value: number) => valueLabel(value, bounds).text;
+  const short = (value: number) => valueLabel(value, bounds, chart.marks).text;
   const names = widest(chart.categories);
   let plot: ChartPlan['plot'];
   if (horizontal) {
@@ -399,7 +401,7 @@ export function planChart(
 
   const decide = (s: number, i: number): PointLabel | undefined => {
     const value = chart.series[s]?.values[i] as number;
-    const { text, numberFormat: format } = valueLabel(value, bounds);
+    const { text, numberFormat: format } = valueLabel(value, bounds, chart.marks);
     const wide = room(text);
     const mark = marks[s * n + i] as Box;
     const place = (

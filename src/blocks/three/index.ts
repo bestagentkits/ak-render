@@ -15,6 +15,7 @@ import { pointCloud3dBlock } from './point-cloud-3d.js';
 import { POINT_CLOUD_CSS } from './point-cloud-styles.js';
 import { product3dBlock } from './product-3d.js';
 import { PRODUCT_CSS } from './product-styles.js';
+import { localizeThreeRuntime } from './runtime-marks.js';
 import { scatter3dBlock } from './scatter-3d.js';
 import { SCATTER_CSS } from './scatter-styles.js';
 import { scene3dBlock } from './scene-3d.js';
@@ -79,7 +80,11 @@ export const THREE_GROUP: BlockGroup = {
         POINT_CLOUD_CSS +
         TIMELINE_CSS +
         TERRAIN_CSS,
-      script: { code: `${THREE_RUNTIME}\n${THREE_BOOT}`, boot: 'wireThree();' },
+      script: {
+        code: `${THREE_RUNTIME}\n${THREE_BOOT}`,
+        boot: 'wireThree();',
+        localize: localizeThreeRuntime,
+      },
     },
   ],
 };

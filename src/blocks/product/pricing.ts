@@ -1,6 +1,7 @@
 /** Pricing block: plan cards with a price, a feature list and an optional call to action. */
 
 import { CURRENCIES, formatValue } from '../../data/format-value.js';
+import { type NumberMarks, numberMarks } from '../../data/number-marks.js';
 import { authoredIndex } from '../../diagnostics.js';
 import type { BlockModule } from '../../registry/block-module.js';
 import {
@@ -32,11 +33,12 @@ import { authoredLink, reportAt } from './product-helpers.js';
 const PERIODS = ['month', 'year', 'once'] as const;
 
 /** A price is authored text (`$0`, `Custom`) or a number formatted in `currency`. */
-function priceText(price: unknown, currency: unknown): string {
+function priceText(price: unknown, currency: unknown, marks: NumberMarks): string {
   if (typeof price === 'string') return price;
   if (typeof price !== 'number') return '';
   return formatValue(price, {
     format: 'currency',
+    marks,
     currency: typeof currency === 'string' ? currency : 'USD',
     // Whole prices read as `$29`, not `$29.00`.
     ...(Number.isInteger(price) ? { decimals: 0 } : {}),
@@ -82,7 +84,8 @@ export const pricingBlock: BlockModule = {
     runtimeFeatures: ['pricing'],
     a11y: 'Each plan is a list item headed by its name; the recommended plan says so in text, not only by colour.',
   }),
-  render: (node) => {
+  render: (node, context) => {
+    const marks = numberMarks(context.ir.meta.locale);
     const plans = objectListProp(node, 'plans');
     const cards = plans.map((plan) => {
       const highlighted = plan.highlight === true;
@@ -98,7 +101,7 @@ export const pricingBlock: BlockModule = {
       return `<li class="ak-plan"${highlighted ? ' data-highlight="true"' : ''}>${
         highlighted ? '<p class="ak-plan-badge">Recommended</p>' : ''
       }<h3 class="ak-plan-name">${escapeText(str(plan.name))}</h3><p class="ak-plan-price"><span class="ak-plan-amount">${escapeText(
-        priceText(plan.price, plan.currency),
+        priceText(plan.price, plan.currency, marks),
       )}</span>${period === '' ? '' : periodText(period)}</p>${
         summary === '' ? '' : `<p class="ak-plan-summary">${inlineHtml(plan.summary)}</p>`
       }${

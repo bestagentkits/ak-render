@@ -4,6 +4,7 @@
  */
 
 import type { FormatSpec } from '../../data/format-value.js';
+import type { NumberMarks } from '../../data/number-marks.js';
 import type { IrNode } from '../../ir.js';
 import { isPlainObject } from '../../json.js';
 import { stringProp } from '../../render/block-helpers.js';
@@ -54,8 +55,8 @@ export function magnitudeEncoding(node: IrNode): { key: string; prop?: EncodingP
   return { key: 'y', ...(y === undefined ? {} : { prop: y }) };
 }
 
-export function formatSpec(prop: EncodingProp | undefined): FormatSpec {
-  const spec: FormatSpec = {};
+export function formatSpec(prop: EncodingProp | undefined, marks?: NumberMarks): FormatSpec {
+  const spec: FormatSpec = marks === undefined ? {} : { marks };
   if (prop === undefined) return spec;
   if (prop.format !== undefined) spec.format = prop.format as NonNullable<FormatSpec['format']>;
   if (prop.unit !== undefined) spec.unit = prop.unit;
@@ -65,10 +66,10 @@ export function formatSpec(prop: EncodingProp | undefined): FormatSpec {
   return spec;
 }
 
-export function axisSpec(prop: EncodingProp | undefined, fallbackLabel?: string): AxisSpec {
-  const label = prop?.label ?? fallbackLabel;
+export function axisSpec(prop: EncodingProp | undefined, marks?: NumberMarks): AxisSpec {
+  const label = prop?.label;
   return {
-    format: formatSpec(prop),
+    format: formatSpec(prop, marks),
     ...(label === undefined ? {} : { label }),
     ...(prop?.min === undefined ? {} : { min: prop.min }),
     ...(prop?.max === undefined ? {} : { max: prop.max }),

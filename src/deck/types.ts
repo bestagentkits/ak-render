@@ -6,6 +6,7 @@
  * picture is an embedded `asset:<id>`.
  */
 
+import type { NumberMarks } from '../data/number-marks.js';
 import type { InlineSpan } from '../inline-text.js';
 import type { BrandKit, DeckLayout } from './design/design-schema.js';
 import type { Animation, Transition } from './motion/motion-schema.js';
@@ -118,6 +119,11 @@ export interface ChartObject extends ObjectBase {
   series: ChartSeries[];
   title?: string;
   alt?: string;
+  /**
+   * The marks of the deck's language, added when the deck is resolved. Not part
+   * of the schema, so a deck cannot write it.
+   */
+  marks?: NumberMarks;
 }
 
 /** A Page Spec block (a widget), validated by the page registry. */

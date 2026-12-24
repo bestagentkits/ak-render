@@ -61,7 +61,7 @@ afterEach(async () => {
 });
 
 const start = async () => {
-  studio = await startCanvasStudio({ root: folder, io: failing });
+  studio = await startCanvasStudio({ root: folder, io: failing, home: outside });
   return studio;
 };
 const session = (s: CanvasStudio) => new URL(s.url).pathname.split('/')[2] ?? '';
@@ -228,7 +228,7 @@ describe('the studio server', () => {
         });
       },
     };
-    studio = await startCanvasStudio({ root: folder, io: racing });
+    studio = await startCanvasStudio({ root: folder, io: racing, home: outside });
     const reply = await post(studio, 'api/save', {
       file: 'a.akdesign',
       baseRevision: designHash(doc()),

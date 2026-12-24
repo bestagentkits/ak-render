@@ -170,6 +170,9 @@ ${TEXT_LIST} li:not(.ak-level-0){color:var(--ak-color-text-muted)}
 .ak-widget[dir="rtl"] .ak-tree ul{margin-left:0;margin-right:.5em;padding-left:0;padding-right:1.15em;border-left:0;border-right:var(--ak-border-width) solid var(--ak-color-border)}
 .ak-widget[dir="rtl"] .ak-tree :is(li[data-status],summary){margin-left:0;margin-right:-.45em}
 .ak-widget[dir="rtl"] .ak-tree-note{margin-left:0;margin-right:auto}
+/* A path reads left to right, so a folder's slash follows its name. The row is
+   reversed with it, which keeps the icon on the side the tree starts from. */
+.ak-widget[dir="rtl"] .ak-tree-name{direction:ltr;flex-direction:row-reverse}
 /* A table column is sized by its longest word, so a status is not one that breaks. */
 .ak-widget td .ak-badge{white-space:nowrap;overflow-wrap:normal}
 .ak-obj-block.ak-centred{display:flex;flex-direction:column;justify-content:safe center}

@@ -1,6 +1,7 @@
 /** Controls that drive page state, and the filter bar that groups them over a filterable block. */
 
 import type { BlockGroup } from '../../registry/block-module.js';
+import { localizeSearch } from '../../render/search-marks.js';
 import { checkboxBlock } from './checkbox.js';
 import { CONTROLS_RUNTIME, FILTER_BAR_RUNTIME } from './controls-runtime.js';
 import { CONTROLS_CSS, FILTER_BAR_CSS } from './controls-styles.js';
@@ -36,7 +37,11 @@ export const CONTROLS_GROUP: BlockGroup = {
       name: 'filter-bar',
       marker: '.ak-filter-bar{',
       css: FILTER_BAR_CSS,
-      script: { code: FILTER_BAR_RUNTIME, boot: 'wireFilterBars();' },
+      script: {
+        code: FILTER_BAR_RUNTIME,
+        boot: 'wireFilterBars();',
+        localize: localizeSearch,
+      },
       announces: true,
     },
   ],

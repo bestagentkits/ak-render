@@ -86,7 +86,7 @@ export function histogramCounts(samples: readonly number[], edges: readonly numb
 export function histogramChart(input: ChartInput, encoded: EncodedChart): KindRender {
   const frame = CARTESIAN_TITLED;
   const xFormat = numberFormatter(encoded.x.format);
-  const count = numberFormatter({ format: 'integer' });
+  const count = numberFormatter({ format: 'integer', marks: input.marks });
   const edges = histogramEdges(encoded.samples, encoded.bins);
   const counts = histogramCounts(encoded.samples, edges);
   const first = edges[0] ?? 0;

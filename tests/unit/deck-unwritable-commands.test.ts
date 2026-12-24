@@ -1,5 +1,6 @@
 /** What the Docs Studio deck panel lists for a folder that cannot be written. */
 
+import { execFileSync } from 'node:child_process';
 import type * as NodeFs from 'node:fs';
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -55,7 +56,9 @@ describe('a deck in a folder that cannot be written', () => {
       const { commands } = await get(`api/document?id=${encodeURIComponent(documents[0].id)}`);
       expect(commands.length).toBeGreaterThan(0);
       for (const command of commands as string[]) {
-        const words = [...command.matchAll(/'([^']*)'|(\S+)/g)].map((m) => m[1] ?? m[2] ?? '');
+        // Quoting differs by platform, so a real shell splits the words.
+        const split = execFileSync('sh', ['-c', `printf '%s\\0' ${command}`], { encoding: 'utf8' });
+        const words = split.split('\0').slice(0, -1);
         let err = '';
         const code = await run(words.slice(1), {
           stdout: () => {},
