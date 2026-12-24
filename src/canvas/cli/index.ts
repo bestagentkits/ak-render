@@ -3,6 +3,7 @@
  * subcommand is one entry here.
  */
 import { EXPORT_USAGE, runExport } from './export.js';
+import { FRAME_USAGE, runFrame } from './frame.js';
 import { IMPORT_USAGE, runImport } from './import.js';
 import { LIBRARY_USAGE, runLibrary } from './library.js';
 import { studioCommand } from './studio.js';
@@ -44,6 +45,11 @@ export const CANVAS_COMMANDS: Record<string, CanvasCommand> = {
     summary:
       'Write a design as a package, YAML or JSON, or one frame as SVG, PNG, JPEG, PDF or HTML.',
     run: runExport,
+  },
+  frame: {
+    usage: FRAME_USAGE,
+    summary: 'Pin a design frame in a page, and refresh or recover it when asked.',
+    run: runFrame,
   },
   library: {
     usage: LIBRARY_USAGE,

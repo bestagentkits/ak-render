@@ -110,7 +110,13 @@ const text: NodeRenderer = (item, context) => {
 
 const widget: NodeRenderer = (item) => {
   const node = item.node as WidgetNode;
-  return placeholder(item.shown.width, item.shown.height, `${node.ref.kind}: ${node.ref.block}`);
+  // A page that maps this layer to one of its blocks draws the block's name.
+  const { shownAs } = node as WidgetNode & { shownAs?: string };
+  return placeholder(
+    item.shown.width,
+    item.shown.height,
+    shownAs ?? `${node.ref.kind}: ${node.ref.block}`,
+  );
 };
 
 export const NODE_RENDERERS: NodeRenderers = {

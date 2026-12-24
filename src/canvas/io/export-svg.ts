@@ -9,11 +9,11 @@ import type { PreparedFrame } from './export-frame.js';
  * Takes the layer keys out of drawn markup: `data-key` goes and ids are counted
  * from `names`. Only inside tags, so no text of the design is ever changed.
  */
-export function anonymise(markup: string, names: Map<string, string>): string {
+export function anonymise(markup: string, names: Map<string, string>, prefix = 'ak'): string {
   const name = (id: string) => {
     let found = names.get(id);
     if (found === undefined) {
-      found = `ak${names.size + 1}`;
+      found = `${prefix}${names.size + 1}`;
       names.set(id, found);
     }
     return found;

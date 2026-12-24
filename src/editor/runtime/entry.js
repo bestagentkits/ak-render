@@ -812,7 +812,9 @@ function boot() {
       pending = {};
     }
     problems = [
-      ...merged.diagnostics.map((entry) => entry.message),
+      ...merged.diagnostics.map((entry) =>
+        entry.details?.reason === 'missing-block' ? strings.pastedBlockLost : entry.message,
+      ),
       ...checkBlocks(blocks, strings, {
         manifest,
         label,

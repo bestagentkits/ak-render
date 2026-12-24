@@ -44,6 +44,8 @@ const EN = {
   statusInvalid: 'Needs a fix',
   statusChanged: (count) => `${count} block${count === 1 ? '' : 's'} changed`,
   lockedCopy: 'This block cannot be duplicated in the editor yet',
+  pastedBlockLost:
+    'The pasted block cannot be saved, because the document no longer holds the block it was copied from. Delete the pasted block.',
   locked: 'Not editable here yet',
   placeholder: 'Type / to insert a block',
   headingHint: 'Heading',
@@ -234,6 +236,8 @@ const VI = {
   statusInvalid: 'Cần sửa',
   statusChanged: (count) => `${count} khối đã đổi`,
   lockedCopy: 'Chưa nhân bản được khối này trong trình soạn thảo',
+  pastedBlockLost:
+    'Không lưu được khối vừa dán, vì tài liệu không còn khối đã được sao chép. Hãy xoá khối vừa dán.',
   locked: 'Chưa sửa được ở đây',
   placeholder: 'Gõ / để chèn khối',
   headingHint: 'Tiêu đề',
