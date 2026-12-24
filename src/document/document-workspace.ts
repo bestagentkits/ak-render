@@ -23,7 +23,7 @@ import {
   refusal,
 } from './document-service.js';
 import type { DocumentActor, DocumentStore } from './document-types.js';
-import { NOT_WRITABLE_NEXT } from './document-types.js';
+import { NOT_WRITABLE_NEXT, NOT_WRITABLE_OR_COPY_NEXT } from './document-types.js';
 import { exportRefusal } from './export-guard.js';
 import {
   createFileDocumentStore,
@@ -240,6 +240,18 @@ export function createDocumentWorkspace(options: DocumentWorkspaceOptions): Docu
     };
   }
 
+  /** Offers a copy elsewhere only for a create or a patch of a file that is there. */
+  async function offerCopy(answer: DocAnswer, args: Record<string, unknown>): Promise<DocAnswer> {
+    const { action, documentId } = args;
+    if (answer.ok || (action !== 'create' && action !== 'patch')) return answer;
+    const { message } = answer;
+    if (!message.includes(NOT_WRITABLE_NEXT) || typeof documentId !== 'string') return answer;
+    const info = await files?.find(documentId);
+    if (info === undefined || info.blocked !== undefined) return answer;
+    if (info.status === 'missing' || info.file === 'missing') return answer;
+    return { ...answer, message: message.replace(NOT_WRITABLE_NEXT, NOT_WRITABLE_OR_COPY_NEXT) };
+  }
+
   async function perform(args: Record<string, unknown>): Promise<DocAnswer> {
     const action = args.action as DocumentAction;
     if (!DOCUMENT_ACTIONS.includes(action)) {
@@ -295,5 +307,5 @@ export function createDocumentWorkspace(options: DocumentWorkspaceOptions): Docu
     }
   }
 
-  return { run: (args) => oneOperation(() => perform(args)) };
+  return { run: (args) => oneOperation(async () => offerCopy(await perform(args), args)) };
 }

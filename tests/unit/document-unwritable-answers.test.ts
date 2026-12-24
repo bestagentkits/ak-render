@@ -19,6 +19,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { runDocsCommand } from '../../src/cli-docs.js';
 import { createDocumentWorkspace } from '../../src/document/document-workspace.js';
 import { createFileDocumentStore } from '../../src/document/file-store.js';
 import { startDocsStudio } from '../../src/studio/docs/docs-studio-server.js';
@@ -460,5 +461,97 @@ describe('what else is wrong with a file, in a folder that cannot be written', (
     } finally {
       await studio.close();
     }
+  });
+});
+
+describe('advice to recover a damaged history, in a folder that cannot be written', () => {
+  it.each([false, true])('names the folder first, file deleted too: %s', async (deleted) => {
+    const root = folder();
+    const file = join(root, 'page.yaml');
+    writeFileSync(file, source('Body'));
+    await run(root, { action: 'get', documentId: 'page.yaml' });
+    const revisions = join(root, '.ak-docs', 'page.yaml', 'revisions');
+    for (const name of readdirSync(revisions)) writeFileSync(join(revisions, name), '{');
+    if (deleted) rmSync(file);
+    else writeFileSync(file, source('Newer'));
+    denied.folders = all(root);
+    let out = '';
+    const write = (text: string) => {
+      out += text;
+    };
+    const argv = ['restore', 'page.yaml', 'r1', '--root', root, '--json'];
+    expect(await runDocsCommand(argv, { stdout: write, stderr: write })).not.toBe(0);
+    expect(out).toContain(
+      deleted
+        ? 'First make the folder writable, then recreate page.yaml. Then, once'
+        : 'First make the folder writable. Then, once',
+    );
+  });
+});
+
+describe('copying the file elsewhere', () => {
+  const copy = 'copy the file to a folder you can write in';
+
+  async function recorded() {
+    const root = folder();
+    writeFileSync(join(root, 'page.yaml'), source('Body'));
+    await run(root, { action: 'get', documentId: 'page.yaml' });
+    await run(root, { action: 'patch', documentId: 'page.yaml', ops: edit, baseRevision: 1 });
+    return root;
+  }
+  const answered = async (root: string, args: Record<string, unknown>) => {
+    const answer = await run(root, { documentId: 'page.yaml', ...args });
+    expect(answer.ok).toBe(false);
+    expect(answer.message).toMatch(/make the folder writable/iu);
+    return answer.message as string;
+  };
+
+  it('is offered for a patch of a file that is there', async () => {
+    const root = await recorded();
+    denied.folders = all(root);
+    expect(await answered(root, { action: 'patch', ops: edit, baseRevision: 2 })).toContain(copy);
+    expect(await answered(root, { action: 'patch', spec })).toContain(copy);
+  });
+
+  it('is offered for a patch of a file never recorded', async () => {
+    const root = folder();
+    writeFileSync(join(root, 'page.yaml'), source('Body'));
+    denied.folders = [root];
+    expect(await answered(root, { action: 'patch', ops: edit, baseRevision: 1 })).toContain(copy);
+  });
+
+  it('is not offered where a copy would lose the history', async () => {
+    const root = await recorded();
+    denied.folders = all(root);
+    for (const args of [
+      { action: 'restore', revision: 1, baseRevision: 2 },
+      { action: 'undo', baseRevision: 2 },
+      { action: 'recover' },
+    ]) {
+      expect(await answered(root, args)).not.toContain(copy);
+    }
+    const store = createFileDocumentStore({ root });
+    const id = (await store.list())[0]?.id as string;
+    await expect(store.rename(id, 'other.yaml')).rejects.toMatchObject({
+      message: expect.not.stringContaining(copy),
+    });
+  });
+
+  it('is not offered where there is nothing to copy', async () => {
+    const root = await recorded();
+    rmSync(join(root, 'page.yaml'));
+    denied.folders = all(root);
+    expect(await answered(root, { action: 'patch', ops: edit, baseRevision: 2 })).not.toContain(
+      copy,
+    );
+    denied.folders = [];
+    mkdirSync(join(root, 'page.yaml'));
+    denied.folders = all(root);
+    expect(await answered(root, { action: 'patch', ops: edit, baseRevision: 2 })).not.toContain(
+      copy,
+    );
+    const made = await run(root, { action: 'create', spec });
+    expect(made.message).toContain('Make the folder writable');
+    expect(made.message).not.toContain(copy);
   });
 });

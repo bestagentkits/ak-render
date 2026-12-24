@@ -701,6 +701,7 @@ function accept(info, page, broken, down) {
   current.blocked = info.blocked;
   current.reason = info.reason;
   current.stamp = info.stamp;
+  current.content = info.content;
   current.unrecorded = Boolean(info.unrecorded);
   current.broken = down ? null : broken;
   setHead(info);
@@ -948,8 +949,14 @@ function poll() {
     heeded = look;
     return false;
   };
-  api('api/document?id=' + encodeURIComponent(id), undefined, stop.signal).then(function (info) {
+  api('api/document?id=' + encodeURIComponent(id) + (doc.unrecorded ? '&content=1' : ''), undefined, stop.signal).then(function (info) {
     if (overtaken()) return;
+    // A file never recorded is named after its time: with the same bytes it is
+    // the revision and the file already open.
+    if (current.unrecorded && current.content && info.content === current.content) {
+      info.stamp = current.stamp;
+      if (info.unrecorded && info.revision) info.revision.id = current.base;
+    }
     current.status = info.status;
     // A promised check only runs when the list is asked for.
     if (info.note && noteReason(info.note) === 'noteChecking') refreshList();
