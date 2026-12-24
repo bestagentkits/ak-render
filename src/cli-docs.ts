@@ -22,6 +22,7 @@ import {
 } from './document/file-store.js';
 import { atomicWrite } from './document/file-store-fs.js';
 import { isRenderError } from './errors.js';
+import { shellField, shellNote } from './shell-quote.js';
 import {
   compileEditableDocument,
   compilePublished,
@@ -268,7 +269,7 @@ async function restore(args: Args, io: CliIo): Promise<number> {
     const first = steps === undefined ? 'Once' : `First ${steps}. Then, once`;
     throw new Refusal(
       head.code,
-      `${head.message}. ${first} the person agrees, recover it with: ${recover}`,
+      `${head.message}. ${first} the person agrees, recover it with${shellNote(recover)}: ${recover}`,
       look,
     );
   }
@@ -518,9 +519,9 @@ export async function runDocsCommand(argv: readonly string[], io: CliIo): Promis
   const fail = (code: string, message: string, exit: number, next?: string) => {
     if (argv.includes('--json')) {
       io.stdout(
-        `${JSON.stringify({ ok: false, code, message, ...(next ? { remediation: { command: next } } : {}) })}\n`,
+        `${JSON.stringify({ ok: false, code, message, ...(next ? { remediation: { command: next, ...shellField(next) } } : {}) })}\n`,
       );
-    } else io.stderr(`ak-render: ${message}\n${next ? `next: ${next}\n` : ''}`);
+    } else io.stderr(`ak-render: ${message}\n${next ? `next${shellNote(next)}: ${next}\n` : ''}`);
     return exit;
   };
   const action = name !== undefined && Object.hasOwn(ACTIONS, name) ? ACTIONS[name] : undefined;

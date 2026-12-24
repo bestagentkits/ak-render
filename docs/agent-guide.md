@@ -101,6 +101,10 @@ ak-render patch page.yaml '[{"op":"replace","path":"/blocks/@revenue/title","val
 ak-render patch page.yaml ops.json --base-hash s-0h3k2...   # ops from a file, or - for stdin
 ```
 
+Windows PowerShell 5.1 (and PowerShell before 7.3) drops the double quotes
+inside inline JSON on its way to a program. There, put the operations in a file
+and pass its name.
+
 - **Address blocks by id.** A path that starts `/blocks/@<id>` resolves to the
   block whose `id` field is `<id>`, at any depth (sections, columns, tab
   panels), so a nested edit needs no array indexes. Give a block an `id` to
