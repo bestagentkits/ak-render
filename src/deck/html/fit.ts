@@ -195,6 +195,23 @@ function gridHeight(heights: readonly number[], columns: number, gap = 16): numb
   return total;
 }
 
+/**
+ * The lines a code block's title takes after its first. It shares the head with
+ * the language badge, so a long title wraps even in a wide frame.
+ */
+function codeTitleExtra(block: Block, width: number): number {
+  if (str(block.title) === '') return 0;
+  // The badge: 10.6 px spaced capitals in a pill, "text" when none is named.
+  const badge = (str(block.language) || 'text').length * 8.5 + 22;
+  // Head padding and border, the dot before the title and the gap to the badge.
+  const room = width - 50 - 16 - 8 - badge;
+  // A title may break inside a word: an address has nowhere else to.
+  const was = split;
+  const count = lines(block.title, (room * 15) / 13.5, false, NEAR);
+  split = was;
+  return Math.max(0, count - 1) * 21;
+}
+
 const titled = (block: Block, width: number): number =>
   str(block.title) === '' ? 0 : lines(block.title, width * 0.7) * 32 + 16;
 
@@ -283,6 +300,7 @@ const ESTIMATORS: Record<string, Estimator> = {
     // Numbered lines wrap under their own text, clear of the numbers.
     lines(b.text, w - (str(b.text).includes('\n') ? 122 : 64), true) * CODE_LINE +
     (str(b.title) === '' ? 0 : 16) +
+    codeTitleExtra(b, w) +
     (str(b.language) === '' ? 0 : 8),
   badge: (b, w) => lines(b.text, w - 40) * LINE + 8,
   kbd: (b, w) => lines(arr(b.keys).join('    '), w - 40) * 28 + 6,

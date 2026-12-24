@@ -157,6 +157,8 @@ ${TEXT_LIST} li:not(.ak-level-0){color:var(--ak-color-text-muted)}
 .ak-widget :is(.ak-badge,.ak-kbd,kbd){max-width:100%;flex-wrap:wrap;white-space:normal;overflow-wrap:anywhere}
 /* A status word beside longer text keeps its width; the text wraps instead. */
 .ak-widget .ak-badge{flex-shrink:0}
+/* A long title wraps; the language beside it keeps its own width. */
+.ak-widget .ak-code-lang{flex:none;max-width:50%;overflow-wrap:anywhere}
 /* A table column is sized by its longest word, so a status is not one that breaks. */
 .ak-widget td .ak-badge{white-space:nowrap;overflow-wrap:normal}
 .ak-obj-block.ak-centred{display:flex;flex-direction:column;justify-content:safe center}
