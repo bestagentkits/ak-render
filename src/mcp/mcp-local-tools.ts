@@ -358,7 +358,7 @@ const LOCAL_VALIDATE_TOOL: McpTool<McpContext> = {
   ...VALIDATE_TOOL,
   run: (args, context) =>
     isDeckInput(args.spec)
-      ? validateDeckTool(args)
+      ? validateDeckTool(args, context.cwd)
       : validateToolResult(args, createLocalAssetCheck(context.cwd)),
 };
 

@@ -13,9 +13,9 @@ import { createPointCloudResolver } from '../assets/point-cloud-assets.js';
 import { auditDeck } from '../deck/agent/deck-audit.js';
 import { composeDeckOutline, DECK_OUTLINE_INTENT } from '../deck/agent/outline-compose.js';
 import { deckWithTheme } from '../deck/agent/theme-override.js';
-import { isDeckSource } from '../deck/html/cli.js';
+import { checkDeck, isDeckSource } from '../deck/html/cli.js';
 import { compileDeck } from '../deck/html/compile.js';
-import { isDeckDocument, validateDeck } from '../deck/validate.js';
+import { isDeckDocument } from '../deck/validate.js';
 import { failure, ToolArgumentError, type ToolResult, text } from './mcp-protocol.js';
 import { checkComposeFlags } from './mcp-tool-definitions.js';
 
@@ -36,12 +36,12 @@ function themed(args: Record<string, unknown>): unknown {
   return result.spec;
 }
 
-export function validateDeckTool(args: Record<string, unknown>): ToolResult {
+export function validateDeckTool(args: Record<string, unknown>, cwd: string): ToolResult {
   if (args.suggest === true) {
     throw new ToolArgumentError('"suggest" has no effect on a deck; call validate without it');
   }
   accept(args, ['spec', 'suggest'], 'call validate with spec only');
-  const { ok, diagnostics, deck } = validateDeck(args.spec);
+  const { ok, diagnostics, deck } = checkDeck(args.spec, { source: '<spec>', dir: cwd });
   const result = { ok, kind: 'deck', slides: deck?.slides.length ?? 0, diagnostics };
   return ok ? text(result) : failure(result);
 }

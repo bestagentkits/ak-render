@@ -4,6 +4,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { parse } from 'yaml';
 import { run } from '../../src/cli.js';
 import { compile, deck, validate } from '../../src/index.js';
 import { handleMcpMessage } from '../../src/mcp-server.js';
@@ -77,6 +78,38 @@ describe('a deck where a page spec is expected', () => {
     } finally {
       rmSync(room, { recursive: true, force: true });
     }
+  });
+
+  it('fails MCP validate for a deck that render would refuse to draw', async () => {
+    // A pinned design frame validates, but no slide renderer draws it yet.
+    const source = readFileSync(
+      new URL('../../fixtures/pages/canvas-frame.yaml', import.meta.url),
+      'utf8',
+    );
+    const { assets, blocks } = parse(source);
+    const block = blocks.find((one: { type: string }) => one.type === 'canvas-frame');
+    delete block.widgets;
+    const frame = { x: 100, y: 100, w: 640, h: 360 };
+    const spec = JSON.stringify({
+      kind: 'deck',
+      version: 1,
+      meta: { title: 'Deck' },
+      assets,
+      slides: [{ layout: 'blank', objects: [{ type: 'block', frame, block }] }],
+    });
+    expect(deck.validateDeck(spec).ok).toBe(true);
+    const response = await handleMcpMessage(
+      {
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'tools/call',
+        params: { name: 'validate', arguments: { spec } },
+      },
+      { cwd: tmpdir(), home: tmpdir() },
+    );
+    const result = response?.result as { isError?: boolean; content: { text: string }[] };
+    expect(result.isError).toBe(true);
+    expect(JSON.parse(result.content[0]?.text ?? '')).toMatchObject({ ok: false, kind: 'deck' });
   });
 
   it('leaves a page with a stray kind field alone', () => {
