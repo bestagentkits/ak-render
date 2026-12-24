@@ -17,6 +17,7 @@ import { parseDesign } from '../../design/parse.js';
 import { designHash, serializeDesign } from '../../design/serialize.js';
 import type { DesignDocument } from '../../design/types.js';
 import { stableHash } from '../../hash.js';
+import { quote, shellField } from '../../shell-quote.js';
 import { type AgentState, createAgentState, inTurn } from '../agent/state.js';
 import type { FontDecompressors } from '../text/font-container.js';
 import { canvasFontFaceCss } from '../text/font-face.js';
@@ -230,15 +231,9 @@ function saveAs(root: string, io: StudioIo, body: Record<string, unknown>) {
   return { saved: load(root, body.file) };
 }
 
-/** A word as the person's shell reads it. */
-function quoted(word: string): string {
-  if (/^[\w@%+=:,./\\-]+$/u.test(word)) return word;
-  return process.platform === 'win32' ? `"${word}"` : `'${word.replaceAll("'", "'\\''")}'`;
-}
-
 /** The port is named, since the browser keeps drafts for one address only. */
 const restartCommand = (target: string, port: number) =>
-  `ak-render canvas studio ${quoted(target)} --port ${port}`;
+  `ak-render canvas studio ${quote(target)} --port ${port}`;
 
 /** Start the Studio. Resolves once it listens. */
 export async function startCanvasStudio(options: CanvasStudioOptions): Promise<CanvasStudio> {
@@ -288,11 +283,13 @@ export async function startCanvasStudio(options: CanvasStudioOptions): Promise<C
         return send(response, 200, 'text/css', fontCss);
       }
       if (path === 'api/files') {
+        const restart = restartCommand(open === undefined ? root : join(root, open), port);
         const list: FileList = {
           root: basename(root),
           folder: stableHash(root),
           ...listed(),
-          restart: restartCommand(open === undefined ? root : join(root, open), port),
+          restart,
+          ...shellField(restart),
         };
         if (open !== undefined) list.open = open;
         return json(response, 200, list);

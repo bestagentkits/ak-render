@@ -107,7 +107,9 @@ describe('a command that status suggests', () => {
     const spec = join(dir.root, name, 'page.yaml');
     const done = dir.cli('canvas', 'frame', 'status', spec, '--json');
     const next: string = JSON.parse(done.out).frames[0].next;
-    const quoted = `'${spec.replaceAll("'", `'\\''`)}'`;
+    // PowerShell doubles a quote; a POSIX shell steps out to write one.
+    const escaped = process.platform === 'win32' ? "''" : `'\\''`;
+    const quoted = `'${spec.replaceAll("'", escaped)}'`;
     expect(next).toBe(`ak-render canvas frame refresh ${quoted} --block first`);
   });
 

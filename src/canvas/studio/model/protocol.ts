@@ -16,6 +16,8 @@ export interface FileList {
   folder: string;
   /** The command that starts this Studio again, on the same port. */
   restart: string;
+  /** Set on Windows when only PowerShell reads `restart` as meant. */
+  shell?: 'powershell';
   files: string[];
   /** The file named on the command line. */
   open?: string;

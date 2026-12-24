@@ -793,7 +793,14 @@ export class Shell {
         h(
           'div',
           { class: 'notice bad', 'data-about': about('stopped') },
-          h('span', {}, text, ...(command ? [' ', h('code', {}, command)] : [])),
+          h(
+            'span',
+            {},
+            text,
+            ...(command ? [' ', h('code', {}, command)] : []),
+            // Outside the code, so copying the command leaves it behind.
+            files.restartShell === 'powershell' ? ' (PowerShell)' : '',
+          ),
           this.retryButton(),
         ),
       );
