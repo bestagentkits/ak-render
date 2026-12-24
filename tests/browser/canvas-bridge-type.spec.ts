@@ -2,7 +2,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { expect, type Locator, type Page } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 import { embedFrame } from '../../src/canvas/bridge/refresh.js';
 import { prepareFrame } from '../../src/canvas/io/export-frame.js';
 import { frameSvg } from '../../src/canvas/io/export-svg.js';

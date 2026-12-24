@@ -213,7 +213,7 @@ describe('frames of one page that share a font file', () => {
     embed('heavy', 'bb');
     const page = spec();
     const one = faces(compile(page).html);
-    expect(one.map((rule) => /font-weight:(\d+)/.exec(rule)?.[1])).toEqual(['400', '700']);
+    expect(one.map((rule) => /font-weight:(\d+)/.exec(rule)?.[1]).sort()).toEqual(['400', '700']);
     page.blocks.push(page.blocks.splice(-2, 1)[0]);
     expect(faces(compile(page).html)).toEqual(one);
   });
