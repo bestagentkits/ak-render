@@ -28,6 +28,12 @@ Release mechanics and the compatibility contract live in
   and one likely to be cut with common fonts is warned about and refused with
   `--strict`.
   See [docs/slides.md](./docs/slides.md). (#231, #235)
+- Agent workflows for decks: `compose` with the `deck-outline` intent drafts a
+  deck from a long report with section timings, speaker notes and sources;
+  `patch` and `document` edit it by slide and object id against a revision,
+  keeping locks, and `dryRun` previews a change; `validate`, render and a static
+  `audit-ui` take a deck, on the command line and over the local MCP server.
+  See [docs/deck-agent.md](./docs/deck-agent.md). (#234)
 - PowerPoint export: `ak-render export <deck> --format pptx` writes native
   slides, with chart alt text taken from the data. Content that does not fit is
   refused unless `--allow-overflow`, and is then reported as a major loss. With
@@ -55,6 +61,15 @@ Release mechanics and the compatibility contract live in
 
 ### Fixed
 
+- Deck restores: `docs restore` and Docs Studio no longer override deck locks
+  without saying so. The command needs `--overwrite` and names the locks.
+- Decks in MCP and `document`: `allowOverflow` is accepted by MCP `validate`,
+  `render` and `document export`, an overflow refusal names only options that
+  surface takes, a deck spec export says which private fields it holds, and MCP
+  diagnostics are capped with a count of the rest.
+- Decks that cannot be drawn: refusals and the Docs Studio panel suggest only
+  commands that work for them, and none that writes in a folder that cannot be
+  written. (#390)
 - A file tree writes a folder's slash after its name in right-to-left web decks,
   and after a folder name in a right-to-left script on pages. (#382)
 - Numbers the compiler writes follow the document language: charts, data tables,

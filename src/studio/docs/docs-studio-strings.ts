@@ -102,6 +102,8 @@ const EN = {
     '{0} was edited elsewhere and does not validate, and its folder cannot be written. Make the folder writable to fix or replace it, or download your text to keep it.',
   bannerMissingSealed:
     '{0} is no longer there, and its folder cannot be written. Make the folder writable, then write the file again, or download your text to keep it.',
+  deckMissingSealed:
+    '{0} is no longer there, and its folder cannot be written. Make the folder writable, then write the file again.',
   bannerDamagedSealed:
     'The newest history record of {0} cannot be read, and its folder cannot be written. Make the folder writable, then recover the history.',
   replaceTitle: 'Replace the file?',
@@ -156,6 +158,11 @@ const EN = {
   restoreOverwrite:
     ' The file on disk is replaced; its current bytes are kept in the backup folder.',
   restoreDirty: ' Unsaved changes stay as a draft in this browser.',
+  restoreLocks: 'Restoring this version overrides locks on {0}. Restore anyway?',
+  lockContent: 'content',
+  lockGeometry: 'geometry',
+  lockMotion: 'motion',
+  restoreLocksYes: 'Override locks and restore',
   restoreConflict: 'The document changed meanwhile. Reload, then restore.',
   restored: 'Restored the version from {0}',
   versionFrom: 'Version from {0}',
@@ -186,6 +193,8 @@ const EN = {
   errorExists: 'A file with that name already exists.',
   errorHeld:
     'The history of the deleted {0} still holds that name. Choose another name, or open the missing document and use Replace file.',
+  errorHeldDeck:
+    'The history of the deleted {0} still holds that name. Choose another name, or open the missing document and run the command shown there.',
   errorLocked: 'Another program is writing here; try again.',
   errorPath: 'That file name is not allowed.',
   errorBlocked:
@@ -207,6 +216,24 @@ const EN = {
   errorImport:
     'This page cannot be imported: it is not an editable page, or the data inside it is damaged or invalid.',
   nextRetry: 'Choose “Reload from disk” to try again.',
+  deckOnly: 'This is a slide deck. Docs Studio opens pages only.',
+  nextDeck:
+    'To see what it holds, change it and render it, run these in a terminal. The second sets the title; write yours in its place.',
+  deckProblem: 'This deck has a problem. {0}',
+  nextDeckCheck:
+    'No page can be made of this deck as it is. Run these in a terminal: the first shows what it holds, the second sets the title (write yours in its place), and the last says what to fix.',
+  nextDeckSealed:
+    'This folder cannot be written. Run these in a terminal to look at the deck; make the folder writable to change or render it.',
+  nextDeckFix:
+    'Correct the file in a text editor, save it, and check it with this command. Then choose “Reload from disk”.',
+  nextDeckRun:
+    'Run this in a terminal. It asks first and says what it will do; if you agree, run it again with the flag it names. Then choose “Reload from disk”.',
+  nextDeckRecreate:
+    'Run the first command to write a readable version, copy that file to {0}, and choose “Reload from disk”. If the history still cannot be read, run the second command: it asks first and says what it will do; if you agree, run it again with the flag it names. Then choose “Reload from disk”.',
+  nextDeckFixFirst:
+    'Correct {0} in a text editor, check it with the first command, and choose “Reload from disk”. If the history still cannot be read, run the second command: it asks first and says what it will do; if you agree, run it again with the flag it names. Then choose “Reload from disk”.',
+  deckMissing: '{0} is no longer there. It may have been moved, renamed or deleted.',
+  deckInvalid: '{0} was edited elsewhere and does not validate.',
   // With documents in AK Cloud rather than a folder, `cloud_x` replaces `x`.
   cloud_documents: 'Cloud documents',
   cloudRoot: 'AK Cloud · your documents',
@@ -388,6 +415,8 @@ const VI: typeof EN = {
     '{0} đã bị sửa ở nơi khác và không hợp lệ, và thư mục chứa tệp không ghi được. Hãy cho phép ghi vào thư mục để sửa hoặc ghi đè, hoặc tải nội dung của bạn xuống để giữ lại.',
   bannerMissingSealed:
     'Không còn thấy {0}, và thư mục chứa tệp không ghi được. Hãy cho phép ghi vào thư mục rồi ghi lại tệp, hoặc tải nội dung của bạn xuống để giữ lại.',
+  deckMissingSealed:
+    '{0} không còn ở đó, và không ghi được vào thư mục chứa nó. Hãy cho phép ghi vào thư mục, rồi ghi lại tệp.',
   bannerDamagedSealed:
     'Không đọc được bản ghi lịch sử mới nhất của {0}, và thư mục chứa tệp không ghi được. Hãy cho phép ghi vào thư mục rồi khôi phục lịch sử.',
   replaceTitle: 'Ghi đè tệp?',
@@ -439,6 +468,11 @@ const VI: typeof EN = {
   restoreText: 'Phiên bản lúc {0} được lưu lại thành bản mới nhất. Lịch sử không mất gì.',
   restoreOverwrite: ' Tệp trên đĩa sẽ bị thay; bản hiện tại được giữ trong thư mục sao lưu.',
   restoreDirty: ' Thay đổi chưa lưu được giữ làm bản nháp trong trình duyệt này.',
+  restoreLocks: 'Khôi phục phiên bản này sẽ ghi đè khóa của {0}. Vẫn khôi phục?',
+  lockContent: 'nội dung',
+  lockGeometry: 'vị trí và kích thước',
+  lockMotion: 'chuyển động',
+  restoreLocksYes: 'Ghi đè khóa và khôi phục',
   restoreConflict: 'Tài liệu vừa thay đổi. Hãy tải lại rồi khôi phục.',
   restored: 'Đã khôi phục phiên bản lúc {0}',
   versionFrom: 'Phiên bản lúc {0}',
@@ -470,6 +504,8 @@ const VI: typeof EN = {
   errorExists: 'Đã có tệp cùng tên.',
   errorHeld:
     'Lịch sử của tệp {0} đã xóa vẫn đang giữ tên này. Hãy chọn tên khác, hoặc mở tài liệu đang thiếu tệp và dùng “Ghi đè tệp”.',
+  errorHeldDeck:
+    'Lịch sử của tệp {0} đã xóa vẫn đang giữ tên này. Hãy chọn tên khác, hoặc mở tài liệu đang thiếu tệp và chạy lệnh hiện ở đó.',
   errorLocked: 'Một chương trình khác đang ghi; hãy thử lại.',
   errorPath: 'Tên tệp này không được phép.',
   errorBlocked:
@@ -491,6 +527,24 @@ const VI: typeof EN = {
   errorImport:
     'Không nhập được trang này: đây không phải trang chỉnh sửa được, hoặc dữ liệu bên trong bị hỏng hay không hợp lệ.',
   nextRetry: 'Chọn “Tải lại từ đĩa” để thử lại.',
+  deckOnly: 'Đây là bộ slide. Docs Studio chỉ mở trang.',
+  nextDeck:
+    'Để xem nội dung, sửa và dựng bộ slide, hãy chạy các lệnh sau trong terminal. Lệnh thứ hai đặt tiêu đề; hãy viết tiêu đề của bạn vào đó.',
+  deckProblem: 'Bộ slide này có lỗi. {0}',
+  nextDeckCheck:
+    'Chưa dựng được trang từ bộ slide này. Chạy các lệnh sau trong terminal: lệnh đầu cho xem nội dung, lệnh thứ hai đặt tiêu đề (hãy viết tiêu đề của bạn vào đó), lệnh cuối cho biết cần sửa gì.',
+  nextDeckSealed:
+    'Không ghi được vào thư mục này. Chạy các lệnh sau trong terminal để xem bộ slide; muốn sửa hoặc dựng thì hãy cho phép ghi vào thư mục.',
+  nextDeckFix:
+    'Sửa tệp bằng trình soạn văn bản, lưu lại rồi kiểm tra bằng lệnh này. Sau đó chọn “Tải lại từ đĩa”.',
+  nextDeckRun:
+    'Chạy lệnh này trong terminal. Lệnh sẽ hỏi trước và cho biết sẽ làm gì; nếu bạn đồng ý, hãy chạy lại kèm cờ mà lệnh nêu. Sau đó chọn “Tải lại từ đĩa”.',
+  nextDeckRecreate:
+    'Chạy lệnh thứ nhất để ghi ra một phiên bản còn đọc được, chép tệp đó thành {0}, rồi chọn “Tải lại từ đĩa”. Nếu lịch sử vẫn không đọc được, hãy chạy lệnh thứ hai: lệnh sẽ hỏi trước và cho biết sẽ làm gì; nếu bạn đồng ý, hãy chạy lại kèm cờ mà lệnh nêu. Sau đó chọn “Tải lại từ đĩa”.',
+  nextDeckFixFirst:
+    'Sửa {0} bằng trình soạn văn bản, kiểm tra bằng lệnh thứ nhất rồi chọn “Tải lại từ đĩa”. Nếu lịch sử vẫn không đọc được, hãy chạy lệnh thứ hai: lệnh sẽ hỏi trước và cho biết sẽ làm gì; nếu bạn đồng ý, hãy chạy lại kèm cờ mà lệnh nêu. Sau đó chọn “Tải lại từ đĩa”.',
+  deckMissing: 'Không còn thấy {0}. Tệp có thể đã được chuyển, đổi tên hoặc xóa.',
+  deckInvalid: '{0} đã bị sửa ở nơi khác và không hợp lệ.',
   cloud_documents: 'Tài liệu trên Cloud',
   cloudRoot: 'AK Cloud · tài liệu của bạn',
   cloudRevision: 'Cloud · bản sửa {0}',

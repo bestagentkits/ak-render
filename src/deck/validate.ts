@@ -12,11 +12,14 @@ import { assetReferenceId, parseEmbeddedAssets } from '../spec/embedded-assets.j
 import { scanForbiddenKeys } from '../spec/forbidden.js';
 import { type ParseOptions, parseSpec } from '../spec/parse.js';
 import { validate } from '../spec/validate.js';
+import { checkDesign } from './design/design-schema.js';
 import { resolveDeck, resolveDeckTheme, slideFrames } from './geometry.js';
 import { getLayout } from './layouts.js';
+import { checkMotion } from './motion/motion-schema.js';
 import { DECK_JSON_SCHEMA, DECK_LIMITS, DECK_OBJECT_SCHEMAS, type Schema } from './schema.js';
 import { rotatedBounds, STAGE } from './stage.js';
 import { type DeckDocument, type DeckObject, OBJECT_TYPES, type Slide } from './types.js';
+import { checkNarration } from './video/narration-schema.js';
 
 export interface ValidateDeckOptions extends ParseOptions {
   /** Treat text and table overflow as errors. */
@@ -232,8 +235,61 @@ function checkSemantics(deck: DeckDocument, bag: DiagnosticBag): void {
     (slide.objects ?? []).forEach((object, j) => {
       claim(object.id, `${path}.objects[${j}].id`);
     });
+    (slide.groups ?? []).forEach((group, k) => {
+      claim(group.id, `${path}.groups[${k}].id`);
+    });
+    checkGroupsAndSources(slide, path, bag);
     checkSlide(slide, path, assets.assets, deck, bag);
   });
+  const report = (path: string, message: string, rule: string, severity?: 'warning'): void => {
+    fail(bag, path, message, rule, {}, severity);
+  };
+  checkMotion(deck, report);
+  checkNarration(deck, assets.assets, report);
+  checkDesign(deck, assets.assets, report);
+}
+
+function checkGroupsAndSources(slide: Slide, path: string, bag: DiagnosticBag): void {
+  const ids = new Set((slide.objects ?? []).map((o) => o.id).filter(Boolean));
+  const grouped = new Set<string>();
+  (slide.groups ?? []).forEach((group, k) => {
+    group.members.forEach((member, m) => {
+      const at = `${path}.groups[${k}].members[${m}]`;
+      if (!ids.has(member)) {
+        fail(
+          bag,
+          at,
+          `"${member}" names no object with that id on this slide`,
+          'deck/dangling-reference',
+          { known: [...ids] },
+        );
+      } else if (grouped.has(member)) {
+        fail(bag, at, `"${member}" is already in a group`, 'deck/group-overlap');
+      }
+      grouped.add(member);
+    });
+  });
+  (slide.sources ?? []).forEach((source, k) => {
+    if (!isRelativeSource(source.ref)) {
+      // The value is not echoed: it can name a private file.
+      fail(
+        bag,
+        `${path}.sources[${k}].ref`,
+        'must be a relative path inside the project, optionally with #anchor',
+        'deck/source-reference',
+      );
+    }
+  });
+}
+
+/** No scheme, drive letter, root, parent step or control character. */
+function isRelativeSource(ref: string): boolean {
+  const [file = ''] = ref.split('#');
+  return (
+    !/^[\\/~]|^[a-z][a-z0-9+.-]*:/iu.test(file) &&
+    !/(?:^|[\\/])\.\.(?:[\\/]|$)/u.test(file) &&
+    !/\p{Cc}/u.test(ref)
+  );
 }
 
 function checkSlide(

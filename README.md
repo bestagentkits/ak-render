@@ -620,6 +620,10 @@ ak-render deck.yaml --out deck.html                        # one offline web dec
 ak-render export deck.yaml --format pptx --out deck.pptx   # native PowerPoint
 ```
 
+`ak-render compose` with the `deck-outline` intent drafts a deck from a long
+report, and `patch` or `document` edit it by slide and object id
+([agent workflows](docs/deck-agent.md)).
+
 [docs/slides.md](docs/slides.md) covers the web deck and
 [docs/slides-pptx.md](docs/slides-pptx.md) the PowerPoint export (not verified in
 PowerPoint or Keynote).

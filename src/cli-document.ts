@@ -9,6 +9,7 @@ import { resolve } from 'node:path';
 import type { DocAnswer, DocRefusal, NextCall, OutlineEntry } from './document/document-service.js';
 import { createDocumentWorkspace } from './document/document-workspace.js';
 import { isRenderError } from './errors.js';
+import { printable } from './printable.js';
 import { quote, shellNote } from './shell-quote.js';
 import { parseSpec } from './spec/parse.js';
 
@@ -32,7 +33,7 @@ export const DOCUMENT_USAGE = [
   '  ak-render document history <id> [--limit <n>] | diff <id> [--from <revision>] [--to <revision>]',
   '  ak-render document restore <id> --revision <n> --base <revision> --confirm | undo <id> --base <revision> --confirm',
   '  ak-render document recover <id> --confirm  (when the newest revision cannot be read)',
-  '  ak-render document export <id> --out <file.yaml|json|html> [--revision <n>] [--confirm]',
+  '  ak-render document export <id> --out <file.yaml|json|html> [--revision <n>] [--confirm] [--allow-overflow]',
   '  Common: [--root <dir>] (default: AK_RENDER_DOCUMENTS_DIR or .) [--actor <person|agent>] [--json]',
 ].join('\n');
 
@@ -55,6 +56,7 @@ const VALUE_FLAGS: Readonly<Record<string, string>> = {
 };
 const SWITCHES: Readonly<Record<string, string>> = {
   '--confirm': 'confirm',
+  '--allow-overflow': 'allowOverflow',
   '--spec': 'includeSpec',
   '--json': 'json',
 };
@@ -137,6 +139,11 @@ function report(
     if (typeof answer.warning === 'string') io.stderr(`warning: ${answer.warning}\n`);
     if (typeof answer.note === 'string') io.stderr(`note: ${answer.note}\n`);
     io.stdout(`${'outline' in answer ? outlineText(answer) : JSON.stringify(answer, null, 2)}\n`);
+    // A note can name a command, which the JSON string escapes: said again as
+    // written, it can be pasted into a shell.
+    for (const { note } of (answer.documents ?? []) as { note?: string }[]) {
+      if (note !== undefined) io.stderr(`note: ${printable(note)}\n`);
+    }
   } else {
     const refused = answer as DocRefusal;
     io.stderr(`ak-render: ${refused.code}: ${refused.message}\n`);
@@ -198,7 +205,13 @@ export async function runDocumentCommand(
     return isRenderError(error) ? 1 : 2;
   }
   try {
-    const workspace = createDocumentWorkspace({ root, actor: { kind: actor, name: 'cli' } });
+    const workspace = createDocumentWorkspace({
+      root,
+      actor: { kind: actor, name: 'cli' },
+      namesRoot: true,
+      overflowOption: '--allow-overflow',
+      say: (next) => `run \`${commandFor(next, root, given)}\``,
+    });
     return report(await workspace.run(call), json, io, root, given);
   } catch (error) {
     io.stderr(

@@ -16,6 +16,7 @@ import { lstatSync, readFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
+import { isDeckSpec, namedLocks, overriddenLocks } from '../../document/document-kind.js';
 import {
   createFileDocumentStore,
   type FileDocumentInfo,
@@ -34,6 +35,7 @@ import {
   loadDocument,
   restoreRevision,
 } from './docs-actions.js';
+import { deckRepairSteps, deckSteps } from './docs-deck-advice.js';
 import { absent, draftKeyFor, draftLocation, goneDocuments, pinLocation } from './docs-drafts.js';
 import { importEditablePage } from './docs-import.js';
 import {
@@ -342,6 +344,54 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
     }
   }
 
+  const titleOfDeck = (spec: unknown): string =>
+    (spec as { meta?: { title?: string } }).meta?.title ?? '';
+
+  /** Studio edits and shows pages; a deck is refused with what does both. */
+  async function assertPage({
+    document,
+    path,
+  }: Awaited<ReturnType<typeof loadDocument>>): Promise<void> {
+    if (!isDeckSpec(document.spec)) return;
+    const info = (await store.find(document.id)) as FileDocumentInfo;
+    const { outline, patch, render, check } = deckSteps(
+      store.root,
+      info,
+      titleOfDeck(document.spec),
+    );
+    const next = [
+      `See what it holds with \`${outline}\``,
+      patch && `change it with \`${patch}\``,
+      render && `render it with \`${render}\``,
+      check && `find why it cannot be rendered with \`${check}\``,
+      info.unwritable && 'make the folder writable to change or render it',
+    ].filter(Boolean);
+    throw new HttpError(
+      409,
+      `${path} is a slide deck, which Docs Studio does not open. ${next.join(', ')}`,
+      'DECK_DOCUMENT',
+    );
+  }
+
+  /** What `api/document` adds for a deck: the commands its panel shows. */
+  async function deckAnswer(info: FileDocumentInfo): Promise<Record<string, unknown>> {
+    const broken =
+      info.status !== 'clean' && info.status !== 'untracked' && info.status !== 'changed';
+    if (broken || info.blocked !== undefined) {
+      return { commands: deckRepairSteps(store.root, info) };
+    }
+    // Reading records an untracked or outside edit, so `--base` is the head.
+    const { document } = await loadDocument(store, info.id);
+    const now = (await store.find(info.id)) as FileDocumentInfo;
+    const steps = deckSteps(store.root, now, titleOfDeck(document.spec));
+    const { outline, patch, render, check } = steps;
+    return {
+      ...now,
+      ...(check === undefined ? {} : { undrawable: true }),
+      commands: [outline, patch, render, check].filter((step) => step !== undefined),
+    };
+  }
+
   /** The editable page of a document, marked with the app it saves through. */
   async function editorPage(
     id: string,
@@ -351,6 +401,7 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
   ): Promise<string> {
     await assertOpened(id, path);
     const loaded = await loadDocument(store, id);
+    await assertPage(loaded);
     if (loaded.document.revision.unrecorded) unrecorded.add(id);
     else unrecorded.delete(id);
     const html = await compileEditableDocument(store, loaded, {
@@ -408,6 +459,7 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
       );
     }
     const loaded = await loadDocument(store, id, revision);
+    await assertPage(loaded);
     const kind = query.get('kind');
     const chosen = query.get('history') ?? 'none';
     const history: HistoryChoice =
@@ -469,6 +521,7 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
       }
       const stamp = problems.stamp(found.path);
       const wrong =
+        found.deck ||
         found.unparsed ||
         found.status === 'untracked' ||
         found.status === 'invalid' ||
@@ -478,6 +531,7 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
       const info = await standing(found.id, judged(found, wrong));
       sendJson(response, 200, {
         ...info,
+        ...(info.deck ? await deckAnswer(info) : {}),
         stamp,
         // What an unrecorded view is held to: its name and stamp move with the file's time.
         ...(('unrecorded' in info && info.unrecorded) || query.get('content')
@@ -504,6 +558,7 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
       const id = requiredText(query.get('id'), 'id');
       await opened(id);
       const loaded = await loadDocument(store, id, query.get('revision') ?? undefined);
+      await assertPage(loaded);
       sendPage(response, compilePublished(store, loaded, options));
     },
     'api/export': exportFile,
@@ -578,6 +633,13 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
     const consent = body.overwrite === true ? { overwriteExternal: true } : {};
     const base = requiredText(body.base, 'base');
     if (route === 'api/save') {
+      // A whole spec, so a lock goes only with the same consent a restore needs.
+      const head = body.locks === true ? undefined : await store.load(id, { revision: base });
+      const locks = head?.ok ? overriddenLocks(head.document.spec, body.spec) : [];
+      if (locks.length > 0) {
+        const message = `this save overrides ${namedLocks(locks)}; nothing was written`;
+        return { status: 'locked', locks, message };
+      }
       const saved = await store.save({
         id,
         spec: body.spec,
@@ -589,13 +651,16 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
       return reply.status === 'conflict' ? { ...reply, ...(await wrongFile(id)) } : reply;
     }
     if (route === 'api/restore') {
-      return saveReply(
-        await restoreRevision(store, id, requiredText(body.revision, 'revision'), {
-          baseRevision: base,
-          actor: ACTOR,
-          ...consent,
-        }),
-      );
+      const result = await restoreRevision(store, id, requiredText(body.revision, 'revision'), {
+        baseRevision: base,
+        actor: ACTOR,
+        ...consent,
+        ...(body.locks === true ? { overrideLocks: true } : {}),
+      });
+      if (!result.ok && result.code === 'LOCKED_OBJECTS') {
+        return { status: 'locked', locks: result.locks, message: result.message };
+      }
+      return saveReply(result);
     }
     throw new HttpError(404, 'not found');
   }
@@ -651,7 +716,7 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
   };
 
   const server: Server = createServer((request, response) => {
-    oneOperation(() => handle(request, response)).catch((error: unknown) => {
+    oneOperation(() => handle(request, response)).catch(async (error: unknown) => {
       const own = backend?.errorStatus(error);
       if (own) {
         const message = error instanceof Error ? error.message : String(error);
@@ -678,6 +743,13 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
         error instanceof FileStoreError || error instanceof HttpError || isRenderError(error)
           ? error.code
           : undefined;
+      // A deck has no button to replace its file, so it is told something else.
+      const heldDeck =
+        held !== undefined &&
+        (await store.find(held).then(
+          (info) => info?.deck === true,
+          () => false,
+        ));
       // A file that cannot be read is not a folder that cannot be written.
       const unreadable =
         error instanceof FileStoreError && code === 'PERMISSION_DENIED' && !error.refusedWrite;
@@ -685,6 +757,7 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
         status: 'error',
         code: held !== undefined ? 'NAME_HELD' : unreadable ? 'READ_DENIED' : code,
         ...(held === undefined ? {} : { held }),
+        ...(heldDeck ? { heldDeck } : {}),
         message: error instanceof Error ? error.message : String(error),
       });
     });

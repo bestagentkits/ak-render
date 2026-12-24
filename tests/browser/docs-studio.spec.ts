@@ -902,6 +902,124 @@ test('a file fixed outside the Studio opens by itself', async ({ page }) => {
   );
 });
 
+test('a deck says what to run for it, and a broken one says what is wrong', async ({ page }) => {
+  const root = join(workspace.dir(), 'decks');
+  rmSync(root, { recursive: true, force: true });
+  mkdirSync(root, { recursive: true });
+  const file = join(root, 'talk.yaml');
+  const deck = (slides: string) =>
+    `kind: deck\nversion: 1\nmeta: { title: Talk }\nslides:${slides}\n`;
+  writeFileSync(
+    file,
+    deck('\n  - layout: title-content\n    objects: [{ type: text, slot: title, text: One }]'),
+  );
+  const studio = await startDocsStudio({ root, editorCompiler: bundle });
+  try {
+    await page.setViewportSize({ width: 390, height: 800 });
+    await page.goto(studio.url);
+    const next = page.locator('#problem-next');
+    await expect(next).toContainText('ak-render document patch');
+    await expect(next).toContainText(`ak-render ${file} --out ${join(root, 'talk.html')}`);
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+    ).toBe(true);
+
+    // It validates, but no page can be made of it: the words do not fit.
+    writeFileSync(
+      file,
+      deck(
+        `\n  - layout: title-content\n    objects: [{ type: text, slot: title, text: ${'Too much '.repeat(400)}}]`,
+      ),
+    );
+    await page.locator('#problem-reload').click();
+    await expect(next).toContainText('No page can be made of this deck');
+    await expect(next).toContainText(`ak-render validate ${file}`);
+    await expect(next).not.toContainText('--out');
+
+    writeFileSync(file, deck(' none'));
+    await page.locator('#problem-reload').click();
+    await expect(page.locator('#problem-text')).toContainText('slides');
+    await expect(next).toContainText(`ak-render validate ${file}`);
+    await expect(next).not.toContainText('document patch');
+  } finally {
+    await studio.close();
+  }
+});
+
+test('a deleted deck names the command that brings it back and no button', async ({ page }) => {
+  await withStudio(
+    'deleted-deck',
+    async ({ root }) => {
+      const file = join(root, 'talk.yaml');
+      writeFileSync(
+        file,
+        'kind: deck\nversion: 1\nmeta: { title: Talk }\nslides:\n  - { id: one, layout: title-content, objects: [] }\n',
+      );
+      await page.reload();
+      const panel = page.locator('#problem');
+      await expect(panel).toContainText('slide deck');
+      rmSync(file);
+      for (const [language, gone] of [
+        ['en', 'is no longer there'],
+        ['vi', 'Không còn thấy'],
+      ] as const) {
+        await page.evaluate((value) => localStorage.setItem('ak-docs-lang', value), language);
+        await page.reload();
+        await expect(panel).toContainText(gone);
+        await expect(panel).toContainText('ak-render document restore');
+        await expect(panel).not.toContainText(/Replace file|Ghi đè tệp|--confirm/u);
+      }
+      // Its name stays held, and a deck has no button that replaces its file.
+      for (const [language, says] of [
+        ['en', 'run the command shown there'],
+        ['vi', 'chạy lệnh hiện ở đó'],
+      ] as const) {
+        await page.evaluate((value) => localStorage.setItem('ak-docs-lang', value), language);
+        await page.reload();
+        await page.locator('#new').click();
+        await page.locator('#name-form input[name="path"]').fill('talk.yaml');
+        await page.locator('#name-submit').click();
+        await expect(page.locator('#name-error')).toContainText(says);
+        await expect(page.locator('#name-error')).not.toContainText(/Replace file|Ghi đè tệp/u);
+      }
+    },
+    page,
+  );
+});
+
+test('a damaged deck whose file is gone says to bring a file back first', async ({ page }) => {
+  await withStudio(
+    'damaged-deck',
+    async ({ root }) => {
+      const file = join(root, 'talk.yaml');
+      const deck = (title: string) =>
+        `kind: deck\nversion: 1\nmeta: { title: ${title} }\nslides:\n  - { id: one, layout: title-content, objects: [] }\n`;
+      const panel = page.locator('#problem');
+      for (const title of ['One', 'Two']) {
+        writeFileSync(file, deck(title));
+        await page.reload();
+        await expect(panel).toContainText('slide deck');
+      }
+      const [history] = readdirSync(join(root, '.ak-docs'));
+      const revisions = join(root, '.ak-docs', history as string, 'revisions');
+      const newest = readdirSync(revisions).sort().at(-1) as string;
+      writeFileSync(join(revisions, newest), '{broken');
+      rmSync(file);
+      for (const [language, first] of [
+        ['en', 'copy that file to talk.yaml'],
+        ['vi', 'chép tệp đó thành talk.yaml'],
+      ] as const) {
+        await page.evaluate((value) => localStorage.setItem('ak-docs-lang', value), language);
+        await page.reload();
+        await expect(panel).toContainText(first);
+        await expect(panel).toContainText('ak-render document export');
+        await expect(panel).toContainText('ak-render document recover');
+      }
+    },
+    page,
+  );
+});
+
 test('an export says when damaged versions were left out', async ({ page }) => {
   await withStudio(
     'damaged-export',
@@ -2439,3 +2557,44 @@ for (const lang of ['en', 'vi'] as const) {
     );
   });
 }
+
+// Studio offers no history for a deck, so the server's refusal is played to the app.
+test('a restore that would override deck locks asks about them by name', async ({ page }) => {
+  const root = join(workspace.dir(), 'lock-ask');
+  rmSync(root, { recursive: true, force: true });
+  mkdirSync(root, { recursive: true });
+  const file = join(root, 'notes.yaml');
+  writeFileSync(file, PLAIN);
+  const studio = await startDocsStudio({ root, editorCompiler: bundle });
+  const sent: boolean[] = [];
+  try {
+    await page.route('**/api/restore', async (route) => {
+      const { locks } = route.request().postDataJSON() as { locks: boolean };
+      sent.push(locks);
+      if (locks) return route.continue();
+      return route.fulfill({
+        json: { status: 'locked', locks: [{ object: 'a-title', locks: ['content', 'geometry'] }] },
+      });
+    });
+    await page.goto(studio.url);
+    await expect(editor(page).locator('.ak-ed-doc')).toBeVisible();
+    writeFileSync(file, PLAIN.replace('Words.', 'Other words.'));
+    await page.reload();
+    await expect(editor(page).locator('.ak-ed-doc')).toBeVisible();
+    await page.locator('#history-toggle').click();
+    for (const [lang, words] of [
+      ['en', 'overrides locks on “a-title” (content, geometry)'],
+      ['vi', 'ghi đè khóa của “a-title” (nội dung, vị trí và kích thước)'],
+    ] as const) {
+      if (lang === 'vi') await page.locator('#language').click();
+      await page.locator('#revisions .rev:not(.head) button').last().click();
+      await page.locator('#confirm-yes').click();
+      await expect(page.locator('#confirm-dialog')).toContainText(words);
+      await page.locator('#confirm-dialog button[value="no"]').click();
+      await expect(page.locator('#confirm-dialog')).toBeHidden();
+    }
+    expect(sent).toEqual([false, false]);
+  } finally {
+    await studio.close();
+  }
+});

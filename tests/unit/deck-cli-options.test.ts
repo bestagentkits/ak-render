@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { run } from '../../src/cli.js';
+import { quote } from '../../src/shell-quote.js';
 
 const dir = mkdtempSync(join(tmpdir(), 'deck-options-'));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
@@ -173,11 +174,12 @@ describe('command line options on a deck', () => {
   it('refuses a preset that does not exist, when compiling and when validating', async () => {
     const out = join(dir, 'unknown.html');
     const compiled = await cli(deck, '--out', out, '--theme', 'no-such-preset');
-    expect(compiled.code).toBe(1);
+    expect(compiled.code).toBe(2);
     expect(compiled.err).toContain('no-such-preset');
+    expect(compiled.err).toContain('ak-render themes');
     expect(existsSync(out)).toBe(false);
     const validated = await cli('validate', deck, '--theme', 'no-such-preset');
-    expect(validated.code).toBe(1);
+    expect(validated.code).toBe(2);
   });
 
   it('refuses --editable and says why', async () => {
@@ -190,7 +192,8 @@ describe('command line options on a deck', () => {
     const result = await cli('export', deck, '--format', format, '--out', join(dir, `x.${format}`));
     expect(result.code).toBe(2);
     expect(result.err).toContain('deck');
-    expect(result.err).toContain('--out deck.html');
+    expect(result.err).toContain(`--out ${quote(join(dir, 'deck.html'))}`);
+    expect(result.err).toContain('--format pptx');
     expect(result.err).not.toContain('unknown meta field');
   });
 
@@ -207,21 +210,21 @@ describe('command line options on a deck', () => {
     expect(existsSync(out)).toBe(false);
   });
 
-  it.each([['repair'], ['audit-ui'], ['motion', 'audit']])(
-    'says that %s %s does not apply to a deck and writes nothing',
-    async (...command) => {
-      const name = command.filter((part) => part !== undefined);
-      const out = join(dir, `${name.join('-')}.yaml`);
-      const result = await cli(...name, deck, ...(name[0] === 'repair' ? ['--out', out] : []));
-      expect(result.code).toBe(2);
-      expect(result.out).toBe('');
-      expect(result.err).toContain('does not apply to decks');
-      for (const next of ['validate', '--out deck.html', '--format pptx']) {
-        expect(result.err).toContain(next);
-      }
-      expect(existsSync(out)).toBe(false);
-      const json = await cli(...name, deck, '--json');
-      expect(JSON.parse(json.out)).toMatchObject({ ok: false, code: 'usage' });
-    },
-  );
+  it.each([
+    ['repair', 'ak-render validate'],
+    ['motion audit', 'ak-render audit-ui'],
+  ])('says that %s does not work on a deck and writes nothing', async (command, check) => {
+    const words = command.split(' ');
+    const out = join(dir, `${words.join('-')}.yaml`);
+    const result = await cli(...words, deck, ...(command === 'repair' ? ['--out', out] : []));
+    expect(result.code).toBe(2);
+    expect(result.out).toBe('');
+    expect(result.err).toContain('does not work on a deck');
+    for (const next of [check, `--out ${quote(join(dir, 'deck.html'))}`, '--format pptx']) {
+      expect(result.err).toContain(next);
+    }
+    expect(existsSync(out)).toBe(false);
+    const json = await cli(...words, deck, '--json');
+    expect(JSON.parse(json.out)).toMatchObject({ ok: false, code: 'usage' });
+  });
 });

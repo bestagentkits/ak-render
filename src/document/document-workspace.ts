@@ -11,15 +11,21 @@ import { stringify } from 'yaml';
 import { createLocalAssetCheck } from '../assets/local-asset-check.js';
 import { createModelResolver } from '../assets/model-assets.js';
 import { createPointCloudResolver } from '../assets/point-cloud-assets.js';
+import { privateParts } from '../deck/audience.js';
+import { compileDeck, cutFirst } from '../deck/html/compile.js';
+import type { DeckDocument } from '../deck/types.js';
+import type { Diagnostic } from '../diagnostics.js';
 import { isRenderError } from '../errors.js';
 import { sha256Hex } from '../hash.js';
 import { compile } from '../render/render.js';
 import { buildThemeCatalog } from '../theme/theme-catalog.js';
+import { isDeckSpec } from './document-kind.js';
 import {
   confirmRequired,
   createDocumentService,
   DOCUMENT_SERVICE_LIMITS,
   type DocAnswer,
+  type NextCall,
   refusal,
 } from './document-service.js';
 import type { DocumentActor, DocumentStore } from './document-types.js';
@@ -27,8 +33,8 @@ import { NOT_WRITABLE_NEXT, NOT_WRITABLE_OR_COPY_NEXT } from './document-types.j
 import { exportRefusal } from './export-guard.js';
 import {
   createFileDocumentStore,
+  type FileDocumentInfo,
   type FileDocumentStore,
-  heldMessage,
   UNVERSIONED_NEXT,
 } from './file-store.js';
 import { atomicWrite, confine, FileStoreError, oneOperation } from './file-store-fs.js';
@@ -66,15 +72,23 @@ export const DOCUMENT_ARGUMENTS: readonly string[] = [
   'cursor',
   'out',
   'confirm',
+  'dryRun',
+  'allowOverflow',
 ];
 
 export interface DocumentWorkspaceOptions {
+  /** How this surface spells the option that lets a cut-off deck be exported. */
+  overflowOption?: string;
   /** The approved directory: documents live in it and paths may not leave it. */
   root: string;
   actor: DocumentActor;
   home?: string;
   /** Defaults to the file store on `root`. */
   store?: DocumentStore;
+  /** For a caller at this machine's shell: commands it is told name the folder. */
+  namesRoot?: boolean;
+  /** How a listing names a next call; defaults to the action and the id. */
+  say?: (call: NextCall) => string;
 }
 
 /** The actions whose refusal by the folder leaves a change to make again. */
@@ -107,10 +121,35 @@ export interface DocumentWorkspace {
   run(args: Record<string, unknown>): Promise<DocAnswer>;
 }
 
+/** A next call in the words of the surface that answers. */
+type Say = (call: NextCall) => string;
+const asCall: Say = ({ action, documentId }) =>
+  documentId === undefined ? `${action} again` : `${action} ${String(documentId)}`;
+
+/** What to do about a deck the list cannot show as ready. Pages keep their entries. */
+function deckStep(info: FileDocumentInfo, say: Say): { note?: string } {
+  if (info.deck !== true) return {};
+  const get = say({ action: 'get', documentId: info.id });
+  if (info.blocked !== undefined) {
+    return { note: `${info.path} is ${info.blocked}, not a file: remove or move it, then ${get}` };
+  }
+  if (info.status === 'invalid') {
+    return { note: `fix ${info.path}, or ${get} for the call that restores over it` };
+  }
+  if (info.status === 'missing') return { note: `${get} for the call that writes the file again` };
+  if (info.status === 'damaged') return { note: `${get} for the call that recovers its history` };
+  if (info.status === 'unreadable')
+    return { note: `fix ${info.path}, then ${say({ action: 'list' })}` };
+  return info.unparsed ? { note: `${get} to have this large file read` } : {};
+}
+
 export function createDocumentWorkspace(options: DocumentWorkspaceOptions): DocumentWorkspace {
   const root = realpathSync(options.root);
   if (!statSync(root).isDirectory()) throw new TypeError(`${options.root} is not a directory`);
-  const files = options.store === undefined ? createFileDocumentStore({ root }) : undefined;
+  const files =
+    options.store === undefined
+      ? createFileDocumentStore({ root, namesRoot: options.namesRoot === true })
+      : undefined;
   const service = createDocumentService({
     store: options.store ?? (files as FileDocumentStore),
     actor: options.actor,
@@ -153,7 +192,7 @@ export function createDocumentWorkspace(options: DocumentWorkspaceOptions): Docu
         ? { note: info.note }
         : info.unversioned
           ? { note: UNVERSIONED_NEXT }
-          : {}),
+          : deckStep(info, options.say ?? asCall)),
     }));
     return {
       ok: true,
@@ -174,16 +213,35 @@ export function createDocumentWorkspace(options: DocumentWorkspaceOptions): Docu
     }
     const refused = files === undefined ? undefined : await exportRefusal(files, out, html);
     if (refused !== undefined) {
+      const held = 'missing' in refused && refused.missing;
+      const taken = 'document' in refused ? await files?.find(refused.document) : undefined;
+      // A deck's refusal names the call that shows what holds the name.
+      const next: NextCall | undefined =
+        taken?.deck !== true
+          ? undefined
+          : held
+            ? { action: 'history', documentId: taken.id }
+            : { action: 'list' };
       return refusal(
         'DOC_FORBIDDEN',
-        'missing' in refused && refused.missing
-          ? heldMessage(refused.document)
+        held
+          ? (files as FileDocumentStore).sayHeld((refused as { document: string }).document)
           : `"${String(args.out)}" is a document; export to a name no document has`,
+        next === undefined ? {} : { next },
       );
     }
     // Asked first, so that no approval is sought for what would be refused.
     const at = await service.specAt(args);
     if (!at.ok) return at;
+    if (args.allowOverflow === true && !isDeckSpec(at.spec)) {
+      return refusal(
+        'DOC_BAD_REQUEST',
+        `${options.overflowOption ?? 'allowOverflow'} has no effect on a page; export without it`.replace(
+          ': true',
+          '',
+        ),
+      );
+    }
     const exists = existsSync(out);
     // The reading copy is the file made to be sent to other people.
     const needs = exists ? 'overwriting an existing file' : 'a reading copy for sharing';
@@ -194,9 +252,10 @@ export function createDocumentWorkspace(options: DocumentWorkspaceOptions): Docu
       });
     }
     let text: string;
+    let found: Diagnostic[] = [];
     if (html) {
       // A clean page: the compiler's ordinary output, with no editor or history.
-      text = compile(at.spec, {
+      const compileOptions = {
         themeCatalog: buildThemeCatalog({
           cwd: root,
           home: options.home ?? root,
@@ -205,7 +264,17 @@ export function createDocumentWorkspace(options: DocumentWorkspaceOptions): Docu
         modelResolver: createModelResolver(root),
         pointCloudResolver: createPointCloudResolver(root),
         localAssetCheck: createLocalAssetCheck(root),
-      }).html;
+      };
+      // A deck's reading copy is built from its audience copy, without notes.
+      if (isDeckSpec(at.spec)) {
+        const deck = compileDeck(at.spec, {
+          ...compileOptions,
+          overflowOption: options.overflowOption ?? 'allowOverflow: true',
+          ...(args.allowOverflow === true ? { allowOverflow: true } : {}),
+        });
+        found = cutFirst(deck.diagnostics).filter((item) => item.severity === 'warning');
+        text = deck.html;
+      } else text = compile(at.spec, compileOptions).html;
     } else {
       text = extension === '.json' ? `${JSON.stringify(at.spec, null, 2)}\n` : stringify(at.spec);
     }
@@ -229,10 +298,24 @@ export function createDocumentWorkspace(options: DocumentWorkspaceOptions): Docu
     }
     if (kept === false) atomicWrite(out, text, stillFree);
     else text = kept;
+    const held =
+      !html && isDeckSpec(at.spec) ? privateParts(at.spec as unknown as DeckDocument) : [];
     return {
       ok: true,
       documentId: at.documentId,
       revision: at.revision,
+      ...(held.length === 0
+        ? {}
+        : {
+            privateFields: held,
+            note: `this is the full deck spec and holds private fields: ${held.join(', ')}. To show the deck to others, export .html`,
+          }),
+      ...(found.length === 0
+        ? {}
+        : {
+            warnings: found.slice(0, DOCUMENT_SERVICE_LIMITS.diagnostics),
+            warningCount: found.length,
+          }),
       ...(at.warning === undefined ? {} : { file: at.file, warning: at.warning }),
       out: relative(root, out).split(sep).join('/'),
       bytes: Buffer.byteLength(text),
@@ -264,6 +347,13 @@ export function createDocumentWorkspace(options: DocumentWorkspaceOptions): Docu
       const named = unknown.join(', ');
       return refusal('DOC_BAD_REQUEST', `unknown argument ${named}; nothing was done`);
     }
+    // Only a patch can be previewed; anything else would really run.
+    if (args.dryRun !== undefined && action !== 'patch') {
+      return refusal('DOC_BAD_REQUEST', `${action} has no dryRun; nothing was done`);
+    }
+    if (args.allowOverflow !== undefined && action !== 'export') {
+      return refusal('DOC_BAD_REQUEST', `${action} takes no allowOverflow; nothing was done`);
+    }
     try {
       switch (action) {
         case 'list':
@@ -292,15 +382,23 @@ export function createDocumentWorkspace(options: DocumentWorkspaceOptions): Docu
         );
       }
       if (isRenderError(error)) {
+        // A deck that does not fit says which text is cut, and by how much.
+        const found = error.details?.diagnostics;
+        const errors = Array.isArray(found)
+          ? (found as Diagnostic[]).filter((item) => item.severity === 'error')
+          : [];
         return refusal('DOC_REJECTED', error.message, {
-          diagnostics: [
-            {
-              code: error.code,
-              severity: 'error',
-              message: error.message,
-              path: error.path ?? '$',
-            },
-          ],
+          diagnostics:
+            errors.length > 0
+              ? errors.slice(0, DOCUMENT_SERVICE_LIMITS.diagnostics)
+              : [
+                  {
+                    code: error.code,
+                    severity: 'error',
+                    message: error.message,
+                    path: error.path ?? '$',
+                  },
+                ],
         });
       }
       throw error;

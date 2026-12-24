@@ -291,3 +291,31 @@ describe('describe deck', () => {
     expect(out).toContain('image-story: title, body, media');
   });
 });
+
+describe('connectors over text', () => {
+  const label = {
+    type: 'text',
+    id: 'label',
+    text: 'x',
+    frame: { x: 200, y: 200, w: 200, h: 100 },
+  };
+  const connector = (frame: Record<string, number>) =>
+    small([label, { type: 'shape', shape: 'arrow', id: 'go', frame }], { layout: 'blank' });
+
+  it.each([
+    ['runs through the text', { x: 100, y: 230, w: 500, h: 40 }],
+    ['ends inside the text', { x: 100, y: 230, w: 150, h: 40 }],
+    ['is turned to cross it', { x: 200, y: 230, w: 200, h: 40, rotation: 90 }],
+  ])('warns when the segment %s', (_name, frame) => {
+    expect(rules(connector(frame))).toContain('deck/overlap');
+  });
+
+  it.each([
+    ['touches an edge end on', { x: 100, y: 230, w: 100, h: 40 }],
+    ['runs along an edge', { x: 100, y: 180, w: 500, h: 40 }],
+    ['only has a box over the text', { x: 100, y: 120, w: 500, h: 120 }],
+    ['passes a corner diagonally', { x: 80, y: 140, w: 200, h: 40, rotation: -45 }],
+  ])('stays quiet when the segment %s', (_name, frame) => {
+    expect(rules(connector(frame))).not.toContain('deck/overlap');
+  });
+});

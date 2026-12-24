@@ -59,6 +59,29 @@ describe('audience assets', () => {
   });
 });
 
+describe('audience assets across many widgets', () => {
+  const widget = (id: string, src: string) => ({
+    type: 'block',
+    id,
+    block: { type: 'image', src, alt: 'n' },
+  });
+
+  it('gives the union of what each widget uses, from one shared asset map', () => {
+    const assets = { a: pixel(), unused: pixel(), b: pixel() };
+    const d = make(
+      [widget('one', 'asset:b'), widget('two', 'asset:a'), widget('three', 'asset:b')],
+      'blank',
+      { assets },
+    );
+    const before = JSON.stringify(d);
+    const shown = deck.audienceDeck(d);
+    expect(shown.assets).toEqual({ a: assets.a, b: assets.b });
+    expect(Object.keys(shown.assets ?? {})).toEqual(['a', 'b']);
+    expect(JSON.stringify(deck.audienceDeck(d))).toBe(JSON.stringify(shown));
+    expect(JSON.stringify(d)).toBe(before);
+  });
+});
+
 describe('links', () => {
   const span = (href: string) => [{ text: 'x', href }];
   it.each([

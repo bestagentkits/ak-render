@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { runDocsCommand } from '../../src/cli-docs.js';
 import { quote, runDocumentCommand } from '../../src/cli-document.js';
-import { heldMessage } from '../../src/document/file-store.js';
+import { heldMessage } from '../../src/document/held-message.js';
 import { designText, folder, PAGE } from './canvas-bridge-fixtures.js';
 
 const { platform } = process;
@@ -119,6 +119,6 @@ describe('a word of a printed command on Windows', () => {
 
 describe('a command inside a message', () => {
   it('quotes the path it names', () => {
-    expect(heldMessage('my notes.yaml')).toMatch(/docs history ['"]my notes\.yaml['"], then/u);
+    expect(heldMessage('my notes.yaml', undefined)).toMatch(/docs history ['"]my notes\.yaml['"]/u);
   });
 });

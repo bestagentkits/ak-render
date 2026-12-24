@@ -51,7 +51,7 @@ export const LOCAL_DOCUMENT_TOOL: McpTool<McpContext, Promise<ToolResult>> = {
   name: 'document',
   annotations: LOCAL_FILE_WRITE,
   description:
-    'Saved documents with revisions. list, create. get: outline, or named blocks. patch: ops (/blocks/@<id>/title) at baseRevision; stale answers DOC_CONFLICT. history, diff, restore, undo, recover, export to a file. With idempotencyKey a retried write does not save twice: it answers replay: true, without diagnostics; after headMoved, get before writing.',
+    'Saved documents with revisions. list, create. get: outline, or named blocks. patch: ops at baseRevision (/blocks/@<id>/title; deck /slides/@<id>/objects/@<id>/text); stale answers DOC_CONFLICT. history, diff, restore, undo, recover, export to a file. With idempotencyKey a retried write does not save twice: it answers replay: true, without diagnostics; after headMoved, get before writing.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -63,6 +63,7 @@ export const LOCAL_DOCUMENT_TOOL: McpTool<McpContext, Promise<ToolResult>> = {
       query: { type: 'string', description: 'list: match title, path or text.' },
       blocks: { type: 'array', items: { type: 'string' }, description: 'get: block ids to read.' },
       includeSpec: { type: 'boolean' },
+      dryRun: { type: 'boolean', description: 'patch of a deck: report changes, write nothing.' },
       summary: { type: 'string', maxLength: 200 },
       idempotencyKey: { type: 'string', maxLength: 128 },
       revision: {
@@ -75,6 +76,7 @@ export const LOCAL_DOCUMENT_TOOL: McpTool<McpContext, Promise<ToolResult>> = {
       cursor: { type: 'string' },
       out: { type: 'string', description: 'export: .yaml, .json or .html file.' },
       confirm: { type: 'boolean', description: 'Only after the person approves.' },
+      allowOverflow: { type: 'boolean', description: 'export: a deck with cut-off content.' },
     },
     required: ['action'],
     additionalProperties: false,

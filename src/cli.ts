@@ -29,15 +29,32 @@ import {
   type UiAuditRubric,
 } from './audit/ui-audit-rules.js';
 import { CANVAS_USAGE, canvasCommand } from './canvas/cli/index.js';
+import {
+  auditDeckCommand,
+  composeDeckCommand,
+  deckOutlineInput,
+  themedDeckText,
+  unusedDeckFlag,
+} from './cli-deck.js';
 import { PPTX_FLAGS, PPTX_ONLY_FLAGS, PPTX_USAGE, runPptxExport } from './cli-deck-pptx.js';
+import {
+  composeStep,
+  motionRefusal,
+  notForDecks,
+  renderRefusal,
+  repairRefusal,
+} from './cli-deck-steps.js';
 import { DESTINATION_USAGE, runDestinationCommand } from './cli-destination.js';
 import { DOCS_USAGE, runDocsCommand } from './cli-docs.js';
 import { DOCUMENT_SUMMARY, DOCUMENT_USAGE, runDocumentCommand } from './cli-document.js';
 import { inputOverwrite } from './cli-output-guard.js';
 import { PUBLISH_USAGE, runPublishCommand } from './cli-publish.js';
 import { COMPOSE_INTENTS, compose, composeIntents } from './compose/compose.js';
+import { DECK_OUTLINE_INTENT } from './deck/agent/outline-compose.js';
+import { deckOutlineDescription, withDeckIntent } from './deck/agent/outline-describe.js';
 import { describeDeck, formatDeckDescription } from './deck/describe.js';
 import { isDeckSource, renderDeckCommand, validateDeckCommand } from './deck/html/cli.js';
+import { validateDeck } from './deck/validate.js';
 import type { Diagnostic } from './diagnostics.js';
 import { compileEditable } from './editor/editable-compiler.js';
 import { isRenderError, type RenderError } from './errors.js';
@@ -268,7 +285,7 @@ function repairCommand(args: string[], io: CliIo, flags: Flags): number {
   }
   const input = staged(flags, 'read', () => readSpecFile(file, io));
   if (input === undefined) return 2;
-  if (isDeckSource(input)) return refuseDeck('repair', flags, io);
+  if (isDeckSource(input)) return refuseOutput(repairRefusal(file, input), flags, io);
 
   const result = staged(flags, 'repair', () =>
     repair(input, { source: sourceLabel(file), mode: 'safe' }),
@@ -324,26 +341,22 @@ function specDir(file: string): string {
   return file === STDIN_PATH ? process.cwd() : dirname(resolve(file));
 }
 
-/** A command that reads pages only, given a deck: names the ones that take decks. */
-function refuseDeck(command: string, flags: Flags, io: CliIo): number {
-  return refuseOutput(
-    `${command} does not apply to decks (kind: deck); use \`ak-render validate <deck>\`, \`ak-render <deck> --out deck.html\` or \`ak-render export <deck> --format pptx --out deck.pptx\``,
-    flags,
-    io,
-  );
-}
-
-/** A deck takes its theme from the file or --theme; other theme input is refused. */
-function deckThemeClash(flags: Flags, io: CliIo): number | undefined {
-  if (flags.themeFile === undefined) return undefined;
-  return refuseOutput(
-    '--theme-file cannot be used with a deck; name a built-in preset with --theme, or leave it out',
-    flags,
-    io,
-  );
+/** The deck a command acts on, or undefined once the refusal is printed. */
+function deckText(
+  text: string,
+  io: CliIo,
+  flags: Flags,
+  allowed: readonly string[],
+): string | undefined {
+  const unused = unusedDeckFlag(flags, allowed);
+  const themed = unused === undefined ? themedDeckText(text, flags.theme) : { refused: unused };
+  if (!('refused' in themed)) return themed.text;
+  refuseOutput(themed.refused, flags, io);
+  return undefined;
 }
 
 const STRICT_SCOPE = '--strict only applies to a deck and to export --format pptx';
+const PAGE_OVERFLOW = '--allow-overflow has no effect on a page; run the command without it';
 
 /** What the deck commands need from an invocation. */
 function deckContext(file: string, text: string, io: CliIo, flags: Flags) {
@@ -372,16 +385,13 @@ function compileCommand(args: string[], io: CliIo, flags: Flags): number {
   const text = staged(flags, 'read', () => readSpecFile(file, io));
   if (text === undefined) return 2;
   if (isDeckSource(text)) {
-    if (flags.editable === true) {
-      io.stderr(
-        'ak-render: --editable is for pages, and this file is a deck (kind: deck); leave it out\n',
-      );
-      return 2;
-    }
-    return deckThemeClash(flags, io) ?? renderDeckCommand(deckContext(file, text, io, flags));
+    const options = ['out', 'theme', 'json', 'allowOverflow', 'strict'];
+    if (deckText(text, io, flags, options) === undefined) return 2;
+    return renderDeckCommand(deckContext(file, text, io, flags));
   }
 
   if (flags.strict === true) return refuseOutput(STRICT_SCOPE, flags, io);
+  if (flags.allowOverflow === true) return refuseOutput(PAGE_OVERFLOW, flags, io);
 
   // When the page goes to standard output, the receipt does not.
   const say = flags.out === undefined ? io.stderr : receiptStream(io, flags.out);
@@ -705,7 +715,7 @@ function motionCommand(args: string[], io: CliIo, flags: Flags): number | Promis
   }
   const text = readSpecFile(file, io);
   if (text === undefined) return 2;
-  if (isDeckSource(text)) return refuseDeck('motion audit', flags, io);
+  if (isDeckSource(text)) return refuseDeckMotion('motion audit', file, flags, io);
   let baseline: MotionAuditReport | undefined;
   if (flags.baseline !== undefined) {
     try {
@@ -749,6 +759,11 @@ function motionCommand(args: string[], io: CliIo, flags: Flags): number | Promis
       return 2;
     },
   );
+}
+
+function refuseDeckMotion(command: string, file: string, flags: Flags, io: CliIo): number {
+  const text = readSpecFile(file, { ...io, stderr: () => undefined }) ?? '';
+  return refuseOutput(motionRefusal(command, file, text), flags, io);
 }
 
 /** Print a motion report and return the exit code its gate gives. */
@@ -858,7 +873,16 @@ async function auditUiCommand(args: string[], io: CliIo, flags: Flags): Promise<
   }
   const text = staged(flags, 'read', () => readSpecFile(file, io));
   if (text === undefined) return 2;
-  if (isDeckSource(text)) return refuseDeck('audit-ui', flags, io);
+  if (isDeckSource(text)) {
+    if (flags.preset !== undefined && flags.preset !== 'quick') {
+      io.stderr(
+        'ak-render: --preset has no effect on a deck, which has a static audit only; run audit-ui without it\n',
+      );
+      return 2;
+    }
+    const deck = deckText(text, io, flags, ['theme', 'json', 'failOn', 'preset']);
+    return deck === undefined ? 2 : auditDeckCommand(deck, { json: flags.json, failOn, io });
+  }
   const html = HTML_INPUT.test(file) || (file === STDIN_PATH && looksLikeHtml(text));
   const options: UiAuditOptions = {
     // With QGP, a profile picks the preset unless --preset names one.
@@ -1046,10 +1070,10 @@ async function exportCommand(args: string[], io: CliIo, flags: Flags): Promise<n
     return runPptxExport(text, flags.out, options, flags.json, io);
   }
   if (isDeckSource(text)) {
-    fail(
-      'deck',
-      `this file is a deck (kind: deck), and ${format.toUpperCase()} export of decks is not available; compile it with \`ak-render <deck> --out deck.html\` and print that page to PDF from a browser, or use \`ak-render export <deck> --format pptx --out deck.pptx\``,
-    );
+    const printed = validateDeck(text).ok
+      ? `. ${format.toUpperCase()} export of decks is not available: for a PDF, print that page from a browser`
+      : '';
+    fail('deck', `${renderRefusal('export', file, text)}${printed}`);
     return 2;
   }
   const out = resolve(flags.out);
@@ -1151,6 +1175,11 @@ function motionStudioCommand(file: string, io: CliIo, flags: Flags): number {
     io.stderr(`ak-render: cannot read ${file}: no such file\n`);
     return 2;
   }
+  // What cannot be read is left to the studio, which says why it did not start.
+  const source = readSpecFile(file, { ...io, stderr: () => undefined });
+  if (source !== undefined && isDeckSource(source)) {
+    return refuseDeckMotion('motion studio', file, flags, io);
+  }
   startMotionStudio({ file, port, themeCatalog: themeCatalogFor(flags, io) }).then(
     (studio) => {
       io.stdout(
@@ -1198,14 +1227,14 @@ function writeOutput(path: string, text: string, io: CliIo): boolean {
 function composeCommand(args: string[], io: CliIo, flags: Flags): number {
   const file = args[0];
   if (file === 'intents') {
-    const listing = composeIntents();
+    const listing = [...composeIntents(), deckOutlineDescription('cli')];
     if (flags.json) io.stdout(`${JSON.stringify(listing, null, 2)}\n`);
     else for (const entry of listing) io.stdout(`${entry.intent}  ${entry.summary}\n`);
     return 0;
   }
   if (file === undefined) {
     io.stderr(
-      `ak-render: compose requires an input path (intents: ${COMPOSE_INTENTS.join(', ')})\n`,
+      `ak-render: compose requires an input path (intents: ${[...COMPOSE_INTENTS, DECK_OUTLINE_INTENT].join(', ')})\n`,
     );
     return 2;
   }
@@ -1227,6 +1256,24 @@ function composeCommand(args: string[], io: CliIo, flags: Flags): number {
   if (flags.dryRun && flags.out !== undefined) {
     io.stderr('ak-render: --dry-run compiles nothing, so --out is ignored\n');
   }
+  const deckInput = deckOutlineInput(text);
+  if (deckInput !== undefined) {
+    const unused = unusedDeckFlag(flags, ['out', 'specOut', 'theme', 'dryRun', 'json']);
+    if (unused !== undefined) {
+      io.stderr(`ak-render: ${unused}\n`);
+      return 2;
+    }
+    return composeDeckCommand(deckInput, {
+      dir: specDir(file),
+      dryRun: flags.dryRun === true,
+      json: flags.json,
+      write: (path, data) => writeOutput(path, data, io),
+      io,
+      ...(flags.theme === undefined ? {} : { theme: flags.theme }),
+      ...(flags.specOut === undefined ? {} : { specOut: flags.specOut }),
+      ...(flags.out === undefined ? {} : { out: flags.out }),
+    });
+  }
   const composed = compose(text, {
     ...profilerOption(flags),
     dryRun: flags.dryRun,
@@ -1234,9 +1281,9 @@ function composeCommand(args: string[], io: CliIo, flags: Flags): number {
     ...(flags.theme === undefined ? {} : { theme: flags.theme }),
   });
   if (!composed.ok || composed.spec === undefined) {
-    if (flags.json)
-      io.stdout(`${JSON.stringify({ ok: false, diagnostics: composed.diagnostics }, null, 2)}\n`);
-    else reportDiagnostics(io, composed.diagnostics);
+    const diagnostics = withDeckIntent(composed.diagnostics);
+    if (flags.json) io.stdout(`${JSON.stringify({ ok: false, diagnostics }, null, 2)}\n`);
+    else reportDiagnostics(io, diagnostics);
     return 1;
   }
   const specText = stringify(composed.spec);
@@ -1301,6 +1348,16 @@ function publishCommand(args: string[], io: CliIo, flags: Flags): number | Promi
   if (clash !== undefined) return refuseOutput(clash, flags, io);
   const text = readSpecFile(file, io);
   if (text === undefined) return 2;
+  if (deckOutlineInput(text) !== undefined) {
+    const step = composeStep(file);
+    const again = file === STDIN_PATH ? ', piping the same input in' : '';
+    io.stderr(`ak-render: ${notForDecks('publish', 'compose the deck first', step)}${again}\n`);
+    return 2;
+  }
+  if (isDeckSource(text)) {
+    io.stderr(`ak-render: ${renderRefusal('publish', file, text)}\n`);
+    return 2;
+  }
   return runPublishCommand(
     flags,
     {
@@ -1433,7 +1490,7 @@ const COMMANDS: Record<string, Command> = {
   },
   compose: {
     summary:
-      'Build a page from a typed intent and content slots; writes the expanded spec on request.',
+      'Build a page from a typed intent and content slots; writes the expanded spec on request. `compose intents` lists them, deck-outline (a slide deck) among them.',
     usage:
       'ak-render compose <input.yaml|input.json|-> [--out <file.html>] [--spec-out <spec.yaml>] [--theme <preset>] [--dry-run] [--json]\n  ak-render compose intents [--json]',
     run: composeCommand,
@@ -1474,9 +1531,12 @@ const COMMANDS: Record<string, Command> = {
       const text = staged(flags, 'read', () => readSpecFile(file, io));
       if (text === undefined) return 2;
       if (isDeckSource(text)) {
-        return deckThemeClash(flags, io) ?? validateDeckCommand(deckContext(file, text, io, flags));
+        const options = ['theme', 'json', 'allowOverflow', 'strict'];
+        if (deckText(text, io, flags, options) === undefined) return 2;
+        return validateDeckCommand(deckContext(file, text, io, flags));
       }
       if (flags.strict === true) return refuseOutput(STRICT_SCOPE, flags, io);
+      if (flags.allowOverflow === true) return refuseOutput(PAGE_OVERFLOW, flags, io);
 
       const result = staged(flags, 'validate', () =>
         validate(text, {
@@ -1561,6 +1621,10 @@ const COMMANDS: Record<string, Command> = {
       if (args.length === 0) {
         io.stderr('ak-render: describe requires a block type, or deck\n');
         return 2;
+      }
+      if (args.length === 1 && args[0] === DECK_OUTLINE_INTENT) {
+        io.stdout(`${JSON.stringify(deckOutlineDescription('cli'), null, 2)}\n`);
+        return 0;
       }
       if (args.length === 1 && args[0] === 'deck') {
         const deck = describeDeck();
