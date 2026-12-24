@@ -45,10 +45,9 @@ describe('design module boundary', () => {
       .map((file) => file.replaceAll('\\', '/'))
       .filter((file) => crossesBoundary(file, readFileSync(join(src, file), 'utf8')));
     // The two entry points offer `canvas` commands and exports; nothing else may.
-    // A pinned design frame is the one block that draws with the design model.
+    // A pinned design frame draws with the design model, through this one module.
     expect(importers.sort()).toEqual([
-      'blocks/canvas/canvas-frame.ts',
-      'blocks/canvas/styles.ts',
+      'blocks/canvas/drawing.ts',
       'cli.ts',
       'index.ts',
     ]);
