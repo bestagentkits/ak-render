@@ -9,7 +9,10 @@
  * reachable without JavaScript and on paper.
  */
 
-const grouped = (n: number) => String(n).replace(/\B(?=(\d{3})+(?!\d))/gu, ',');
+import { type NumberMarks, withMarks } from '../../data/number-marks.js';
+
+const grouped = (n: number, marks?: NumberMarks) =>
+  withMarks(String(n).replace(/\B(?=(\d{3})+(?!\d))/gu, ','), marks);
 
 /** Rows shown before the disclosure. */
 export const TABLE_VISIBLE_ROWS = 20;
@@ -31,8 +34,8 @@ export function foldRows(rows: readonly string[]): string {
 }
 
 /** The disclosure that follows the table's wrapper, or '' when nothing is folded. */
-export function foldDisclosure(total: number): string {
+export function foldDisclosure(total: number, marks?: NumberMarks): string {
   if (total <= FOLD_ABOVE) return '';
   const hidden = total - TABLE_VISIBLE_ROWS;
-  return `<details class="ak-3d-more"><summary><span class="ak-3d-more-show">Show ${grouped(hidden)} more ${hidden === 1 ? 'row' : 'rows'}</span><span class="ak-3d-more-hide">Show the first ${TABLE_VISIBLE_ROWS} rows only</span></summary></details>`;
+  return `<details class="ak-3d-more"><summary><span class="ak-3d-more-show">Show ${grouped(hidden, marks)} more ${hidden === 1 ? 'row' : 'rows'}</span><span class="ak-3d-more-hide">Show the first ${TABLE_VISIBLE_ROWS} rows only</span></summary></details>`;
 }

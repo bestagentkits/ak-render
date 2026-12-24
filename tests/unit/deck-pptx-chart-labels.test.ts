@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { run } from '../../src/cli.js';
+import { numberMarks } from '../../src/data/number-marks.js';
 import { valueLabel } from '../../src/deck/chart-format.js';
 import { wantedLabels } from '../../src/deck/chart-labels.js';
 import { resolveDeck } from '../../src/deck/geometry.js';
@@ -333,7 +334,7 @@ describe('pptx chart value labels', () => {
     const { xml, labels, parts, result, slide } = read(spec);
     // One rule per chart: not every share fits, so none is on a slice.
     expect(labels).toEqual([]);
-    for (const name of ['Lớn (96.5%)', 'Nhỏ 1 (1.5%)', 'Nhỏ 3 (0.8%)', 'Không (0%)']) {
+    for (const name of ['Lớn (96,5%)', 'Nhỏ 1 (1,5%)', 'Nhỏ 3 (0,8%)', 'Không (0%)']) {
       expect(slide).toContain(`<a:t>${name}</a:t>`);
     }
     // The shares are drawn; the data keeps the names alone.
@@ -355,11 +356,15 @@ describe('pptx chart value labels', () => {
     for (const value of values) {
       const chart = read({ kind: 'column', values: [[value]] });
       expect(chart.labels, `${value}`).toHaveLength(1);
-      const { text } = valueLabel(value, niceBounds([{ label: 'a', values: [value] }]));
+      const bounds = niceBounds([{ label: 'a', values: [value] }]);
+      // The format code is the English one; an application shows it with the
+      // reader's marks, which for this deck's language are what the web prints.
+      const { text } = valueLabel(value, bounds);
       expect(shown(value, chart.labels[0]?.format as string)).toBe(text);
       expect(chart.xml).toContain(`<c:v>${value}</c:v>`);
       const web = compileDeck(chartDeck({ kind: 'column', values: [[value]] })).html;
-      expect(web, `${value}`).toContain(`>${text}</text>`);
+      const local = valueLabel(value, bounds, numberMarks('vi')).text;
+      expect(web, `${value}`).toContain(`>${local}</text>`);
     }
   });
 
@@ -393,7 +398,7 @@ describe('pptx chart value labels', () => {
   it('draws the doughnut total and series name over the hole', () => {
     const { slide, result } = read({ kind: 'doughnut', values: [[600, 400]] }, { strict: true });
     const centre = inside(slide, '<p:sp>', '</p:sp>').find((s) => s.includes('name="c centre"'));
-    expect(centre).toContain('<a:t>1,000</a:t>');
+    expect(centre).toContain('<a:t>1.000</a:t>');
     expect(centre).toContain('<a:t>Chuỗi 1</a:t>');
     expect(slide.indexOf('name="c centre"')).toBeGreaterThan(slide.indexOf('<p:graphicFrame>'));
     expect(JSON.stringify(result.report)).not.toContain('not drawn');
@@ -417,5 +422,17 @@ describe('pptx chart value labels', () => {
     rmSync(dir, { recursive: true });
     expect(code).toBe(0);
     expect(err).toMatch(/note: chart-labels-omitted: slide 1 \[c\]: \d+ of 42 value labels/u);
+  });
+});
+
+describe('pptx chart numbers in a deck with other marks', () => {
+  it('writes format codes the English way and drawn text with the deck marks', () => {
+    const bars = read({ kind: 'column', values: [[1480.5, 2200]] });
+    // Office shows a number format with the reader's marks, so none is swapped.
+    expect(bars.labels.map((label) => label.format)).toEqual(['#,##0.0', '#,##0']);
+    expect(bars.xml).toContain('<c:v>1480.5</c:v>');
+    const ring = read({ kind: 'doughnut', values: [[1000, 500]] });
+    expect(ring.slide).toContain('<a:t>1.500</a:t>');
+    expect(ring.labels.map((label) => label.format)).toEqual(['0.0%', '0.0%']);
   });
 });

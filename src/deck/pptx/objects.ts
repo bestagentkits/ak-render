@@ -447,7 +447,7 @@ function doughnutCentre(
   const side = inner * 1.45;
   const sum = series.values.reduce((all, v) => all + Math.max(v, 0), 0);
   if (!Number.isFinite(sum)) return { xml: '', missing: 'the total is too large to write' };
-  const total = formatValue(sum);
+  const total = formatValue(sum, source.marks);
   const width = side - 2 * TEXT_INSET.x;
   const big = createMeasurer(heading, 700).width(total, 1);
   const size = Math.floor(Math.min(40, width / big));

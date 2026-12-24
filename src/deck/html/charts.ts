@@ -6,6 +6,7 @@
  * a table for assistive technology.
  */
 
+import { withMarks } from '../../data/number-marks.js';
 import type { Diagnostic } from '../../diagnostics.js';
 import { niceBounds, round, type TickBounds } from '../../render/chart-scales.js';
 import { pointTitle } from '../../render/chart-svg-parts.js';
@@ -323,7 +324,7 @@ function placeValues(
   );
   const placed = placeLabels(wanted, space, (s, i) => {
     const value = chart.series[s]?.values[i] as number;
-    const { text } = valueLabel(value, bounds);
+    const { text } = valueLabel(value, bounds, chart.marks);
     const width = valueWidth(text, size);
     const at = s * n + i;
     let boxes: Box[];
@@ -431,7 +432,7 @@ function farSpots(point: Point, width: number, height: number): Box[] {
 function valueList(chart: ChartObject): string {
   const rows = chart.categories.map((category, i) => {
     const values = chart.series.map((series) => {
-      const value = formatValue(series.values[i] ?? 0);
+      const value = formatValue(series.values[i] ?? 0, chart.marks);
       return chart.series.length > 1 ? `${series.name} ${value}` : value;
     });
     return `<li><b>${escapeText(category)}</b> ${escapeText(values.join(', '))}</li>`;
@@ -448,6 +449,7 @@ function input(chart: ChartObject, id: string) {
     id,
     labels: chart.categories,
     series: chart.series.map((s) => ({ label: s.name, values: s.values })),
+    ...(chart.marks === undefined ? {} : { marks: chart.marks }),
   };
 }
 
@@ -496,7 +498,7 @@ function cartesian(
   const type = compact ? COMPACT_TEXT : TEXT;
   const data = input(chart, id);
   const bounds = niceBounds(data.series);
-  const tick = tickFormat(bounds).format;
+  const tick = tickFormat(bounds, chart.marks).format;
   const ticks = Array.from(
     { length: Math.round((bounds.max - bounds.min) / bounds.step) + 1 },
     (_, i) => valueWidth(tick(bounds.min + i * bounds.step), type),
@@ -511,7 +513,9 @@ function cartesian(
   // A line runs to the edge, so the last point needs a margin for its labels.
   const lastValue = Math.max(
     0,
-    ...chart.series.map((s) => valueWidth(valueLabel(s.values[count - 1] ?? 0, bounds).text, type)),
+    ...chart.series.map((s) =>
+      valueWidth(valueLabel(s.values[count - 1] ?? 0, bounds, chart.marks).text, type),
+    ),
   );
   const right = column
     ? 12
@@ -548,8 +552,9 @@ function cartesian(
     frame,
     bounds,
     grid: grid(bounds, frame, tick, type),
-    format: formatValue,
-    title: (_, series, index) => pointTitle(chart.categories[index] ?? '', series, index),
+    format: (value) => formatValue(value, chart.marks),
+    title: (_, series, index) =>
+      pointTitle(chart.categories[index] ?? '', series, index, chart.marks),
   };
   // The page renderer thins names to eight; the slide draws its own.
   const unnamed = { ...data, labels: data.labels.map(() => '') };
@@ -590,7 +595,7 @@ function horizontal(
     Math.round(size.width * (compact ? 0.4 : 0.34)),
   );
   const values = chart.series.flatMap((s) => s.values);
-  const widthOf = (v: number) => valueWidth(valueLabel(v, bounds).text, type);
+  const widthOf = (v: number) => valueWidth(valueLabel(v, bounds, chart.marks).text, type);
   // Value text never takes so much that the bars have nowhere to go.
   const most = (size.width - left) * 0.35;
   const right = Math.min(most, Math.ceil(Math.max(...values.map(widthOf))) + 12);
@@ -633,7 +638,7 @@ function horizontal(
     space,
     (s, i) => {
       const mark = bar(i, s);
-      const { text } = valueLabel(mark.value, bounds);
+      const { text } = valueLabel(mark.value, bounds, chart.marks);
       const width = valueWidth(text, type);
       const l = mark.value < 0 ? mark.l - 8 - width : mark.r + 8;
       const box = textBox(l, width, mark.t + thick / 2 + type * 0.3, type);
@@ -771,7 +776,8 @@ function radial(
     ? radius * 2 + 30
     : Math.max(0, (size.height - rowH * values.length) / 2);
   const names = legendNames(chart.categories, room, type, rowH >= type * 2.4 ? 2 : 1);
-  const percent = (i: number): string => `${round(Math.round((parts[i] ?? 0) * 1000) / 10)}%`;
+  const percent = (i: number): string =>
+    `${withMarks(String(round(Math.round((parts[i] ?? 0) * 1000) / 10)), chart.marks)}%`;
   const key = (i: number, x: number, y: number, end: number, name: LegendEntry): string => {
     const first = y + type * 0.3 - ((name.lines.length - 1) * type * 1.15) / 2;
     return `<rect class="ak-chart-swatch ${seriesClass(i, values.length)}" x="${round(x)}" y="${y - 8}" width="16" height="16" rx="4"/>${label(name.lines, x + 28, first, type, 'start', 'ak-chart-key')}<text class="ak-chart-share" x="${round(end)}" y="${round(y + type * 0.3)}" text-anchor="end">${percent(i)}</text>`;
@@ -794,9 +800,10 @@ function radial(
     // The full total if it fits the hole, else in millions and up, else not at all.
     // A total past what a number holds is not written.
     const written = Number.isFinite(sum)
-      ? [formatValue(sum), tickFormat(niceBounds([{ label: '', values: [sum] }])).format(sum)].find(
-          (text) => valueWidth(text, TOTAL_TEXT) <= hole,
-        )
+      ? [
+          formatValue(sum, chart.marks),
+          tickFormat(niceBounds([{ label: '', values: [sum] }]), chart.marks).format(sum),
+        ].find((text) => valueWidth(text, TOTAL_TEXT) <= hole)
       : undefined;
     if (written !== undefined) {
       centre = `<text class="ak-chart-total" x="${round(cx)}" y="${round(cy + 8)}" text-anchor="middle">${escapeText(written)}</text>`;
@@ -816,7 +823,7 @@ function table(chart: ChartObject): string {
   const rows = chart.series
     .map(
       (s) =>
-        `<tr><th scope="row">${escapeText(s.name)}</th>${s.values.map((v) => `<td>${escapeText(formatValue(v))}</td>`).join('')}</tr>`,
+        `<tr><th scope="row">${escapeText(s.name)}</th>${s.values.map((v) => `<td>${escapeText(formatValue(v, chart.marks))}</td>`).join('')}</tr>`,
     )
     .join('');
   return `<div class="ak-sr"><table><caption>${escapeText(chart.title ?? 'Chart data')}</caption><thead><tr><th scope="col">Series</th>${head}</tr></thead><tbody>${rows}</tbody></table></div>`;

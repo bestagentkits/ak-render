@@ -25,7 +25,7 @@ describe('slide chart numbers', () => {
       [1e-9, 2e-9, 3e-9],
     ]) {
       const shown = written(slideChart(chart('column', values), 'c', box).html);
-      expect(shown).toEqual(values.map(formatValue));
+      expect(shown).toEqual(values.map((value) => formatValue(value)));
       expect(new Set(shown).size).toBe(3);
       expect(shown).not.toContain('0');
       const bounds = niceBounds([{ label: 'S', values }]);

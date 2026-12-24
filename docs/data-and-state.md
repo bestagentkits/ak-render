@@ -176,9 +176,18 @@ table cell, a chart axis and a metric. Columns and encodings take `format`,
 - `percent` takes the human number: `87` renders `87%`, not `0.87`. This
   matches how `progress` and `stats` already read percentages.
 - `duration` takes milliseconds and `date` takes `YYYY-MM-DD`.
-- Grouping uses a fixed comma, months use fixed English names, and nothing
-  reads `Intl`, the host locale or the clock. That is what keeps a compiled
-  page byte-identical across machines.
+- The group and decimal marks follow the document language (`meta.locale` on a
+  page, `meta.lang` on a deck) through a
+  [fixed table](../src/data/number-marks.ts): `1.480,5` in Vietnamese or German,
+  `1 480,5` in French, and `1,480.5` in English and every language not listed.
+  Text you wrote yourself is never rewritten; a cited `value` may be written
+  either way. PowerPoint chart number formats show in the reader's Office
+  locale. `progress`, a slider's readout and the `bars-3d`, `scatter-3d`,
+  `point-cloud-3d`, `globe-3d` and `particles-3d` blocks use the same marks; a
+  number they print as written gains no grouping.
+- Months use fixed English names, and nothing reads `Intl`, the host locale or
+  the clock. That is what keeps a compiled page byte-identical across
+  machines.
 - `null` renders as an em dash.
 - `signed: true` prefixes a positive value with `+` (`+12.5%`), for deltas and
   changes. A value that rounds to zero carries no sign.

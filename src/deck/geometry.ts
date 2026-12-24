@@ -7,6 +7,7 @@
  * two cannot diverge. It is pure and browser-free.
  */
 
+import { ENGLISH_MARKS, type NumberMarks, numberMarks } from '../data/number-marks.js';
 import { type Diagnostic, DiagnosticBag } from '../diagnostics.js';
 import { inlinePlainText } from '../inline-text.js';
 import type { JsonValue } from '../json.js';
@@ -434,6 +435,7 @@ function resolveSlide(
   objectIds: readonly string[],
   fonts: { heading: FontChoice; body: FontChoice },
   bag: DiagnosticBag,
+  marks: NumberMarks,
 ): ResolvedSlide {
   const layout = getLayout(slide.layout);
   if (layout === undefined) throw new Error(`unknown layout "${slide.layout}": validate first`);
@@ -453,7 +455,7 @@ function resolveSlide(
       step: object.step ?? 0,
       hidden: object.hidden ?? false,
       locks: object.locks ?? [],
-      source: object,
+      source: object.type === 'chart' && marks !== ENGLISH_MARKS ? { ...object, marks } : object,
     };
     const report = (rule: string, message: string, details: Record<string, unknown> = {}) =>
       bag.add({
@@ -656,8 +658,9 @@ export function resolveDeck(deck: DeckDocument): ResolvedDeck {
     });
   }
   const ids = deckIds(deck);
+  const marks = numberMarks(deck.meta.lang);
   const slides = deck.slides.map((slide, i) =>
-    resolveSlide(slide, i, ids.slides[i] as string, ids.objects[i] as string[], fonts, bag),
+    resolveSlide(slide, i, ids.slides[i] as string, ids.objects[i] as string[], fonts, bag, marks),
   );
   return {
     size: STAGE,

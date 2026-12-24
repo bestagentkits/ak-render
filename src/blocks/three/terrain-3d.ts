@@ -6,6 +6,7 @@
  * annotation list with each place's elevation carry the content.
  */
 
+import { type NumberMarks, numberMarks, withMarks } from '../../data/number-marks.js';
 import { pathIndex, pathKey } from '../../diagnostics.js';
 import type { IrNode } from '../../ir.js';
 import { isPlainObject, type JsonValue } from '../../json.js';
@@ -284,6 +285,7 @@ export function terrainConfig(
   node: IrNode,
   model: TerrainModel,
   state: Row,
+  marks?: NumberMarks,
 ): Record<string, JsonValue> {
   const { field, layout, camera } = model;
   const bind = stringProp(node, 'bind');
@@ -307,7 +309,7 @@ export function terrainConfig(
         id: m.id,
         label: m.label,
         at: [m.u, m.v],
-        elevation: formatElevation(m.elevation, model.unit),
+        elevation: formatElevation(m.elevation, model.unit, marks),
         tone: m.tone,
       })),
       flyover: node.props.flyover !== false,
@@ -554,7 +556,7 @@ export function terrainPoster(model: TerrainModel, label: string, uid: string): 
 }
 
 /** The elevation legend: the ramp as a bar with round ticks, and the scale facts. */
-function legend(model: TerrainModel, uid: string): string {
+function legend(model: TerrainModel, uid: string, marks: NumberMarks): string {
   const { field, unit, ramp, interval } = model;
   const span = field.max - field.min;
   const gradient = RAMPS[ramp]
@@ -574,29 +576,31 @@ function legend(model: TerrainModel, uid: string): string {
       (span > 0 && (value - field.min) / span > 0.12 && (field.max - value) / span > 0.12),
   );
   const x = (value: number) => (span > 0 ? r1(8 + ((value - field.min) / span) * 304) : 8);
-  const marks = placed
+  const ticksSvg = placed
     .map((value, i) => {
       const anchor = i === 0 ? 'start' : i === placed.length - 1 ? 'end' : 'middle';
       const tx = i === 0 ? 8 : i === placed.length - 1 ? 312 : x(value);
       return `<line x1="${x(value)}" x2="${x(value)}" y1="18" y2="24"/><text x="${tx}" y="38" text-anchor="${anchor}">${escapeText(
-        formatElevation(value, ''),
+        formatElevation(value, '', marks),
       )}</text>`;
     })
     .join('');
   const facts = [
-    `Elevation ${formatElevation(field.min, unit)} to ${formatElevation(field.max, unit)}`,
+    `Elevation ${formatElevation(field.min, unit, marks)} to ${formatElevation(field.max, unit, marks)}`,
     interval > 0
-      ? `contours every ${formatElevation(interval, unit)}, heavier every ${formatElevation(interval * 5, unit)}`
+      ? `contours every ${formatElevation(interval, unit, marks)}, heavier every ${formatElevation(interval * 5, unit, marks)}`
       : 'no contours',
-    model.layout.exaggeration !== null ? `vertical scale ×${model.layout.exaggeration}` : '',
+    model.layout.exaggeration !== null
+      ? `vertical scale ×${withMarks(String(model.layout.exaggeration), marks)}`
+      : '',
     `${field.cols} × ${field.rows} samples`,
   ].filter((f) => f !== '');
   return `<div class="ak-tr-legend"><svg class="ak-tr-ramp" viewBox="0 0 320 44" role="img" aria-label="${escapeAttribute(
-    `Colour scale, low to high: ${formatElevation(field.min, unit)} to ${formatElevation(field.max, unit)}`,
-  )}"><defs><linearGradient id="ak-tr-ramp-${uid}">${gradient}</linearGradient></defs><rect x="8" y="4" width="304" height="14" rx="4" fill="url(#ak-tr-ramp-${uid})"/>${marks}</svg><p class="ak-tr-facts">${escapeText(facts.join(' · '))}</p></div>`;
+    `Colour scale, low to high: ${formatElevation(field.min, unit, marks)} to ${formatElevation(field.max, unit, marks)}`,
+  )}"><defs><linearGradient id="ak-tr-ramp-${uid}">${gradient}</linearGradient></defs><rect x="8" y="4" width="304" height="14" rx="4" fill="url(#ak-tr-ramp-${uid})"/>${ticksSvg}</svg><p class="ak-tr-facts">${escapeText(facts.join(' · '))}</p></div>`;
 }
 
-function markList(model: TerrainModel, selected: string): string {
+function markList(model: TerrainModel, selected: string, marks: NumberMarks): string {
   if (model.marks.length === 0) return '';
   const items = model.marks
     .map((mark, i) => {
@@ -609,7 +613,7 @@ function markList(model: TerrainModel, selected: string): string {
       }"><span class="ak-3d-name"><span class="ak-3d-num" data-tone="${escapeAttribute(mark.tone)}" aria-hidden="true">${
         i + 1
       }</span>${escapeText(mark.label)}<span class="ak-tr-elev">${escapeText(
-        formatElevation(mark.elevation, model.unit),
+        formatElevation(mark.elevation, model.unit, marks),
       )}</span></span>${note}</button></li>`;
     })
     .join('');
@@ -618,7 +622,8 @@ function markList(model: TerrainModel, selected: string): string {
 
 export function renderTerrain(node: IrNode, context: RenderContext): string {
   const model = terrainModel(node);
-  const config = terrainConfig(node, model, context.ir.state);
+  const marks = numberMarks(context.ir.meta.locale);
+  const config = terrainConfig(node, model, context.ir.state, marks);
   const summary = stringProp(node, 'summary');
   const uid = node.id.replace(/[^A-Za-z0-9_-]/gu, '-');
   const selected = String((config.terrain as Row).selected ?? '');
@@ -634,8 +639,8 @@ export function renderTerrain(node: IrNode, context: RenderContext): string {
       titleHeader(node),
       `<div class="ak-3d-stage">${terrainPoster(model, summary, uid)}</div>`,
       `<figcaption class="ak-3d-caption">${escapeText(summary)}</figcaption>`,
-      legend(model, uid),
-      markList(model, selected),
+      legend(model, uid, marks),
+      markList(model, selected, marks),
     ].join(''),
   );
 }
