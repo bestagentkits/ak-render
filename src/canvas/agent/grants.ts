@@ -304,6 +304,11 @@ export function checkCommands(
       reject('outside-grant', id, 'the grant does not cover this layer');
       return false;
     };
+    const misnamed = misnamedField(command);
+    if (misnamed) {
+      reject('not-allowed', undefined, misnamed);
+      continue;
+    }
     switch (command.type) {
       case 'set': {
         if (!isObject(command.props)) {
@@ -441,6 +446,31 @@ export function checkCommands(
     }
   }
   return { rejected, made, sources: run.copies };
+}
+
+/** What is wrong with the field of a command that names a layer or a token. */
+function misnamedField(command: Command): string | undefined {
+  const given = command as unknown as Record<string, unknown>;
+  const names = (value: unknown) => typeof value === 'string';
+  const parent = (value: unknown) => value === null || names(value);
+  switch (command.type) {
+    case 'set':
+    case 'delete':
+      return names(given.id) ? undefined : `${command.type} needs "id", the id of a layer`;
+    case 'move':
+    case 'duplicate':
+      if (!names(given.id)) return `${command.type} needs "id", the id of a layer`;
+      if (command.type === 'duplicate' && given.parent === undefined) return undefined;
+      return parent(given.parent)
+        ? undefined
+        : `${command.type} takes "parent", the id of a layer or null`;
+    case 'insert':
+      return parent(given.parent) ? undefined : 'insert needs "parent", the id of a layer or null';
+    case 'setToken':
+      return names(given.name) ? undefined : 'setToken needs "name", the name of a token';
+    default:
+      return undefined;
+  }
 }
 
 /** Which layers of `document` a grant covers. */

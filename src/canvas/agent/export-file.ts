@@ -3,7 +3,7 @@
  * reply names the file and counts what happened; it never carries the bytes.
  */
 import { realpathSync } from 'node:fs';
-import { dirname, join, relative, resolve, sep } from 'node:path';
+import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { runExport } from '../cli/export.js';
 import { badRequest, clip, refuse } from './answers.js';
 
@@ -25,7 +25,7 @@ function outputPath(root: string, out: unknown): string {
   }
   if (parent !== root && !parent.startsWith(root + sep))
     refuse('DOC_FORBIDDEN', 'a linked folder leaves the approved folder');
-  return join(parent, path.slice(dirname(path).length + 1));
+  return join(parent, basename(path));
 }
 
 export async function exportDesign(

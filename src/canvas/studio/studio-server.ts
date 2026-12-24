@@ -9,6 +9,7 @@ import { randomBytes } from 'node:crypto';
 import { realpathSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { homedir } from 'node:os';
 import { basename, join } from 'node:path';
 import { runCommands } from '../../design/commands/apply.js';
 import { DESIGN_LIMITS } from '../../design/limits.js';
@@ -16,6 +17,7 @@ import { parseDesign } from '../../design/parse.js';
 import { designHash, serializeDesign } from '../../design/serialize.js';
 import type { DesignDocument } from '../../design/types.js';
 import { stableHash } from '../../hash.js';
+import { type AgentState, createAgentState, inTurn } from '../agent/state.js';
 import type { FontDecompressors } from '../text/font-container.js';
 import { canvasFontFaceCss } from '../text/font-face.js';
 import { BUNDLED_FACES, documentFonts } from '../text/fonts.js';
@@ -43,6 +45,8 @@ export interface CanvasStudioOptions {
   /** Port on 127.0.0.1; 0 picks a free one. */
   port?: number;
   io?: StudioIo;
+  /** Where the locks that a save shares with the agent commands are kept. */
+  home?: string;
 }
 
 export interface CanvasStudio {
@@ -167,10 +171,23 @@ function load(root: string, name: unknown): LoadedFile {
   };
 }
 
-/** Save over an existing file, only if it still holds what the editor started from. */
-function save(root: string, io: StudioIo, body: Record<string, unknown>) {
+/**
+ * Save over an existing file, only if it still holds what the editor started
+ * from, and not while an agent is writing it.
+ */
+async function save(root: string, io: StudioIo, state: AgentState, body: Record<string, unknown>) {
+  const path = confine(root, body.file);
+  try {
+    return await inTurn(state, path, () => saveOver(io, path, body));
+  } catch (error) {
+    if ((error as { code?: unknown }).code !== 'LOCKED') throw error;
+    throw new HttpError(503, 'BUSY', 'another write of this file is in progress; save again');
+  }
+}
+
+function saveOver(io: StudioIo, path: string, body: Record<string, unknown>) {
   return saveDesignFile(io, {
-    path: confine(root, body.file),
+    path,
     baseRevision: body.baseRevision,
     parse: parsed,
     next: (current) => {
@@ -227,6 +244,7 @@ const restartCommand = (target: string, port: number) =>
 export async function startCanvasStudio(options: CanvasStudioOptions): Promise<CanvasStudio> {
   const root = realpathSync(options.root);
   const io = options.io ?? nodeIo;
+  const state = createAgentState(options.home ?? homedir());
   const open = options.file;
   // The file that was asked for opens, or the Studio says why and does not start.
   if (open !== undefined) {
@@ -285,7 +303,7 @@ export async function startCanvasStudio(options: CanvasStudioOptions): Promise<C
       if (request.headers['x-ak-studio'] !== session)
         throw new HttpError(403, 'BAD_TOKEN', 'missing or wrong session header');
       if (path === 'api/save') {
-        const reply = save(root, io, await readBody(request));
+        const reply = await save(root, io, state, await readBody(request));
         return json(response, 'conflict' in reply ? 409 : 200, reply);
       }
       if (path === 'api/save-as')

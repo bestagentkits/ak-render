@@ -39,6 +39,24 @@ export interface AgentState {
 const STALE_MS = 30_000;
 const WAIT_MS = 10_000;
 
+/**
+ * A write of a design file by a person: one at a time with the agent's writes
+ * of it. Where no lock can be made the write is still made, as it was before
+ * there was one; only a lock that another holds for too long stops it.
+ */
+export async function inTurn<T>(state: AgentState, path: string, task: () => T): Promise<T> {
+  let started = false;
+  try {
+    return await state.exclusive(path, () => {
+      started = true;
+      return task();
+    });
+  } catch (error) {
+    if (started || (error as { code?: unknown }).code === 'LOCKED') throw error;
+    return task();
+  }
+}
+
 /** A state id made from any text. */
 export const keyId = (text: string): string =>
   stableHash(text)

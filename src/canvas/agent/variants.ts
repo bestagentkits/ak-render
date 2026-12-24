@@ -13,6 +13,8 @@ import { nodeNamed } from './query.js';
 
 /** Space left between a layer and its copies where nothing else places them. */
 const GAP = 40;
+/** Edges tried along each way when no place a step away is free. */
+const NEAR = 64;
 
 /** What the service knows about commands it wrote for variants. */
 export interface VariantMarks {
@@ -61,29 +63,66 @@ const holds = (outer: Box, inner: Box) =>
   inner.y + inner.height <= outer.y + outer.height;
 
 /**
- * The first free place for a copy of `source`: in its row to the right, then
- * in the rows below, inside every one of `rooms`.
+ * A free place for a copy of `source` inside every one of `rooms`: in its row,
+ * to the right and then to the left, then in the rows below and then above. If
+ * no place a step away is free, any place beside what is there will do.
  */
 function freePlace(source: DesignNode, taken: Box[], rooms: Box[]): Box | undefined {
   const { width, height } = source;
   const across = width + GAP;
   const down = height + GAP;
-  const left = Math.max(...rooms.map((room) => room.x), rooms.length > 0 ? -Infinity : 0);
+  // Nothing bounds the canvas itself, but copies stay at or after its origin.
+  const left = rooms.length > 0 ? Math.max(...rooms.map((room) => room.x)) : 0;
+  const top = rooms.length > 0 ? Math.max(...rooms.map((room) => room.y)) : 0;
   const right = Math.min(...rooms.map((room) => room.x + room.width), Infinity);
   const bottom = Math.min(...rooms.map((room) => room.y + room.height), Infinity);
   // Enough places to pass every layer beside it.
   const reach = taken.length + CANVAS_AGENT_LIMITS.variants + 1;
-  for (let row = 0; row <= reach; row += 1) {
-    const y = source.y + row * down;
-    if (y + height > bottom) break;
-    const first = row === 0 ? 1 : -Math.max(0, Math.floor((source.x - left) / across));
-    for (let column = first; column <= reach; column += 1) {
-      const x = source.x + column * across;
-      if (x + width > right) break;
-      const box = { x, y, width, height };
-      if (!taken.some((other) => meets(box, other))) return box;
+  const free = (x: number, y: number) => {
+    const box = { x, y, width, height };
+    const inside = x >= left && y >= top && x + width <= right && y + height <= bottom;
+    return inside && !taken.some((other) => meets(box, other)) ? box : undefined;
+  };
+  const before = Math.min(reach, Math.max(0, Math.floor((source.x - left) / across)));
+  const above = Math.min(reach, Math.max(0, Math.floor((source.y - top) / down)));
+  const rows = [
+    ...Array.from({ length: reach + 1 }, (_, at) => at),
+    ...Array.from({ length: above }, (_, at) => -1 - at),
+  ];
+  const columns = Array.from({ length: before + reach + 1 }, (_, at) => at - before);
+  for (const row of rows) {
+    const inRow =
+      row === 0
+        ? [...columns.filter((at) => at > 0), ...columns.filter((at) => at < 0).reverse()]
+        : columns;
+    for (const column of inRow) {
+      const place = free(source.x + column * across, source.y + row * down);
+      if (place) return place;
     }
   }
+  // A place that is free has its left and top against the room or a layer.
+  const near = (values: number[], to: number) =>
+    [...new Set(values)].sort((a, b) => Math.abs(a - to) - Math.abs(b - to)).slice(0, NEAR);
+  const xs = near(
+    [left, right - width, ...taken.flatMap((b) => [b.x + b.width + GAP, b.x - width - GAP])],
+    source.x,
+  );
+  const ys = near(
+    [top, bottom - height, ...taken.flatMap((b) => [b.y + b.height + GAP, b.y - height - GAP])],
+    source.y,
+  );
+  for (const y of ys)
+    for (const x of xs) {
+      const place = Number.isFinite(x) && Number.isFinite(y) ? free(x, y) : undefined;
+      if (place) return place;
+    }
+  // Closer than the usual gap is better than no place at all.
+  const tight = (values: number[]) => values.filter(Number.isFinite);
+  for (const y of tight([top, bottom - height, source.y]))
+    for (const x of tight([left, right - width, source.x])) {
+      const place = free(x, y);
+      if (place) return place;
+    }
   return undefined;
 }
 

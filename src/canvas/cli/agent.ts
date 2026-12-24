@@ -28,8 +28,33 @@ const VALUES: Record<string, string> = {
 };
 const SWITCHES: Record<string, string> = { '--once': 'once', '--yes': 'confirm' };
 
-/** Verbs whose list is read a page at a time. */
-const PAGED = new Set(['list', 'inspect', 'query', 'diff', 'audit']);
+/** What one verb reads; it is refused any other flag, not left to drop it. */
+interface Takes {
+  /** Of its own flags: those that take a value, and switches. */
+  own: readonly string[];
+  /** Of the flags of the whole command line. */
+  line: readonly string[];
+}
+
+const ARGS = ['--args', '--args-file'];
+const TAKES: Record<string, Takes> = {
+  grant: { own: ['--ids', '--allow', '--shared', '--once'], line: ['dryRun'] },
+  grants: { own: [], line: [] },
+  revoke: { own: ['--grant'], line: ['dryRun'] },
+  list: { own: ARGS, line: ['limit'] },
+  create: { own: ARGS, line: ['dryRun', 'idempotencyKey'] },
+  inspect: { own: [...ARGS, '--ids', '--under'], line: ['limit'] },
+  selection: { own: [...ARGS, '--grant'], line: [] },
+  query: { own: [...ARGS, '--under'], line: ['limit'] },
+  preview: { own: [...ARGS, '--grant', '--revision'], line: [] },
+  variants: { own: [...ARGS, '--grant', '--revision'], line: [] },
+  apply: {
+    own: [...ARGS, '--proposal', '--revision', '--yes'],
+    line: ['dryRun', 'idempotencyKey'],
+  },
+  diff: { own: [...ARGS, '--proposal'], line: ['limit'] },
+  audit: { own: [...ARGS, '--ids', '--under'], line: ['limit'] },
+};
 
 /** Refuse a flag of the whole command line that this verb would drop. */
 function refuseIgnored(flags: CanvasCliFlags, honoured: readonly string[]): void {
@@ -48,7 +73,7 @@ function refuseIgnored(flags: CanvasCliFlags, honoured: readonly string[]): void
 
 class Usage extends Error {}
 
-function read(args: readonly string[]) {
+function read(args: readonly string[], takes: Takes) {
   const values: Record<string, string> = {};
   const switches = new Set<string>();
   const positional: string[] = [];
@@ -56,6 +81,8 @@ function read(args: readonly string[]) {
     const arg = args[at] as string;
     const value = Object.hasOwn(VALUES, arg) ? VALUES[arg] : undefined;
     const flag = Object.hasOwn(SWITCHES, arg) ? SWITCHES[arg] : undefined;
+    if ((value !== undefined || flag !== undefined) && !takes.own.includes(arg))
+      throw new Usage(`${arg} does nothing for this command; leave it out`);
     if (value !== undefined) {
       const next = args[at + 1];
       if (next === undefined) throw new Usage(`${arg} requires a value`);
@@ -65,6 +92,8 @@ function read(args: readonly string[]) {
     else if (arg.startsWith('-')) throw new Usage(`unknown option ${arg}`);
     else positional.push(arg);
   }
+  if (values.args !== undefined && values.argsFile !== undefined)
+    throw new Usage('give --args or --args-file, not both');
   return { values, switches, positional };
 }
 
@@ -140,13 +169,17 @@ function guarded(
 }
 
 function action(name: CanvasAction, usage: string, summary: string): CanvasCommand {
+  const takes = TAKES[name] as Takes;
   return {
     usage,
     summary,
     run: (args: string[], io: CanvasCliIo, flags: CanvasCliFlags) =>
       guarded(usage, io, async () => {
-        refuseIgnored(flags, ['dryRun', 'idempotencyKey', ...(PAGED.has(name) ? ['limit'] : [])]);
-        const { values, switches, positional } = read(args);
+        refuseIgnored(flags, takes.line);
+        const { values, switches, positional } = read(args, takes);
+        const layers = values.ids !== undefined && name === 'inspect';
+        if (layers && (values.under !== undefined || flags.limit !== undefined))
+          throw new Usage('--ids names the layers to read; leave --under and --limit out');
         const [path, ...extra] = positional;
         if (path === undefined || extra.length > 0)
           throw new Usage(name === 'list' ? 'name one folder' : 'name one design file');
@@ -185,7 +218,7 @@ function load(path: string) {
 
 /** What the usage lines of the agent verbs leave out. */
 export const AGENT_NOTES = [
-  'Every agent verb also takes --args \'<json>\' or --args-file <file>, --grant <grantId>, --idempotency-key <key> and --dry-run; lists take "cursor" and "limit".',
+  'Every agent verb also takes --args \'<json>\' or --args-file <file>; selection, preview and variants take --grant <grantId>; create and apply take --idempotency-key <key> and --dry-run; lists take "cursor" and "limit". A flag that a verb does not read is refused.',
   'ops: {"type":"set","id","props"}, {"type":"insert","parent","nodes","index"}, {"type":"delete","id"}, {"type":"move","id","parent","index"}, {"type":"duplicate","id","parent","index"}, {"type":"setToken","name","token"}. create takes insert ops under the parent "artboard".',
   'A layer inside a component instance is changed on the instance: {"type":"set","id":"<instance>","props":{"overrides":{"<inner id>":{...}}}}. inspect of the instance lists what can be overridden.',
   'variants: [{"edits":[{"id":"<layer of objectId>","props":{...}}]}], up to 8.',
@@ -202,8 +235,9 @@ export const AGENT_COMMANDS: Record<string, CanvasCommand> = {
     summary: 'Let an agent edit named layers of a design. A person runs this.',
     run: (args, io, flags) =>
       guarded(GRANT_USAGE, io, () => {
-        refuseIgnored(flags, ['dryRun']);
-        const { values, switches, positional } = read(args);
+        const takes = TAKES.grant as Takes;
+        refuseIgnored(flags, takes.line);
+        const { values, switches, positional } = read(args, takes);
         const [path, ...extra] = positional;
         if (path === undefined || extra.length > 0) throw new Usage('name one design file');
         const { full, document } = load(path);
@@ -230,8 +264,9 @@ export const AGENT_COMMANDS: Record<string, CanvasCommand> = {
     summary: 'List what is granted for a design.',
     run: (args, io, flags) =>
       guarded(GRANTS_USAGE, io, () => {
-        refuseIgnored(flags, ['dryRun']);
-        const [path, ...extra] = read(args).positional;
+        const takes = TAKES.grants as Takes;
+        refuseIgnored(flags, takes.line);
+        const [path, ...extra] = read(args, takes).positional;
         if (path === undefined || extra.length > 0) throw new Usage('name one design file');
         const { full, document } = load(path);
         const held = grantsFor(createAgentState(homedir()), full, document);
@@ -243,8 +278,9 @@ export const AGENT_COMMANDS: Record<string, CanvasCommand> = {
     summary: 'End a grant.',
     run: (args, io, flags) =>
       guarded(REVOKE_USAGE, io, () => {
-        refuseIgnored(flags, ['dryRun']);
-        const { values, positional } = read(args);
+        const takes = TAKES.revoke as Takes;
+        refuseIgnored(flags, takes.line);
+        const { values, positional } = read(args, takes);
         const [path, ...extra] = positional;
         if (path === undefined || extra.length > 0 || values.grantId === undefined)
           throw new Usage('name one design file and --grant <grantId>');
