@@ -1580,7 +1580,7 @@ const COMMANDS: Record<string, Command> = {
     summary:
       'Edit a spec file in place with a JSON Patch; /blocks/@<id> addresses a block by its id.',
     usage:
-      "ak-render patch <spec.yaml|spec.json> <ops.json|-|'[...]'> [--base-hash <hash>] [--stable-ids] [--dry-run] [--json]",
+      "ak-render patch <spec.yaml|spec.json> <ops.json|-|'[...]'> [--base-hash <hash>] [--stable-ids] [--dry-run] [--json]\n  (Windows PowerShell drops the double quotes in inline JSON: pass the operations as a file.)",
     run: patchCommand,
   },
   catalog: {

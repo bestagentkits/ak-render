@@ -10,7 +10,7 @@ import type { DocAnswer, DocRefusal, NextCall, OutlineEntry } from './document/d
 import { createDocumentWorkspace } from './document/document-workspace.js';
 import { isRenderError } from './errors.js';
 import { printable } from './printable.js';
-import { quote } from './shell-quote.js';
+import { quote, shellNote } from './shell-quote.js';
 import { parseSpec } from './spec/parse.js';
 
 export { quote };
@@ -29,6 +29,7 @@ export const DOCUMENT_USAGE = [
   '  <id> is a document id or the path of a spec file in the directory.',
   '  ak-render document outline <id> | read <id> --block <id,...> | read <id> --spec',
   "  ak-render document patch <id> <ops.json|-|'[...]'> --base <revision> [--summary <text>] [--idempotency-key <key>]",
+  '  (Windows PowerShell drops the double quotes in inline JSON: pass the operations as a file.)',
   '  ak-render document history <id> [--limit <n>] | diff <id> [--from <revision>] [--to <revision>]',
   '  ak-render document restore <id> --revision <n> --base <revision> --confirm | undo <id> --base <revision> --confirm',
   '  ak-render document recover <id> --confirm  (when the newest revision cannot be read)',
@@ -155,7 +156,10 @@ function report(
     for (const item of refused.diagnostics ?? []) {
       io.stderr(`${item.severity}: ${item.path}: ${item.message}\n`);
     }
-    if (refused.next !== undefined) io.stderr(`next: ${commandFor(refused.next, root, actor)}\n`);
+    if (refused.next !== undefined) {
+      const next = commandFor(refused.next, root, actor);
+      io.stderr(`next${shellNote(next)}: ${next}\n`);
+    }
   }
   return answer.ok ? 0 : 1;
 }
