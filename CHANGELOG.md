@@ -96,6 +96,10 @@ Release mechanics and the compatibility contract live in
 
 ### Fixed
 
+- Docs Studio no longer misses a change after a reload, and shows your own
+  restore, rename or replacement without waiting for an earlier check to answer.
+  A large broken file, and a link or folder standing in a file's place, are named
+  with the step that works. (#373)
 - Docs Studio no longer reloads over and over when a file is changed, renamed or
   broken from outside while a reload waits, and it keeps following the file on a
   slow disk. A refused save says whether the file is invalid, deleted or replaced
