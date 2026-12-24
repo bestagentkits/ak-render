@@ -31,6 +31,10 @@ not know. It also exits 1, and names the paths, when the commit cannot be read o
 the tree holds uncommitted changes: commit them first, then run. The files the
 script writes, and files git ignores, do not count.
 
+With or without `--require`, a `blocked` automated row also exits 1 and is named:
+a check that recorded nothing, for example because LibreOffice is not installed,
+is not a pass. Only `perf.baseline` may stay blocked.
+
 ## Landed features
 
 `scripts/deck-matrix-features.mjs` lists the features that are on the branch;

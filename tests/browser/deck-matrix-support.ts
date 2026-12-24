@@ -441,6 +441,9 @@ async function proveChartFails(
   const cases = [
     ['column', 'column-chart', 'values'],
     ['column', 'column-chart', 'ticks'],
+    ['column', 'column-chart', 'reversed'],
+    ['bar', 'bar-chart', 'reversed'],
+    ['line', 'line-chart', 'reversed'],
     ['pie', 'pie-chart', 'shares'],
   ] as const;
   for (const [slideId, id, damage] of cases) {

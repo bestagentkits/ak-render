@@ -28,11 +28,15 @@ export interface Finding {
 interface Drawing {
   compact: boolean;
   values: string[];
+  /** Where each value label stands, in the order of `values`. */
+  spots: { x: number; y: number; width: number }[];
+  /** The lines from a point to a label set further off. */
+  ties: { x1: number; y1: number; x2: number; y2: number }[];
   shares: string[];
   totals: string[];
   ticks: { text: string; y: number }[];
-  bars: { y: number; width: number; height: number }[];
-  points: number[];
+  bars: { x: number; y: number; width: number; height: number }[];
+  points: { x: number; y: number }[];
 }
 
 interface Read {
@@ -70,6 +74,18 @@ function read(page: Page, id: string): Promise<Read> {
       return {
         compact: plot.classList.contains('ak-plot--compact'),
         values: texts('.ak-chart-value'),
+        spots: all('.ak-chart-value').map((node) => ({
+          x: number(node, 'x'),
+          y: number(node, 'y'),
+          // A drawing that is not shown has no layout: estimate its width.
+          width: (node as SVGTextElement).getBBox().width || (node.textContent ?? '').length * 12,
+        })),
+        ties: all('line.ak-chart-tie').map((node) => ({
+          x1: number(node, 'x1'),
+          y1: number(node, 'y1'),
+          x2: number(node, 'x2'),
+          y2: number(node, 'y2'),
+        })),
         shares: texts('.ak-chart-share'),
         totals: texts('.ak-chart-total'),
         // A tick is bare text at the end of its line; a name is set in spans.
@@ -77,11 +93,15 @@ function read(page: Page, id: string): Promise<Read> {
           .filter((node) => node.childElementCount === 0)
           .map((node) => ({ text: node.textContent ?? '', y: number(node, 'y') - 4 })),
         bars: all('rect.ak-chart-bar').map((node) => ({
+          x: number(node, 'x'),
           y: number(node, 'y'),
           width: number(node, 'width'),
           height: number(node, 'height'),
         })),
-        points: all('circle.ak-chart-point').map((node) => number(node, 'cy')),
+        points: all('circle.ak-chart-point').map((node) => ({
+          x: number(node, 'cx'),
+          y: number(node, 'cy'),
+        })),
       };
     });
     return {
@@ -120,7 +140,52 @@ export function reportedOmissions(
 
 const UNITS: Record<string, number> = { K: 1e3, M: 1e6, B: 1e9, T: 1e12 };
 
-const sorted = (values: number[]): string => [...values].sort((a, b) => a - b).join(' ');
+/** The index of the smallest score, or -1 when nothing scores. */
+const least = (scores: readonly number[]): number =>
+  scores.reduce((best, score, i) => (score < (scores[best] ?? Infinity) ? i : best), -1);
+
+/**
+ * The mark a value label stands at, or -1. Bars across hold the label level
+ * with them past their end, columns hold it centred beyond their end, and a
+ * point holds it close by or at the end of a tie.
+ */
+function markOf(
+  drawing: Drawing,
+  index: number,
+  across: boolean,
+  column: boolean,
+  values: readonly number[],
+): number {
+  const spot = drawing.spots[index] as Drawing['spots'][number];
+  const type = drawing.compact ? 14 : 18;
+  if (across) {
+    const off = drawing.bars.map((bar) =>
+      Math.abs(spot.y - type * 0.3 - 1 - (bar.y + bar.height / 2)),
+    );
+    const at = least(off);
+    const bar = drawing.bars[at];
+    if (!bar || (off[at] as number) > 4) return -1;
+    const past = (values[at] as number) < 0 ? spot.x < bar.x : spot.x > bar.x + bar.width;
+    return past ? at : -1;
+  }
+  if (column) {
+    const at = least(drawing.bars.map((bar) => Math.abs(spot.x - bar.x - bar.width / 2)));
+    const bar = drawing.bars[at];
+    if (!bar || Math.abs(spot.x - bar.x - bar.width / 2) > SLACK) return -1;
+    const gap = (values[at] as number) < 0 ? spot.y - bar.y - bar.height : bar.y - spot.y;
+    return gap > 0 && gap <= 30 ? at : -1;
+  }
+  const tie = drawing.ties.find(
+    (line) => Math.abs(line.x2 - spot.x) <= SLACK && Math.abs(line.y2 - spot.y) <= type * 1.5,
+  );
+  return least(
+    drawing.points.map((point) => {
+      if (tie) return Math.hypot(point.x - tie.x1, point.y - tie.y1);
+      if (Math.abs(spot.x - point.x) > spot.width / 2 + 10) return Infinity;
+      return Math.hypot(spot.x - point.x, spot.y - type * 0.35 - point.y);
+    }),
+  );
+}
 
 function chartProblems(
   spec: ChartSpec,
@@ -174,28 +239,45 @@ function chartProblems(
       continue;
     }
 
-    const points = series.flatMap((s) =>
-      s.values.map((value, i) => ({ value, name: `${s.name}\n${categories[i]}` })),
-    );
-    const wanted = points.filter((point) => !left(point.name)).map((point) => point.value);
+    // Bars across are drawn category by category, the other marks series by series.
+    const across =
+      chart === 'bar' || (chart === 'column' && drawing.compact && categories.length > 4);
+    const names = across
+      ? categories.flatMap((category, i) => series.map((s) => [s, category, i] as const))
+      : series.flatMap((s) => categories.map((category, i) => [s, category, i] as const));
+    const points = names.map(([s, category, i]) => ({
+      value: s.values[i] ?? 0,
+      name: `${s.name}\n${category}`,
+    }));
+    const held = points.map((point) => point.value);
+    const taken = drawn.map((_, i) => markOf(drawing, i, across, chart === 'column', held));
+    drawn.forEach((value, i) => {
+      const point = points[taken[i] as number];
+      if (point?.value === value) return;
+      const at = point ? `the mark of ${point.name.replace('\n', ' at ')}` : 'no mark';
+      say(`${where}: value label ${drawing.values[i]} stands at ${at}`);
+    });
+    if (new Set(taken).size !== taken.length) say(`${where}: two value labels at one mark`);
     // A chart that lists its values in words may leave more out on a phone.
     if (drawing.compact && found.list !== null) {
-      const all = points.map((point) => point.value);
-      const stray = drawn.some((value) => !all.includes(value));
       const unlisted = categories.some((category, i) =>
         series.some((s) => {
           const item = found.list?.[i] ?? '';
           return !item.includes(category) || !item.includes(formatValue(s.values[i] ?? 0, marks));
         }),
       );
-      if (drawn.length === 0 || stray) say(`${where}: value labels ${drawing.values.join(' ')}`);
+      if (drawn.length === 0) say(`${where}: no value labels`);
       if (unlisted) say(`${where}: the list of values is incomplete`);
-    } else if (sorted(drawn) !== sorted(wanted)) {
-      say(`${where}: value labels ${sorted(drawn)}, wanted ${sorted(wanted)}`);
+    } else {
+      const bare = points.filter((point, at) => !left(point.name) && !taken.includes(at));
+      const extra = drawn.length - points.filter((point) => !left(point.name)).length;
+      if (bare.length > 0 || extra !== 0) {
+        say(`${where}: value labels ${drawing.values.join(' ')} miss or repeat a mark`);
+      }
     }
 
     // Bars across have no axis: their lengths must keep the values' proportions.
-    if (chart === 'bar' || (chart === 'column' && drawing.compact && categories.length > 4)) {
+    if (across) {
       const values = categories.flatMap((_, i) => series.map((s) => Math.abs(s.values[i] ?? 0)));
       const scale =
         Math.max(...drawing.bars.map((bar) => bar.width)) / Math.max(...values, Number.MIN_VALUE);
@@ -224,7 +306,7 @@ function chartProblems(
     const marked =
       chart === 'column'
         ? drawing.bars.map((bar, i) => ((values[i] as number) < 0 ? bar.y + bar.height : bar.y))
-        : drawing.points;
+        : drawing.points.map((point) => point.y);
     if (
       marked.length !== values.length ||
       marked.some((y, i) => Math.abs(y - at(values[i] as number)) > SLACK)
@@ -252,11 +334,22 @@ export async function chartData(
 export async function damageChart(
   page: Page,
   id: string,
-  damage: 'values' | 'shares' | 'ticks',
+  damage: 'values' | 'shares' | 'ticks' | 'reversed',
 ): Promise<void> {
   await page.evaluate(
     ([target, kind]) => {
       const root = document.getElementById(`ak-o-${target}`) as HTMLElement;
+      // Every right figure stays on the chart, each written at another's mark.
+      if (kind === 'reversed') {
+        for (const plot of root.querySelectorAll('svg.ak-plot')) {
+          const labels = [...plot.querySelectorAll('.ak-chart-value')];
+          const texts = labels.map((node) => node.textContent).reverse();
+          labels.forEach((node, i) => {
+            node.textContent = texts[i] as string;
+          });
+        }
+        return;
+      }
       const selector =
         kind === 'ticks'
           ? 'text.ak-chart-label[text-anchor="end"]'

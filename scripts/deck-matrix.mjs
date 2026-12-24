@@ -4,6 +4,8 @@
 //
 // Usage: node scripts/deck-matrix.mjs [--out <dir>] [--require <P1|P2|P3>] [--update-baseline]
 // Exit 1 when a row fails or the required milestone is not ready, 2 for bad arguments.
+// An automated row that is blocked, such as one that needs a missing LibreOffice,
+// also exits 1; only the speed baseline may stay blocked.
 import { execFileSync, spawnSync } from 'node:child_process';
 import {
   existsSync,
