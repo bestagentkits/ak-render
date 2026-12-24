@@ -3,6 +3,7 @@
 version: 1
 meta:
   title: Release path
+  description: A design canvas frame, pinned into a page and drawn offline with its text read out in order.
 blocks:
   - type: section
     id: revenue
