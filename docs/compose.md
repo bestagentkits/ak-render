@@ -29,9 +29,14 @@ ak-render compose - --json < input.yaml   # read stdin, print a JSON summary
 ak-render compose input.yaml --theme editorial --out page.html   # override the theme
 ```
 
+The spec (`--spec-out`) and the page cannot both go to standard output; that is
+refused before anything is written, so give one of them a file.
+
 `--json` prints `ok`, `diagnostics` and the render summary (`bytes`, `hash`,
 `title`, `theme`, `nodes`, `warnings`), or the spec on a dry run. Without
-`--out` the HTML goes to stdout. A failed input exits 1 with diagnostics; an
+`--out` the HTML goes to stdout, and `--json` prints the summary alone. When
+`--out` is standard output (`/dev/stdout`), the summary goes to stderr, so
+nothing follows the page. A failed input exits 1 with diagnostics; an
 unreadable file exits 2.
 
 ## Input

@@ -196,6 +196,8 @@ export async function launchPlaywrightChromium(
   executablePath?: string,
   timeoutMs?: number,
   extraArgs: readonly string[] = [],
+  /** `handleSignals: false` leaves SIGINT, SIGTERM and SIGHUP to the caller. */
+  { handleSignals = true }: { handleSignals?: boolean } = {},
 ): Promise<BrowserLike> {
   let chromium: ChromiumLike | undefined;
   let reason = 'neither playwright-core nor playwright is installed';
@@ -216,6 +218,7 @@ export async function launchPlaywrightChromium(
     args: [...OFFLINE_CHROMIUM_ARGS, ...extraArgs],
     ...(timeoutMs === undefined ? {} : { timeout: timeoutMs }),
     ...(executablePath === undefined ? {} : { executablePath }),
+    ...(handleSignals ? {} : { handleSIGINT: false, handleSIGTERM: false, handleSIGHUP: false }),
   });
 }
 

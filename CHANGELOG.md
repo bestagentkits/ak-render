@@ -11,6 +11,18 @@ Release mechanics and the compatibility contract live in
 
 ### Added
 
+- Web decks: a deck compiles to one offline HTML file with responsive slide
+  layouts, block and chart fitting, stage controls, reveal steps and offline
+  playback; a slide that would be cut off is refused unless `--allow-overflow`,
+  and one likely to be cut with common fonts is warned about and refused with
+  `--strict`.
+  See [docs/slides.md](./docs/slides.md). (#231, #235)
+- PowerPoint export: `ak-render export <deck> --format pptx` writes native
+  slides, with chart alt text taken from the data. Content that does not fit is
+  refused unless `--allow-overflow`, and is then reported as a major loss. With
+  `--out /dev/stdout` and `2>&1` to the same file or pipe, the loss report is not
+  printed, to keep the file intact; keep stderr separate or use `--out <file>`.
+  (#233)
 - Design frames in pages: a `canvas-frame` block shows one frame of an `.akdesign`
   from a pinned copy, so the page builds offline and its words are read out in
   order. `ak-render canvas frame embed`, `status`, `refresh` and `recover` pin,
@@ -18,6 +30,15 @@ Release mechanics and the compatibility contract live in
   takes the same block and validates its copy, but refuses widget mappings, and
   no deck renderer draws it yet. See
   [docs/canvas-bridge.md](./docs/canvas-bridge.md). (#262)
+
+### Changed
+
+- `compile`, `compose`, `publish` and `export` refuse an output path that is the
+  input file, and `compose` refuses `--spec-out` and the page both on standard
+  output. PNG and PDF export keep a symbolic link and the mode of the file they
+  replace.
+- When `--out` is standard output, such as `/dev/stdout`, receipts are written to
+  standard error, so the output stays the file alone.
 
 ## [0.6.0] - 2026-12-24
 
