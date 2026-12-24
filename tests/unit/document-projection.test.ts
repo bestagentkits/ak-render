@@ -193,6 +193,13 @@ describe('editor projection', () => {
     const unknown = applyProjection(projection.spec, [...projection.blocks, fake]);
     expect(unknown.ok).toBe(false);
     expect(unknown.diagnostics[0]?.path).toBe('$.blocks[10].id');
+    // An editor words this one itself, so it carries a reason and not only English.
+    expect(unknown.diagnostics[0]?.details).toEqual({ reason: 'missing-block' });
+    const lostSource = applyProjection(projection.spec, [
+      ...projection.blocks,
+      { ...fake, source: 'gone' },
+    ]);
+    expect(lostSource.diagnostics[0]?.details).toEqual({ reason: 'missing-block' });
 
     const twice = applyProjection(projection.spec, [
       ...projection.blocks,

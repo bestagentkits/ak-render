@@ -1,0 +1,173 @@
+{
+  "format": "akdesign",
+  "version": 1,
+  "id": "release-path",
+  "name": "Release path",
+  "children": [
+    "board"
+  ],
+  "nodes": {
+    "title": {
+      "id": "title",
+      "type": "text",
+      "x": 32,
+      "y": 24,
+      "width": 576,
+      "height": 40,
+      "text": "How a release ships",
+      "textStyle": {
+        "fontSize": 28,
+        "fontWeight": 700,
+        "color": "#0f172a"
+      }
+    },
+    "card-1": {
+      "id": "card-1",
+      "type": "shape",
+      "shape": "rectangle",
+      "x": 32,
+      "y": 88,
+      "width": 176,
+      "height": 96,
+      "radius": 12,
+      "fills": [
+        {
+          "kind": "solid",
+          "color": "#dbeafe"
+        }
+      ]
+    },
+    "label-1": {
+      "id": "label-1",
+      "type": "text",
+      "x": 48,
+      "y": 116,
+      "width": 144,
+      "height": 56,
+      "text": "Draft the change",
+      "textStyle": {
+        "fontSize": 18,
+        "color": "#0f172a"
+      }
+    },
+    "card-2": {
+      "id": "card-2",
+      "type": "shape",
+      "shape": "rectangle",
+      "x": 232,
+      "y": 88,
+      "width": 176,
+      "height": 96,
+      "radius": 12,
+      "fills": [
+        {
+          "kind": "solid",
+          "color": "#dcfce7"
+        }
+      ]
+    },
+    "label-2": {
+      "id": "label-2",
+      "type": "text",
+      "x": 248,
+      "y": 116,
+      "width": 144,
+      "height": 56,
+      "text": "Review it twice",
+      "textStyle": {
+        "fontSize": 18,
+        "color": "#0f172a"
+      }
+    },
+    "card-3": {
+      "id": "card-3",
+      "type": "shape",
+      "shape": "rectangle",
+      "x": 432,
+      "y": 88,
+      "width": 176,
+      "height": 96,
+      "radius": 12,
+      "fills": [
+        {
+          "kind": "solid",
+          "color": "#fef3c7"
+        }
+      ]
+    },
+    "label-3": {
+      "id": "label-3",
+      "type": "text",
+      "x": 448,
+      "y": 116,
+      "width": 144,
+      "height": 56,
+      "text": "Ship to staging",
+      "textStyle": {
+        "fontSize": 18,
+        "color": "#0f172a"
+      }
+    },
+    "numbers": {
+      "id": "numbers",
+      "type": "widget",
+      "x": 32,
+      "y": 208,
+      "width": 376,
+      "height": 88,
+      "ref": {
+        "kind": "page-spec",
+        "document": "plan",
+        "block": "revenue"
+      }
+    },
+    "more": {
+      "id": "more",
+      "type": "text",
+      "x": 432,
+      "y": 240,
+      "width": 176,
+      "height": 48,
+      "text": "Read the full report",
+      "runs": [
+        {
+          "start": 0,
+          "end": 20,
+          "textStyle": {
+            "decoration": "underline"
+          },
+          "href": "https://example.com/report"
+        }
+      ],
+      "textStyle": {
+        "fontSize": 16,
+        "color": "#1d4ed8"
+      }
+    },
+    "board": {
+      "id": "board",
+      "type": "artboard",
+      "x": 0,
+      "y": 0,
+      "width": 640,
+      "height": 320,
+      "fills": [
+        {
+          "kind": "solid",
+          "color": "#ffffff"
+        }
+      ],
+      "children": [
+        "title",
+        "card-1",
+        "label-1",
+        "card-2",
+        "label-2",
+        "card-3",
+        "label-3",
+        "numbers",
+        "more"
+      ]
+    }
+  }
+}

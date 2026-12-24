@@ -20,6 +20,7 @@ describe('fixture corpus', () => {
       'all-components.yaml',
       'benchmark-report.yaml',
       'brainstorm.yaml',
+      'canvas-frame.yaml',
       'charts-v2.yaml',
       'complex-dashboard.yaml',
       'controls.yaml',

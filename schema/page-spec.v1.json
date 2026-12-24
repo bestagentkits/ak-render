@@ -235,6 +235,7 @@
               "text/csv",
               "text/markdown",
               "application/json",
+              "application/vnd.akdesign+json",
               "application/rtf",
               "application/zip",
               "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
@@ -594,6 +595,9 @@
         },
         {
           "$ref": "#/$defs/block-attachment"
+        },
+        {
+          "$ref": "#/$defs/block-canvas-frame"
         }
       ]
     },
@@ -11679,6 +11683,105 @@
         }
       },
       "description": "Attachment: a file to download, with type, size and caption."
+    },
+    "block-canvas-frame": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "alt",
+        "snapshot"
+      ],
+      "properties": {
+        "type": {
+          "const": "canvas-frame"
+        },
+        "alt": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "snapshot": {
+          "type": "string",
+          "description": "Relative path (local asset) or an absolute URL with an allowlisted scheme."
+        },
+        "source": {
+          "type": "object",
+          "properties": {
+            "document": {
+              "type": "string",
+              "maxLength": 500
+            },
+            "documentId": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "frame": {
+              "type": "string",
+              "maxLength": 64
+            }
+          },
+          "additionalProperties": false
+        },
+        "caption": {
+          "type": [
+            "string",
+            "array"
+          ],
+          "maxLength": 50000,
+          "minItems": 1,
+          "maxItems": 200,
+          "items": {
+            "$ref": "#/$defs/inlineSpan"
+          },
+          "description": "Plain text; `code` and **bold** spans render inline."
+        },
+        "widgets": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "layer": {
+                "type": "string",
+                "maxLength": 64
+              },
+              "block": {
+                "type": "string",
+                "maxLength": 64
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "layer",
+              "block"
+            ]
+          },
+          "maxItems": 50
+        },
+        "locks": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "boolean"
+            },
+            "geometry": {
+              "type": "boolean"
+            }
+          },
+          "additionalProperties": false
+        },
+        "id": {
+          "type": "string",
+          "maxLength": 2000,
+          "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
+        },
+        "visibleWhen": {
+          "$ref": "#/$defs/condition"
+        },
+        "motion": {
+          "$ref": "#/$defs/motion"
+        }
+      },
+      "description": "Canvas frame: a pinned design drawing with its text alternative."
     }
   }
 }

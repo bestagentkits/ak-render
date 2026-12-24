@@ -25,6 +25,8 @@ import {
 
 interface ResolveState {
   assets: ReadonlyMap<string, EmbeddedAsset>;
+  /** Every id the spec's assets name, readable or not. */
+  declared: ReadonlySet<string>;
   bag: DiagnosticBag;
   node: IrNode;
   used: Set<string>;
@@ -44,11 +46,16 @@ function resolveValue(
       const asset = state.assets.get(id);
       const kinds = kindsForCapability(schema.asset);
       if (asset === undefined) {
+        // A file the spec has but could not be read is reported where it is.
+        if (state.declared.has(id)) return value;
         state.bag.add({
           code: 'SPEC_VALIDATION_ERROR',
           path,
           nodeId: state.node.id,
-          message: `"asset:${id.slice(0, 64)}" names no file in the spec's assets; add it under assets or fix the id`,
+          message:
+            state.node.type === 'canvas-frame'
+              ? `the pinned copy "asset:${id.slice(0, 64)}" is not in the spec's assets; run \`ak-render canvas frame status <spec>\` to see how to pin it again`
+              : `"asset:${id.slice(0, 64)}" names no file in the spec's assets; add it under assets or fix the id`,
           details: { known: [...state.assets.keys()].slice(0, 50) },
         });
         return value;
@@ -115,12 +122,13 @@ export function resolveEmbeddedAssets(
   registry: BlockRegistry,
   assets: ReadonlyMap<string, EmbeddedAsset>,
   bag: DiagnosticBag,
+  declared: ReadonlySet<string> = new Set(),
 ): Set<string> {
   const used = new Set<string>();
   for (const node of nodes) {
     const definition = registry.byType.get(node.type);
     if (definition === undefined) continue;
-    const state: ResolveState = { assets, bag, node, used };
+    const state: ResolveState = { assets, declared, bag, node, used };
     for (const [key, schema] of Object.entries(definition.props)) {
       const value = node.props[key];
       if (value === undefined) continue;
