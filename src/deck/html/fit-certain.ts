@@ -341,8 +341,8 @@ export function certainHeight(block: Block, width: number, m: Measure, markup = 
         sum(
           items,
           (item) =>
-            text(item.text, width - 48) +
-            sum(arr(item.blocks), (child) => inside(child, width - 48)),
+            text(item.text, width - 14) +
+            sum(arr(item.blocks), (child) => inside(child, width - 14)),
         )
       );
     case 'diff-summary':
