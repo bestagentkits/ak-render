@@ -34,10 +34,10 @@ const lock = () =>
   );
 const unlock = () => dir.write('page.yaml', dir.read('page.yaml').replace(/^ *locks:.*\n/mu, ''));
 
-/** The words a POSIX shell reads in a command. */
+/** The words a shell reads in a command; Windows paths come in double quotes. */
 const words = (command: string) =>
-  (command.match(/(?:'[^']*'|\\'|[^\s'])+/gu) ?? []).map((word) =>
-    word.replace(/'([^']*)'|\\(')/gu, '$1$2'),
+  (command.match(/(?:"[^"]*"|'[^']*'|\\'|[^\s'"])+/gu) ?? []).map((word) =>
+    word.replace(/"([^"]*)"|'([^']*)'|\\(')/gu, '$1$2$3'),
   );
 
 /** Run each command a sentence offers, with its placeholders filled in. */
