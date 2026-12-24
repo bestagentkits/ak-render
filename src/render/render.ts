@@ -14,7 +14,7 @@ import type { PointCloudColumns, PointCloudResolver } from '../assets/point-clou
 import { type Diagnostic, DiagnosticBag, pathKey } from '../diagnostics.js';
 import type { DiagramAdapter } from '../diagram/adapter.js';
 import { documentIdFrom, isDocumentId } from '../document/document-identity.js';
-import { withoutCanvasPart } from '../editor/canvas-part.js';
+import { holdsFrame, withoutCanvasPart } from '../editor/canvas-part.js';
 import { editorManifest } from '../editor/editor-manifest.js';
 import { EDITOR_RUNTIME } from '../editor/editor-runtime.generated.js';
 import { EDITOR_CSS } from '../editor/editor-styles.js';
@@ -158,6 +158,11 @@ export interface RenderOptions {
    * in-page compiler has no copy of itself and passes the page's own.
    */
   editorRuntime?: string;
+  /**
+   * Internal: keep the whole of `editorCompiler`. A page rebuilding itself sets
+   * it, so that what it can draw never shrinks.
+   */
+  keepEditorCompiler?: boolean;
   /**
    * History an editable export opted into (`ak-history/1`), carried as inert
    * JSON and imported into the browser's history when the copy opens.
@@ -657,7 +662,10 @@ function editableSource(
     ...(options.editorCompiler === undefined
       ? {}
       : {
-          compiler: draws ? options.editorCompiler : withoutCanvasPart(options.editorCompiler),
+          compiler:
+            draws || options.keepEditorCompiler === true || holdsFrame(options.editableHistory)
+              ? options.editorCompiler
+              : withoutCanvasPart(options.editorCompiler),
         }),
     ...(options.editableHistory === undefined
       ? {}

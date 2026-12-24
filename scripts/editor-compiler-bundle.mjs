@@ -40,7 +40,7 @@ const fonts = join(root, 'src/render/embedded-fonts.generated.ts');
 const FONT_EXPORTS = ['EMBEDDED_FONTS', 'LATIN_RANGE', 'VIETNAMESE_RANGE'];
 const DRAWING = ['loadSnapshot', 'readSnapshotAsset', 'mergeFontFaces', 'drawFrame'];
 const NO_DRAWING =
-  'this page was built without drawing code for canvas frames; add the frame to its spec with `ak-render canvas frame embed` and build the page again';
+  'this copy of the page cannot draw design frames, so open a copy that still showed the drawing, or rebuild the page from its spec with the frame in it';
 
 /**
  * In the compiler, the canvas block's drawing module calls the part that
@@ -61,7 +61,9 @@ const drawingApart = {
       contents: `import { ${FONT_EXPORTS} } from './embedded-fonts.generated.js';
 globalThis.akRenderFonts = { ${FONT_EXPORTS} };
 const part = () => {
-  if (!globalThis.akRenderCanvas) throw new Error(${JSON.stringify(NO_DRAWING)});
+  if (!globalThis.akRenderCanvas)
+    // Marked: pinning the frame again would not help this copy of the page.
+    throw Object.assign(new Error(${JSON.stringify(NO_DRAWING)}), { akNoDrawing: true });
   return globalThis.akRenderCanvas;
 };
 ${DRAWING.map((name) => `export const ${name} = (...args) => part().${name}(...args);`).join('\n')}`,

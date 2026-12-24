@@ -30,7 +30,7 @@ const carried = (html: string) =>
 const drawn = (html: string) => /<figure[\s\S]*?<\/figure>/u.exec(html)?.[0] as string;
 
 /** Run a page's compiler as the browser would, with nothing from this process. */
-function rebuild(compiler: string, spec: unknown) {
+function rebuild(compiler: string, spec: unknown, more: Record<string, unknown> = {}) {
   const sandbox = createContext({
     TextEncoder,
     TextDecoder,
@@ -43,8 +43,9 @@ function rebuild(compiler: string, spec: unknown) {
   runInContext(compiler, sandbox);
   sandbox.input = JSON.stringify(spec);
   sandbox.compiler = compiler;
+  sandbox.more = JSON.stringify(more);
   return runInContext(
-    'akRenderCompiler.compile(JSON.parse(input), { editable: true, editorCompiler: compiler }).html',
+    'akRenderCompiler.compile(JSON.parse(input), { editable: true, editorCompiler: compiler, ...JSON.parse(more) }).html',
     sandbox,
   ) as string;
 }
@@ -71,7 +72,7 @@ describe('the compiler of an editable page', () => {
     expect(carried(rebuild(compiler, spec))).toBe(compiler);
   }, 120_000);
 
-  it('rebuilds a page with a canvas frame, and drops the drawing code with the frame', () => {
+  it('rebuilds a page with a canvas frame, and keeps the drawing code when the frame goes', () => {
     const done = dir.cli(
       'canvas',
       'frame',
@@ -91,7 +92,33 @@ describe('the compiler of an editable page', () => {
     const again = rebuild(compiler, spec);
     expect(drawn(again)).toBe(drawn(html));
     expect(carried(again)).toBe(compiler);
-    // The saved page of the same session, after the block was deleted.
-    expect(carried(rebuild(compiler, parse(PAGE)))).not.toMatch(DRAWING);
+    // The page saved after the block was deleted can still take it back.
+    const without = rebuild(compiler, parse(PAGE), { keepEditorCompiler: true });
+    expect(carried(without)).toBe(compiler);
+    const restored = rebuild(carried(without), spec, { keepEditorCompiler: true });
+    expect(drawn(restored)).toBe(drawn(html));
+  }, 120_000);
+
+  it('keeps the drawing code when only the history it carries has a frame', () => {
+    const spec = parse(dir.read('page.yaml'));
+    const history = { format: 'ak-history/1', snapshots: [{ spec }], assets: {} };
+    const page = parse(PAGE);
+    const options = { editorCompiler: bundle, editableHistory: history };
+    expect(carried(compileEditable(page, options).html)).toMatch(DRAWING);
+    expect(carried(compileEditable(page, { editorCompiler: bundle }).html)).not.toMatch(DRAWING);
+  }, 120_000);
+
+  it('refuses in one sentence, with no command, where it cannot draw', () => {
+    const spec = parse(dir.read('page.yaml'));
+    const compiler = carried(compileEditable(parse(PAGE), { editorCompiler: bundle }).html);
+    let message = '';
+    try {
+      rebuild(compiler, spec);
+    } catch (error) {
+      message = (error as Error).message;
+    }
+    expect(message).toContain('cannot draw design frames');
+    expect(message).not.toContain('ak-render');
+    expect(message).not.toContain(';');
   }, 120_000);
 });

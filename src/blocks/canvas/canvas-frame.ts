@@ -171,10 +171,9 @@ function check(node: IrNode, { bag, byId, assets }: CheckContext): void {
         .map(([id]) => id),
     );
   } catch (error) {
-    refuse(
-      'snapshot',
-      `${error instanceof Error ? error.message : 'the pinned copy could not be drawn'}; ${pinAgain(node)}`,
-    );
+    const message = error instanceof Error ? error.message : 'the pinned copy could not be drawn';
+    const nothingToDrawWith = (error as { akNoDrawing?: unknown } | null)?.akNoDrawing === true;
+    refuse('snapshot', nothingToDrawWith ? message : `${message}; ${pinAgain(node)}`);
     return;
   }
   const source = node.props.source as { frame?: string } | undefined;
