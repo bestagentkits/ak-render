@@ -9,6 +9,12 @@ Release mechanics and the compatibility contract live in
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-24
+
+This release adds Docs and Canvas Studio. Slide decks are only a document format
+with validation so far, with no web player and no PowerPoint export yet. Hosted
+(cloud) documents run in staging only and are off in production.
+
 ### Added
 
 - Canvas libraries: share components, tokens and assets between designs at a
@@ -93,6 +99,12 @@ Release mechanics and the compatibility contract live in
 - Design packages: `ak-render canvas export` and `canvas import` move a design as
   a portable `.akdesign.zip`, YAML or JSON, checking the file as untrusted input. See
   [docs/canvas-export.md](./docs/canvas-export.md). (#255)
+
+### Changed
+
+- Emitted bytes: a spec that 0.5.0 accepted compiles to the same page, apart from
+  the version the page names (and so its artifact hash). This was checked on the
+  repository's fixture pages and theme snapshots.
 
 ### Fixed
 

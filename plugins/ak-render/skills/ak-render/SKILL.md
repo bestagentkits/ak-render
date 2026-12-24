@@ -10,7 +10,7 @@ self-contained HTML file. The page opens from `file://` and makes no network
 request. You describe what the page says; the compiler owns layout, colour,
 typography, accessibility and security.
 
-This plugin pins `@bestagentkits/render@0.5.0`. Everything below works with
+This plugin pins `@bestagentkits/render@0.6.0`. Everything below works with
 that version; don't use commands that it does not list in `--help`.
 
 ## Tools
@@ -24,7 +24,7 @@ Otherwise use the CLI with the same pinned version. Every command except
 `mcp` accepts `--json`, and none of them prompts:
 
 ```bash
-npx -y @bestagentkits/render@0.5.0 --version
+npx -y @bestagentkits/render@0.6.0 --version
 ```
 
 If `npx` is missing or Node is older than 20.11, stop and tell the user to
@@ -42,8 +42,8 @@ install Node.js 20.11 or later. Don't fall back to hand-written HTML.
    | Architecture or design review | `architecture-review`, `decision-memo` | `examples/architecture.yaml` |
 
    ```bash
-   npx -y @bestagentkits/render@0.5.0 recipes
-   npx -y @bestagentkits/render@0.5.0 recipe dashboard > page.yaml
+   npx -y @bestagentkits/render@0.6.0 recipes
+   npx -y @bestagentkits/render@0.6.0 recipe dashboard > page.yaml
    ```
 
    The examples sit in the `examples/` folder next to this file. Their numbers
@@ -52,8 +52,8 @@ install Node.js 20.11 or later. Don't fall back to hand-written HTML.
 2. **Find and describe only the blocks you need.**
 
    ```bash
-   npx -y @bestagentkits/render@0.5.0 search-catalog sortable table
-   npx -y @bestagentkits/render@0.5.0 describe kpi chart data-table --compact
+   npx -y @bestagentkits/render@0.6.0 search-catalog sortable table
+   npx -y @bestagentkits/render@0.6.0 describe kpi chart data-table --compact
    ```
 
 3. **Write the spec** to a `.yaml` file. Every number, date, name and finding
@@ -63,7 +63,7 @@ install Node.js 20.11 or later. Don't fall back to hand-written HTML.
 4. **Validate and fix.** Exit code 1 means fix and retry:
 
    ```bash
-   npx -y @bestagentkits/render@0.5.0 validate page.yaml --json
+   npx -y @bestagentkits/render@0.6.0 validate page.yaml --json
    ```
 
    The result is `{ ok, diagnostics[] }`. Each diagnostic has a stable `code`
@@ -74,7 +74,7 @@ install Node.js 20.11 or later. Don't fall back to hand-written HTML.
 5. **Render** to an `.html` file:
 
    ```bash
-   npx -y @bestagentkits/render@0.5.0 page.yaml --out page.html --json
+   npx -y @bestagentkits/render@0.6.0 page.yaml --out page.html --json
    ```
 
    Exit code 1 means the spec is invalid and nothing was written; exit code 2
@@ -86,6 +86,33 @@ install Node.js 20.11 or later. Don't fall back to hand-written HTML.
    context. Give the user the file path, and open it once with `open` (macOS),
    `xdg-open` (Linux) or `start` (Windows) only if the file did not exist
    before this render; otherwise ask them to refresh.
+
+## Documents and design files
+
+Use these only when the user wants a document they keep editing, or a design
+file. Prefix each command with `npx -y @bestagentkits/render@0.6.0`, and run
+`document --help`, `docs --help`, `docs cloud --help` or `canvas --help` for the
+full arguments.
+
+- **Edit a saved report** (`document`): `document create page.yaml`, then
+  `document outline <id>` and `document read <id> --block <ids>`. Send block
+  edits against the revision you read, with the edit command and `--base` that
+  `document --help` lists. On `DOC_CONFLICT`, make
+  the call it names and reapply only your change. Pass `--confirm` (restore,
+  undo, overwrite, HTML copy) only after the user agrees.
+- **A folder of documents** (`docs`): `docs list`, `docs create <path.yaml>`,
+  `docs history <path>`, `docs export <path> --out <file.html>`, and
+  `docs studio [folder]` for the user to edit in a browser.
+- **Design files** (`canvas`): `canvas studio <file.akdesign>` edits in a
+  browser, `canvas import` and `canvas export` move a design or write one frame
+  as SVG, PNG, JPEG, PDF or offline HTML.
+- **Cloud documents** (`docs cloud`): hosted documents are experimental, run in
+  staging only and are off in production. Use this only when the user has set
+  `AK_RENDER_CLOUD_URL` and a token for such an address. `push` uploads the
+  spec, so ask first.
+
+`docs studio`, `docs cloud studio` and `canvas studio` keep a local server
+running until stopped; start one only when the user asks to edit.
 
 ## Rules
 
