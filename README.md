@@ -618,15 +618,17 @@ A slide deck is a YAML or JSON file with `kind: deck` ([format](docs/deck.md);
 ak-render validate deck.yaml
 ak-render deck.yaml --out deck.html                        # one offline web deck
 ak-render export deck.yaml --format pptx --out deck.pptx   # native PowerPoint
+ak-render export deck.yaml --format pdf --out deck.pdf     # one page per visible slide
+ak-render export deck.yaml --format png --out deck.png     # deck-001.png, deck-002.png, …
 ```
 
 `ak-render compose` with the `deck-outline` intent drafts a deck from a long
 report, and `patch` or `document` edit it by slide and object id
 ([agent workflows](docs/deck-agent.md)).
 
-[docs/slides.md](docs/slides.md) covers the web deck and
-[docs/slides-pptx.md](docs/slides-pptx.md) the PowerPoint export (not verified in
-PowerPoint or Keynote).
+[docs/slides.md](docs/slides.md) covers the web deck and its PDF and PNG export,
+and [docs/slides-pptx.md](docs/slides-pptx.md) the PowerPoint export (not
+verified in PowerPoint or Keynote).
 
 ## CLI reference
 
@@ -651,6 +653,7 @@ ak-render motion studio <spec> [--port <n>]  # local motion dashboard
 ak-render audit-ui <spec|page.html|-> [--preset <quick|publication>] [--rubric editorial] [--fail-on <severity>] [--qgp <mode|profile>]
 ak-render export <spec|-> --format <png|pdf> --out <file>  # local browser, 3D captured live
 ak-render export <deck|-> --format pptx --out <file>       # native PowerPoint from a deck (docs/slides-pptx.md)
+ak-render export <deck|-> --format <png|pdf> --out <file>  # one page or PNG per slide, local browser (docs/slides.md)
 ak-render recipes
 ak-render recipe <name>                   # YAML by default
 ak-render resolve-post <post-url>         # authoring time: post URL -> social-post block

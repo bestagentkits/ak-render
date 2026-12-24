@@ -22,6 +22,10 @@ Release mechanics and the compatibility contract live in
   change and how. Grants are made on the command line only. A grant scopes an
   agent and is not a sandbox, and a lock always wins over it. A lock protects a
   layer's own fields: a locked layer inside a grant can still be covered.
+- Deck PDF and PNG export: `ak-render export <deck> --format pdf|png` writes one
+  page or one numbered PNG per visible slide from a local browser, and fails
+  rather than export a font or picture that did not load. See
+  [docs/slides.md](./docs/slides.md#pdf-and-png-export). (#238)
 - Web decks: a deck compiles to one offline HTML file with responsive slide
   layouts, block and chart fitting, stage controls, reveal steps and offline
   playback; a slide that would be cut off is refused unless `--allow-overflow`,

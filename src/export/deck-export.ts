@@ -89,8 +89,31 @@ async function settleDeck(page: DeckPage, remaining: () => number): Promise<Sett
       const slides = [...document.querySelectorAll<HTMLElement>('.ak-doc > .ak-slide')];
       // A face only loads once text asks for it, and most slides are not shown yet.
       await Promise.all([...document.fonts].map((face) => face.load().catch(() => undefined)));
-      // `ready` has decoded the pictures; one that failed has no size.
+      // A picture that failed has no size. Damaged data behind an intact header still
+      // reports one, and a frame's SVG `<image>` is not in `document.images`, so the
+      // bytes of each source are also decoded in full, one at a time.
       const images = [...document.images];
+      const broken = new Set(
+        images.filter((image) => image.naturalWidth === 0).map((image) => image.src),
+      );
+      const sources = new Set([
+        ...images.map((image) => image.src),
+        ...[...document.querySelectorAll<SVGImageElement>('.ak-slide svg image')].map(
+          (image) => image.href.baseVal,
+        ),
+      ]);
+      for (const source of sources) {
+        const data = /^data:(image\/(?!svg)[\w.+-]+);base64,(.*)$/su.exec(source);
+        if (data === null) continue;
+        try {
+          // Not `fetch`: the deck's policy refuses every connection.
+          const bytes = Uint8Array.from(atob(data[2] ?? ''), (char) => char.charCodeAt(0));
+          const bitmap = await createImageBitmap(new Blob([bytes], { type: data[1] ?? '' }));
+          bitmap.close();
+        } catch {
+          broken.add(source);
+        }
+      }
       return {
         player: true,
         slides: slides.map((slide) => ({
@@ -100,7 +123,7 @@ async function settleDeck(page: DeckPage, remaining: () => number): Promise<Sett
         brokenFonts: [...document.fonts]
           .filter((face) => face.status === 'error')
           .map((face) => `${face.family} ${face.weight}`),
-        brokenImages: images.filter((image) => image.naturalWidth === 0).length,
+        brokenImages: broken.size,
         stills: document.querySelectorAll('.ak-slide [data-ak-3d]').length,
       };
     }),
@@ -235,8 +258,9 @@ export function withoutPrintDates(pdf: Buffer): Buffer {
   );
 }
 
+/** Counts page objects; the same words in a title or other string are not one. */
 export const pdfPageCount = (pdf: Buffer): number =>
-  pdf.toString('latin1').match(/\/Type\s*\/Page(?![A-Za-z])/gu)?.length ?? 0;
+  pdf.toString('latin1').match(/\d+ 0 obj\s*<<\s*\/Type\s*\/Page(?![A-Za-z])/gu)?.length ?? 0;
 
 /**
  * One page per slide, printed by the deck's own print stylesheet. The pages are

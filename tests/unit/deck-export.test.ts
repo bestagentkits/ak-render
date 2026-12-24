@@ -133,7 +133,7 @@ describe('a deck as one PNG per slide', () => {
 });
 
 const PAGES = (count: number) =>
-  `%PDF-1.4\n/Type /Pages\n${'<</Type /Page\n>>\n'.repeat(count)}/CreationDate (D:20261224101112+00'00')`;
+  `%PDF-1.4\n1 0 obj\n<</Type /Pages>>\nendobj\n${'2 0 obj\n<</Type /Page\n>>\nendobj\n'.repeat(count)}/CreationDate (D:20261224101112+00'00')`;
 
 describe('a deck as a PDF', () => {
   it('counts pages and gives the print dates a fixed value of the same length', () => {
@@ -142,6 +142,11 @@ describe('a deck as a PDF', () => {
     const fixed = withoutPrintDates(pdf);
     expect(fixed).toHaveLength(pdf.length);
     expect(fixed.toString()).toContain("/CreationDate (D:19700101000000+00'00')");
+  });
+
+  it('counts page objects only, not the words in a title', () => {
+    const titled = Buffer.from(`${PAGES(1)}\n3 0 obj\n<</Title (How a /Type /Page works)>>\n`);
+    expect(pdfPageCount(titled)).toBe(1);
   });
 
   it('refuses a page count that is not the slide count', async () => {
@@ -200,7 +205,8 @@ describe('export options that mean nothing to a deck', () => {
     [['--format', 'pdf', '--width', '900'], /--width has no effect on a deck/u],
     [['--format', 'pdf', '--scale', '2'], /--scale has no effect on a deck/u],
     [['--format', 'png', '--editable'], /--editable has no effect on a deck/u],
-    [['--format', 'png', '--out', '/dev/null'], /not a pipe or a device/u],
+    [['--format', 'png', '--out', '/dev/null'], /a pipe or a device/u],
+    [['--format', 'png', '--out', '-'], /not standard output, a pipe or a device/u],
   ])('%j is refused', async (args, message) => {
     if (process.platform === 'win32' && args.includes('/dev/null')) return;
     const file = join(dir, 'd.json');

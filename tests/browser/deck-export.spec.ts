@@ -5,12 +5,17 @@
  */
 
 import { execFileSync, spawnSync } from 'node:child_process';
-import { readdirSync, readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, expect, test } from '@playwright/test';
+import { parse } from 'yaml';
+import { embedFrame } from '../../src/canvas/bridge/refresh.js';
 import { compileDeck } from '../../src/deck/html/compile.js';
 import { ExportError, exportPage } from '../../src/export/page-export.js';
+import { designText, PAGE } from '../unit/canvas-bridge-fixtures.js';
+import { board } from '../unit/canvas-export-fixtures.js';
 import { browserWorkspace } from './browser-workspace.js';
 import { decodePng, type Picture } from './deck-matrix-paint.js';
 
@@ -67,6 +72,77 @@ async function reference(path: string): Promise<Buffer[]> {
   }
   await browser.close();
   return shots;
+}
+
+/** A PNG and a JPEG with enough detail that half a file is plainly not the picture. */
+async function drawnPictures(): Promise<Record<'image/png' | 'image/jpeg', string>> {
+  const browser = await chromium.launch({ executablePath: deckOptions.executablePath });
+  const page = await browser.newPage();
+  const made = await page.evaluate(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 400;
+    canvas.height = 300;
+    const ink = canvas.getContext('2d') as CanvasRenderingContext2D;
+    for (let i = 0; i < 400; i += 3) {
+      ink.fillStyle = `hsl(${i}, 70%, 50%)`;
+      ink.fillRect(i, (i * 7) % 200, 20, 100);
+    }
+    return ['image/png', 'image/jpeg'].map((type) => canvas.toDataURL(type).split(',')[1] ?? '');
+  });
+  await browser.close();
+  return { 'image/png': made[0] as string, 'image/jpeg': made[1] as string };
+}
+
+const half = (bytes: Buffer): Buffer => bytes.subarray(0, bytes.length >> 1);
+const DAMAGE = [
+  ['a cut PNG', 'image/png', half],
+  [
+    'a PNG with zeroed data',
+    'image/png',
+    (bytes: Buffer): Buffer => {
+      const data = bytes.indexOf('IDAT') + 4;
+      return Buffer.from(bytes).fill(0, data, data + bytes.readUInt32BE(data - 8));
+    },
+  ],
+  ['a cut JPEG', 'image/jpeg', half],
+] as const;
+
+/** A deck with the picture as a slide object. */
+const pictureDeck = (mime: string, data: string): string =>
+  compileDeck({
+    kind: 'deck',
+    version: 1,
+    meta: { title: 'One picture' },
+    assets: { shot: { type: mime, data } },
+    slides: [
+      { layout: 'title-content', objects: [{ type: 'image', src: 'asset:shot', alt: 'Bars' }] },
+    ],
+  }).html;
+
+/** A deck whose only picture is inside a design frame, drawn as an SVG `<image>`. */
+function frameDeck(dir: string, mime: string, data: string): string {
+  const bytes = Buffer.from(data, 'base64');
+  const sha256 = createHash('sha256').update(bytes).digest('hex');
+  const design = board(
+    [{ id: 'shot', type: 'image', x: 0, y: 0, width: 200, height: 120, asset: 'pic' }],
+    { assets: { pic: { mime, data, size: bytes.length, sha256 } } },
+  );
+  writeFileSync(join(dir, 'frame.akdesign'), designText(design));
+  writeFileSync(join(dir, 'host.yaml'), PAGE);
+  embedFrame(join(dir, 'host.yaml'), { design: join(dir, 'frame.akdesign'), frame: 'board', alt: 'Bars' });
+  const page = parse(readFileSync(join(dir, 'host.yaml'), 'utf8'));
+  return compileDeck({
+    kind: 'deck',
+    version: 1,
+    meta: { title: 'One frame' },
+    assets: page.assets,
+    slides: [
+      {
+        layout: 'title-content',
+        objects: [{ type: 'block', block: page.blocks.at(-1), frame: { x: 80, y: 80, w: 800, h: 560 } }],
+      },
+    ],
+  }).html;
 }
 
 test.describe('deck export', () => {
@@ -164,6 +240,48 @@ test.describe('deck export', () => {
       }
     });
   }
+
+  test('a picture whose data is damaged behind an intact header writes nothing', async () => {
+    const dir = dirname(workspace.write('keynote', html));
+    const pictures = await drawnPictures();
+    for (const [name, mime, damage] of DAMAGE) {
+      const good = pictures[mime];
+      const bad = damage(Buffer.from(good, 'base64')).toString('base64');
+      for (const [place, deck] of [
+        ['object', pictureDeck(mime, good)],
+        ['frame', frameDeck(dir, mime, good)],
+      ] as const) {
+        const broken = deck.replaceAll(good, bad);
+        expect(broken, `${name} ${place}`).not.toBe(deck);
+        for (const format of ['png', 'pdf'] as const) {
+          const out = join(dir, `damaged.${format}`);
+          await expect(
+            exportPage({ ...deckOptions, html: broken, format, out }),
+            `${name} ${place} ${format}`,
+          ).rejects.toMatchObject({
+            code: 'load-failed',
+            message: expect.stringContaining('1 picture(s) did not load'),
+          });
+          expect(readdirSync(dir).filter((file) => file.startsWith('damaged'))).toEqual([]);
+        }
+        const whole = join(dir, `whole-${place}.pdf`);
+        await exportPage({ ...deckOptions, html: deck, format: 'pdf', out: whole });
+      }
+    }
+  });
+
+  test('a title that reads like a PDF page object does not add a page', async () => {
+    const dir = dirname(workspace.write('keynote', html));
+    const titled = compileDeck({
+      kind: 'deck',
+      version: 1,
+      meta: { title: 'How a /Type /Page entry works' },
+      slides: [{ layout: 'agenda', objects: [{ type: 'text', slot: 'title', text: 'One' }] }],
+    }).html;
+    const out = join(dir, 'titled.pdf');
+    const taken = await exportPage({ ...deckOptions, html: titled, format: 'pdf', out });
+    expect(taken.deck).toMatchObject({ slides: 1 });
+  });
 
   test('a budget too short for the deck says so and writes nothing', async () => {
     const dir = dirname(workspace.write('keynote', html));

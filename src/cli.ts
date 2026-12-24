@@ -1187,9 +1187,9 @@ async function exportDeckCommand(
   const allowed = format === 'png' ? [...DECK_EXPORT_FLAGS, 'scale'] : DECK_EXPORT_FLAGS;
   const unused = unusedDeckFlag(flags, allowed);
   if (unused !== undefined) return refuseOutput(unused, flags, io);
-  if (format === 'png' && isPipeOrDevice(target)) {
+  if (format === 'png' && (target === STDIN_PATH || isPipeOrDevice(target))) {
     return refuseOutput(
-      'a deck exports one PNG per slide; name a file for --out, not a pipe or a device',
+      'a deck exports one PNG per slide; name a file for --out, not standard output, a pipe or a device',
       flags,
       io,
     );
