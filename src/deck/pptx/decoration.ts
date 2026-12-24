@@ -5,7 +5,7 @@
  */
 
 import { type ResolvedObject, type ResolvedSlide, TEXT_INSET } from '../geometry.js';
-import { CARD, COMPARISON } from '../html/box-metrics.js';
+import { CARD, CARD_REACH, COMPARISON } from '../html/box-metrics.js';
 import { CAPTION, captionSize } from '../layouts.js';
 import { type Frame, toEmu } from '../stage.js';
 import { createMeasurer } from '../text-metrics.js';
@@ -254,7 +254,13 @@ export function decorationXml(input: DecorationInput): Decoration {
       ['right', `<a:ln w="${toEmu(2)}">${own('accent', 55)}</a:ln>`],
     ] as const) {
       for (const { frame } of textIn(name)) {
-        const card = { ...frame, x: frame.x - 8, y: frame.y - 6, w: frame.w + 16, h: frame.h + 12 };
+        const card = {
+          ...frame,
+          x: frame.x - CARD_REACH,
+          y: frame.y - 6,
+          w: frame.w + 2 * CARD_REACH,
+          h: frame.h + 12,
+        };
         add('card', card, own('surface'), { line: edge });
         if (name === 'right') add('card tint', card, own('accent', 9));
         for (const o of textIn(name)) carded.add(o.id);

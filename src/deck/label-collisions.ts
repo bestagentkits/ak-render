@@ -124,6 +124,30 @@ export function pointSpots(
   return spots.filter(({ box }) => isOwn(box, point, others));
 }
 
+/** How far the middle of a box is from a point. */
+export const distanceTo = (box: Box, point: Point): number =>
+  Math.hypot((box.l + box.r) / 2 - point.x, (box.t + box.b) / 2 - point.y);
+
+/** How many times nearer its own point a label is than a point of another series. */
+const MARGIN = 1.25;
+
+/**
+ * Whether a label clearly reads as its own point's, not another series' one.
+ * A rival in the same category needs no margin when the label is across its own
+ * point from it: the two points then have their labels on opposite sides, and
+ * the label is nearer its own however close the lines run.
+ */
+export function readsAsOwn(box: Box, own: Point, rivals: readonly Point[]): boolean {
+  const distance = distanceTo(box, own);
+  const dx = (box.l + box.r) / 2 - own.x;
+  const dy = (box.t + box.b) / 2 - own.y;
+  return rivals.every((rival) => {
+    const across = rival.x === own.x && dx * (own.x - rival.x) + dy * (own.y - rival.y) > 0;
+    const other = distanceTo(box, rival);
+    return across ? other > distance : other >= MARGIN * distance;
+  });
+}
+
 /** Nearer to its own point than to any other. */
 function isOwn(box: Box, point: Point, others: readonly Point[]): boolean {
   const gap = (p: Point): number =>

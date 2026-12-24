@@ -24,10 +24,12 @@ import { chartSummary } from '../chart-summary.js';
 import {
   type Box,
   diagonalSpots,
+  distanceTo,
   labelSpace,
   lineMeets,
   type Point,
   pointSpots,
+  readsAsOwn,
 } from '../label-collisions.js';
 import { type LegendEntry, legendEntries, wrapper } from '../pptx/legend-names.js';
 import { seriesSlot } from '../series-colors.js';
@@ -352,15 +354,14 @@ function placeValues(
         boxes = [...boxes.filter((box) => box.t >= point.y), aside, ...above];
       }
     }
-    // A figure nearer another series' point than its own reads as that point's.
-    const owns = (candidate: Box): boolean => {
-      const own = points[at] as Point;
-      return (
-        chart.chart === 'column' ||
-        points.every(
-          (other, j) => Math.floor(j / n) === s || clear(candidate, other) > clear(candidate, own),
-        )
-      );
+    // A figure not clearly nearer its own point reads as another series'.
+    const rivals = points.filter((_, j) => Math.floor(j / n) !== s);
+    const owns = (candidate: Box): boolean =>
+      chart.chart === 'column' || readsAsOwn(candidate, points[at] as Point, rivals);
+    // A tie says whose a figure is, so a tied one need only be nearer its own point.
+    const tiedOwns = (candidate: Box): boolean => {
+      const own = distanceTo(candidate, points[at] as Point);
+      return rivals.every((rival) => distanceTo(candidate, rival) > own);
     };
     const box = boxes.find((candidate) => owns(candidate) && space.claim(candidate));
     if (box !== undefined) return valueText(box, text, size);
@@ -387,7 +388,7 @@ function placeValues(
           }),
       );
     const off = farSpots(point, width, height).find(
-      (spot) => owns(spot) && passes(tie(spot)) && space.claim(spot),
+      (spot) => tiedOwns(spot) && passes(tie(spot)) && space.claim(spot),
     );
     if (off === undefined) return undefined;
     const end = tie(off);
@@ -406,10 +407,6 @@ function placeValues(
   );
   return `${marks}${labels.join('')}`;
 }
-
-/** How far the middle of a box is from a point. */
-const clear = (box: Box, point: Point): number =>
-  Math.hypot((box.l + box.r) / 2 - point.x, (box.t + box.b) / 2 - point.y);
 
 /** Places above and below a point, each step further than the last. */
 function farSpots(point: Point, width: number, height: number): Box[] {

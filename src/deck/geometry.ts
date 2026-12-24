@@ -13,6 +13,7 @@ import { inlinePlainText } from '../inline-text.js';
 import type { JsonValue } from '../json.js';
 import { type ResolvedTheme, resolveTheme } from '../theme/load-theme.js';
 import { isRightToLeft } from './direction.js';
+import { CARD_REACH } from './html/box-metrics.js';
 import { deckIds } from './identity.js';
 import { BODY_STYLE, getLayout, type Layout, type Slot, type TextStyle } from './layouts.js';
 import { afterFigures, numericColumns } from './numeric-columns.js';
@@ -222,6 +223,14 @@ export function slideFrames(
       const index = sharers.indexOf(object);
       base = index < 0 ? slot.box : cell(slot, index, sharers.length);
     }
+    // A comparison column of words has a card reaching past its frame: the frame
+    // is narrowed so that the card ends where the title does.
+    if (base !== undefined && layout.name === 'comparison' && object.type === 'text') {
+      const x = slot?.name === 'left' ? base.x + CARD_REACH : base.x;
+      if (slot?.name === 'left' || slot?.name === 'right') {
+        base = { ...base, x, w: base.w - CARD_REACH };
+      }
+    }
     if (base === undefined && !hasFullFrame(object)) return { slot, frame: undefined };
     const frame = { rotation: 0, ...base, ...object.frame } as Frame;
     return { slot, frame };
@@ -341,7 +350,7 @@ function layoutText(
 }
 
 /** Slots whose start-aligned words make the slide's left column. */
-const COLUMN_SLOTS = new Set(['title', 'kicker', 'subtitle', 'body', 'footer']);
+const COLUMN_SLOTS = new Set(['title', 'kicker', 'subtitle', 'body', 'caption', 'footer']);
 
 /**
  * Whether the text starts at its frame's edge, in line with the accent bar, a

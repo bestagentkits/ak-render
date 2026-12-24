@@ -36,6 +36,10 @@ describe('an authored figure that reads two ways', () => {
   });
   it('still accepts an English spelling that reads one way', () => {
     expect(citeAgrees('1.48', 1.48, { marks: vi })).toBe(true);
+    // A thousand times too large or too small is never a match.
+    const fr = numberMarks('fr');
+    expect(citeAgrees('1 000 000 €', 1_000_000, { marks: fr })).toBe(true);
+    expect(citeAgrees('1 000 000 €', 1000, { marks: fr })).toBe(false);
     expect(citeAgrees('1.480', 1.48, {})).toBe(true);
   });
 });

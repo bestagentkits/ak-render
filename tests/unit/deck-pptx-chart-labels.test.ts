@@ -436,3 +436,135 @@ describe('pptx chart numbers in a deck with other marks', () => {
     expect(ring.labels.map((label) => label.format)).toEqual(['0.0%', '0.0%']);
   });
 });
+
+describe('the margin between a line point label and another series', () => {
+  /** Seeded, so that a failure names the same chart every run. */
+  const random = (seed: number) => () => {
+    seed = (seed * 48_271) % 2_147_483_647;
+    return seed / 2_147_483_647;
+  };
+
+  it('keeps every web label clearly nearer its own point', () => {
+    const near: string[] = [];
+    let written = 0;
+    for (let seed = 1; seed <= 60; seed += 1) {
+      const next = random(seed);
+      const values = Array.from({ length: 4 }, () =>
+        Array.from({ length: 5 }, () => 10 + Math.floor(next() * 90)),
+      );
+      const { html } = compileDeck(chartDeck({ kind: 'line', values, frame: SMALL }), {
+        allowOverflow: true,
+      });
+      // The page draws a chart once for wide screens and once, smaller, for phones.
+      html.split('<svg').forEach((svg) => {
+        const points = [
+          ...svg.matchAll(/ak-chart-point ak-chart-s(\d+)"[^>]*? cx="([\d.]+)" cy="([\d.]+)"/gu),
+        ].map(([, s, x, y]) => ({ s, x: Number(x), y: Number(y) }));
+        const series = [...new Set(points.map((p) => p.s))];
+        // A tied figure says whose it is by its tie.
+        const untied = svg.replace(
+          /<line class="ak-chart-tie [^>]*\/><text [^>]*>[^<]*<\/text>/gu,
+          '',
+        );
+        for (const [, x, y, text] of untied.matchAll(
+          /<text class="ak-chart-value" x="([\d.]+)" y="([\d.]+)"[^>]*>(\d+)<\/text>/gu,
+        )) {
+          written += 1;
+          // The baseline lies about a third of the type below the middle.
+          const gap = (p: { x: number; y: number }) =>
+            Math.hypot(Number(x) - p.x, Number(y) - 5.5 - p.y);
+          const readsAs = series.some((name, s) => {
+            const mine = points.filter((p) => p.s === name);
+            const rivals = points.filter((p) => p.s !== name);
+            return (values[s] as number[]).some((value, i) => {
+              const own = mine[i];
+              return (
+                value === Number(text) &&
+                own !== undefined &&
+                // Across its own point from a rival in the same category, a
+                // label needs no margin over that rival, only to be nearer.
+                rivals.every((p) =>
+                  p.x === own.x && (Number(y) - 5.5 - own.y) * (own.y - p.y) > 0
+                    ? gap(p) > gap(own)
+                    : gap(p) >= 1.18 * gap(own),
+                )
+              );
+            });
+          });
+          if (!readsAs) near.push(`seed ${seed}: ${text} at ${x},${y}`);
+        }
+      });
+    }
+    expect(written).toBeGreaterThan(100);
+    expect(near).toEqual([]);
+  });
+});
+
+describe('two lines that run close together', () => {
+  const CHARTS = [
+    [
+      [100, 108, 110],
+      [101, 107, 111],
+    ],
+    [
+      [100, 108, 110, 116],
+      [101, 107, 111, 115],
+    ],
+  ];
+
+  interface Spot {
+    x: number;
+    y: number;
+  }
+
+  /** How many labels sit nearer to the other series' point than to their own. */
+  function misread(
+    values: number[][],
+    points: Spot[][],
+    labels: { series: number; point: number; at: Spot }[],
+  ): number {
+    return labels.filter(({ series, point, at }) => {
+      const gap = (p: Spot) => Math.hypot(at.x - p.x, at.y - p.y);
+      const own = gap(points[series]?.[point] as Spot);
+      return values.some((_, s) => s !== series && points[s]?.some((p) => gap(p) <= own));
+    }).length;
+  }
+
+  it.each(CHARTS)('are labelled at every point on the web and on a phone (%#)', (...values) => {
+    const all = values.flat();
+    const { html } = compileDeck(chartDeck({ kind: 'line', values }));
+    const drawings = html.split('<svg').filter((svg) => svg.includes('ak-chart-point '));
+    expect(drawings).toHaveLength(2);
+    for (const svg of drawings) {
+      const circles = [...svg.matchAll(/ak-chart-point [^>]*? cx="([\d.]+)" cy="([\d.]+)"/gu)].map(
+        ([, x, y]) => ({ x: Number(x), y: Number(y) }),
+      );
+      const n = values[0]?.length ?? 0;
+      const points = values.map((_, s) => circles.slice(s * n, (s + 1) * n));
+      const labels = [
+        ...svg.matchAll(
+          /<text class="ak-chart-value" x="([\d.]+)" y="([\d.]+)"[^>]*>(\d+)<\/text>/gu,
+        ),
+      ].map(([, x, y, text]) => {
+        const flat = all.indexOf(Number(text));
+        // The baseline lies about a third of the type below the middle.
+        const at = { x: Number(x), y: Number(y) - 5.5 };
+        return { series: Math.floor(flat / n), point: flat % n, at };
+      });
+      expect(labels).toHaveLength(all.length);
+      expect(misread(values, points, labels)).toBe(0);
+    }
+  });
+
+  it.each(CHARTS)('are labelled at every point in PowerPoint (%#)', (...values) => {
+    const spec = { kind: 'line' as const, values };
+    const chart = read(spec);
+    expect(chart.labels).toHaveLength(values.flat().length);
+    const { boxes, strokes } = geometry(spec, chart);
+    const labels = chart.labels.map(({ series, point }, i) => {
+      const box = boxes[i] as Box;
+      return { series, point, at: { x: (box.l + box.r) / 2, y: (box.t + box.b) / 2 } };
+    });
+    expect(misread(values, strokes, labels)).toBe(0);
+  });
+});
