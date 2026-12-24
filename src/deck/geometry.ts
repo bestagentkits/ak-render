@@ -12,6 +12,7 @@ import { type Diagnostic, DiagnosticBag } from '../diagnostics.js';
 import { inlinePlainText } from '../inline-text.js';
 import type { JsonValue } from '../json.js';
 import { type ResolvedTheme, resolveTheme } from '../theme/load-theme.js';
+import { isRightToLeft } from './direction.js';
 import { deckIds } from './identity.js';
 import { BODY_STYLE, getLayout, type Layout, type Slot, type TextStyle } from './layouts.js';
 import { afterFigures, numericColumns } from './numeric-columns.js';
@@ -337,6 +338,23 @@ function layoutText(
   }
   for (const char of measurer.missing) missing.add(char);
   return result;
+}
+
+/** Slots whose start-aligned words make the slide's left column. */
+const COLUMN_SLOTS = new Set(['title', 'kicker', 'subtitle', 'body', 'footer']);
+
+/**
+ * Whether the text starts at its frame's edge, in line with the accent bar, a
+ * chart's title and the footer, not inset from it. The inset moves to the far
+ * side, so the room for a line stays the same. Right-to-left text keeps it.
+ */
+export function startsAtEdge(object: {
+  slot?: string | undefined;
+  text?: ResolvedText | undefined;
+}): boolean {
+  const { slot, text } = object;
+  if (text === undefined || slot === undefined || !COLUMN_SLOTS.has(slot)) return false;
+  return text.align === 'left' && !text.paragraphs.some((p) => isRightToLeft(p.lines.join(' ')));
 }
 
 function layoutTable(
