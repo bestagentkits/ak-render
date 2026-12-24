@@ -1,6 +1,6 @@
 /** One resolved object to slide XML, with what happened to it. */
 
-import { resolveCanvasFrame } from '../../canvas/bridge/resolve.js';
+import { resolveCanvasFrame } from '../../blocks/canvas/drawing.js';
 import type { InlineSpan } from '../../inline-text.js';
 import { assetReferenceId, decodeBase64, type EmbeddedAsset } from '../../spec/embedded-assets.js';
 import { formatValue, omittedSentence } from '../chart-format.js';
@@ -8,7 +8,7 @@ import { chartSummary } from '../chart-summary.js';
 import { type ResolvedDeck, type ResolvedObject, startsAtEdge, TEXT_INSET } from '../geometry.js';
 import { BODY_STYLE } from '../layouts.js';
 import type { Frame } from '../stage.js';
-import { createMeasurer } from '../text-metrics.js';
+import { createMeasurer, wrapParagraph } from '../text-metrics.js';
 import type {
   BlockObject,
   ChartObject,
@@ -193,6 +193,22 @@ function critical(
   return { xml: placeholder(build, slide, object, label, alt), report: out };
 }
 
+/** As much of `text` as takes `room` lines, ending in an ellipsis; nothing when not one does. */
+function shortened(text: string, room: number, lines: (text: string) => number): string {
+  if (room < 1) return '';
+  if (lines(text) <= room) return text;
+  const chars = [...text];
+  const cut = (count: number) => `${chars.slice(0, count).join('').trimEnd()}\u2026`;
+  let low = 0;
+  let high = chars.length - 1;
+  while (low < high) {
+    const middle = Math.ceil((low + high) / 2);
+    if (lines(cut(middle)) <= room) low = middle;
+    else high = middle - 1;
+  }
+  return cut(low);
+}
+
 /**
  * A design frame has no native form, so the fallback keeps what it says: the
  * drawing's words and links as text in a labelled box, and all of them in the
@@ -219,30 +235,36 @@ function designFrame(build: Build, slide: SlideBuild, object: ResolvedObject): O
   const { body } = build.resolved.theme;
   const size = BODY_STYLE.minSize;
   const measurer = createMeasurer(body, 400);
-  const lines = (text: string) =>
-    Math.max(1, Math.ceil(measurer.width(text, size) / (object.frame.w - 2 * TEXT_INSET.x)));
-  const head = ['Design drawing not exported', alt];
+  const width = object.frame.w - 2 * TEXT_INSET.x;
+  const lines = (text: string) => wrapParagraph(text, width, size, measurer).length;
+  const title = 'Design drawing not exported';
   const rest = [
     ...words.map((text) => ({ plain: text, text: text as string | InlineSpan[] })),
     ...links.map(({ text, href }) => ({ plain: text, text: [{ text, href }] as InlineSpan[] })),
   ];
+  const more = (count: number) => `+${count} more in the alternative text`;
   let room =
-    Math.floor((object.frame.h - 2 * TEXT_INSET.y) / (size * BODY_STYLE.lineHeight)) -
-    head.reduce((used, text) => used + lines(text), 0);
-  const fits = rest.reduce((used, line) => used + lines(line.plain), 0) <= room;
-  // One line is kept to say how much the box does not show.
-  if (!fits) room -= 1;
+    Math.floor((object.frame.h - 2 * TEXT_INSET.y) / (size * BODY_STYLE.lineHeight)) - lines(title);
+  const fits = [alt, ...rest.map((line) => line.plain)].reduce((n, t) => n + lines(t), 0) <= room;
+  // Room is kept to say how much the box does not show.
+  if (!fits) room -= lines(more(rest.length + 1));
+  const said = fits ? alt : shortened(alt, room, lines);
+  room -= said === '' ? 0 : lines(said);
   const shown: typeof rest = [];
-  for (const line of rest) {
+  for (const line of said === alt ? rest : []) {
     room -= lines(line.plain);
     if (room < 0) break;
     shown.push(line);
   }
-  const omitted = rest.length - shown.length;
+  const cut = said !== alt;
+  const omitted = rest.length - shown.length + (cut ? 1 : 0);
   const paragraphs = [
-    ...head.map((text) => ({ text: text as string | InlineSpan[], lines: [] })),
+    ...[title, ...(said === '' ? [] : [said])].map((text) => ({
+      text: text as string | InlineSpan[],
+      lines: [],
+    })),
     ...shown.map(({ text }) => ({ text, lines: [] })),
-    ...(omitted === 0 ? [] : [{ text: `+${omitted} more in the alternative text`, lines: [] }]),
+    ...(omitted === 0 ? [] : [{ text: more(omitted), lines: [] }]),
   ];
   const palette = ownSurface(build.palette);
   const textBody = textBodyXml(
@@ -264,7 +286,7 @@ function designFrame(build: Build, slide: SlideBuild, object: ResolvedObject): O
   out.fallback = 'placeholder';
   out.reason = `${out.reason}; replaced by a labelled box with its words and links${
     omitted === 0 ? '' : `, ${omitted} of them only in its alternative text`
-  }`;
+  }${cut ? ', which holds the whole description' : ''}`;
   return {
     xml: shapeXml({
       identity: identity(slide, object, described.join('\n')),

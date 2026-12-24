@@ -1,12 +1,17 @@
 /** Design frames on slides: fitted, readable and offline in every view. */
-import { readFileSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { type Browser, expect, type Page, test } from '@playwright/test';
 import { parse } from 'yaml';
+import { embedFrame } from '../../src/canvas/bridge/refresh.js';
 import { compileDeck } from '../../src/deck/html/compile.js';
+import { designText, full, PAGE } from '../unit/canvas-bridge-fixtures.js';
 
 const spec = parse(readFileSync('fixtures/pages/canvas-frame.yaml', 'utf8'));
 const { widgets: _widgets, ...block } = spec.blocks.at(-1);
+type Rect = { x: number; y: number; width: number; height: number };
 const WORDS = [
   'How a release ships',
   'Draft the change',
@@ -46,9 +51,9 @@ const { html } = compileDeck({
   ],
 });
 
-async function open(page: Page, hash = ''): Promise<string[]> {
+async function open(page: Page, hash = '', deck = html): Promise<string[]> {
   const file = test.info().outputPath('deck.html');
-  writeFileSync(file, html);
+  writeFileSync(file, deck);
   const problems: string[] = [];
   page.on('console', (m) => m.type() === 'error' && problems.push(m.text()));
   page.on('pageerror', (e) => problems.push(e.message));
@@ -161,4 +166,91 @@ test('keeps the drawing inside a phone without scripts', async ({ browser }) => 
   await page.screenshot({ path: test.info().outputPath('phone.png'), fullPage: true });
   expect(problems).toEqual([]);
   await context.close();
+});
+
+/** A frame of `size` holding `words`, pinned as a block and its assets. */
+function pinned(size: { width: number; height: number }, words: string) {
+  const dir = mkdtempSync(join(tmpdir(), 'ak-deck-frame-'));
+  try {
+    const host = join(dir, 'page.yaml');
+    const design = join(dir, 'art.akdesign');
+    writeFileSync(host, PAGE);
+    writeFileSync(design, designText(full(words, size)));
+    embedFrame(host, { design, frame: 'board', alt: 'A plan' });
+    const page = parse(readFileSync(host, 'utf8'));
+    return { block: page.blocks.at(-1), assets: page.assets };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+const deckOf = (
+  assets: unknown,
+  background: string,
+  box: { x: number; y: number; w: number; h: number },
+  ...blocks: object[]
+) =>
+  compileDeck({
+    kind: 'deck',
+    version: 1,
+    meta: { title: 'Frames' },
+    assets,
+    slides: blocks.map((each, i) => ({
+      id: `s${i + 1}`,
+      layout: 'blank',
+      background,
+      objects: [{ type: 'block', block: each, frame: box }],
+    })),
+  }).html;
+
+test('draws labels in the same place under a right-to-left name', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  const { block: one, assets } = pinned(
+    { width: 320, height: 200 },
+    '\u05E9\u05DC\u05D5\u05DD plan',
+  );
+  const box = { x: 320, y: 160, w: 640, h: 400 };
+  const deck = deckOf(assets, 'background', box, one, {
+    ...one,
+    alt: '\u05EA\u05D5\u05DB\u05E0\u05D9\u05EA',
+  });
+  const problems = await open(page, '', deck);
+  const places = () =>
+    page.locator('.ak-slide.is-current svg.ak-canvas-art').evaluate((art) => {
+      const from = art.getBoundingClientRect();
+      return [...art.querySelectorAll('text')].map((text) => {
+        const r = text.getBoundingClientRect();
+        return [Math.round(r.x - from.x), Math.round(r.y - from.y), Math.round(r.width)];
+      });
+    });
+  const english = await places();
+  expect(english.length).toBeGreaterThan(1);
+  await page.keyboard.press('ArrowRight');
+  await expect(page.locator('.ak-slide.is-current .ak-widget')).toHaveAttribute('dir', 'rtl');
+  expect(await places()).toEqual(english);
+  await page.screenshot({ path: test.info().outputPath('rtl.png') });
+  expect(problems).toEqual([]);
+});
+
+test('a panel is no larger than the drawing it holds', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  const { block: phone, assets } = pinned({ width: 390, height: 844 }, 'Phone');
+  const box = { x: 80, y: 120, w: 1120, h: 560 };
+  const problems = await open(
+    page,
+    '',
+    deckOf(assets, 'accent', box, { ...phone, caption: 'One' }),
+  );
+  const stage = (await page.locator('.ak-slide.is-current .ak-stage').boundingBox()) as Rect;
+  const panel = (await page.locator('.ak-slide.is-current .ak-has-frame').boundingBox()) as Rect;
+  const art = (await page.locator('.ak-slide.is-current svg.ak-canvas-art').boundingBox()) as Rect;
+  const unit = stage.width / 1280;
+  expect(panel.width / art.width).toBeLessThan(1.1);
+  expect(art.height / unit).toBeGreaterThan(490);
+  // It stays in the middle of the box it was given, and starts where the box does.
+  expect((panel.y - stage.y) / unit).toBeCloseTo(box.y, 0);
+  expect((panel.x + panel.width / 2 - stage.x) / unit).toBeCloseTo(box.x + box.w / 2, 0);
+  await fitted(page, '.ak-slide.is-current .ak-has-frame', 1);
+  await page.screenshot({ path: test.info().outputPath('panel.png') });
+  expect(problems).toEqual([]);
 });

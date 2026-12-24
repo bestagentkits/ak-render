@@ -84,7 +84,10 @@ screen block body and code text is at least 24 px, labels 20 px and the footer
 table that does not fit at that size is reported (`deck/table-overflow`): split
 its rows over two slides, or give it a wider or larger frame. A `fontSize` you
 set below the minimum of its place (at most 24 px) is drawn as written and
-warned about (`deck/font-size-below-minimum`). Line breaks in text, list items
+warned about (`deck/font-size-below-minimum`). A design frame whose smallest text
+is drawn under 13.5 units is warned about (`deck/frame-text-small`), with the box
+that would be enough or the text size the design needs; `--strict` refuses it.
+Line breaks in text, list items
 and table cells are breaks and count towards the height. A chart title wraps in
 full while the plot keeps most of its box, and is otherwise cut and reported.
 Code on a slide has no copy button. Card, stat and KPI columns follow the number

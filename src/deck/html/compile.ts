@@ -26,6 +26,7 @@ import { VERSION } from '../../version.js';
 import { audienceDeck } from '../audience.js';
 import { likelyCutText, type ResolvedDeck, resolveDeck, resolveDeckTheme } from '../geometry.js';
 import { seriesCss } from '../series-colors.js';
+import { STAGE } from '../stage.js';
 import { fontFromStack } from '../text-metrics.js';
 import { type ValidateDeckOptions, validateDeck } from '../validate.js';
 import { accentCss, type ShapeText, shapeInkCss } from './accent-css.js';
@@ -35,7 +36,7 @@ import { type ChartIssues, omittedLabelFinding } from './charts.js';
 import { slideDiagram } from './diagram-slide.js';
 import { proseMeasure, useFaces } from './face-widths.js';
 import { columnRules, fitBlock, fitFinding, refusal, refusedTypes } from './fit.js';
-import { frameArtRule, isFrameBlock, LEAST_DRAWING, slideFrame } from './frames.js';
+import { frameArtRule, isFrameBlock, LEAST_DRAWING, type SmallText, slideFrame } from './frames.js';
 import { identified } from './layout.js';
 import {
   frameRules,
@@ -49,6 +50,7 @@ import {
 import { arrangeCards, fitRows } from './rows.js';
 import { DECK_RUNTIME } from './runtime.js';
 import { deckCss } from './styles.js';
+import { LABEL_FLOOR } from './type-floor.js';
 
 export interface CompileDeckOptions
   extends ValidateDeckOptions,
@@ -169,6 +171,17 @@ function decor(slide: AudienceSlide, number: number, section: number, deckTitle:
 
 /** What `strict` refuses although it may fit: cut with the fonts of common systems. */
 const LIKELY_CUT = new Set(['deck/text-likely-cut', 'deck/block-likely-cut']);
+
+/** Drawn text under the slide's label size; `strict` refuses it too. */
+const SMALL_TEXT = 'deck/frame-text-small';
+
+function smallFrameText({ size, atLeast, needs }: SmallText): string {
+  const fix =
+    needs.w <= STAGE.width && needs.h <= STAGE.height
+      ? `give the object a box of about ${needs.w} by ${needs.h} units, or set text of at least ${atLeast} px in the design`
+      : `set text of at least ${atLeast} px in the design; at its present sizes it would need a box of ${needs.w} by ${needs.h} units, larger than the slide`;
+  return `the smallest text of the drawing is ${Math.round(size * 10) / 10} units on the slide, under the ${LABEL_FLOOR} that can be read across a room; ${fix}`;
+}
 
 /** Findings the stage adds to the geometry's own: all with what to do next. */
 function advice(resolved: ResolvedDeck): Diagnostic[] {
@@ -352,8 +365,21 @@ export function compileDeck(input: unknown, options: CompileDeckOptions = {}): C
       const ids = `ak-cv-${i + 1}-${object.paint + 1}-`;
       const drawn = slideFrame(object.source.block, shared.assets, object.frame, ids, faces);
       context.widgets = new Map(context.widgets).set(object.id, drawn.markup);
-      framed.push(frameArtRule(`#${objectDomId(object.id)}`, drawn.ratio, object.frame.w));
-      if (drawn.below === 0 || object.frame.h - drawn.below >= LEAST_DRAWING) continue;
+      framed.push(frameArtRule(`#${objectDomId(object.id)}`, drawn, object.frame));
+      /* A short drawing needs no more than its own height at the box's width. */
+      const needed = Math.min(LEAST_DRAWING, object.frame.w / drawn.ratio);
+      if (drawn.below === 0 || object.frame.h - drawn.below >= needed - 0.5) {
+        if (drawn.small === undefined) continue;
+        frameFindings.push({
+          code: 'SPEC_BOUNDS_ERROR',
+          severity: 'warning',
+          path: `slides[${slide.source}].objects[${object.paint}].block`,
+          nodeId: object.id,
+          message: smallFrameText(drawn.small),
+          details: { rule: 'deck/frame-text-small', slide: slide.id },
+        });
+        continue;
+      }
       frameFindings.push({
         code: 'SPEC_BOUNDS_ERROR',
         severity: 'error',
@@ -588,7 +614,8 @@ export function compileDeck(input: unknown, options: CompileDeckOptions = {}): C
     ...rendered.diagnostics,
   ].map((d): Diagnostic => {
     const rule = String(d.details?.rule);
-    if (options.strict === true && LIKELY_CUT.has(rule)) return { ...d, severity: 'error' };
+    if (options.strict === true && (LIKELY_CUT.has(rule) || rule === SMALL_TEXT))
+      return { ...d, severity: 'error' };
     if (!CLIPPED.has(rule)) return d;
     return { ...d, severity: options.allowOverflow === true ? 'warning' : 'error' };
   });
@@ -603,6 +630,16 @@ export function compileDeck(input: unknown, options: CompileDeckOptions = {}): C
       'SPEC_BOUNDS_ERROR',
       `${likely.length} object(s) would likely be cut off with the fonts of common systems; fix them or drop --strict`,
       { path: likely[0]?.path ?? '$', details: { diagnostics } },
+    );
+  }
+  const unread = diagnostics.filter(
+    (d) => d.severity === 'error' && d.details?.rule === SMALL_TEXT,
+  );
+  if (unread.length > 0 && clipped.length === 0) {
+    throw new RenderError(
+      'SPEC_BOUNDS_ERROR',
+      `${unread.length} drawing(s) have text too small to read on the slide; fix them or drop --strict`,
+      { path: unread[0]?.path ?? '$', details: { diagnostics } },
     );
   }
   if (clipped.length > 0) {

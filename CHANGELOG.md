@@ -32,8 +32,9 @@ Release mechanics and the compatibility contract live in
   compare, update on request and write the copy back out as a design file. A deck
   takes the same block and refuses widget mappings. The web deck draws the frame
   fitted into its object box; PowerPoint export reports it as a loss, and its
-  fallback keeps the words and links as text. See
-  [docs/canvas-bridge.md](./docs/canvas-bridge.md). (#262)
+  fallback keeps the words and links as text, shortening a long description to the
+  box. Text drawn under 13.5 units on a slide is warned about, and `--strict`
+  refuses it. See [docs/canvas-bridge.md](./docs/canvas-bridge.md). (#262)
 
 ### Changed
 

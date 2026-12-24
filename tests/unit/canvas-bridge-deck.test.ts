@@ -2,8 +2,11 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
 import { resolveCanvasFrame } from '../../src/canvas/bridge/resolve.js';
 import { audienceDeck } from '../../src/deck/audience.js';
+import { resolveDeck, TEXT_INSET } from '../../src/deck/geometry.js';
 import { compileDeck } from '../../src/deck/html/compile.js';
+import { BODY_STYLE } from '../../src/deck/layouts.js';
 import { exportDeckPptx } from '../../src/deck/pptx/export.js';
+import { createMeasurer, wrapParagraph } from '../../src/deck/text-metrics.js';
 import type { BlockObject, DeckDocument } from '../../src/deck/types.js';
 import { validateDeck } from '../../src/deck/validate.js';
 import { designText, type Folder, folder, full, PAGE } from './canvas-bridge-fixtures.js';
@@ -198,6 +201,86 @@ describe('a design frame in the web deck', () => {
   });
 });
 
+/** A drawing of `size` pinned into a page, whose text is set at the default 16 px. */
+const drawingOf = (size: { width: number; height: number }, caption = '') => {
+  dir.write('sized.akdesign', designText(full('Slide headline', size)));
+  dir.write('sized.yaml', PAGE);
+  dir.cli(
+    'canvas',
+    'frame',
+    'embed',
+    dir.at('sized.yaml'),
+    dir.at('sized.akdesign'),
+    '--frame',
+    'board',
+    '--alt',
+    'Plan',
+  );
+  const page = parse(dir.read('sized.yaml'));
+  return (w: number, h: number): DeckDocument => ({
+    ...deck(),
+    assets: page.assets,
+    slides: [
+      {
+        layout: 'blank',
+        objects: [
+          {
+            type: 'block',
+            frame: { x: 40, y: 0, w, h },
+            block: { ...page.blocks.at(-1), ...(caption === '' ? {} : { caption }) },
+          },
+        ],
+      },
+    ],
+  });
+};
+const smallText = (value: DeckDocument) =>
+  compileDeck(value).diagnostics.filter((d) => d.details?.rule === 'deck/frame-text-small');
+
+describe('text of a design frame drawn too small', () => {
+  it('warns with the drawn size and a box that would be enough', () => {
+    const wide = drawingOf({ width: 1440, height: 720 });
+    const [found, ...rest] = smallText(wide(540, 500));
+    expect(rest).toEqual([]);
+    expect(found).toMatchObject({ severity: 'warning', path: 'slides[0].objects[0].block' });
+    expect(found?.message).toContain('is 6 units on the slide, under the 13.5');
+    const [, w, h] = /a box of about (\d+) by (\d+) units/.exec(found?.message ?? '') ?? [];
+    expect(Number(w)).toBe(1215);
+    // The box it names is enough.
+    expect(smallText(wide(Number(w), Number(h)))).toEqual([]);
+  });
+
+  it('is silent when the drawing reads', () => {
+    expect(smallText(drawingOf({ width: 640, height: 360 })(640, 360))).toEqual([]);
+  });
+
+  it('asks for larger text where no box on the slide would be enough', () => {
+    const [found] = smallText(drawingOf({ width: 2880, height: 1440 })(1120, 600));
+    expect(found?.message).toContain('set text of at least');
+    expect(found?.message).toContain('larger than the slide');
+  });
+
+  it('is refused under strict', () => {
+    const value = drawingOf({ width: 1440, height: 720 })(540, 500);
+    expect(() => compileDeck(value, { strict: true })).toThrow(/too small to read/);
+  });
+});
+
+describe('a short drawing on a slide', () => {
+  it('needs no more height than it has at the width of its box', () => {
+    const strip = drawingOf({ width: 1600, height: 200 }, 'The release path');
+    // 70 units for the strip, 62 for its caption and link, in a box 140 high.
+    const value = strip(560, 140);
+    const found = compileDeck(value).diagnostics;
+    expect(found.map((d) => d.details?.rule)).not.toContain('deck/block-overflow');
+    expect(() => compileDeck(strip(560, 125))).toThrow(/clipped/);
+  });
+});
+
+const compileMeasure = (value: DeckDocument) => ({
+  font: createMeasurer(resolveDeck(value).theme.body, 400),
+});
+
 describe('a design frame in PowerPoint', () => {
   const slideText = (bytes: Uint8Array) => Buffer.from(bytes).toString('latin1');
 
@@ -221,6 +304,38 @@ describe('a design frame in PowerPoint', () => {
     expect(file).toContain('https://example.com/report');
     expect(file).not.toContain('art.akdesign');
     expect(exportDeckPptx(deck(), { allowFallback: true, strict: true }).ok).toBe(false);
+  });
+
+  it('shortens a long description to the box and says so', () => {
+    const long = deck();
+    const object = long.slides[0]?.objects?.[0] as BlockObject;
+    object.frame = { x: 80, y: 100, w: 400, h: 200 };
+    object.block = { ...object.block, alt: 'A release is drafted and reviewed. '.repeat(57) };
+    const result = exportDeckPptx(long, { allowFallback: true });
+    const reason = result.report?.slides[0]?.objects[0]?.reason;
+    expect(reason).toContain('only in its alternative text');
+    expect(reason).toContain('which holds the whole description');
+
+    const xml = slideText(result.bytes as Uint8Array);
+    const body = /<p:txBody>(?:(?!<\/p:txBody>).)*Design drawing not exported.*?<\/p:txBody>/s.exec(
+      xml,
+    )?.[0] as string;
+    const paragraphs = [...body.matchAll(/<a:p>(.*?)<\/a:p>/gs)].map((p) =>
+      [...(p[1] as string).matchAll(/<a:t>([^<]*)<\/a:t>/g)]
+        .map((run) => Buffer.from(run[1] as string, 'latin1').toString('utf8'))
+        .join(''),
+    );
+    const { font } = compileMeasure(long);
+    const lines = paragraphs.reduce(
+      (sum, text) =>
+        sum + wrapParagraph(text, 400 - 2 * TEXT_INSET.x, BODY_STYLE.minSize, font).length,
+      0,
+    );
+    expect(paragraphs[1]).toMatch(/^A release is drafted.*\u2026$/);
+    expect(paragraphs.at(-1)).toMatch(/more in the alternative text$/);
+    expect(lines * BODY_STYLE.minSize * BODY_STYLE.lineHeight).toBeLessThanOrEqual(
+      200 - 2 * TEXT_INSET.y,
+    );
   });
 
   it('says what a small box shows only in its alternative text', () => {

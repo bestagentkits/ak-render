@@ -10,6 +10,7 @@ import type { Snapshot } from '../../canvas/bridge/snapshot.js';
 
 export { loadSnapshot, readSnapshotAsset } from '../../canvas/bridge/asset.js';
 export { mergeFontFaces } from '../../canvas/bridge/font-faces.js';
+export { resolveCanvasFrame } from '../../canvas/bridge/resolve.js';
 export type { DrawnFrame };
 
 export function drawFrame(
