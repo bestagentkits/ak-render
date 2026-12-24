@@ -9,6 +9,7 @@ import {
   rmSync,
   statSync,
   symlinkSync,
+  utimesSync,
   writeFileSync,
 } from 'node:fs';
 import { createRequire, syncBuiltinESMExports } from 'node:module';
@@ -2126,6 +2127,23 @@ test('once the folder is writable, Save writes without asking', async ({ page })
     await expect.poll(() => readFileSync(file, 'utf8')).toContain('Typed words.');
     await expect(page.locator('#banner')).toBeHidden(soon);
     await expect(editor(page).getByText('changed on disk')).toBeHidden();
+  });
+});
+
+test('touching an unrecorded file without changing it is no change', async ({ page }) => {
+  test.setTimeout(90_000);
+  await inRefusingFolder(page, 'touch-unrecorded', async ({ file, allow, type }) => {
+    await expect(page.locator('#banner-text')).toHaveText(about(shell.bannerUnrecorded));
+    await type();
+    const earlier = new Date(Date.now() - 3_600_000);
+    utimesSync(file, earlier, earlier);
+    // Two looks, so that one of them was sent after the touch and has been acted on.
+    for (let look = 0; look < 2; look++) {
+      await page.waitForResponse((reply) => reply.url().includes('api/document?'), soon);
+    }
+    await expect(page.locator('#banner-text')).toHaveText(about(shell.bannerUnrecorded));
+    allow();
+    await expect(page.locator('#banner-text')).toHaveText(about(shell.bannerWritable), soon);
   });
 });
 

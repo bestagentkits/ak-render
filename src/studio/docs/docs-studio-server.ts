@@ -12,6 +12,7 @@
  */
 
 import { randomBytes } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
@@ -21,7 +22,7 @@ import {
   type FileSaveResult,
   FileStoreError,
 } from '../../document/file-store.js';
-import { oneOperation } from '../../document/file-store-fs.js';
+import { fileSha, oneOperation } from '../../document/file-store-fs.js';
 import { isRenderError } from '../../errors.js';
 import { serializeJsonForScript } from '../../render/escape.js';
 import {
@@ -255,6 +256,15 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
     return (await opened(id)) ?? info;
   }
 
+  /** The file's bytes, or nothing when it cannot be read. */
+  function contentOf(path: string): string | undefined {
+    try {
+      return fileSha(readFileSync(join(store.root, path)));
+    } catch {
+      return undefined;
+    }
+  }
+
   async function fromBackend(
     response: ServerResponse,
     from: DocsStudioBackend,
@@ -465,6 +475,10 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
       sendJson(response, 200, {
         ...info,
         stamp,
+        // What an unrecorded view is held to: its name and stamp move with the file's time.
+        ...(('unrecorded' in info && info.unrecorded) || query.get('content')
+          ? { content: contentOf(info.path) }
+          : {}),
         ...(wrong?.total ? { problems: wrong.list, total: wrong.total } : {}),
       });
     },
