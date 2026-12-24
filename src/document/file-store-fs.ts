@@ -36,6 +36,8 @@ export type FileStoreErrorCode =
   | 'ALREADY_EXISTS'
   /** The root is missing or is not a folder. */
   | 'BAD_ROOT'
+  /** A folder, a link or the like stands where a document's file was. */
+  | 'FILE_BLOCKED'
   | 'IO_ERROR';
 
 /** A failure of the environment rather than of the document (those are `StoreError`). */

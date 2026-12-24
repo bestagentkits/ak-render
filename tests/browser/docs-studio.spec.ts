@@ -8,6 +8,7 @@ import {
   renameSync,
   rmSync,
   statSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { createRequire, syncBuiltinESMExports } from 'node:module';
@@ -1796,6 +1797,35 @@ const SPOILT = [
     },
     clear: (file: string) => rmSync(file, { recursive: true }),
   },
+  {
+    what: 'broken and large',
+    why: 'fileInvalid',
+    step: 'notSavedFix',
+    spoil: (file: string) =>
+      writeFileSync(file, `version: 1\nblocks: [\n${'# padding\n'.repeat(8000)}`),
+    clear: () => {},
+  },
+  {
+    what: 'replaced by a link',
+    why: 'fileBlocked',
+    step: 'notSavedClear',
+    spoil: (file: string) => {
+      writeFileSync(`${file}.other`, 'elsewhere');
+      rmSync(file);
+      symlinkSync(`${file}.other`, file);
+    },
+    clear: (file: string) => rmSync(file),
+  },
+  {
+    what: 'replaced by a dead link',
+    why: 'fileBlocked',
+    step: 'notSavedClear',
+    spoil: (file: string) => {
+      rmSync(file);
+      symlinkSync(`${file}.gone`, file);
+    },
+    clear: (file: string) => rmSync(file),
+  },
 ] as const;
 
 async function saveBehindBeta(page: Page, two: Two, meanwhile: () => void) {
@@ -2168,3 +2198,116 @@ test('a recorded file in a folder that cannot be written offers what works', asy
     true,
   );
 });
+
+for (const lang of ['en', 'vi'] as const) {
+  test(`a restore over a link says what stands there, ${lang}`, async ({ page }) => {
+    await withStudio(
+      `restore-link-${lang}`,
+      async ({ root }) => {
+        const two = await alphaAndBeta(page, root);
+        if (lang === 'vi') {
+          await page.evaluate(() => localStorage.setItem('ak-docs-lang', 'vi'));
+          await page.reload();
+          await expect(page.locator('#title')).toHaveText('Alpha');
+        }
+        // A list already open keeps its Restore buttons.
+        await two.history();
+        rmSync(two.alpha);
+        symlinkSync(join(root, 'gone'), two.alpha);
+        await expect(page.locator('#banner')).toBeVisible(soon);
+        await expect(page.locator('#replace')).toBeHidden();
+        await two.row('last', STUDIO_STRINGS[lang].restore).click();
+        await page.locator('#confirm-yes').click();
+        await expect(page.locator('#toast')).toContainText(STUDIO_STRINGS[lang].errorBlocked);
+        // The technical detail names the file, never where the folder is.
+        await expect(page.locator('#toast')).not.toContainText(root);
+      },
+      page,
+    );
+  });
+}
+
+test('a rename of a document whose place is taken explains itself', async ({ page }) => {
+  await withStudio(
+    'rename-blocked',
+    async ({ root }) => {
+      const two = await alphaAndBeta(page, root);
+      await page.locator('#rename').click();
+      rmSync(two.alpha);
+      mkdirSync(two.alpha);
+      await page.locator('#name-form input[name="path"]').fill('moved.yaml');
+      await page.locator('#name-submit').click();
+      await expect(page.locator('#name-error')).toContainText(STUDIO_STRINGS.en.errorBlocked);
+      expect(existsSync(join(root, 'moved.yaml'))).toBe(false);
+      expect(statSync(two.alpha).isDirectory()).toBe(true);
+      // With a damaged history too, recovering is not offered until the place is clear.
+      const records = join(root, '.ak-docs', 'alpha.yaml', 'revisions');
+      for (const name of readdirSync(records)) writeFileSync(join(records, name), '{');
+      await page.locator('#name-dialog').press('Escape');
+      await expect(page.locator('#banner')).toContainText('Remove or move it', soon);
+      await expect(page.locator('#recover')).toBeHidden();
+      await page.locator('#rename').click();
+      await page.locator('#name-form input[name="path"]').fill('moved.yaml');
+      await page.locator('#name-submit').click();
+      await expect(page.locator('#name-error')).toContainText(STUDIO_STRINGS.en.errorBlockedLost);
+    },
+    page,
+  );
+});
+
+test('a replaced file is loaded at once while an earlier look is unanswered', async ({ page }) => {
+  await withStudio(
+    'replace-hung-look',
+    async ({ root }) => {
+      const two = await alphaAndBeta(page, root);
+      await two.breakAlpha();
+      const silent = await holdFirst(page, /api\/document\?/);
+      await silent.waiting;
+      await page.locator('#replace').click();
+      await page.locator('#confirm-yes').click();
+      // Well inside the half minute an unanswered look holds the next back.
+      await expect(page.locator('#banner')).toBeHidden({ timeout: 10_000 });
+      silent.release();
+    },
+    page,
+  );
+});
+
+for (const lang of ['en', 'vi'] as const) {
+  test(`a folder in the file's place, in a folder that cannot be written, ${lang}`, async ({
+    page,
+  }) => {
+    const words = STUDIO_STRINGS[lang];
+    const root = join(workspace.dir(), `blocked-sealed-${lang}`);
+    const file = join(root, 'a.yaml');
+    let folder: ReturnType<typeof folderThatRefuses> | undefined;
+    try {
+      await withStudio(
+        `blocked-sealed-${lang}`,
+        async () => {
+          writeFileSync(file, JSON.stringify(report('First.')));
+          await page.evaluate((value) => localStorage.setItem('ak-docs-lang', value), lang);
+          await page.reload();
+          await expect(editor(page).locator('.ProseMirror')).toContainText('First.');
+          await expect.poll(() => existsSync(join(root, '.ak-docs', 'a.yaml'))).toBe(true);
+          rmSync(file);
+          mkdirSync(file);
+          folder = folderThatRefuses(root);
+          const said = (text: string) =>
+            text.replace('{0}', 'a.yaml').replace('{1}', words.blockedFolder);
+          const banner = page.locator('#banner-text');
+          await expect(banner).toHaveText(said(words.bannerBlockedSealed), soon);
+          for (const id of ['#replace', '#recover', '#reload']) {
+            await expect(page.locator(id)).toBeHidden();
+          }
+          folder.allow();
+          // Once the folder can be written, the usual step is named.
+          await expect(banner).toHaveText(said(words.bannerBlocked), soon);
+        },
+        page,
+      );
+    } finally {
+      folder?.restore();
+    }
+  });
+}

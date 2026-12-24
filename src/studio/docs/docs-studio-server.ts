@@ -493,7 +493,8 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
 
   /** Says when a save was refused over the file itself, not over a newer revision. */
   async function wrongFile(id: string) {
-    const found = await store.find(id);
+    // Judged as opening it does, so a large file has been read too.
+    const found = await opened(id);
     if (found?.status !== 'invalid' && found?.status !== 'missing') return {};
     return { file: found.blocked === undefined ? found.status : 'blocked' };
   }
@@ -535,6 +536,18 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
     const refused = await misdirected(id, requiredText(body.opened, 'opened'));
     if (refused) return refused;
     if (route === 'api/copy') return saveCopy(id, body.spec);
+    if (['api/save', 'api/restore', 'api/recover', 'api/rename'].includes(route)) {
+      // Nothing is written over, or moved with, what only stands in a file's place.
+      const found = await store.find(id);
+      if (found?.blocked !== undefined) {
+        const message = `${String(body.opened)} is ${found.blocked}; nothing was written`;
+        // A damaged history needs its file back, and then recovering.
+        const lost = found.status === 'damaged' ? 'lost' : 'blocked';
+        // In a folder that cannot be written, that comes before either.
+        const file = found.unwritable ? 'sealed' : lost;
+        return { status: 'error', code: 'FILE_BLOCKED', file, message };
+      }
+    }
     if (route === 'api/rename') {
       const deep = tooDeep(requiredText(body.path, 'path'));
       if (deep) return deep;
@@ -631,9 +644,13 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
         error instanceof HttpError
           ? error.status
           : error instanceof FileStoreError
-            ? ({ PERMISSION_DENIED: 403, ALREADY_EXISTS: 409, LOCKED: 423, PATH_NOT_ALLOWED: 400 }[
-                error.code as string
-              ] ?? 500)
+            ? ({
+                PERMISSION_DENIED: 403,
+                ALREADY_EXISTS: 409,
+                LOCKED: 423,
+                PATH_NOT_ALLOWED: 400,
+                FILE_BLOCKED: 409,
+              }[error.code as string] ?? 500)
             : isRenderError(error)
               ? 422
               : 500;

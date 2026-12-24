@@ -169,6 +169,8 @@ const EN = {
   exportedVersion: 'Exported the version you chose. Look in your downloads.',
   lastGood: 'Last good: {0}',
   bannerBlocked: '{0} is {1}, not a file. Remove or move it; nothing can be written until then.',
+  bannerBlockedSealed:
+    '{0} is {1}, not a file, and its folder cannot be written. Make the folder writable, then remove or move it.',
   blockedLink: 'a link',
   blockedFolder: 'a folder',
   blockedOther: 'something else',
@@ -184,6 +186,12 @@ const EN = {
     'The history of the deleted {0} still holds that name. Choose another name, or open the missing document and use Replace file.',
   errorLocked: 'Another program is writing here; try again.',
   errorPath: 'That file name is not allowed.',
+  errorBlocked:
+    'Something else stands where the file was. Remove or move it, then press “Replace file”.',
+  errorBlockedLost:
+    'Something else stands where the file was. Remove or move it, bring the file back, then press “Recover history”.',
+  errorBlockedSealed:
+    'Something else stands where the file was, and this folder cannot be written to. Make the folder writable, then remove or move it.',
   errorWrong:
     'Nothing was written: this is no longer the document you opened. Choose it again from the list.',
   errorDeep: 'That name is too many folders deep to be listed. Use at most 8 folders.',
@@ -443,6 +451,8 @@ const VI: typeof EN = {
   lastGood: 'Bản hợp lệ gần nhất: {0}',
   bannerBlocked:
     '{0} là {1}, không phải tệp. Hãy xóa hoặc chuyển nó đi; chưa thể ghi trước khi làm vậy.',
+  bannerBlockedSealed:
+    '{0} là {1}, không phải tệp, và thư mục chứa nó không ghi được. Hãy cho phép ghi vào thư mục rồi xóa hoặc chuyển nó đi.',
   blockedLink: 'một liên kết',
   blockedFolder: 'một thư mục',
   blockedOther: 'một thứ khác',
@@ -458,6 +468,12 @@ const VI: typeof EN = {
     'Lịch sử của tệp {0} đã xóa vẫn đang giữ tên này. Hãy chọn tên khác, hoặc mở tài liệu đang thiếu tệp và dùng “Ghi đè tệp”.',
   errorLocked: 'Một chương trình khác đang ghi; hãy thử lại.',
   errorPath: 'Tên tệp này không được phép.',
+  errorBlocked:
+    'Có thứ khác đang nằm ở chỗ của tệp. Hãy xoá hoặc chuyển nó đi, rồi chọn “Ghi đè tệp”.',
+  errorBlockedLost:
+    'Có thứ khác đang nằm ở chỗ của tệp. Hãy xoá hoặc chuyển nó đi, đưa tệp trở lại, rồi chọn “Khôi phục lịch sử”.',
+  errorBlockedSealed:
+    'Có thứ khác đang nằm ở chỗ của tệp, và không ghi được vào thư mục này. Hãy cho phép ghi vào thư mục rồi xóa hoặc chuyển nó đi.',
   errorWrong: 'Chưa ghi gì: đây không còn là tài liệu bạn đã mở. Hãy chọn lại trong danh sách.',
   errorDeep:
     'Tên này nằm quá sâu nên sẽ không hiện trong danh sách. Dùng tối đa 8 thư mục lồng nhau.',

@@ -270,7 +270,11 @@ export function createDocumentWorkspace(options: DocumentWorkspaceOptions): Docu
             ? `; ${NOT_WRITABLE_NEXT}`
             : '';
         return refusal(
-          error.code === 'PATH_NOT_ALLOWED' ? 'DOC_FORBIDDEN' : 'DOC_REJECTED',
+          error.code === 'PATH_NOT_ALLOWED'
+            ? 'DOC_FORBIDDEN'
+            : error.code === 'FILE_BLOCKED'
+              ? 'DOC_FILE_MISSING'
+              : 'DOC_REJECTED',
           `${error.message}${next}`,
           error.code === 'IO_ERROR' ? { next: { action: 'list' } } : {},
         );

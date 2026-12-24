@@ -244,9 +244,10 @@ async function restore(args: Args, io: CliIo): Promise<number> {
   const revision = required(args, 1, 'a revision id (see ak-render docs history)');
   const look = suggest(args, `history ${quote(info.path)}`);
   if (info.blocked !== undefined) {
+    const then = info.status === 'damaged' ? `recreate ${info.path} and recover` : 'restore';
     throw new Refusal(
       'DOC_FILE_MISSING',
-      `${info.path} is ${info.blocked}, not a file; remove or move it, then restore`,
+      `${info.path} is ${info.blocked}, not a file; ${info.unwritable ? 'make the folder writable, then ' : ''}remove or move it, then ${then}`,
       look,
     );
   }

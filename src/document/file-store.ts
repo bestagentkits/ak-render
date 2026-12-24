@@ -184,7 +184,7 @@ export interface FileDocumentInfo {
   noteFiles?: string[];
   /** With `damaged`: what also stops the history being recovered from the file. */
   file?: 'missing' | 'invalid';
-  /** With `missing`: what stands where the file was, such as `a folder`. */
+  /** With `missing` or `damaged`: what stands where the file was, such as `a folder`. */
   blocked?: string;
   /** The file was too large to parse here; `status` is not yet judged. */
   unparsed?: true;
@@ -1687,15 +1687,33 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
       ...(unfit === undefined ? {} : { file: unfit }),
     };
     // Something that is no file stands where the file was; nothing can be written.
-    const there = status === 'missing' ? statOf(entry.file) : undefined;
-    if (there !== undefined) {
-      info.blocked = there.isSymbolicLink()
-        ? 'a symbolic link'
-        : there.isDirectory()
-          ? 'a folder'
-          : 'not a regular file';
-    }
+    const there = status === 'missing' || status === 'damaged' ? standing(entry.file) : undefined;
+    if (there !== undefined) info.blocked = there;
     return { info, records };
+  }
+
+  /** What stands at `file` that is no file, if anything. */
+  function standing(file: string): string | undefined {
+    const there = statOf(file);
+    if (there === undefined || there.isFile()) return undefined;
+    if (there.isSymbolicLink()) return 'a symbolic link';
+    return there.isDirectory() ? 'a folder' : 'not a regular file';
+  }
+
+  /** Nothing is written over, or moved with, what only stands in a file's place. */
+  function refuseBlocked(entry: Entry, writable: boolean): void {
+    const there = standing(entry.file);
+    if (there === undefined) return;
+    // A damaged history also needs its file back before anything can be written.
+    const next = damaged(entry, undefined)
+      ? `, then recreate ${entry.path} and recover the history`
+      : '';
+    // Nothing can be taken out of the way in a folder that cannot be written.
+    const first = sealed(entry, writable) ? 'Make the folder writable, then remove' : 'Remove';
+    throw new FileStoreError(
+      'FILE_BLOCKED',
+      `${entry.path} is ${there}, not a file; nothing was changed. ${first} or move it${next}`,
+    );
   }
 
   /** The number `sequences` gives the revision a write would build on. */
@@ -1983,6 +2001,7 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
         } else {
           const refusal = misaddressed(entry);
           if (refusal !== undefined) return refusal;
+          refuseBlocked(entry, writable);
           confine(root, entry.path);
           const synced = reconcile(entry, writable, true);
           if (!synced.ok) return synced;
@@ -2137,6 +2156,7 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
         if (entry === undefined) return notFound(reference);
         const refusal = misaddressed(entry);
         if (refusal !== undefined) return refusal;
+        refuseBlocked(entry, writable);
         confine(root, entry.path);
         const bytes = readFile(entry.file);
         if (!damaged(entry, bytes)) {
@@ -2297,6 +2317,7 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
         if (entry === undefined) return notFound(id);
         const refusal = misaddressed(entry);
         if (refusal !== undefined) return refusal;
+        refuseBlocked(entry, writable);
         const synced = reconcile(entry, writable, true);
         if (!synced.ok) return synced;
         const file = confine(root, path, true);

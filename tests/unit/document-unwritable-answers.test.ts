@@ -26,6 +26,8 @@ import { startDocsStudio } from '../../src/studio/docs/docs-studio-server.js';
 const denied = vi.hoisted(() => ({
   folders: [] as string[],
   reads: [] as string[],
+  /** Folders whose mode says they cannot be written, while the lock still can. */
+  modes: [] as string[],
   refusals: 0,
 }));
 vi.mock('node:fs', async (original) => {
@@ -48,6 +50,12 @@ vi.mock('node:fs', async (original) => {
   return {
     ...fs,
     ...counted,
+    accessSync: (...args: Parameters<typeof fs.accessSync>) => {
+      if (denied.modes.includes(String(args[0]))) {
+        throw Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES' });
+      }
+      return fs.accessSync(...args);
+    },
     readFileSync: (...args: Parameters<typeof fs.readFileSync>) => {
       if (denied.reads.includes(String(args[0]))) {
         throw Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES' });
@@ -59,7 +67,7 @@ vi.mock('node:fs', async (original) => {
 
 const roots: string[] = [];
 afterEach(() => {
-  Object.assign(denied, { folders: [], reads: [], refusals: 0 });
+  Object.assign(denied, { folders: [], reads: [], modes: [], refusals: 0 });
   vi.restoreAllMocks();
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
@@ -324,4 +332,133 @@ it('tells the Studio a file cannot be read, not that the folder cannot be writte
   } finally {
     await studio.close();
   }
+});
+
+describe('what else is wrong with a file, in a folder that cannot be written', () => {
+  const first = /make the folder writable/iu;
+
+  /** `page.yaml`, recorded, with what `spoil` did to it, then refused. */
+  async function spoiled(spoil: (root: string) => void) {
+    const root = folder();
+    writeFileSync(join(root, 'page.yaml'), source('Body'));
+    await run(root, { action: 'get', documentId: 'page.yaml' });
+    spoil(root);
+    denied.folders = all(root);
+    return root;
+  }
+  const blocked = (root: string) => {
+    rmSync(join(root, 'page.yaml'));
+    mkdirSync(join(root, 'page.yaml'));
+  };
+  const lost = (root: string) => {
+    const revisions = join(root, '.ak-docs', 'page.yaml', 'revisions');
+    for (const name of readdirSync(revisions)) writeFileSync(join(revisions, name), '{');
+    writeFileSync(join(root, 'page.yaml'), source('Newer'));
+  };
+
+  it('names the folder first for a folder standing in the file’s place', async () => {
+    const root = await spoiled(blocked);
+    const read = await run(root, { action: 'get', documentId: 'page.yaml' });
+    expect(read).toMatchObject({ ok: true, file: 'missing' });
+    expect(read.warning).toMatch(first);
+    const writes = [
+      { action: 'patch', ops: edit },
+      { action: 'restore', revision: 1 },
+      { action: 'restore', revision: 1, confirm: true },
+      { action: 'undo', confirm: true },
+    ];
+    for (const write of writes) {
+      const answer = await run(root, { documentId: 'page.yaml', baseRevision: 1, ...write });
+      expect(answer).toMatchObject({ ok: false, code: 'DOC_FILE_MISSING' });
+      expect(answer.message).toMatch(first);
+      expect(answer.next?.action).not.toBe('restore');
+    }
+    // The store asks for the folder before anything else, so nothing moves.
+    const store = createFileDocumentStore({ root });
+    const [{ documentId: id }] = (await run(root, { action: 'list' })).documents;
+    const tries = [
+      () => store.save({ id, spec, baseRevision: null, actor }),
+      () => store.rename(id, 'other.yaml'),
+      () => store.recoverHistory(id, { actor }),
+    ];
+    for (const attempt of tries) {
+      await expect(attempt()).rejects.toMatchObject({
+        code: 'PERMISSION_DENIED',
+        message: expect.stringMatching(first),
+      });
+    }
+    expect(existsSync(join(root, 'other.yaml'))).toBe(false);
+  });
+
+  it('names the folder first where only the blocked file’s folder refuses', async () => {
+    const root = folder();
+    mkdirSync(join(root, 'sub'));
+    writeFileSync(join(root, 'sub', 'page.yaml'), source('Body'));
+    const store = createFileDocumentStore({ root });
+    const id = (await store.list())[0]?.id as string;
+    expect((await store.load(id)).ok).toBe(true);
+    rmSync(join(root, 'sub', 'page.yaml'));
+    mkdirSync(join(root, 'sub', 'page.yaml'));
+    denied.modes = [join(root, 'sub')];
+    await expect(store.rename(id, 'other.yaml')).rejects.toMatchObject({
+      code: 'FILE_BLOCKED',
+      message: expect.stringContaining('Make the folder writable, then remove'),
+    });
+    expect(existsSync(join(root, 'other.yaml'))).toBe(false);
+    expect((await store.find(id))?.unwritable).toBe(true);
+  });
+
+  it('suggests no restore over a deleted file', async () => {
+    const root = await spoiled((at) => rmSync(join(at, 'page.yaml')));
+    const answer = await run(root, {
+      action: 'patch',
+      documentId: 'page.yaml',
+      baseRevision: 1,
+      ops: edit,
+    });
+    expect(answer).toMatchObject({ ok: false, code: 'DOC_FILE_MISSING' });
+    expect(answer.message).toMatch(first);
+    expect(answer.next?.action).not.toBe('restore');
+  });
+
+  it('says both what is damaged and that nothing can be recovered yet', async () => {
+    const root = await spoiled(lost);
+    const read = await run(root, { action: 'get', documentId: 'page.yaml' });
+    const answer = await run(root, { action: 'recover', documentId: 'page.yaml', confirm: true });
+    expect(read).toMatchObject({ ok: false, message: expect.stringContaining('damaged') });
+    expect(read.message).toMatch(first);
+    expect(read.next?.action).not.toBe('recover');
+    expect(answer).toMatchObject({ ok: false });
+    expect(answer.message).toMatch(first);
+    // Nothing is asked of the person for what cannot be done yet.
+    const asked = await run(root, { action: 'recover', documentId: 'page.yaml' });
+    expect(asked.message).toMatch(first);
+    expect(asked.code).not.toBe('DOC_FORBIDDEN');
+  });
+
+  it('answers the Studio over a folder in the file’s place without a Replace step', async () => {
+    const root = await spoiled(blocked);
+    const studio = await startDocsStudio({ root, editorCompiler: 'globalThis.compile=0' });
+    try {
+      const { documents } = (await (await fetch(`${studio.url}api/documents`)).json()) as Record<
+        string,
+        any
+      >;
+      const id = documents[0].id as string;
+      const at = `${studio.url}api/document?id=${id}`;
+      const shown = (await (await fetch(at)).json()) as Record<string, any>;
+      expect(shown).toMatchObject({ blocked: 'a folder', unwritable: true });
+      const response = await fetch(`${studio.url}api/save`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'x-ak-docs': studio.url.split('/').at(-2) as string,
+        },
+        body: JSON.stringify({ id, opened: 'page.yaml', base: 'r', spec }),
+      });
+      expect(await response.json()).toMatchObject({ code: 'FILE_BLOCKED', file: 'sealed' });
+    } finally {
+      await studio.close();
+    }
+  });
 });
