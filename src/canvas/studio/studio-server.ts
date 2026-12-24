@@ -17,17 +17,8 @@ import { parseDesign } from '../../design/parse.js';
 import { designHash, serializeDesign } from '../../design/serialize.js';
 import type { DesignDocument } from '../../design/types.js';
 import { stableHash } from '../../hash.js';
-
-<<<<<<< HEAD
-
 import { quote, shellField } from '../../shell-quote.js';
-
-=======
-
 import { type AgentState, createAgentState, inTurn } from '../agent/state.js';
-
->>>>>>> origin/dev
-
 import type { FontDecompressors } from '../text/font-container.js';
 import { canvasFontFaceCss } from '../text/font-face.js';
 import { BUNDLED_FACES, documentFonts } from '../text/fonts.js';
