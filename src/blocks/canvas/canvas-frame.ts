@@ -193,7 +193,7 @@ function check(node: IrNode, { bag, byId, assets }: CheckContext): void {
     if (!byId.has(block) || block === node.id)
       refuse(
         at,
-        `this page has no other block with the id "${block.slice(0, 64)}"; restore that block, or remove this entry from widgets`,
+        `this page has no other block with the id "${block.slice(0, 64)}"; restore that block, remove this entry from widgets, or delete this drawing`,
       );
   }
 }

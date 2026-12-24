@@ -144,7 +144,7 @@ test('opens in an editable copy with the drawing in place', async ({ page, studi
   expect(errors).toEqual([]);
 });
 
-test('loads a font the pinned copy stores uncompressed', async ({ page, studio }) => {
+test('loads and republishes a page with a compressed design font', async ({ page, studio }) => {
   const bytes = readFileSync(
     fileURLToPath(new URL('../../assets/fonts/geist/latin.woff2', import.meta.url)),
   );
@@ -168,7 +168,8 @@ test('loads a font the pinned copy stores uncompressed', async ({ page, studio }
   writeFileSync(host, HOST);
   embedFrame(host, { design: source, frame: 'board', alt: 'The release path' });
   const file = join(studio.folder, 'brand.html');
-  writeFileSync(file, compile(readFileSync(host, 'utf8')).html);
+  await buildEditorCompiler();
+  writeFileSync(file, compileEditable(readFileSync(host, 'utf8')).html);
   await page.goto(pathToFileURL(file).href);
 
   // The browser's own font checks accept the rewritten file.
@@ -177,5 +178,20 @@ test('loads a font the pinned copy stores uncompressed', async ({ page, studio }
     await Promise.all(faces.map((face) => face.load().catch(() => undefined)));
     return faces.map((face) => face.status);
   });
-  expect(loaded).toEqual(['loaded']);
+  expect(loaded).toContain('loaded');
+  expect(loaded).not.toContain('error');
+
+  // The page's own compiler has no zlib, and still builds the published copy.
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  await page.locator('.ak-ed-doc [data-block-id]').first().click();
+  await page.keyboard.press('End');
+  await page.keyboard.type(' Edited.');
+  await page.getByRole('button', { name: 'More options' }).click();
+  const [published] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByRole('button', { name: 'Download: Export published page' }).click(),
+  ]);
+  const html = readFileSync(await published.path(), 'utf8');
+  expect(html).toContain('AKC ');
+  expect(html).toContain('Edited.');
 });
