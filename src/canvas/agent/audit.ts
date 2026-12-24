@@ -7,9 +7,11 @@
 import { contrastRatio, hexChannels } from '../../audit/color-contrast.js';
 import { resolveToken } from '../../design/resolve.js';
 import type { DesignDocument, DesignNode, TextNode } from '../../design/types.js';
+import { apply, invert, multiply } from '../geometry/affine.js';
 import type { ResolvedScene, SceneItem } from '../render/resolved.js';
+import { layerPaint } from '../vector/paint.js';
 import { brief, clip } from './answers.js';
-import { sceneOf } from './grants.js';
+import { paintOrder, sceneOf } from './net-effect.js';
 
 export type AuditRule = 'overflow' | 'contrast' | 'token-drift' | 'missing-font';
 
@@ -35,22 +37,10 @@ const DRIFT = 16;
 /** Size from which text counts as large for contrast, in pixels, and when bold. */
 const LARGE = 24;
 const LARGE_BOLD = 18.66;
+/** The longest fix that is put in a finding. */
+const FIX_CHARS = 2000;
 
 const round = (value: number) => Math.round(value * 100) / 100;
-
-/** Scene items in paint order, back to front. */
-function paintOrder(scene: ResolvedScene): SceneItem[] {
-  const out: SceneItem[] = [];
-  const stack = [...scene.roots].reverse();
-  while (stack.length > 0) {
-    const item = scene.items.get(stack.pop() as string);
-    if (!item || item.shown.hidden) continue;
-    out.push(item);
-    for (let at = item.shown.children.length - 1; at >= 0; at -= 1)
-      stack.push(item.shown.children[at] as string);
-  }
-  return out;
-}
 
 function overflow(scene: ResolvedScene, item: SceneItem): Finding[] {
   const out: Finding[] = [];
@@ -69,31 +59,62 @@ function overflow(scene: ResolvedScene, item: SceneItem): Finding[] {
         : {}),
     });
   }
-  const parent = shown.parent === null ? undefined : scene.items.get(shown.parent);
-  if (parent?.shown.clip) {
-    const spare = 0.5;
-    const cut =
-      shown.x < -spare ||
-      shown.y < -spare ||
-      shown.x + shown.width > parent.shown.width + spare ||
-      shown.y + shown.height > parent.shown.height + spare;
-    if (cut)
-      out.push({
-        rule: 'overflow',
-        severity: 'warning',
-        objectId: clip(key, 200),
-        measured: {
-          x: round(shown.x),
-          y: round(shown.y),
-          width: round(shown.width),
-          height: round(shown.height),
-        },
-        expected: {
-          inside: { width: round(parent.shown.width), height: round(parent.shown.height) },
-        },
-      });
-  }
+  const cut = item.node.type === 'group' ? undefined : cutBy(scene, item);
+  if (cut)
+    out.push({
+      rule: 'overflow',
+      severity: 'warning',
+      objectId: clip(key, 200),
+      measured: {
+        x: round(cut.box.x),
+        y: round(cut.box.y),
+        width: round(cut.box.width),
+        height: round(cut.box.height),
+      },
+      expected: {
+        inside: { width: round(cut.holder.shown.width), height: round(cut.holder.shown.height) },
+      },
+    });
   return out;
+}
+
+/**
+ * The nearest clipping box above a layer that cuts it, with the layer's upright
+ * box in that box's space. Turns and places along the way are counted.
+ */
+function cutBy(scene: ResolvedScene, item: SceneItem) {
+  const spare = 0.5;
+  const { width, height, matrix } = item.shown;
+  for (let at = item.shown.parent; at !== null; ) {
+    const holder = scene.items.get(at);
+    if (!holder) break;
+    at = holder.shown.parent;
+    const inverse = holder.shown.clip ? invert(holder.shown.matrix) : undefined;
+    if (!inverse) continue;
+    const into = multiply(inverse, matrix);
+    const corners = [
+      { x: 0, y: 0 },
+      { x: width, y: 0 },
+      { x: width, y: height },
+      { x: 0, y: height },
+    ].map((corner) => apply(into, corner));
+    const xs = corners.map((corner) => corner.x);
+    const ys = corners.map((corner) => corner.y);
+    const box = {
+      x: Math.min(...xs),
+      y: Math.min(...ys),
+      width: Math.max(...xs) - Math.min(...xs),
+      height: Math.max(...ys) - Math.min(...ys),
+    };
+    if (
+      box.x < -spare ||
+      box.y < -spare ||
+      box.x + box.width > holder.shown.width + spare ||
+      box.y + box.height > holder.shown.height + spare
+    )
+      return { holder, box };
+  }
+  return undefined;
 }
 
 type Rgb = [number, number, number];
@@ -107,11 +128,6 @@ const over = (top: Rgb, alpha: number, under: Rgb): Rgb =>
   top.map((channel, at) => channel * alpha + (under[at] as number) * (1 - alpha)) as Rgb;
 const hexOf = (rgb: Rgb) =>
   `#${rgb.map((channel) => Math.round(channel).toString(16).padStart(2, '0')).join('')}`;
-
-interface Painted {
-  item: SceneItem;
-  opacity: number;
-}
 
 const bounds = (item: SceneItem) => item.shown.bounds;
 
@@ -137,42 +153,91 @@ function touches(a: SceneItem, b: SceneItem): boolean {
   );
 }
 
-/** The colour behind a text layer, white where nothing is painted; undefined when mixed. */
-function backgroundOf(below: Painted[], text: SceneItem): Rgb | undefined {
-  let color: Rgb | undefined = [255, 255, 255];
-  for (const { item, opacity } of below) {
-    const { node } = item;
-    if (node.type === 'text' || !touches(item, text)) continue;
-    const paints = node.fills ?? [];
-    if (node.type === 'image') color = undefined;
-    for (const paint of paints) {
-      // A round or slanted layer, or one that covers only part, mixes colours.
-      const whole =
-        contains(item, text) &&
+/** A colour behind the text; undefined where colours mix and none can be told. */
+type Behind = Rgb | undefined;
+
+/** `top` shown at `opacity` over `under`, as a group is composited. */
+const blend = (top: Behind, opacity: number, under: Behind): Behind => {
+  if (opacity >= 1) return top;
+  if (opacity <= 0) return under;
+  return top && under ? over(top, opacity, under) : undefined;
+};
+
+/** `color` with the fills of one layer painted on it, where they reach the text. */
+function filled(scene: ResolvedScene, color: Behind, item: SceneItem, text: SceneItem): Behind {
+  const { node } = item;
+  // Glyphs of another text layer are not a background.
+  if ((node.type === 'text' && item !== text) || !touches(item, text)) return color;
+  let out = node.type === 'image' ? undefined : color;
+  for (const paint of layerPaint(scene.document, node).fills) {
+    // A round or slanted layer, or one that covers only part, mixes colours.
+    const whole =
+      item === text ||
+      (contains(item, text) &&
         (node.type !== 'shape' || node.shape === 'rectangle') &&
         node.type !== 'path' &&
-        !node.rotation;
-      if (!whole || paint.kind !== 'solid' || typeof paint.color !== 'string') {
-        color = undefined;
-        continue;
-      }
-      const alpha = alphaOf(paint.color) * (paint.opacity ?? 1) * opacity;
-      const solid = hexChannels(paint.color) as Rgb;
-      if (alpha >= 1) color = solid;
-      else if (color) color = over(solid, alpha, color);
+        !node.rotation);
+    if (!whole || paint.kind !== 'solid') {
+      out = undefined;
+      continue;
     }
+    const solid = hexChannels(paint.color) as Rgb;
+    if (paint.alpha >= 1) out = solid;
+    else if (out) out = over(solid, paint.alpha, out);
   }
-  return color;
+  return out;
 }
 
-function contrast(item: SceneItem, background: Rgb, opacity: number): Finding | undefined {
+/** `color` with a whole layer painted on it: its fills, what it holds, its opacity. */
+function painted(scene: ResolvedScene, color: Behind, key: string, text: SceneItem): Behind {
+  const item = scene.items.get(key);
+  if (!item || item.shown.hidden || (item.shown.clip && !touches(item, text))) return color;
+  let out = filled(scene, color, item, text);
+  for (const child of item.shown.children) out = painted(scene, out, child, text);
+  return blend(out, item.node.opacity ?? 1, color);
+}
+
+/**
+ * The colour behind a text layer, white where nothing is painted, and how a
+ * colour of its glyphs ends up on the canvas. Each translucent layer around the
+ * text is composited once, with all it holds.
+ */
+function behind(scene: ResolvedScene, text: SceneItem) {
+  const chain = [text];
+  for (let at = text.shown.parent; at !== null; ) {
+    const item = scene.items.get(at);
+    if (!item) break;
+    chain.unshift(item);
+    at = item.shown.parent;
+  }
+  const levels: Array<{ opacity: number; under: Behind }> = [];
+  let color: Behind = [255, 255, 255];
+  let siblings = scene.roots;
+  for (const item of chain) {
+    for (const key of siblings) {
+      if (key === item.key) break;
+      color = painted(scene, color, key, text);
+    }
+    levels.push({ opacity: item.node.opacity ?? 1, under: color });
+    color = filled(scene, color, item, text);
+    siblings = item.shown.children;
+  }
+  const shown = (top: Behind) =>
+    levels.reduceRight((out, level) => blend(out, level.opacity, level.under), top);
+  return { inner: color, shown };
+}
+
+function contrast(scene: ResolvedScene, item: SceneItem): Finding | 'unmeasured' | undefined {
+  const { inner, shown } = behind(scene, item);
+  const background = shown(inner);
+  if (!inner || !background) return 'unmeasured';
   let worst: { ratio: number; needed: number; color: string } | undefined;
   for (const line of item.text?.lines ?? [])
     for (const fragment of line.fragments) {
       if (fragment.tab || fragment.gap || fragment.shaped.trim() === '') continue;
       const { fontSize, fontWeight, color = '#000000' } = fragment.style;
       const needed = fontSize >= LARGE || (fontSize >= LARGE_BOLD && fontWeight >= 700) ? 3 : 4.5;
-      const ink = over(hexChannels(color) as Rgb, alphaOf(color) * opacity, background);
+      const ink = shown(over(hexChannels(color) as Rgb, alphaOf(color), inner)) as Rgb;
       const ratio = contrastRatio(hexOf(ink), hexOf(background));
       if (ratio < needed && (!worst || ratio < worst.ratio)) worst = { ratio, needed, color };
     }
@@ -260,7 +325,8 @@ function drift(document: DesignDocument, id: string): Finding[] {
   });
   if (tokens.length === 0) return [];
   const { found, copy } = literals(node);
-  return found.flatMap(({ field, type, value, holder, key }): Finding[] => {
+  const fields = new Map<string, Finding>();
+  const findings = found.flatMap(({ field, type, value, holder, key }): Finding[] => {
     const near = tokens
       .filter((token) => token.type === type)
       .map((token) => ({
@@ -274,19 +340,24 @@ function drift(document: DesignDocument, id: string): Finding[] {
       }))
       .sort((a, b) => a.far - b.far)[0];
     if (!near || near.far > DRIFT) return [];
-    // The fix replaces this one literal; earlier ones of the field are already replaced.
     (holder as Record<string, unknown>)[key] = { token: near.token.name };
-    return [
-      {
-        rule: 'token-drift',
-        severity: near.far === 0 ? 'info' : 'warning',
-        objectId: clip(id, 200),
-        measured: { field, value },
-        expected: { token: clip(near.token.name), value: near.token.value },
-        fix: { type: 'set', id, props: { [field]: structuredClone(copy[field]) } },
-      },
-    ];
+    const finding: Finding = {
+      rule: 'token-drift',
+      severity: near.far === 0 ? 'info' : 'warning',
+      objectId: clip(id, 200),
+      measured: { field, value },
+      expected: { token: clip(near.token.name), value: near.token.value },
+    };
+    if (!fields.has(field)) fields.set(field, finding);
+    return [finding];
   });
+  // One command for each field replaces all its literals. One too long to
+  // send back in a reply is left out; the findings still name each value.
+  for (const [field, finding] of fields) {
+    const fix = { type: 'set' as const, id, props: { [field]: copy[field] } };
+    if (JSON.stringify(fix).length <= FIX_CHARS) finding.fix = fix;
+  }
+  return findings;
 }
 
 /** Audit the whole design, or only the layers `only` accepts. */
@@ -297,26 +368,16 @@ export function auditDesign(
 ): AuditResult {
   const findings: Finding[] = [];
   let unmeasured = 0;
-  const below: Painted[] = [];
-  const opacities = new Map<string, number>();
   for (const item of paintOrder(scene)) {
-    const parent = item.shown.parent;
-    const opacity = (item.node.opacity ?? 1) * (parent === null ? 1 : (opacities.get(parent) ?? 1));
-    opacities.set(item.key, opacity);
     const owner = item.key.split('/')[0] as string;
-    if (only(owner)) {
-      findings.push(...overflow(scene, item), ...fonts(item));
-      if (item.node.type === 'text' && (item.node as TextNode).text.trim() !== '') {
-        const background = backgroundOf(below, item);
-        if (!background) unmeasured += 1;
-        else {
-          const found = contrast(item, background, opacity);
-          if (found) findings.push(found);
-        }
-      }
-      if (!item.key.includes('/')) findings.push(...drift(document, item.key));
+    if (!only(owner)) continue;
+    findings.push(...overflow(scene, item), ...fonts(item));
+    if (item.node.type === 'text' && (item.node as TextNode).text.trim() !== '') {
+      const found = contrast(scene, item);
+      if (found === 'unmeasured') unmeasured += 1;
+      else if (found) findings.push(found);
     }
-    below.push({ item, opacity });
+    if (!item.key.includes('/')) findings.push(...drift(document, item.key));
   }
   return { findings, unmeasured };
 }

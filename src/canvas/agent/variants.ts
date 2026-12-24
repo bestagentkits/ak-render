@@ -1,26 +1,92 @@
 /**
- * Variants of one layer as ordinary commands: copy it beside itself, then edit
- * each copy. Edits name the layers of the source; the ids of the copies are
- * worked out here, so a caller never has to guess them.
+ * Variants of one layer as ordinary commands: copy it, put each copy where
+ * nothing is, then edit it. Edits name the layers of the source; the ids of the
+ * copies are worked out here, so a caller never has to guess them.
  */
 import { cloneSubtree } from '../../design/clone.js';
 import type { Command } from '../../design/commands/types.js';
 import { parentIndex, subtreeIds } from '../../design/tree.js';
-import type { DesignDocument } from '../../design/types.js';
-import { badRequest, clip } from './answers.js';
+import type { DesignDocument, DesignNode } from '../../design/types.js';
+import { badRequest, clip, refuse } from './answers.js';
 import { CANVAS_AGENT_LIMITS } from './limits.js';
 import { nodeNamed } from './query.js';
 
 /** Space left between a layer and its copies where nothing else places them. */
 const GAP = 40;
 
+/** What the service knows about commands it wrote for variants. */
+export interface VariantMarks {
+  /** Positions of the commands that only put a copy in its place. */
+  placing: number[];
+  /** For each command, the number of its variant, from 1. */
+  numbers: number[];
+  /** The number of the variant that each new layer belongs to. */
+  made: Record<string, number>;
+}
+
 export interface VariantPlan {
   commands: Command[];
-  /** Those of the commands that make and place the copies, and edit nothing. */
-  placement: Command[];
-  /** For each variant, the id of its copy and of every copied layer by source id. */
-  copies: Array<{ id: string; layers: Record<string, string> }>;
+  marks: VariantMarks;
+  /** The id of each variant's copy. */
+  copies: string[];
 }
+
+interface Box {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/** The upright box around a layer as stored. */
+function boxOf(node: DesignNode): Box {
+  const turn = ((node.rotation ?? 0) * Math.PI) / 180;
+  const width =
+    Math.abs(node.width * Math.cos(turn)) + Math.abs(node.height * Math.sin(turn));
+  const height =
+    Math.abs(node.width * Math.sin(turn)) + Math.abs(node.height * Math.cos(turn));
+  return {
+    x: node.x + (node.width - width) / 2,
+    y: node.y + (node.height - height) / 2,
+    width,
+    height,
+  };
+}
+
+const meets = (a: Box, b: Box) =>
+  a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+
+/**
+ * The first free place for a copy of `source`: in its row to the right, then
+ * in the rows below, inside `room` when the copy has a parent.
+ */
+function freePlace(source: DesignNode, taken: Box[], room: DesignNode | undefined): Box | undefined {
+  const { width, height } = source;
+  const across = width + GAP;
+  const down = height + GAP;
+  // Enough places to pass every layer beside it.
+  const reach = taken.length + CANVAS_AGENT_LIMITS.variants + 1;
+  for (let row = 0; row <= reach; row += 1) {
+    const y = source.y + row * down;
+    if (room && y + height > room.height) break;
+    const first = row === 0 ? 1 : -Math.max(0, Math.floor(source.x / across));
+    for (let column = first; column <= reach; column += 1) {
+      const x = source.x + column * across;
+      if (room && x + width > room.width) break;
+      const box = { x, y, width, height };
+      if (!taken.some((other) => meets(box, other))) return box;
+    }
+  }
+  return undefined;
+}
+
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+const only = (value: unknown, keys: string[]) =>
+  isObject(value) && Object.keys(value).every((key) => keys.includes(key));
+
+const SHAPE = 'a variant is {"edits": [{"id": "<layer of the source>", "props": {...}}]}';
 
 export function variantCommands(
   document: DesignDocument,
@@ -29,43 +95,57 @@ export function variantCommands(
 ): VariantPlan {
   const source = nodeNamed(document, objectId);
   if (!Array.isArray(variants) || variants.length === 0)
-    badRequest('variants is a list, one entry for each variant');
-  const wanted = variants as Array<{ edits?: unknown }>;
+    badRequest(`variants is a list, one entry for each variant; ${SHAPE}`);
+  const wanted = variants as unknown[];
   if (wanted.length > CANVAS_AGENT_LIMITS.variants)
     badRequest(`ask for at most ${CANVAS_AGENT_LIMITS.variants} variants at once`);
   const parent = parentIndex(document).get(source.id) ?? null;
   const holder = parent === null ? undefined : document.nodes[parent];
   const flows = Boolean((holder as { layout?: unknown } | undefined)?.layout);
   const siblings =
-    parent === null ? document.children : (holder as { children: string[] }).children;
+    parent === null ? document.children : (holder as unknown as { children: string[] }).children;
   const at = siblings.indexOf(source.id);
   const inSource = new Set(subtreeIds(document, source.id));
+  const taken = siblings.map((id) => boxOf(document.nodes[id] as DesignNode));
   const nodes = { ...document.nodes };
   const commands: Command[] = [];
-  const placement: Command[] = [];
-  const copies: VariantPlan['copies'] = [];
-  for (const [number, variant] of wanted.entries()) {
+  const marks: VariantMarks = { placing: [], numbers: [], made: {} };
+  const copies: string[] = [];
+  for (const [index, variant] of wanted.entries()) {
+    const number = index + 1;
+    const edits = only(variant, ['edits']) ? (variant as { edits?: unknown }).edits : undefined;
+    if (!Array.isArray(edits)) badRequest(SHAPE);
     const copy = cloneSubtree({ ...document, nodes }, source.id);
-    for (const node of copy.nodes) nodes[node.id] = node;
-    const made: Command[] = [{ type: 'duplicate', id: source.id, index: at + 1 + number }];
-    if (!flows)
-      made.push({
-        type: 'set',
-        id: copy.rootId,
-        props: { x: source.x + (source.width + GAP) * (number + 1) },
-      });
-    commands.push(...made);
-    placement.push(...made);
-    const edits = variant?.edits ?? [];
-    if (!Array.isArray(edits)) badRequest('edits is a list of {id, props}');
-    for (const edit of edits as Array<{ id?: unknown; props?: unknown }>) {
-      const id = edit?.id;
+    for (const node of copy.nodes) {
+      nodes[node.id] = node;
+      marks.made[node.id] = number;
+    }
+    const add = (command: Command) => {
+      commands.push(command);
+      marks.numbers.push(number);
+    };
+    add({ type: 'duplicate', id: source.id, index: at + number });
+    // Auto layout places its own; elsewhere the copy goes where nothing is.
+    if (!flows) {
+      const place = freePlace(source, taken, holder);
+      if (!place)
+        refuse(
+          'DOC_REJECTED',
+          `there is no room for variant ${number} beside ${clip(source.id)}; ask for fewer or enlarge its frame`,
+        );
+      taken.push(place as Box);
+      marks.placing.push(commands.length);
+      add({ type: 'set', id: copy.rootId, props: { x: (place as Box).x, y: (place as Box).y } });
+    }
+    for (const edit of edits as unknown[]) {
+      if (!only(edit, ['id', 'props']) || !isObject((edit as { props?: unknown }).props))
+        badRequest(SHAPE);
+      const { id, props } = edit as { id?: unknown; props: Record<string, unknown> };
       if (typeof id !== 'string' || !inSource.has(id))
         badRequest(`an edit names a layer of ${clip(source.id)}, not ${clip(String(id))}`);
-      const mine = copy.ids.get(id as string) as string;
-      commands.push({ type: 'set', id: mine, props: edit.props as Record<string, unknown> });
+      add({ type: 'set', id: copy.ids.get(id as string) as string, props });
     }
-    copies.push({ id: copy.rootId, layers: Object.fromEntries(copy.ids) });
+    copies.push(copy.rootId);
   }
-  return { commands, placement, copies };
+  return { commands, marks, copies };
 }

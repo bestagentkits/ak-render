@@ -126,3 +126,90 @@ describe('design audit', () => {
     }
   });
 });
+
+describe('the audit reads the design as it is drawn', () => {
+  const solid = (color: string) => ({ fills: [{ kind: 'solid', color }] });
+  const white = { textStyle: { fontSize: 16, color: '#ffffff' } };
+  const titles = (document: DesignDocument) =>
+    found(document, 'contrast').filter((f) => f.objectId === 'title');
+
+  it('counts the fill of the text layer itself', () => {
+    expect(titles(changed({ title: { ...white, ...solid('#000000') } }))).toEqual([]);
+    expect(
+      titles(changed({ title: { ...white, ...solid('#ffffff') }, card: solid('#000000') })),
+    ).toMatchObject([{ measured: { background: '#ffffff' } }]);
+  });
+
+  it('composites a translucent frame once', () => {
+    const document = changed({
+      card: { ...solid('#000000'), opacity: 0.6 },
+      title: white,
+    });
+    expect(titles(document)).toEqual([]);
+    const faint = changed({ card: { ...solid('#000000'), opacity: 0.3 }, title: white });
+    expect(titles(faint)).toMatchObject([
+      { measured: { background: '#b3b3b3', ratio: 2.1 } },
+    ]);
+  });
+
+  it('finds what a clipping frame cuts through a group or a plain frame', () => {
+    for (const holder of ['group', 'frame']) {
+      const document = changed({ card: { clip: true } });
+      document.nodes.holder = {
+        id: 'holder',
+        type: holder,
+        x: 0,
+        y: 0,
+        width: 100,
+        height: 100,
+        children: ['wide'],
+      } as DesignNode;
+      document.nodes.wide = {
+        id: 'wide',
+        type: 'shape',
+        shape: 'rectangle',
+        x: 200,
+        y: 50,
+        width: 200,
+        height: 40,
+      };
+      (document.nodes.card as unknown as { children: string[] }).children.push('holder');
+      expect(found(document, 'overflow').map((f) => f.objectId)).toContain('wide');
+    }
+  });
+
+  it('counts the turn of a layer when it says what is cut', () => {
+    const document = changed({
+      card: { clip: true },
+      rule: { x: 30, y: 4, rotation: 30 },
+    });
+    expect(found(document, 'overflow').map((f) => f.objectId)).toContain('rule');
+  });
+
+  it('audits what is inside the named layers', async () => {
+    const ws = workspace(changed({ title: { textStyle: { fontSize: 16, color: '#bbbbbb' } } }));
+    try {
+      const answer = await ws.run({ action: 'audit', file: 'cards.akdesign', ids: ['card'] });
+      expect((answer as unknown as { findings: Finding[] }).findings).toMatchObject([
+        { objectId: 'title' },
+      ]);
+    } finally {
+      ws.close();
+    }
+  });
+
+  it('gives one fix for a field, however many literals it holds', () => {
+    const document = changed({
+      card: {
+        fills: [
+          { kind: 'solid', color: '#1d4fd9' },
+          { kind: 'solid', color: '#1d4fd7' },
+        ],
+      },
+    });
+    const drift = found(document, 'token-drift').filter((f) => f.objectId === 'card');
+    expect(drift).toHaveLength(2);
+    expect(drift.filter((f) => f.fix)).toHaveLength(1);
+    expect(fixed(document, drift[0] as Finding)).toEqual([]);
+  });
+});

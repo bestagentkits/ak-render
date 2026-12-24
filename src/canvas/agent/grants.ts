@@ -3,21 +3,19 @@
  * agent commands only read it. A grant narrows what may be edited and never
  * passes a lock: locks are checked apart, by the design commands.
  *
- * Two checks, both of which must pass. Each command names layers and fields the
- * grant covers. Then the design is resolved before and after, and no layer
- * outside the grant may look or sit differently, whatever caused it.
+ * Each command names layers and fields the grant covers. What the commands add
+ * up to is checked too (`net-effect.ts`): a layer removed and made again, and
+ * the layers outside the grant that would look, sit or be hidden differently.
  */
 import { randomBytes } from 'node:crypto';
 import { cloneSubtree } from '../../design/clone.js';
 import { ASPECT_FIELDS } from '../../design/commands/aspects.js';
 import type { Command } from '../../design/commands/types.js';
+import { linkSpans, styleRuns } from '../../design/run-links.js';
 import { designHash } from '../../design/serialize.js';
 import { parentIndex, subtreeIds } from '../../design/tree.js';
-import type { DesignDocument, DesignNode } from '../../design/types.js';
+import type { DesignDocument, DesignNode, TextRun } from '../../design/types.js';
 import { canonicalStringify, type JsonValue } from '../../json.js';
-import { type ResolvedScene, resolveScene } from '../render/resolved.js';
-import { createFontRegistry, documentFonts } from '../text/fonts.js';
-import { nodeDecompressors } from '../text/node-fonts.js';
 import { badRequest, clip, refuse } from './answers.js';
 import { CANVAS_AGENT_LIMITS } from './limits.js';
 import type { AgentState } from './state.js';
@@ -36,13 +34,15 @@ export interface Grant {
   sharedDefinitions: string[];
   /** Set for a grant that ends once the file moves past this revision. */
   expiresRevision?: string;
+  /** Such a grant after it was used or passed. It never holds again. */
+  ended?: boolean;
 }
 
 export interface Rejection {
   /** Position in the commands, when one command is the reason. */
   op?: number;
   objectId?: string;
-  reason: 'outside-grant' | 'class' | 'shared' | 'indirect' | 'not-allowed';
+  reason: 'outside-grant' | 'class' | 'shared' | 'indirect' | 'covers' | 'not-allowed';
   message: string;
 }
 
@@ -90,17 +90,26 @@ export function createGrant(state: AgentState, request: GrantRequest): Grant {
   return grant;
 }
 
-/** The grants of a design file that still hold at its current revision. */
+/** Every grant kept for a design file, ended ones included. */
+export const grantRecords = (state: AgentState, file: string): Grant[] =>
+  state.list<Grant>('grants').filter((grant) => grant.file === file);
+
+export const endGrant = (state: AgentState, grant: Grant): void =>
+  state.set('grants', grant.id, { ...grant, ended: true });
+
+/**
+ * The grants of a design file that still hold at its current revision. A
+ * one-time grant seen at another revision ends here, so that an undo cannot
+ * bring it back.
+ */
 export function grantsFor(state: AgentState, file: string, document: DesignDocument): Grant[] {
   const revision = designHash(document);
-  return state
-    .list<Grant>('grants')
-    .filter(
-      (grant) =>
-        grant.file === file &&
-        grant.documentId === document.id &&
-        (grant.expiresRevision === undefined || grant.expiresRevision === revision),
-    );
+  return grantRecords(state, file).filter((grant) => {
+    if (grant.ended || grant.documentId !== document.id) return false;
+    if (grant.expiresRevision === undefined || grant.expiresRevision === revision) return true;
+    endGrant(state, grant);
+    return false;
+  });
 }
 
 /** The grant a call names, or the only one the file has. */
@@ -144,6 +153,8 @@ class Tree {
   readonly nodes: Record<string, DesignNode>;
   readonly parents: Map<string, string | null>;
   readonly made = new Set<string>();
+  /** Each copied layer, by the id of the copy. */
+  readonly sources = new Map<string, string>();
 
   constructor(private readonly document: DesignDocument) {
     this.nodes = { ...document.nodes };
@@ -168,6 +179,19 @@ class Tree {
         stack.push(child);
       }
     }
+  }
+
+  /** Forget a deleted layer and what it holds, so that the id is free again. */
+  remove(id: string): void {
+    for (const gone of this.subtree(id)) {
+      delete this.nodes[gone];
+      this.parents.delete(gone);
+      this.made.delete(gone);
+    }
+  }
+
+  set(id: string, props: Record<string, unknown>): void {
+    this.nodes[id] = { ...this.nodes[id], ...props } as DesignNode;
   }
 
   clone(id: string) {
@@ -208,12 +232,61 @@ function inScope(tree: Tree, grant: Grant, id: string): boolean {
   return false;
 }
 
-/** Judge each command against what the grant names. */
+/** The classes a change of text runs belongs to: links are content, the rest style. */
+export function runClasses(before: unknown, after: unknown): EditClass[] {
+  const runs = (value: unknown) => (Array.isArray(value) ? (value as TextRun[]) : []);
+  const differs = (part: (list: TextRun[]) => unknown) =>
+    canonicalStringify((part(runs(before)) ?? []) as JsonValue) !==
+    canonicalStringify((part(runs(after)) ?? []) as JsonValue);
+  return [
+    ...(differs((list) => linkSpans(list)) ? (['content'] as const) : []),
+    ...(differs((list) => styleRuns(list)) ? (['style'] as const) : []),
+  ];
+}
+
+/**
+ * The classes a token's new value changes: those of the fields that use it,
+ * through other tokens too, or that of its own type when none does yet.
+ */
+function tokenClasses(document: DesignDocument, name: string, type?: string): EditClass[] {
+  const names = new Set([name]);
+  const uses = (value: unknown) => {
+    const text = JSON.stringify(value) ?? '';
+    return [...names].some((entry) => text.includes(`{"token":${JSON.stringify(entry)}}`));
+  };
+  for (let size = 0; size < names.size; ) {
+    size = names.size;
+    for (const [other, token] of Object.entries(document.tokens ?? {}))
+      if (uses(token)) names.add(other);
+  }
+  const found = new Set<EditClass>();
+  for (const node of Object.values(document.nodes))
+    for (const [field, value] of Object.entries(node)) {
+      const use = classOfField(field);
+      if (use !== undefined && uses(value)) found.add(use);
+    }
+  return found.size > 0 ? [...found] : [type === 'number' ? 'geometry' : 'style'];
+}
+
+export interface Judged {
+  rejected: Rejection[];
+  /** Layers the commands made. */
+  made: Set<string>;
+  /** Each copied layer, by the id of the copy. */
+  sources: Map<string, string>;
+}
+
+/**
+ * Judge each command against what the grant names. `placing` are commands the
+ * service wrote to put copies somewhere free: their layer must be in scope,
+ * and they need no class of their own.
+ */
 export function checkCommands(
   document: DesignDocument,
   commands: readonly Command[],
   grant: Grant,
-): Rejection[] {
+  placing: ReadonlySet<number> = new Set(),
+): Judged {
   const tree = new Tree(document);
   const rejected: Rejection[] = [];
   for (const [op, command] of commands.entries()) {
@@ -248,12 +321,17 @@ export function checkCommands(
     switch (command.type) {
       case 'set': {
         if (!target(command.id)) break;
-        for (const field of Object.keys(command.props ?? {})) {
+        const now = tree.nodes[command.id] as unknown as Record<string, unknown>;
+        for (const [field, value] of Object.entries(command.props ?? {})) {
           const name = classOfField(field);
           if (name === undefined)
             reject('not-allowed', command.id, `"${clip(field)}" is not a field an agent may set`);
+          else if (placing.has(op)) continue;
+          else if (field === 'runs')
+            for (const used of runClasses(now.runs, value)) allows(used, command.id);
           else allows(name, command.id);
         }
+        tree.set(command.id, command.props ?? {});
         break;
       }
       case 'insert': {
@@ -282,6 +360,7 @@ export function checkCommands(
               id,
               'deleting it would delete a shared definition that is not granted',
             );
+        tree.remove(command.id);
         break;
       }
       case 'move': {
@@ -316,6 +395,7 @@ export function checkCommands(
             );
         }
         const copy = tree.clone(command.id);
+        for (const [from, to] of copy.ids) tree.sources.set(to, tree.sources.get(from) ?? from);
         tree.add(copy.nodes, copy.rootId, parent);
         break;
       }
@@ -323,7 +403,7 @@ export function checkCommands(
         if (!grant.sharedDefinitions.includes(`token:${command.name}`))
           reject('shared', command.name, 'a token is shared by layers and this one is not granted');
         const type = document.tokens?.[command.name]?.type ?? command.token?.type;
-        allows(type === 'number' ? 'geometry' : 'style', command.name);
+        for (const used of tokenClasses(document, command.name, type)) allows(used, command.name);
         break;
       }
       default:
@@ -334,71 +414,16 @@ export function checkCommands(
         );
     }
   }
-  return rejected;
+  return { rejected, made: tree.made, sources: tree.sources };
 }
 
-/** The design as it is drawn: the layout, the text set and tokens filled in. */
-export function sceneOf(document: DesignDocument): ResolvedScene {
-  const fonts = createFontRegistry(documentFonts(document, nodeDecompressors).faces);
-  return resolveScene(document, fonts);
+/** Which layers of `document` a grant covers. */
+export function scopeOf(document: DesignDocument, grant: Grant) {
+  const tree = new Tree(document);
+  return {
+    /** Covered, and not part of a shared definition the grant leaves out. */
+    covers: (id: string): boolean =>
+      inScope(tree, grant, id) && sharedOutside(tree, grant, id) === undefined,
+  };
 }
 
-/** Everything that decides how a resolved layer looks and where it sits. */
-function looks(scene: ResolvedScene, key: string): string {
-  const item = scene.items.get(key);
-  if (item === undefined) return '';
-  const { x, y, width, height, matrix } = item.shown;
-  const { children: _, ...node } = item.node as unknown as Record<string, unknown>;
-  return canonicalStringify(
-    JSON.parse(JSON.stringify({ x, y, width, height, matrix, node })) as JsonValue,
-  );
-}
-
-/** Whether the grant of a shared definition or token explains a change at `key`. */
-function sharedExplains(before: DesignDocument, tree: Tree, grant: Grant, key: string): boolean {
-  const used = new Set<string>();
-  for (const segment of key.split('/')) {
-    for (const at of tree.chain(segment)) used.add(at);
-    const node = before.nodes[segment];
-    if (node?.type === 'instance') used.add(node.component as string);
-  }
-  if (grant.sharedDefinitions.some((entry) => used.has(entry))) return true;
-  const texts = [...used].map((id) => JSON.stringify(before.nodes[id] ?? null));
-  return grant.sharedDefinitions.some(
-    (entry) =>
-      entry.startsWith('token:') &&
-      texts.some((text) => text.includes(`{"token":${JSON.stringify(entry.slice(6))}}`)),
-  );
-}
-
-/**
- * Layers outside the grant that look or sit differently afterwards, such as a
- * sibling that auto layout moves or a parent that grows with its content.
- * `also` lists those a granted shared definition or token changed.
- */
-export function checkEffects(
-  before: DesignDocument,
-  after: DesignDocument,
-  grant: Grant,
-): { rejected: Rejection[]; also: string[] } {
-  const was = sceneOf(before);
-  const now = sceneOf(after);
-  const tree = new Tree(before);
-  const rejected: Rejection[] = [];
-  const also: string[] = [];
-  for (const key of new Set([...was.items.keys(), ...now.items.keys()])) {
-    const owner = key.split('/')[0] as string;
-    // A layer the commands made, which was judged when they were.
-    if (!Object.hasOwn(before.nodes, owner)) continue;
-    if (inScope(tree, grant, owner) && sharedOutside(tree, grant, owner) === undefined) continue;
-    if (looks(was, key) === looks(now, key)) continue;
-    if (sharedExplains(before, tree, grant, key)) also.push(clip(key));
-    else if (rejected.length < CANVAS_AGENT_LIMITS.rejections)
-      rejected.push({
-        objectId: clip(key),
-        reason: 'indirect',
-        message: 'this layer is outside the grant and the change would alter or move it',
-      });
-  }
-  return { rejected, also: also.slice(0, CANVAS_AGENT_LIMITS.rejections) };
-}

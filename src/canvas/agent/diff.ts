@@ -19,7 +19,20 @@ const PREFIX = { nodes: '', tokens: 'token:', assets: 'asset:', root: 'design.' 
 
 function entryOf(change: Change): DiffEntry {
   const id = clip(`${PREFIX[change.section]}${change.key}`);
-  if (change.before === undefined) return { id, change: 'added' };
+  if (change.before === undefined)
+    return {
+      id,
+      change: 'added',
+      // What a person needs to judge before applying: all the new entry holds.
+      fields:
+        change.section === 'nodes'
+          ? Object.fromEntries(
+              Object.entries(change.after as Record<string, unknown>)
+                .filter(([key]) => key !== 'id')
+                .map(([key, value]) => [clip(key), { from: null, to: brief(value) }]),
+            )
+          : { value: { from: null, to: brief(change.after) } },
+    };
   if (change.after === undefined) return { id, change: 'removed' };
   if (change.section !== 'nodes')
     return {

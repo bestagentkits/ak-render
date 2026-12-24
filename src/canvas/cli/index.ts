@@ -2,7 +2,7 @@
  * `ak-render canvas <subcommand>`: the commands over design files. Each
  * subcommand is one entry here.
  */
-import { AGENT_COMMANDS } from './agent.js';
+import { AGENT_COMMANDS, AGENT_NOTES } from './agent.js';
 import { EXPORT_USAGE, runExport } from './export.js';
 import { IMPORT_USAGE, runImport } from './import.js';
 import { LIBRARY_USAGE, runLibrary } from './library.js';
@@ -55,8 +55,7 @@ export const CANVAS_COMMANDS: Record<string, CanvasCommand> = {
   ...AGENT_COMMANDS,
 };
 
-export const CANVAS_USAGE = Object.values(CANVAS_COMMANDS)
-  .map((command) => command.usage)
+export const CANVAS_USAGE = [...Object.values(CANVAS_COMMANDS).map((c) => c.usage), AGENT_NOTES]
   .filter(Boolean)
   .join('\n  ');
 

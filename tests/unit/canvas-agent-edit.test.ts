@@ -67,7 +67,7 @@ describe('variants of one card', () => {
       return (after.nodes[card.children[0] as string] as TextNode).text;
     });
     expect(titles).toEqual(['Summer sale', 'Autumn sale', 'Winter sale']);
-    expect(copies.map((id) => after.nodes[id]?.x)).toEqual([360, 680, 1000]);
+    expect(copies.map((id) => after.nodes[id]?.x)).toEqual([680, 1000, 1320]);
     const original = JSON.parse(before).nodes;
     for (const id of ['card', 'title', 'note', 'other-chip', 'chip', 'heading'])
       expect(after.nodes[id]).toEqual(original[id]);
@@ -227,7 +227,7 @@ describe('revisions and retries', () => {
     const answer = await preview([set('title', { text: 'Once' })]);
     const first = await apply(answer, { idempotencyKey: 'k1' });
     const later = ws.read();
-    (later.nodes.title as TextNode).text = 'Person wrote this';
+    (later.nodes.body as TextNode).text = 'Person wrote this';
     ws.write(later);
     const again = await apply(answer, { idempotencyKey: 'k1' });
     expect(again).toMatchObject({
@@ -236,8 +236,8 @@ describe('revisions and retries', () => {
       revision: (first as unknown as { revision: string }).revision,
       head: ws.revision(),
     });
-    expect(await apply(answer)).toMatchObject({ replay: true });
-    expect(textOf('title')).toBe('Person wrote this');
+    expect(await apply(answer)).toMatchObject({ code: 'DOC_CONFLICT' });
+    expect(textOf('body')).toBe('Person wrote this');
   });
 
   it('refuses a key that is reused for another change', async () => {

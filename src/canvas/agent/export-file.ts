@@ -62,7 +62,9 @@ export async function exportDesign(
     report?: { layers: Array<{ outcome: string }> };
     warnings?: Array<{ path: string; message: string }>;
   };
-  const local = (text: string) => clip(text.replaceAll(root + sep, ''), 400);
+  // Neither the folder's place nor the command line's flags belong in a reply.
+  const local = (text: string) =>
+    clip(text.replaceAll(root + sep, '').replace(/--(out|frame|force)\b/gu, '"$1"'), 400);
   if (code !== 0 || report.error)
     return refuse('DOC_REJECTED', local(report.error?.message ?? 'the export failed'), {
       reason: report.error?.code,

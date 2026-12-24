@@ -7,9 +7,9 @@ import { homedir } from 'node:os';
 import { basename, dirname, resolve } from 'node:path';
 import { parseDesign } from '../../design/parse.js';
 import { Refused } from '../agent/answers.js';
-import { createGrant, grantsFor } from '../agent/grants.js';
+import { createGrant, grantRecords, grantsFor } from '../agent/grants.js';
 import { CANVAS_AGENT_LIMITS } from '../agent/limits.js';
-import { type CanvasAction, createCanvasService } from '../agent/service.js';
+import { type CanvasAction, createCanvasService, FILE_CODES } from '../agent/service.js';
 import { createAgentState } from '../agent/state.js';
 import { confine, readDesignFile, StudioFileError } from '../studio/studio-files.js';
 import type { CanvasCliFlags, CanvasCliIo, CanvasCommand } from './index.js';
@@ -24,6 +24,7 @@ const VALUES: Record<string, string> = {
   '--grant': 'grantId',
   '--proposal': 'proposalId',
   '--revision': 'baseRevision',
+  '--under': 'under',
 };
 const SWITCHES: Record<string, string> = { '--once': 'once', '--yes': 'confirm' };
 
@@ -102,10 +103,14 @@ function guarded(
       return 2;
     }
     if (error instanceof Refused) return print(io, error.answer);
-    if (error instanceof StudioFileError || (error as NodeJS.ErrnoException).code === 'ENOENT') {
-      io.stderr(`ak-render: ${(error as Error).message}\n`);
-      return 1;
-    }
+    if (error instanceof StudioFileError)
+      return print(io, { ok: false, code: FILE_CODES[error.code], message: error.message });
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT')
+      return print(io, {
+        ok: false,
+        code: 'DOC_NOT_FOUND',
+        message: 'there is no such folder or file; check the path',
+      });
     throw error;
   };
   try {
@@ -138,6 +143,7 @@ function action(name: CanvasAction, usage: string, summary: string): CanvasComma
             ...(values.grantId === undefined ? {} : { grantId: values.grantId }),
             ...(values.proposalId === undefined ? {} : { proposalId: values.proposalId }),
             ...(values.baseRevision === undefined ? {} : { baseRevision: values.baseRevision }),
+            ...(values.under === undefined ? {} : { under: values.under }),
             ...(switches.has('confirm') ? { confirm: true } : {}),
             ...(flags.dryRun ? { dryRun: true } : {}),
             ...(flags.idempotencyKey === undefined ? {} : { idempotencyKey: flags.idempotencyKey }),
@@ -156,6 +162,13 @@ function load(path: string) {
   if (!parsed.ok) throw new StudioFileError('IO', 'the file is not a valid design');
   return { full, document: parsed.document };
 }
+
+/** What the usage lines of the agent verbs leave out. */
+export const AGENT_NOTES = [
+  'Every agent verb also takes --args \'<json>\' or --args-file <file>, --grant <grantId>, --idempotency-key <key> and --dry-run; lists take "cursor" and "limit".',
+  'ops: {"type":"set","id","props"}, {"type":"insert","parent","nodes","index"}, {"type":"delete","id"}, {"type":"move","id","parent","index"}, {"type":"duplicate","id","parent","index"}, {"type":"setToken","name","token"}. create takes insert ops under the parent "artboard".',
+  'variants: [{"edits":[{"id":"<layer of objectId>","props":{...}}]}], up to 8.',
+].join('\n  ');
 
 const GRANT_USAGE =
   'ak-render canvas grant <file.akdesign> --ids <layer,...> [--allow content,style,geometry] [--shared <component|token:name,...>] [--once] [--dry-run]';
@@ -211,9 +224,10 @@ export const AGENT_COMMANDS: Record<string, CanvasCommand> = {
         const [path, ...extra] = positional;
         if (path === undefined || extra.length > 0 || values.grantId === undefined)
           throw new Usage('name one design file and --grant <grantId>');
-        const { full, document } = load(path);
+        const { full } = load(path);
         const state = createAgentState(homedir());
-        const held = grantsFor(state, full, document).some((grant) => grant.id === values.grantId);
+        // Ended grants too: a person may always clear one away.
+        const held = grantRecords(state, full).some((grant) => grant.id === values.grantId);
         if (held && flags.dryRun !== true) state.delete('grants', values.grantId);
         return print(io, {
           ok: true,
@@ -230,7 +244,7 @@ export const AGENT_COMMANDS: Record<string, CanvasCommand> = {
   ),
   inspect: action(
     'inspect',
-    'ak-render canvas inspect <file.akdesign> [--ids <layer,...>] [--args <json>]',
+    'ak-render canvas inspect <file.akdesign> [--ids <layer,...>] [--under <layer>] [--args <json>]',
     'Read an outline of a design, or named layers in full.',
   ),
   selection: action(
@@ -265,7 +279,7 @@ export const AGENT_COMMANDS: Record<string, CanvasCommand> = {
   ),
   audit: action(
     'audit',
-    'ak-render canvas audit <file.akdesign> [--ids <layer,...>] [--args <json>]',
+    'ak-render canvas audit <file.akdesign> [--ids <layer,...>] [--under <layer>] [--args <json>]',
     'Report overflow, contrast, token drift and missing fonts.',
   ),
 };

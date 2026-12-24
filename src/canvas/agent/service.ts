@@ -13,7 +13,7 @@ import { lockChanges } from '../../design/commands/locks.js';
 import type { Command } from '../../design/commands/types.js';
 import { parseDesign } from '../../design/parse.js';
 import { designHash, serializeDesign } from '../../design/serialize.js';
-import type { DesignDocument } from '../../design/types.js';
+import type { DesignDocument, DesignNode } from '../../design/types.js';
 import { DiagnosticBag } from '../../diagnostics.js';
 import { canonicalStringify, type JsonValue } from '../../json.js';
 import { scanForbiddenKeys } from '../../spec/forbidden.js';
@@ -29,12 +29,22 @@ import { saveDesignFile } from '../studio/studio-save.js';
 import { badRequest, brief, type CanvasAnswer, clip, page, Refused, refuse } from './answers.js';
 import { auditDesign, introduced } from './audit.js';
 import { type Diff, summarize } from './diff.js';
+import { copyBase } from './copy-locks.js';
 import { exportDesign } from './export-file.js';
-import { checkCommands, checkEffects, type Grant, grantFor, grantsFor } from './grants.js';
+import {
+  checkCommands,
+  endGrant,
+  type Grant,
+  grantFor,
+  grantsFor,
+  type Rejection,
+} from './grants.js';
 import { CANVAS_AGENT_LIMITS } from './limits.js';
-import { fullNodes, outline } from './query.js';
+import { checkCovers, checkReplaced, checkShifts, sceneOf } from './net-effect.js';
+import { fullNodes, layerIds, nodeNamed, outline } from './query.js';
 import { type AgentState, createAgentState, keyId } from './state.js';
-import { variantCommands } from './variants.js';
+import { type VariantMarks, variantCommands } from './variants.js';
+import { type Mark, marksOf, stillWritten } from './written.js';
 
 export const CANVAS_ACTIONS = [
   'list',
@@ -70,9 +80,13 @@ interface Proposal {
   baseRevision: string;
   nextRevision: string;
   commands: Command[];
-  /** The commands that only make and place copies. */
-  placement: Command[];
+  /** Set when the service wrote the commands for variants. */
+  variants?: VariantMarks;
   diff: Diff;
+  /** What the write gives, to tell later whether it is still in the file. */
+  marks: Mark[];
+  /** Set before the file is written, so that a lost answer can be told. */
+  started?: boolean;
   answer?: Record<string, unknown>;
 }
 
@@ -82,7 +96,7 @@ interface Loaded {
   revision: string;
 }
 
-const CODES = {
+export const FILE_CODES = {
   PATH_REFUSED: 'DOC_FORBIDDEN',
   NOT_FOUND: 'DOC_NOT_FOUND',
   NO_FOLDER: 'DOC_NOT_FOUND',
@@ -123,18 +137,13 @@ export function createCanvasService(options: CanvasServiceOptions): CanvasServic
   };
 
   /**
-   * Run the commands through the design commands. Locks are judged against the
-   * file with the copies already made and placed, so a copy keeps what was
-   * locked on its source. No lock of an existing layer may change or go.
+   * Run the commands through the design commands, with locks judged against
+   * the file as it was and each copy as made. No lock of an existing layer may
+   * change or go.
    */
-  function run(current: DesignDocument, commands: Command[], placement: Command[]) {
-    const placed = applyCommands(current, placement, { allowLockChanges: true });
-    const applied = runCommands(
-      current,
-      commands,
-      { allowLockChanges: true },
-      placed.ok ? placed.document : current,
-    );
+  function run(current: DesignDocument, commands: Command[], placing: ReadonlySet<number>) {
+    const base = copyBase(current, commands, placing);
+    const applied = runCommands(current, commands, { allowLockChanges: true }, base ?? current);
     const lost = applied.ok
       ? lockChanges(current, applied.document).filter((id) => Object.hasOwn(current.nodes, id))
       : [];
@@ -145,77 +154,136 @@ export function createCanvasService(options: CanvasServiceOptions): CanvasServic
           ? (applied.locked ?? [])
           : [];
     if (lost.length > 0 || (!applied.ok && applied.code === 'LOCKED'))
-      refuse('DOC_FORBIDDEN', 'a lock protects what this changes; nothing was written', {
-        rejected: violations.slice(0, CANVAS_AGENT_LIMITS.rejections).map((v) => ({
-          objectId: clip(v.nodeId),
-          reason: 'locked',
-          ...(v.aspect ? { aspect: v.aspect } : {}),
-        })),
-      });
+      refuse(
+        'DOC_FORBIDDEN',
+        'a lock protects what this changes; nothing was written. Leave that aspect as it is, or ask the person to unlock the layer',
+        {
+          rejected: violations.slice(0, CANVAS_AGENT_LIMITS.rejections).map((v) => ({
+            objectId: clip(v.nodeId),
+            reason: 'locked',
+            ...(v.aspect ? { aspect: v.aspect } : {}),
+          })),
+        },
+      );
     if (!applied.ok)
       return refuse('DOC_REJECTED', clip(applied.message, 400), {
         rejected: [
           { ...(applied.index === undefined ? {} : { op: applied.index }), reason: 'invalid' },
         ],
       });
+    if (base === undefined)
+      refuse(
+        'DOC_REJECTED',
+        'send ops with duplicate in an order in which each one applies on its own',
+      );
     return applied;
   }
 
+  const refuseIf = (rejected: Rejection[], message: string) => {
+    if (rejected.length > 0) refuse('DOC_FORBIDDEN', message, { rejected });
+  };
+
   /** Everything a change must pass, against the file as it is now. */
+  function judge(
+    current: DesignDocument,
+    commands: Command[],
+    grant: Grant,
+    variants: VariantMarks | undefined,
+  ) {
+    const placing = new Set(variants?.placing);
+    const judged = checkCommands(current, commands, grant, placing);
+    refuseIf(
+      judged.rejected,
+      'the grant does not cover this change; nothing was written. Change only what it covers, or ask the person to run: ak-render canvas grant <file> --ids <layer,...> [--allow content,style,geometry] [--shared <component|token:name>]',
+    );
+    const applied = run(current, commands, placing);
+    const next = applied.document;
+    refuseIf(
+      checkReplaced(current, next, grant, judged.made),
+      'a layer made again under its old id changes more than the grant allows; nothing was written. Edit it with set, or ask the person to run: ak-render canvas grant <file> --ids <layer,...> --allow content,style,geometry',
+    );
+    const scenes = { was: sceneOf(current), now: sceneOf(next) };
+    const shifts = checkShifts(current, next, applied.changes, grant, scenes);
+    refuseIf(
+      shifts.rejected,
+      'this change reaches layers outside the grant; nothing was written. Keep their size and place as they are, or ask the person to grant them too',
+    );
+    refuseIf(
+      checkCovers(current, grant, judged, scenes),
+      'this change would cover layers outside the grant; nothing was written. Move or resize what you add or change so that it lies clear of them, or ask the person to grant them',
+    );
+    return { next, changes: applied.changes, also: shifts.also };
+  }
+
+  /** `judge`, with refusals of variants in the terms the agent sent. */
   function evaluate(
     current: DesignDocument,
     commands: Command[],
-    placement: Command[],
     grant: Grant,
+    variants: VariantMarks | undefined,
   ) {
-    const named = checkCommands(current, commands, grant);
-    if (named.length > 0)
-      refuse('DOC_FORBIDDEN', 'the grant does not cover this change; nothing was written', {
-        rejected: named,
+    try {
+      return judge(current, commands, grant, variants);
+    } catch (error) {
+      const rejected = error instanceof Refused ? error.answer.rejected : undefined;
+      if (!variants || !Array.isArray(rejected)) throw error;
+      // The copy of a layer is named by its source, with the variant's number.
+      const sources = new Map(
+        checkCommands(current, commands, grant, new Set(variants.placing)).sources,
+      );
+      const named = (rejected as Rejection[]).map(({ op, objectId, ...rest }) => {
+        const [owner = '', ...inside] = (objectId ?? '').split('/');
+        const number = op === undefined ? variants.made[owner] : variants.numbers[op];
+        return {
+          ...(number === undefined ? {} : { variant: number }),
+          ...(objectId === undefined
+            ? {}
+            : { objectId: [sources.get(owner) ?? owner, ...inside].join('/') }),
+          ...rest,
+        };
       });
-    const applied = run(current, commands, placement);
-    const effects = checkEffects(current, applied.document, grant);
-    if (effects.rejected.length > 0)
-      refuse('DOC_FORBIDDEN', 'this change reaches layers outside the grant; nothing was written', {
-        rejected: effects.rejected,
-      });
-    return { next: applied.document, changes: applied.changes, also: effects.also };
+      throw new Refused({ ...(error as Refused).answer, rejected: named });
+    }
   }
 
   function propose(
     loaded: Loaded,
     args: Record<string, unknown>,
     commands: unknown,
-    placed?: Command[],
+    variants?: VariantMarks,
   ): Record<string, unknown> {
     atRevision(loaded, args);
     if (!Array.isArray(commands) || commands.length === 0)
-      badRequest('ops is a list of design commands');
+      badRequest('ops is a list of design commands, such as {"type":"set","id","props"}');
     const list = commands as Command[];
-    if (list.length > CANVAS_AGENT_LIMITS.ops)
+    if (!variants && list.length > CANVAS_AGENT_LIMITS.ops)
       badRequest(`send at most ${CANVAS_AGENT_LIMITS.ops} ops at once`);
     if (list.some((op) => typeof op !== 'object' || op === null || Array.isArray(op)))
       badRequest('each op is a design command object');
     const grant = grantFor(state, loaded.path, loaded.document, args.grantId);
-    const placement = placed ?? list.filter((op) => op.type === 'duplicate');
-    const { next, changes, also } = evaluate(loaded.document, list, placement, grant);
+    const { next, changes, also } = evaluate(loaded.document, list, grant, variants);
     const diff = summarize(changes);
     const id = `p-${keyId(
-      canonicalStringify([loaded.path, loaded.revision, grant.id, list] as unknown as JsonValue),
+      canonicalStringify([
+        loaded.path,
+        loaded.revision,
+        grant.id,
+        variants !== undefined,
+        list,
+      ] as unknown as JsonValue),
     )}`;
-    const proposal: Proposal = {
+    // A fresh record: whatever an earlier preview of the same change led to is over.
+    state.set('proposals', id, {
       id,
       file: loaded.path,
       grantId: grant.id,
       baseRevision: loaded.revision,
       nextRevision: designHash(next),
       commands: list,
-      placement,
+      ...(variants ? { variants } : {}),
       diff,
-    };
-    // A preview already applied keeps the answer it gave.
-    const held = state.get<Proposal>('proposals', id);
-    if (!held?.answer) state.set('proposals', id, proposal);
+      marks: marksOf(changes),
+    } satisfies Proposal);
     const found = introduced(auditDesign(loaded.document), auditDesign(next));
     return {
       proposalId: id,
@@ -235,7 +303,12 @@ export function createCanvasService(options: CanvasServiceOptions): CanvasServic
       : refuse('DOC_NOT_FOUND', 'no such proposal for this file; preview the change again');
   };
 
-  /** The stored answer of an idempotency key, or how to store one. */
+  interface Kept {
+    answer: Record<string, unknown>;
+    marks?: Mark[];
+  }
+
+  /** What an idempotency key already answered, or how to remember it. */
   function keyed(loaded: string, args: Record<string, unknown>, what: unknown) {
     const key = args.idempotencyKey;
     if (key === undefined) return { held: undefined, keep: () => {} };
@@ -243,12 +316,12 @@ export function createCanvasService(options: CanvasServiceOptions): CanvasServic
       badRequest(`idempotencyKey is 1 to ${CANVAS_AGENT_LIMITS.keyChars} characters`);
     const id = keyId(canonicalStringify([loaded, key as string]));
     const fingerprint = keyId(canonicalStringify(what as JsonValue));
-    const record = state.get<{ fingerprint: string; answer: Record<string, unknown> }>('keys', id);
+    const record = state.get<Kept & { fingerprint: string }>('keys', id);
     if (record && record.fingerprint !== fingerprint)
       badRequest('this idempotencyKey was already used for a different request');
     return {
-      held: record?.answer,
-      keep: (answer: Record<string, unknown>) => state.set('keys', id, { fingerprint, answer }),
+      held: record as Kept | undefined,
+      keep: (kept: Kept) => state.set('keys', id, { fingerprint, ...kept }),
     };
   }
 
@@ -263,61 +336,117 @@ export function createCanvasService(options: CanvasServiceOptions): CanvasServic
       replay: true,
       ...(answer.revision === loaded.revision ? {} : { head: loaded.revision }),
     });
-    if (once.held) return replay(once.held);
-    if (proposal.answer) return replay(proposal.answer);
+    // An answer is given again only while its write is in the file: a retry
+    // with the same key may find other edits on top, but never an undone write.
+    const held = once.held;
+    if (
+      held &&
+      (held.answer.revision === loaded.revision ||
+        stillWritten(loaded.document, held.marks ?? []))
+    )
+      return replay(held.answer);
+    if (proposal.answer && proposal.answer.revision === loaded.revision)
+      return replay(proposal.answer);
+    const changes = proposal.nextRevision !== proposal.baseRevision;
     const answer = {
       proposalId: proposal.id,
       revision: proposal.nextRevision,
       changed: proposal.diff.total,
+      ...(changes ? {} : { unchanged: true }),
     };
     const record = () => {
-      state.set('proposals', proposal.id, { ...proposal, answer });
-      once.keep(answer);
+      state.set('proposals', proposal.id, { ...proposal, started: true, answer });
+      once.keep({ answer, marks: proposal.marks });
     };
-    // The file already holds the result: a write whose record was lost.
-    if (
-      loaded.revision === proposal.nextRevision &&
-      proposal.nextRevision !== proposal.baseRevision
-    ) {
+    // The file already holds the result of a write whose answer was lost.
+    if (proposal.started && changes && loaded.revision === proposal.nextRevision) {
       record();
       return replay(answer);
     }
     atRevision(loaded, args);
     const check = (current: DesignDocument) => {
       const grant = grantFor(state, loaded.path, current, proposal.grantId);
-      const { next } = evaluate(current, proposal.commands, proposal.placement, grant);
+      const { next } = evaluate(current, proposal.commands, grant, proposal.variants);
       if (designHash(next) !== proposal.nextRevision)
         refuse('DOC_CONFLICT', 'the change no longer gives what was previewed; preview it again', {
           head: loaded.revision,
         });
-      return next;
+      return { next, grant };
     };
     if (args.dryRun === true) {
       check(loaded.document);
       return { ...answer, dryRun: true };
     }
     if (args.confirm !== true)
-      refuse('DOC_FORBIDDEN', 'apply writes the file and needs confirm: true', {
-        next: { action: 'diff', file: args.file, proposalId: proposal.id },
+      refuse(
+        'DOC_FORBIDDEN',
+        'apply writes the file and needs confirm: true (--yes on the command line)',
+        { next: { action: 'diff', file: args.file, proposalId: proposal.id } },
+      );
+    // A one-time grant is spent before the write, and given back if none happens.
+    let spent: Grant | undefined;
+    const giveBack = () => {
+      if (!spent) return;
+      state.set('grants', spent.id, spent);
+      state.set('proposals', proposal.id, proposal);
+    };
+    let outcome: ReturnType<typeof saveDesignFile>;
+    try {
+      outcome = saveDesignFile(io, {
+        path: loaded.path,
+        baseRevision: proposal.baseRevision,
+        parse: parsed,
+        next: (current) => {
+          const { next, grant } = check(current);
+          if (changes) {
+            state.set('proposals', proposal.id, { ...proposal, started: true });
+            if (grant.expiresRevision !== undefined) {
+              spent = grant;
+              endGrant(state, grant);
+            }
+          }
+          return next;
+        },
       });
-    const outcome = saveDesignFile(io, {
-      path: loaded.path,
-      baseRevision: proposal.baseRevision,
-      parse: parsed,
-      next: check,
-    });
-    if ('conflict' in outcome)
+    } catch (error) {
+      giveBack();
+      throw error;
+    }
+    if ('conflict' in outcome) {
+      giveBack();
       refuse('DOC_CONFLICT', 'the file changed while applying; nothing was written', {
         head: outcome.conflict.head,
       });
+    }
     record();
     return answer;
+  }
+
+  /** The answer of an earlier create whose file is still there. */
+  function made(args: Record<string, unknown>, held: Kept['answer']) {
+    let loaded: Loaded;
+    try {
+      loaded = load(args.file);
+    } catch (error) {
+      if (error instanceof StudioFileError && error.code === 'NOT_FOUND') return undefined;
+      throw error;
+    }
+    if (loaded.document.id !== held.id)
+      refuse('DOC_CONFLICT', 'another design has this name now; nothing was written', {
+        head: loaded.revision,
+      });
+    return {
+      ...held,
+      replay: true,
+      ...(held.revision === loaded.revision ? {} : { head: loaded.revision }),
+    };
   }
 
   function create(args: Record<string, unknown>): Record<string, unknown> {
     const path = confine(root, args.file);
     const once = keyed(path, args, ['create', args.name, args.width, args.height, args.ops ?? []]);
-    if (once.held) return { ...once.held, replay: true };
+    const earlier = once.held && made(args, once.held.answer);
+    if (earlier) return earlier;
     const size = (value: unknown, fallback: number) => {
       if (value === undefined) return fallback;
       return typeof value === 'number' && value > 0 && value <= 100_000
@@ -349,28 +478,73 @@ export function createCanvasService(options: CanvasServiceOptions): CanvasServic
       fills: [{ kind: 'solid' as const, color: '#ffffff' }],
       children: [],
     };
-    const made = applyCommands(
+    const built = applyCommands(
       empty,
       [{ type: 'insert', parent: null, nodes: [board] }, ...(ops as Command[])],
       { allowLockChanges: false },
     );
-    if (!made.ok) return refuse('DOC_REJECTED', clip(made.message, 400));
+    if (!built.ok) return refuse('DOC_REJECTED', clip(built.message, 400));
     const answer = {
       file: args.file,
-      revision: designHash(made.document),
-      id: made.document.id,
+      revision: designHash(built.document),
+      id: built.document.id,
       artboard: 'artboard',
     };
     if (args.dryRun === true) return { ...answer, dryRun: true };
     try {
-      io.create(path, serializeDesign(made.document));
+      io.create(path, serializeDesign(built.document));
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'EEXIST')
         refuse('DOC_CONFLICT', 'a file with that name is already there; nothing was written');
       refuse('DOC_REJECTED', `the file was not written: ${(error as NodeJS.ErrnoException).code}`);
     }
-    once.keep(answer);
+    once.keep({ answer });
     return answer;
+  }
+
+  /** The granted layers, and as many of them in full as fit in the reply. */
+  function selection(args: Record<string, unknown>): Record<string, unknown> {
+    const loaded = load(args.file);
+    const head = { file: args.file, revision: loaded.revision };
+    if (grantsFor(state, loaded.path, loaded.document).length === 0)
+      return { ...head, selection: null };
+    const grant = grantFor(state, loaded.path, loaded.document, args.grantId);
+    const present = grant.objectIds.filter((id) => Object.hasOwn(loaded.document.nodes, id));
+    // The ids are given twice at most: in the selection and as omitted.
+    let room =
+      CANVAS_AGENT_LIMITS.replyBytes - 4096 - 2 * Buffer.byteLength(JSON.stringify(present));
+    room -= Buffer.byteLength(JSON.stringify(grant.sharedDefinitions));
+    const nodes: DesignNode[] = [];
+    const omitted: string[] = [];
+    for (const id of present) {
+      const node = loaded.document.nodes[id] as DesignNode;
+      const size = Buffer.byteLength(JSON.stringify(node)) + 1;
+      if (nodes.length < CANVAS_AGENT_LIMITS.fullNodes && size <= room) {
+        nodes.push(node);
+        room -= size;
+      } else omitted.push(id);
+    }
+    return {
+      ...head,
+      selection: {
+        grantId: grant.id,
+        objectIds: present,
+        total: present.length,
+        classes: grant.classes,
+        sharedDefinitions: grant.sharedDefinitions,
+      },
+      nodes,
+      ...(omitted.length > 0
+        ? {
+            omitted,
+            next: {
+              action: 'inspect',
+              file: args.file,
+              ids: omitted.slice(0, CANVAS_AGENT_LIMITS.fullNodes),
+            },
+          }
+        : {}),
+    };
   }
 
   async function answer(args: Record<string, unknown>): Promise<Record<string, unknown>> {
@@ -397,26 +571,8 @@ export function createCanvasService(options: CanvasServiceOptions): CanvasServic
         const { items, ...rest } = page(found, args.cursor, args.limit);
         return { ...head, layers: items, ...rest };
       }
-      case 'selection': {
-        const loaded = load(args.file);
-        const held = grantsFor(state, loaded.path, loaded.document);
-        const head = { file: args.file, revision: loaded.revision };
-        if (held.length === 0) return { ...head, selection: null };
-        const grant = grantFor(state, loaded.path, loaded.document, args.grantId);
-        const present = grant.objectIds.filter((id) => Object.hasOwn(loaded.document.nodes, id));
-        const named = present.slice(0, CANVAS_AGENT_LIMITS.fullNodes);
-        return {
-          ...head,
-          selection: {
-            grantId: grant.id,
-            objectIds: named,
-            total: present.length,
-            classes: grant.classes,
-            sharedDefinitions: grant.sharedDefinitions,
-          },
-          nodes: named.length > 0 ? fullNodes(loaded.document, named) : [],
-        };
-      }
+      case 'selection':
+        return selection(args);
       case 'preview':
         return propose(load(args.file), args, args.ops);
       case 'variants': {
@@ -424,8 +580,8 @@ export function createCanvasService(options: CanvasServiceOptions): CanvasServic
         atRevision(loaded, args);
         const plan = variantCommands(loaded.document, args.objectId, args.variants);
         return {
-          ...propose(loaded, args, plan.commands, plan.placement),
-          variants: plan.copies.map((copy) => copy.id),
+          ...propose(loaded, args, plan.commands, plan.marks),
+          variants: plan.copies,
         };
       }
       case 'apply':
@@ -436,18 +592,27 @@ export function createCanvasService(options: CanvasServiceOptions): CanvasServic
         return {
           proposalId: proposal.id,
           baseRevision: proposal.baseRevision,
-          applied: proposal.answer !== undefined,
+          applied:
+            proposal.answer !== undefined &&
+            (proposal.answer.revision === loaded.revision ||
+              stillWritten(loaded.document, proposal.marks)),
           diff: proposal.diff,
         };
       }
       case 'audit': {
         const loaded = load(args.file);
+        const named = args.ids ?? (args.under === undefined ? undefined : [args.under]);
+        if (named !== undefined && (!Array.isArray(named) || named.length === 0))
+          badRequest('ids is a list of layer ids');
+        // Each named layer is audited with all it holds.
         const within =
-          args.ids !== undefined
-            ? new Set(fullNodes(loaded.document, args.ids).map((node) => node.id))
-            : args.under !== undefined
-              ? new Set(outline(loaded.document, { under: args.under }).map((entry) => entry.id))
-              : undefined;
+          named === undefined
+            ? undefined
+            : new Set(
+                (named as unknown[]).flatMap((id) =>
+                  layerIds(loaded.document, nodeNamed(loaded.document, id).id),
+                ),
+              );
         const result = auditDesign(loaded.document, within ? (id) => within.has(id) : undefined);
         const { items, ...rest } = page(result.findings, args.cursor, args.limit);
         return {
@@ -483,7 +648,7 @@ export function createCanvasService(options: CanvasServiceOptions): CanvasServic
       } catch (error) {
         if (error instanceof Refused) return error.answer;
         if (error instanceof StudioFileError)
-          return { ok: false, code: CODES[error.code], message: clip(error.message, 400) };
+          return { ok: false, code: FILE_CODES[error.code], message: clip(error.message, 400) };
         // A design this version cannot draw or a hostile value must not end the caller.
         return {
           ok: false,

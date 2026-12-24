@@ -214,3 +214,39 @@ describe('canvas over MCP and the command line', () => {
     expect(existsSync(join(ws.root, 'board.svg'))).toBe(true);
   });
 });
+
+describe('the command line says what to do', () => {
+  it('answers a missing folder as a refusal', async () => {
+    const answer = await cli('inspect', join(ws.root, 'no-folder', 'x.akdesign'));
+    expect(answer).toMatchObject({ code: 1, answer: { ok: false, code: 'DOC_NOT_FOUND' } });
+  });
+
+  it('narrows an audit with --under and prints the usage of a verb', async () => {
+    expect(await cli('audit', file(), '--under', 'card')).toMatchObject({ code: 0 });
+    let out = '';
+    const code = await run(['canvas', 'audit', '--help'], {
+      stdout: (text) => {
+        out += text;
+      },
+      stderr: () => {},
+    });
+    expect({ code, out }).toMatchObject({ code: 0, out: expect.stringContaining('--under') });
+    expect(out).toContain('--args-file');
+  });
+
+  it('lets a person revoke a one-time grant that has ended', async () => {
+    const id = ws.grant(['card'], { once: true });
+    const next = ws.read();
+    next.name = 'Moved on';
+    ws.write(next);
+    expect((await cli('grants', file())).answer.grants).toEqual([]);
+    expect((await cli('revoke', file(), '--grant', id)).answer).toMatchObject({ revoked: true });
+  });
+
+  it('names MCP arguments, not command line flags, in an export refusal', async () => {
+    const out = { action: 'export', file: 'cards.akdesign', format: 'yaml', out: 'c.yaml' };
+    await call(out);
+    const { answer } = await call(out);
+    expect(answer.message).not.toContain('--');
+  });
+});
