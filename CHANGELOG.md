@@ -96,6 +96,9 @@ Release mechanics and the compatibility contract live in
 
 ### Fixed
 
+- A document in a folder that can be read but not written no longer answers
+  that its revision history is damaged: it is shown as it is (revision 0, not
+  recorded), nothing is written, and a change says the folder is not writable.
 - Several programs saving to one documents folder on Windows no longer make a save
   fail with "the documents folder is not writable" when a lock file is still being
   removed; the save waits for it.

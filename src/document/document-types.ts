@@ -46,6 +46,11 @@ export interface RevisionMeta {
   at: string;
   /** Optional one-line note, such as "updated Q3 figures". */
   message?: string;
+  /**
+   * Set on what a store shows of a file it could not record, such as in a
+   * folder that cannot be written. No save can be based on it.
+   */
+  unrecorded?: true;
 }
 
 /** A document at one revision. */

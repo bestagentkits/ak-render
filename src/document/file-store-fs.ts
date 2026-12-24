@@ -52,6 +52,10 @@ export class FileStoreError extends Error {
   }
 }
 
+/** How to go on after a write the folder refused. */
+export const NOT_WRITABLE_NEXT =
+  'nothing was written. Make the folder writable, or copy the file to a folder you can write in; then read the document again and repeat the change';
+
 export function errnoOf(error: unknown): string | undefined {
   return (error as NodeJS.ErrnoException | undefined)?.code;
 }

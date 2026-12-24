@@ -51,6 +51,7 @@ import {
   errnoOf,
   FileStoreError,
   fileSha,
+  NOT_WRITABLE_NEXT,
   ownedDirectory,
   relativeDocumentPath,
   resolveRoot,
@@ -125,6 +126,9 @@ const EXPORTED = 'exported copy';
 /** What to say of a path only a deleted document's history still holds. */
 export const heldMessage = (path: string) =>
   `${path} is not there, but the history of the deleted file still holds the name. Choose another file name, or bring that file back: ak-render docs history ${path}, then ak-render docs restore ${path} <revision> --overwrite`;
+
+/** Said of a file that is shown but could not be recorded. */
+export const UNRECORDED = 'not recorded yet: the folder cannot be written';
 
 /** What a listing tells a person to do about a file with no `version`. */
 export const UNVERSIONED_NEXT = 'no version in this file: add `version: 1` and `meta.title` to it';
@@ -1295,7 +1299,7 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
     // Recording over an unreadable record is for `recoverHistory` to decide.
     if (damaged(entry, bytes)) return { ok: true, external: 'damaged' };
     // The file still holds what the save replaces: not an edit to record.
-    if (unfinished) return { ok: true };
+    if (unfinished || (!writable && awaited(entry, bytes))) return { ok: true };
     if (bytes === undefined) {
       return head === undefined
         ? failure('DOCUMENT_NOT_FOUND', `no document at ${entry.path}`)
@@ -1328,23 +1332,47 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
     );
     if (head !== undefined) meta.message = 'edited outside AK Render';
     if (writable) {
-      commit(entry, meta, spec, { held: bytes });
-      return { ok: true };
+      try {
+        commit(entry, meta, spec, { held: bytes });
+        return { ok: true };
+      } catch (error) {
+        // A read goes on where only this document's folder refuses; a write says so.
+        if (writing || !(error instanceof FileStoreError && error.code === 'PERMISSION_DENIED')) {
+          throw error;
+        }
+      }
     }
-    // Read-only folder: show the file as it is without recording it.
+    // Show the file as it is without recording it. The time is the file's, so
+    // that every read names the same revision.
+    const changed = new Date(Number(statOf(entry.file)?.mtimeMs ?? 0)).toISOString();
     entry.head = {
       format: REVISION_FORMAT,
-      meta,
+      meta: {
+        ...metaFor(entry, spec, hash, meta.actor, changed),
+        message: meta.message === undefined ? UNRECORDED : `${meta.message}; ${UNRECORDED}`,
+        unrecorded: true,
+      },
       fileSha256: fileSha(bytes),
       spec,
     };
     return { ok: true };
   }
 
+  /** Whether an interrupted save still has to replace these bytes. */
+  function awaited(entry: Entry, bytes: Buffer | undefined): boolean {
+    const note = attempt(() => readFile(join(entry.folder, 'pending.json')));
+    const intent = note === undefined ? undefined : readState<PendingSave>(note, isPendingSave);
+    return (
+      intent !== undefined &&
+      intent.revision === entry.head?.meta.id &&
+      (bytes === undefined ? null : fileSha(bytes)) === intent.before
+    );
+  }
+
   const readOnly = () =>
     new FileStoreError(
       'PERMISSION_DENIED',
-      'permission denied: the documents folder is not writable',
+      `permission denied: the documents folder is not writable; ${NOT_WRITABLE_NEXT}`,
     );
 
   function notFound(id: string): StoreError {
@@ -1515,7 +1543,7 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
     const newest = entry.names.at(-1);
     if (lost) return newest === undefined ? 0 : number(newest);
     const head = entry.head;
-    if (head === undefined) return 0;
+    if (head === undefined || head.meta.unrecorded) return 0;
     const name = entry.names.find((found) => REVISION_FILE.exec(found)?.[2] === head.meta.id);
     return name === undefined ? entry.names.length + 1 : number(name);
   }
@@ -1662,8 +1690,15 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
         if (entry === undefined) return notFound(id);
         const synced = reconcile(entry, writable);
         if (!synced.ok) return synced;
+        const { revision } = loadOptions;
+        // What was not recorded has no record to read; it is the head in hand.
+        const shown = entry.head?.meta.unrecorded ? entry.head : undefined;
         const stored =
-          loadOptions.revision === undefined ? entry.head : record(entry, loadOptions.revision);
+          revision === undefined
+            ? entry.head
+            : revision === shown?.meta.id
+              ? shown
+              : record(entry, revision);
         if (synced.external === 'damaged' && loadOptions.revision === undefined) {
           return unreadable(entry);
         }
@@ -1788,7 +1823,9 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
             ? Math.min(Math.max(Math.trunc(requested), 1), 500)
             : 50;
         let newest = entry.names.length - 1;
-        if (listOptions.before !== undefined) {
+        // A folder that cannot be written can hold a file newer than its history.
+        const unrecorded = entry.head?.meta.unrecorded ? headMeta(entry) : undefined;
+        if (listOptions.before !== undefined && listOptions.before !== unrecorded?.id) {
           const index = entry.names.findIndex(
             (name) => REVISION_FILE.exec(name)?.[2] === listOptions.before,
           );
@@ -1800,14 +1837,13 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
           }
           newest = index - 1;
         }
-        const revisions: RevisionMeta[] = [];
+        const revisions: RevisionMeta[] =
+          unrecorded !== undefined && listOptions.before === undefined ? [unrecorded] : [];
         const records = summaries(entry, writable);
         for (let index = newest; index >= 0 && revisions.length < limit; index -= 1) {
           const found = records.get(entry.names[index] as string);
           if (found !== undefined) revisions.push({ ...found.meta, documentId: entry.id });
         }
-        // A read-only folder can hold a file newer than its history.
-        if (entry.names.length === 0 && entry.head !== undefined) revisions.push(headMeta(entry));
         return { ok: true, revisions };
       });
     },
@@ -1833,7 +1869,10 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
           // Recording reads and checks the file again; nothing kept decides it.
           if (wanted && described.records) {
             try {
-              if (reconcile(entry, writable).ok) info.headRevision = headNumber(entry, false);
+              if (reconcile(entry, writable).ok) {
+                info.headRevision = headNumber(entry, false);
+                if (entry.head?.meta.unrecorded) info.note ??= UNRECORDED;
+              }
             } catch (error) {
               info = unreadableInfo(entry, error instanceof Error ? error.message : String(error));
             }
@@ -1857,10 +1896,8 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
           const [, sequence, id] = REVISION_FILE.exec(name) as RegExpExecArray;
           numbers.set(id as string, Number(sequence));
         }
-        // A read-only folder can hold a file newer than its history.
-        if (entry.head !== undefined && !numbers.has(entry.head.meta.id)) {
-          numbers.set(entry.head.meta.id, numbers.size + 1);
-        }
+        // No number: a save must never be based on what was not recorded.
+        if (entry.head?.meta.unrecorded) numbers.set(entry.head.meta.id, 0);
         return numbers;
       });
     },
@@ -2067,7 +2104,12 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
         if (statOf(folderOf(path)) !== undefined) retire(folderOf(path));
         // Noted first: a stop between the two renames is finished on next open.
         writeDurably(moveJournal, JSON.stringify({ from: entry.path, to: path }));
-        if (statOf(entry.file) !== undefined) renameSync(entry.file, file);
+        try {
+          if (statOf(entry.file) !== undefined) renameSync(entry.file, file);
+        } catch (error) {
+          attempt(() => rmSync(moveJournal, { force: true }));
+          throw asStoreError(error, `cannot rename ${entry.path}`);
+        }
         renameSync(entry.folder, folderOf(path));
         rmSync(moveJournal, { force: true });
         const moved = { ...entry, path, file, folder: folderOf(path) };

@@ -317,6 +317,9 @@ async function historyOf(
     metas.set(number, meta);
   }
   const last = Math.max(0, ...sequences.values());
+  // What a store shows without recording it is numbered 0: once it can be
+  // recorded it gets a real number, and a save based on 0 is refused.
+  if (metas.has(0)) return { documentId, head: 0, last, metas };
   // An unreadable newest record only matters if the file moved on from the one
   // before it; otherwise that one is what the document holds.
   const current =
@@ -328,12 +331,13 @@ async function historyOf(
 
 function numberOf(history: History, value: unknown): number | undefined {
   if (typeof value === 'number') {
+    if (value === 0) return history.metas.has(0) ? 0 : undefined;
     return Number.isSafeInteger(value) && value >= 1 && value <= history.last ? value : undefined;
   }
   if (typeof value !== 'string') return undefined;
   for (const [number, meta] of history.metas) if (meta.id === value) return number;
   // The CLI passes numbers as text.
-  return /^[1-9][0-9]*$/u.test(value) ? numberOf(history, Number(value)) : undefined;
+  return /^(?:0|[1-9][0-9]*)$/u.test(value) ? numberOf(history, Number(value)) : undefined;
 }
 
 function publicRevision(meta: RevisionMeta, revision: number): Record<string, unknown> {
@@ -342,6 +346,7 @@ function publicRevision(meta: RevisionMeta, revision: number): Record<string, un
     id: meta.id,
     at: meta.at,
     actor: meta.actor,
+    ...(meta.unrecorded ? { unrecorded: true } : {}),
     ...(meta.message === undefined ? {} : { summary: meta.message }),
   };
 }
@@ -983,7 +988,15 @@ export function createDocumentService(options: DocumentServiceOptions): Document
       const refused = await unusable(documentId, head);
       // Only a confirmed restore replaces a file that cannot be used.
       if (refused !== undefined && action === 'undo') return refused;
-      const target = action === 'undo' ? head - 1 : numberOf(current.history, args.revision);
+      // Behind what was not recorded stands the newest record.
+      const before = head === 0 ? current.history.last : head - 1;
+      const target = action === 'undo' ? before : numberOf(current.history, args.revision);
+      if (head === 0 && current.history.last === 0) {
+        return refusal(
+          'DOC_REJECTED',
+          'no revision of this file is recorded yet, because its folder is not writable; nothing was written. Once it can be, read the document again',
+        );
+      }
       if (target === undefined || target < 1) {
         return refusal(
           'DOC_BAD_REQUEST',
@@ -1140,12 +1153,16 @@ export function createDocumentService(options: DocumentServiceOptions): Document
         return refusal('DOC_BAD_REQUEST', 'limit must be at least 1');
       }
       const { head, documentId } = history;
-      const cursor = args.cursor === undefined ? head + 1 : Number(args.cursor);
+      // With the head not recorded (0), the records follow it.
+      const newest = head === 0 ? history.last : head;
+      const cursor = args.cursor === undefined ? newest + 1 : Number(args.cursor);
       if (!Number.isSafeInteger(cursor)) {
         return refusal('DOC_BAD_REQUEST', 'cursor must come from a previous history answer');
       }
       const revisions: Record<string, unknown>[] = [];
-      let revision = Math.min(cursor - 1, head);
+      const unrecorded = args.cursor === undefined ? history.metas.get(0) : undefined;
+      if (unrecorded !== undefined) revisions.push(publicRevision(unrecorded, 0));
+      let revision = Math.min(cursor - 1, newest);
       for (; revision >= 1 && revisions.length < Math.min(limit, pageMax); revision -= 1) {
         const meta = history.metas.get(revision);
         if (meta !== undefined) revisions.push(publicRevision(meta, revision));
@@ -1162,8 +1179,8 @@ export function createDocumentService(options: DocumentServiceOptions): Document
     async diff(args) {
       const to = await read(args, 'to');
       if (isRefusal(to)) return to;
-      const from =
-        args.from === undefined ? Math.max(1, to.revision - 1) : numberOf(to.history, args.from);
+      const previous = to.revision === 0 ? to.history.last : Math.max(1, to.revision - 1);
+      const from = args.from === undefined ? previous : numberOf(to.history, args.from);
       if (from === undefined) {
         return refusal('DOC_NOT_FOUND', `no revision ${String(args.from)}`);
       }

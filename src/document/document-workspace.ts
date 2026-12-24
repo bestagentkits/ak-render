@@ -30,7 +30,7 @@ import {
   heldMessage,
   UNVERSIONED_NEXT,
 } from './file-store.js';
-import { atomicWrite, confine, FileStoreError } from './file-store-fs.js';
+import { atomicWrite, confine, FileStoreError, NOT_WRITABLE_NEXT } from './file-store-fs.js';
 
 export const DOCUMENT_ACTIONS = [
   'create',
@@ -75,6 +75,9 @@ export interface DocumentWorkspaceOptions {
   /** Defaults to the file store on `root`. */
   store?: DocumentStore;
 }
+
+/** The actions whose refusal by the folder leaves a change to make again. */
+const CHANGES: ReadonlySet<string> = new Set(['create', 'patch', 'restore', 'undo', 'recover']);
 
 const SPEC_OUT = /\.(?:ya?ml|json)$/iu;
 const HTML_OUT = /\.html?$/iu;
@@ -259,9 +262,15 @@ export function createDocumentWorkspace(options: DocumentWorkspaceOptions): Docu
         }
       } catch (error) {
         if (error instanceof FileStoreError) {
+          const next =
+            error.code === 'PERMISSION_DENIED' &&
+            CHANGES.has(action) &&
+            !error.message.includes(NOT_WRITABLE_NEXT)
+              ? `; ${NOT_WRITABLE_NEXT}`
+              : '';
           return refusal(
             error.code === 'PATH_NOT_ALLOWED' ? 'DOC_FORBIDDEN' : 'DOC_REJECTED',
-            error.message,
+            `${error.message}${next}`,
             error.code === 'IO_ERROR' ? { next: { action: 'list' } } : {},
           );
         }
