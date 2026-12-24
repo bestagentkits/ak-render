@@ -74,6 +74,10 @@ for (const width of [390, 1440]) {
 
     await page.emulateMedia({ media: 'print' });
     await expect(art).toBeVisible();
+    // Printing neither stretches a frame past itself nor loses its proportions.
+    const printed = await art.boundingBox();
+    expect(printed?.width).toBeLessThanOrEqual(Math.min(width, 640));
+    expect((printed?.width ?? 0) / (printed?.height ?? 1)).toBeCloseTo(2, 1);
     expect(fetched).toEqual([]);
     await context.close();
   });
@@ -194,4 +198,47 @@ test('loads and republishes a page with a compressed design font', async ({ page
   const html = readFileSync(await published.path(), 'utf8');
   expect(html).toContain('AKC ');
   expect(html).toContain('Edited.');
+});
+
+test('prints a tall frame on one page, in its proportions', async ({ page, studio }) => {
+  const size = { width: 390, height: 1600 };
+  const source = join(studio.folder, 'tall.akdesign');
+  writeFileSync(
+    source,
+    JSON.stringify({
+      format: 'akdesign',
+      version: 1,
+      id: 'tall',
+      name: 'Tall',
+      children: ['board'],
+      nodes: {
+        board: {
+          id: 'board',
+          type: 'artboard',
+          x: 0,
+          y: 0,
+          ...size,
+          children: [],
+          fills: [{ kind: 'solid', color: '#4f46e5' }],
+        },
+      },
+    }),
+  );
+  const host = join(studio.folder, 'tall.yaml');
+  writeFileSync(host, HOST);
+  embedFrame(host, { design: source, frame: 'board', alt: 'A tall frame' });
+  const file = join(studio.folder, 'tall.html');
+  writeFileSync(file, compile(readFileSync(host, 'utf8')).html);
+  // An A4 sheet in CSS pixels.
+  await page.setViewportSize({ width: 794, height: 1123 });
+  await page.goto(pathToFileURL(file).href);
+
+  const art = page.getByRole('img', { name: 'A tall frame' });
+  const onScreen = await art.boundingBox();
+  expect(onScreen?.height).toBeCloseTo(size.height, 0);
+
+  await page.emulateMedia({ media: 'print' });
+  const printed = await art.boundingBox();
+  expect(printed?.height).toBeLessThanOrEqual(1123 * 0.85);
+  expect((printed?.width ?? 0) / (printed?.height ?? 1)).toBeCloseTo(size.width / size.height, 2);
 });

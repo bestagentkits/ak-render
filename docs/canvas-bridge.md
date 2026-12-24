@@ -39,7 +39,8 @@ offered for a block id that is not a valid id.
 One image named by `alt`, then the words of the drawing and the descriptions of its pictures in
 reading order: a laid-out box in the order it places its layers, a free one by rows. Links in the
 design are listed under the drawing, since links inside one image cannot be reached. It needs no
-JavaScript, keeps its designed colours in both themes and prints on one page. A narrow screen scales
+JavaScript and keeps its designed colours in both themes. A tall frame is scaled down when printed, so
+that it stays on one page with its caption. A narrow screen scales
 the whole frame down, so small text in a wide frame gets small; design narrow frames for phones.
 
 ## Page widgets
@@ -61,7 +62,10 @@ A page goes to other people, so the copy holds only what the frame draws: the vi
 component definitions they use, the images and fonts they show, and tokens already resolved to their
 values. It does not hold hidden layers, layer names, links between layers, motion, unused or
 orphaned overrides, unknown keys or which document a widget came from. A fully transparent layer is
-kept as an empty box, so the layout does not move. Layers that are cropped, clipped or covered by
+kept as an empty box of the size the design gives it, so the layout does not move; where that size
+differs between instances of a component, those instances are pinned as plain frames. The copy is
+drawn and compared with the design before it is written, and one that would draw differently is
+refused with the layer's name. Layers that are cropped, clipped or covered by
 another layer are still part of the copy. So `recover` returns the drawing, not the design: keep the
 `.akdesign` to go on working.
 
