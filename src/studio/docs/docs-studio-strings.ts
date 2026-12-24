@@ -89,6 +89,12 @@ const EN = {
   bannerDamaged:
     'The newest history record of {0} cannot be read. Nothing was changed. Recovering records the file as a new version and keeps the damaged record aside.',
   bannerChanged: '{0} changed on disk since you opened it.',
+  bannerUnrecorded:
+    '{0} is in a folder that cannot be written, so it cannot be saved here. What you type stays as a draft in this browser. To save it, make the folder writable, or copy the file to a folder you can write in and open it there.',
+  bannerUnrecordedNoDraft:
+    '{0} is in a folder that cannot be written, and this browser cannot keep a draft. Download your text before you leave this page.',
+  bannerWritable:
+    '{0} can be saved now. Reload to go on; what you typed stays as a draft in this browser.',
   replaceTitle: 'Replace the file?',
   replaceText:
     'What you see here is written to {0}. The current bytes are kept in the backup folder.',
@@ -118,6 +124,8 @@ const EN = {
   vSaved: 'Saved',
   vRestored: 'Restored an earlier version',
   vOutside: 'Edited outside Studio',
+  vUnrecorded: 'Not recorded: the folder cannot be written',
+  vOutsideUnrecorded: 'Edited outside Studio; not recorded',
   vCopy: 'Copied from {0}',
   vRecovered: 'History recovered from the file',
   vImported: 'Imported page',
@@ -347,6 +355,12 @@ const VI: typeof EN = {
   bannerDamaged:
     'Không đọc được bản ghi lịch sử mới nhất của {0}. Chưa có gì bị thay đổi. Khôi phục sẽ ghi tệp thành phiên bản mới và cất riêng bản ghi hỏng.',
   bannerChanged: '{0} đã thay đổi trên đĩa kể từ lúc bạn mở.',
+  bannerUnrecorded:
+    '{0} nằm trong thư mục không ghi được nên không thể lưu tại đây. Nội dung bạn gõ được giữ thành bản nháp trong trình duyệt này. Để lưu, hãy cho phép ghi vào thư mục, hoặc chép tệp sang một thư mục ghi được rồi mở ở đó.',
+  bannerUnrecordedNoDraft:
+    '{0} nằm trong thư mục không ghi được, và trình duyệt này không giữ được bản nháp. Hãy tải nội dung của bạn xuống trước khi rời trang.',
+  bannerWritable:
+    'Giờ đã lưu được {0}. Tải lại để tiếp tục; nội dung bạn đã gõ vẫn là bản nháp trong trình duyệt này.',
   replaceTitle: 'Ghi đè tệp?',
   replaceText:
     'Nội dung đang thấy sẽ được ghi vào {0}. Bản hiện tại được giữ trong thư mục sao lưu.',
@@ -375,6 +389,8 @@ const VI: typeof EN = {
   vSaved: 'Đã lưu',
   vRestored: 'Khôi phục một phiên bản cũ',
   vOutside: 'Sửa bên ngoài Studio',
+  vUnrecorded: 'Chưa ghi lại: thư mục không ghi được',
+  vOutsideUnrecorded: 'Sửa bên ngoài Studio; chưa ghi lại',
   vCopy: 'Sao chép từ {0}',
   vRecovered: 'Khôi phục lịch sử từ tệp',
   vImported: 'Trang được nhập',

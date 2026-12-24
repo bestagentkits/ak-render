@@ -649,7 +649,8 @@ function open(id, force, path, consented, quiet) {
         // A history damaged meanwhile has its own banner and way out.
         if (broken !== null && openable(info)) showPanel(info.path, t('requestFailed'), t('nextRetry'), broken);
         // A document opens ready to write in, with nothing taking keystrokes yet.
-        current.writable = Boolean(editor()) && info.status === 'clean';
+        // What cannot be saved can still be typed: it stays as a draft.
+        current.writable = Boolean(editor()) && (info.status === 'clean' || Boolean(info.unrecorded));
         if (page) page.akUnready = false;
         var ready = current.writable ? standBy() : Promise.resolve(keepFocus());
         return ready.then(refreshList).then(renderHistory);
@@ -700,6 +701,7 @@ function accept(info, page, broken, down) {
   current.blocked = info.blocked;
   current.reason = info.reason;
   current.stamp = info.stamp;
+  current.unrecorded = Boolean(info.unrecorded);
   current.broken = down ? null : broken;
   setHead(info);
   document.body.classList.add('doc-open');
@@ -813,6 +815,8 @@ function showBanner(info) {
   var found = info.problems || info.reason ? explain(info) : null;
   var made = current.own ? current.own.revision : current.base;
   var renamed = current.renamed && info.status === 'clean' && info.revision && info.revision.id === made;
+  // Shown as it is, and nothing has happened to the file since.
+  var unwritable = info.unrecorded && !current.renamed && info.revision.id === made;
   // A file that may be this one under another name is offered before writing
   // over. Of several, all are named and none is singled out.
   var others = info.status === 'missing' && !info.blocked && info.noteFiles || [];
@@ -821,6 +825,7 @@ function showBanner(info) {
   var text = info.blocked ? t('bannerBlocked', info.path, standing(info.blocked))
     : renamed ? t('bannerRenamed', current.renamed, info.path)
     : others.length ? t(likely ? 'bannerMoved' : 'bannerSeveral', info.path, names) + ' ' + t(noteReason(info.note))
+    : unwritable ? t(current.draftLost ? 'bannerUnrecordedNoDraft' : 'bannerUnrecorded', info.path)
     : t(key, info.path) + (found ? ' ' + found.text : '');
   var other = $('open-likely');
   other.hidden = !likely;
@@ -835,10 +840,20 @@ function showBanner(info) {
   $('replace').hidden = info.blocked !== undefined || (info.status !== 'invalid' && info.status !== 'missing');
   $('recover').hidden = info.status !== 'damaged';
   // A rename needs no reload of its own; one already owed is still offered.
-  $('reload').hidden = (renamed && !current.due) || info.status === 'damaged';
-  $('keep-text').hidden = true;
+  $('reload').hidden = (renamed && !current.due) || (unwritable && !current.due) || info.status === 'damaged';
+  $('keep-text').hidden = !(unwritable && current.draftLost);
   $('retry').hidden = true;
   $('banner').hidden = false;
+  if (unwritable) checkDraft(info);
+}
+// The banner promises a draft only while one can be read back.
+function checkDraft(info) {
+  var doc = current;
+  unstored().then(function (lost) {
+    if (current !== doc || doc.draftLost === lost) return;
+    doc.draftLost = lost;
+    showBanner(info);
+  });
 }
 function replaceFile() {
   if (!current || !editor()) return;
@@ -930,6 +945,13 @@ function poll() {
       frame.akDoc.path = info.path;
       setHead(info);
       refreshList();
+    }
+    // The folder can be written again and the file is as it was: the page is
+    // loaded afresh, which records it. Unsaved words are asked about first.
+    if (current.unrecorded && !info.unrecorded && info.status === 'clean' && info.stamp === current.stamp) {
+      if (!dirty()) { current.due = true; takeOwed(); return; }
+      notice(t('bannerWritable', info.path), '', 'reload');
+      return;
     }
     // Taken once nothing stands in the way. While unsaved words or the state of
     // the file hold it back, what that state is gets said instead.
@@ -1179,6 +1201,7 @@ window.addEventListener('message', function (event) {
 function revisionName(revision, index, total) {
   var message = revision.message || '';
   if (/^restored (r-|\\d+$)/.test(message)) return t('vRestored');
+  if (revision.unrecorded) return t(/^edited outside AK Render/.test(message) ? 'vOutsideUnrecorded' : 'vUnrecorded');
   if (message === 'edited outside AK Render') return t('vOutside');
   if (/^copy of /.test(message)) return t('vCopy', message.slice(8));
   if (message === 'history recovered from the file') return t('vRecovered');

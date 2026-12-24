@@ -233,6 +233,26 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
     });
   let store: ReturnType<typeof open>;
   let problems: ProblemChecker;
+  /** Documents whose page was built from a file the folder would not record. */
+  const unrecorded = new Set<string>();
+
+  /**
+   * The document as `info` describes it, or as it is shown when its folder
+   * cannot be written. Only such a document is asked again, so that looking at
+   * a document never records an outside change.
+   */
+  async function standing(id: string, info: FileDocumentInfo) {
+    if (!unrecorded.has(id) || (info.status !== 'untracked' && info.status !== 'changed')) {
+      return info;
+    }
+    const loaded = await store.load(id);
+    if (!loaded.ok) return info;
+    if (loaded.document.revision.unrecorded) {
+      return { ...info, revision: loaded.document.revision, unrecorded: true as const };
+    }
+    unrecorded.delete(id);
+    return (await opened(id)) ?? info;
+  }
 
   async function fromBackend(
     response: ServerResponse,
@@ -316,6 +336,8 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
   ): Promise<string> {
     await assertOpened(id, path);
     const loaded = await loadDocument(store, id);
+    if (loaded.document.revision.unrecorded) unrecorded.add(id);
+    else unrecorded.delete(id);
     const html = await compileEditableDocument(store, loaded, {
       ...options,
       documentId: await draftKeyFor(store, id),
@@ -438,7 +460,7 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
         found.status === 'damaged'
           ? await problems.check(found.path).wait
           : undefined;
-      const info = judged(found, wrong);
+      const info = await standing(found.id, judged(found, wrong));
       sendJson(response, 200, {
         ...info,
         stamp,

@@ -10,6 +10,7 @@ import {
   statSync,
   writeFileSync,
 } from 'node:fs';
+import { createRequire, syncBuiltinESMExports } from 'node:module';
 import { join } from 'node:path';
 import { AxeBuilder } from '@axe-core/playwright';
 import { expect, type Page, test } from '@playwright/test';
@@ -24,6 +25,7 @@ import { compileEditable } from '../../src/editor/editable-compiler.js';
 import type { JsonValue } from '../../src/json.js';
 import { type DocsStudio, startDocsStudio } from '../../src/studio/docs/docs-studio-server.js';
 import { STUDIO_STRINGS } from '../../src/studio/docs/docs-studio-strings.js';
+import { refuseEntries } from '../unit/read-only-folder.js';
 import { browserWorkspace } from './browser-workspace.js';
 
 const workspace = browserWorkspace('docs-studio');
@@ -1865,4 +1867,142 @@ test('a save that fails without a code does not say Studio stopped', async ({ pa
     },
     page,
   );
+});
+
+/**
+ * Makes `root` refuse every new or replaced entry in this process, which is the
+ * one the Studio serves from. Mode bits would not stop a test run as root.
+ */
+function folderThatRefuses(root: string) {
+  const fs = createRequire(import.meta.url)('node:fs') as typeof import('node:fs');
+  const real = { ...fs };
+  let refusing = true;
+  const wrapped = refuseEntries(real, () => (refusing ? [root, join(root, '.ak-docs')] : []));
+  const names = Object.keys(wrapped) as (keyof typeof fs)[];
+  Object.assign(fs, wrapped);
+  syncBuiltinESMExports();
+  return {
+    allow: () => {
+      refusing = false;
+    },
+    restore: () => {
+      for (const name of names) Object.assign(fs, { [name]: real[name] });
+      syncBuiltinESMExports();
+    },
+  };
+}
+
+for (const language of ['en', 'vi'] as const) {
+  test(`a folder that cannot be written says so and keeps what is typed, ${language}`, async ({
+    browser,
+  }) => {
+    test.setTimeout(90_000);
+    const context = await browser.newContext({ locale: language === 'vi' ? 'vi-VN' : 'en-US' });
+    const page = await context.newPage();
+    const words = STUDIO_STRINGS[language];
+    const said = (text: string) => text.replace('{0}', 'a.yaml');
+    const root = join(workspace.dir(), `unwritable-${language}`);
+    const file = join(root, 'a.yaml');
+    const spec = report('First.');
+    // The page speaks the document's language.
+    const original = JSON.stringify({ ...spec, meta: { ...spec.meta, locale: language } });
+    const shoot = async (name: string) => {
+      if (SHOTS === undefined) return;
+      for (const width of [1280, 390]) {
+        await page.setViewportSize({ width, height: 844 });
+        await page.screenshot({ path: join(SHOTS, `unwritable-${name}-${language}-${width}.png`) });
+      }
+      await page.setViewportSize({ width: 1280, height: 720 });
+    };
+    let folder: ReturnType<typeof folderThatRefuses> | undefined;
+    try {
+      await withStudio(
+        `unwritable-${language}`,
+        async () => {
+          writeFileSync(file, original);
+          folder = folderThatRefuses(root);
+          await page.reload();
+          const banner = page.locator('#banner-text');
+          await expect(banner).toHaveText(said(words.bannerUnrecorded));
+          await expect(page.locator('#reload')).toBeHidden();
+          await expect(page.locator('#write')).toBeVisible();
+          await shoot('open');
+
+          await page.locator('#history-toggle').click();
+          await expect(page.locator('#revisions li b')).toHaveText([words.vUnrecorded]);
+          await shoot('history');
+          await page.locator('#history-toggle').click();
+
+          await editor(page).locator('.ProseMirror [data-block-id="intro"]').click();
+          await page.keyboard.press('End');
+          await page.keyboard.type(' Typed words.');
+          await editor(page)
+            .getByRole('button', { name: language === 'vi' ? 'Lưu' : 'Save', exact: true })
+            .click();
+          await expect(page.locator('body')).toContainText(words.errorDenied);
+          // Two looks at the file later the banner still says the same.
+          await page.waitForTimeout(6500);
+          await expect(banner).toHaveText(said(words.bannerUnrecorded));
+          await expect(page.locator('#reload')).toBeHidden();
+          await expect(editor(page).locator('.ProseMirror')).toContainText('First. Typed words.');
+          expect(readFileSync(file, 'utf8')).toBe(original);
+          expect(existsSync(join(root, '.ak-docs', 'a.yaml'))).toBe(false);
+          await shoot('typed');
+
+          folder.allow();
+          await expect(banner).toHaveText(said(words.bannerWritable), soon);
+          await shoot('writable');
+          await page.locator('#reload').click();
+          await editor(page)
+            .getByRole('button', {
+              name: language === 'vi' ? 'Khôi phục bản nháp' : 'Restore draft',
+            })
+            .click();
+          await expect(editor(page).locator('.ProseMirror')).toContainText('First. Typed words.');
+          await expect(page.locator('#banner')).toBeHidden();
+          await editor(page)
+            .getByRole('button', { name: language === 'vi' ? 'Lưu' : 'Save', exact: true })
+            .click();
+          await expect.poll(() => readFileSync(file, 'utf8')).toContain('Typed words.');
+        },
+        page,
+      );
+    } finally {
+      folder?.restore();
+      await context.close();
+    }
+  });
+}
+
+test('an unrecorded file that is really changed offers Reload', async ({ page }) => {
+  const root = join(workspace.dir(), 'unwritable-changed');
+  const file = join(root, 'a.yaml');
+  let folder: ReturnType<typeof folderThatRefuses> | undefined;
+  try {
+    await withStudio(
+      'unwritable-changed',
+      async () => {
+        writeFileSync(file, JSON.stringify(report('First.')));
+        folder = folderThatRefuses(root);
+        await page.reload();
+        await expect(page.locator('#banner-text')).toHaveText(
+          shell.bannerUnrecorded.replace('{0}', 'a.yaml'),
+        );
+        writeFileSync(file, JSON.stringify(report('Changed outside.')));
+        await expect(page.locator('#banner-text')).toHaveText(
+          shell.bannerChanged.replace('{0}', 'a.yaml'),
+          soon,
+        );
+        await page.locator('#reload').click();
+        await expect(editor(page).getByText('Changed outside.')).toBeVisible();
+        await expect(page.locator('#banner-text')).toHaveText(
+          shell.bannerUnrecorded.replace('{0}', 'a.yaml'),
+          soon,
+        );
+      },
+      page,
+    );
+  } finally {
+    folder?.restore();
+  }
 });

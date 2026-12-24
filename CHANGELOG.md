@@ -98,7 +98,8 @@ Release mechanics and the compatibility contract live in
 
 - A document in a folder that can be read but not written no longer answers
   that its revision history is damaged: it is shown as it is (revision 0, not
-  recorded), nothing is written, and a change says the folder is not writable.
+  recorded), nothing is written, a change says the folder is not writable, and
+  Docs Studio says the same while keeping typed words as a draft.
 - Docs Studio no longer reloads over and over when a file is changed, renamed or
   broken from outside while a reload waits, and it keeps following the file on a
   slow disk. A refused save says whether the file is invalid, deleted or replaced
