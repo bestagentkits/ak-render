@@ -106,7 +106,9 @@ entries are judged the same way, with the locks of every component along their p
 an instance lists the layers and fields under `overridable`; a long list is cut, and
 `overridableMore` then gives the total and the call that reads the rest.
 
-All of this is checked again at `apply`, against the grant and the file as they are then.
+All of this is checked again at `apply`, against the grant and the file as they are then. One
+`apply` of a file runs at a time among callers with the same home, so two over one revision cannot
+both write; the Studio's save does not take that lock.
 
 A stored answer is given again (`replay: true`, nothing written) only while its write is in the
 file: the file is at the revision it produced, or the call has the same `idempotencyKey` and every

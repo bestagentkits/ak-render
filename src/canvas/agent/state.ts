@@ -14,6 +14,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { join } from 'node:path';
+import { withLock } from '../../document/file-store-fs.js';
 import { stableHash } from '../../hash.js';
 
 export type StateKind = 'grants' | 'proposals' | 'keys';
@@ -27,7 +28,16 @@ export interface AgentState {
   set(kind: StateKind, id: string, value: unknown): void;
   delete(kind: StateKind, id: string): boolean;
   list<T>(kind: StateKind): T[];
+  /**
+   * Run `task` while no other call of this home holds the lock of `name`, in
+   * this process or another. Fails with code `LOCKED` if the wait is too long.
+   */
+  exclusive<T>(name: string, task: () => T): Promise<T>;
 }
+
+/** A lock left by a process of another machine is abandoned after this. */
+const STALE_MS = 30_000;
+const WAIT_MS = 10_000;
 
 /** A state id made from any text. */
 export const keyId = (text: string): string =>
@@ -71,6 +81,12 @@ export function createAgentState(home: string): AgentState {
   };
   return {
     get,
+    exclusive(name, task) {
+      const folder = join(root, 'locks');
+      mkdirSync(folder, { recursive: true, mode: 0o700 });
+      const file = join(folder, `${keyId(name)}.lock`);
+      return withLock(file, { staleMs: STALE_MS, timeoutMs: WAIT_MS, label: 'canvas' }, task);
+    },
     set(kind, id, value) {
       const file = path(kind, id);
       if (file === undefined) throw new Error(`not a state id: ${id}`);

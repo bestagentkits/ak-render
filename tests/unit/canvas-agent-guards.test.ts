@@ -3,7 +3,9 @@ import { existsSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { grantsFor } from '../../src/canvas/agent/grants.js';
+import { createCanvasService } from '../../src/canvas/agent/service.js';
 import { createAgentState } from '../../src/canvas/agent/state.js';
+import { nodeIo } from '../../src/canvas/studio/studio-files.js';
 import type { Command } from '../../src/design/commands/types.js';
 import type { DesignDocument, DesignNode, TextNode } from '../../src/design/types.js';
 import { cardDesign, type Workspace, workspace } from './canvas-agent-fixture.js';
@@ -249,6 +251,53 @@ describe('a replayed apply', () => {
     expect(again).toMatchObject({ ok: true });
     expect(again.replay).toBeUndefined();
     expect(existsSync(join(ws.root, 'new.akdesign'))).toBe(true);
+  });
+});
+
+describe('two writers', () => {
+  it('does not replay into another design given the same name', async () => {
+    ws.grant(['card']);
+    const answer = await preview([{ type: 'delete', id: 'body' } as Command]);
+    expect(answer).toMatchObject({ ok: true });
+    expect(await apply(answer, { idempotencyKey: 'k' })).toMatchObject({ ok: true });
+    const other = cardDesign();
+    other.id = 'design-other';
+    delete other.nodes.body;
+    patch(other, 'card', { children: ['title', 'rule', 'badge'], name: 'Other' });
+    ws.write(other);
+    const retry = await apply(answer, { idempotencyKey: 'k' });
+    expect(retry).toMatchObject({ ok: false, code: 'DOC_CONFLICT' });
+  });
+
+  it('never both succeed over the same revision', async () => {
+    ws.grant(['card']);
+    const first = await preview([set('title', { text: 'First' })]);
+    const second = await preview([set('body', { text: 'Second' })]);
+    let racing: Promise<Answer> | undefined;
+    // The second apply starts after the first has looked at the file for the
+    // last time and before it renames over it.
+    const service = createCanvasService({
+      root: ws.root,
+      home: ws.home,
+      io: {
+        ...nodeIo,
+        replace: (file, text, check) =>
+          nodeIo.replace(file, text, () => {
+            check();
+            racing = apply(second);
+          }),
+      },
+    });
+    const one = await service.run({
+      action: 'apply',
+      file: FILE,
+      proposalId: first.proposalId,
+      baseRevision: first.baseRevision,
+      confirm: true,
+    });
+    expect(one).toMatchObject({ ok: true });
+    expect(await racing).toMatchObject({ ok: false, code: 'DOC_CONFLICT' });
+    expect([textOf('title'), textOf('body')]).toEqual(['First', 'Everything for the garden']);
   });
 });
 

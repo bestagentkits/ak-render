@@ -59,7 +59,7 @@ function cost(count: number) {
       listed += 1;
       return Reflect.ownKeys(target);
     },
-  }) as DesignDocument['tokens'];
+  }) as NonNullable<DesignDocument['tokens']>;
   work.parsed = 0;
   const { findings } = auditDesign(document, () => true, scene);
   return { listed, parsed: work.parsed, findings };

@@ -338,6 +338,8 @@ export function createCanvasService(options: CanvasServiceOptions): CanvasServic
   interface Kept {
     answer: Record<string, unknown>;
     marks?: Mark[];
+    /** The design that was written, so that no other one is said to hold it. */
+    documentId?: string;
   }
 
   /** What an idempotency key already answered, or how to remember it. */
@@ -373,7 +375,8 @@ export function createCanvasService(options: CanvasServiceOptions): CanvasServic
     const held = once.held;
     if (
       held &&
-      (held.answer.revision === loaded.revision || stillWritten(loaded.document, held.marks ?? []))
+      (held.answer.revision === loaded.revision ||
+        (held.documentId === loaded.document.id && stillWritten(loaded.document, held.marks ?? [])))
     )
       return replay(held.answer);
     if (proposal.answer && proposal.answer.revision === loaded.revision)
@@ -387,7 +390,7 @@ export function createCanvasService(options: CanvasServiceOptions): CanvasServic
     };
     const record = () => {
       state.set('proposals', proposal.id, { ...proposal, started: true, answer });
-      once.keep({ answer, marks: proposal.marks });
+      once.keep({ answer, marks: proposal.marks, documentId: loaded.document.id });
     };
     // The file already holds the result of a write whose answer was lost.
     if (proposal.started && changes && loaded.revision === proposal.nextRevision) {
@@ -620,7 +623,14 @@ export function createCanvasService(options: CanvasServiceOptions): CanvasServic
         };
       }
       case 'apply':
-        return apply(args);
+        // One apply of a file at a time: of two over one revision, the later
+        // must see what the earlier wrote and not write over it.
+        return state
+          .exclusive(confine(root, args.file), () => apply(args))
+          .catch((error: unknown) => {
+            if ((error as { code?: unknown }).code !== 'LOCKED') throw error;
+            return refuse('DOC_CONFLICT', 'another apply is writing this file; try again');
+          });
       case 'diff': {
         const loaded = load(args.file);
         const proposal = proposalFor(loaded, args.proposalId);
