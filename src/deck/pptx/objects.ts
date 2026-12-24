@@ -243,11 +243,13 @@ function designFrame(build: Build, slide: SlideBuild, object: ResolvedObject): O
     ...links.map(({ text, href }) => ({ plain: text, text: [{ text, href }] as InlineSpan[] })),
   ];
   const more = (count: number) => `+${count} more in the alternative text`;
-  let room =
-    Math.floor((object.frame.h - 2 * TEXT_INSET.y) / (size * BODY_STYLE.lineHeight)) - lines(title);
+  const held = Math.floor((object.frame.h - 2 * TEXT_INSET.y) / (size * BODY_STYLE.lineHeight));
+  const titled = lines(title) <= held;
+  let room = titled ? held - lines(title) : 0;
   const fits = [alt, ...rest.map((line) => line.plain)].reduce((n, t) => n + lines(t), 0) <= room;
-  // Room is kept to say how much the box does not show.
-  if (!fits) room -= lines(more(rest.length + 1));
+  // Room is kept to say how much the box does not show, where the box can hold that.
+  const counted = titled && (fits || lines(more(rest.length + 1)) <= room);
+  if (!fits && counted) room -= lines(more(rest.length + 1));
   const said = fits ? alt : shortened(alt, room, lines);
   room -= said === '' ? 0 : lines(said);
   const shown: typeof rest = [];
@@ -259,12 +261,12 @@ function designFrame(build: Build, slide: SlideBuild, object: ResolvedObject): O
   const cut = said !== alt;
   const omitted = rest.length - shown.length + (cut ? 1 : 0);
   const paragraphs = [
-    ...[title, ...(said === '' ? [] : [said])].map((text) => ({
+    ...[...(titled ? [title] : []), ...(said === '' ? [] : [said])].map((text) => ({
       text: text as string | InlineSpan[],
       lines: [],
     })),
     ...shown.map(({ text }) => ({ text, lines: [] })),
-    ...(omitted === 0 ? [] : [{ text: more(omitted), lines: [] }]),
+    ...(omitted === 0 || !counted ? [] : [{ text: more(omitted), lines: [] }]),
   ];
   const palette = ownSurface(build.palette);
   const textBody = textBodyXml(
@@ -294,7 +296,8 @@ function designFrame(build: Build, slide: SlideBuild, object: ResolvedObject): O
       preset: 'rect',
       fill: fillXml('surface', palette),
       line: lineXml('border', 2, palette, '<a:prstDash val="dash"/>'),
-      textBody,
+      // A text body needs a paragraph; a box with room for none has no body.
+      ...(paragraphs.length === 0 ? {} : { textBody }),
     }),
     report: out,
   };

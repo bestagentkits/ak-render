@@ -254,3 +254,39 @@ test('a panel is no larger than the drawing it holds', async ({ page }) => {
   await page.screenshot({ path: test.info().outputPath('panel.png') });
   expect(problems).toEqual([]);
 });
+
+test('a drawing in the full-height slot sits as high on a panel as without one', async ({
+  page,
+}) => {
+  const slide = (id: string, background?: string) => ({
+    id,
+    layout: 'image-story',
+    ...(background ? { background } : {}),
+    objects: [title('A picture'), { type: 'block', slot: 'media', block }],
+  });
+  const deck = compileDeck({
+    kind: 'deck',
+    version: 1,
+    meta: { title: 'Release path' },
+    assets: spec.assets,
+    slides: [slide('plain'), slide('tinted', 'accent')],
+  }).html;
+  await page.setViewportSize({ width: 1280, height: 720 });
+  const top = async (id: string) => {
+    await open(page, `#${id}`, deck);
+    await page.waitForTimeout(600);
+    const art = await page.locator(`#s-${id} svg.ak-canvas-art`).boundingBox();
+    return (art as Rect).y;
+  };
+  const plain = await top('plain');
+  await page.goto('about:blank');
+  expect(Math.abs((await top('tinted')) - plain)).toBeLessThan(2);
+});
+
+test('the control bar leaves the full-height slots clear at 1280 by 720', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await open(page, '#one');
+  const bar = await page.locator('body > .ak-bar').boundingBox();
+  // Content slots end 656 units down the 720 unit stage.
+  expect((bar as Rect).y).toBeGreaterThanOrEqual(656);
+});

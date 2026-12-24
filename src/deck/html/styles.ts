@@ -322,7 +322,7 @@ const PLAYER_CSS = `@media screen{
 .ak-overview .ak-pick:focus-visible{outline:3px solid var(--ak-color-accent);outline-offset:4px}
 .ak-play .ak-slide[tabindex="-1"]:focus-visible{outline:none}
 .ak-overview [data-step].is-pending{visibility:visible;opacity:1;translate:none}
-body>.ak-bar{position:fixed;left:50%;bottom:14px;translate:-50% 0;z-index:20;display:flex;align-items:center;gap:2px;max-width:calc(100vw - 16px);overflow-x:auto;padding:6px;border-radius:999px;background:${tint(92, 'surface')};border:1px solid var(--ak-color-border);box-shadow:0 16px 40px -18px #0008;color:var(--ak-color-text)}
+body>.ak-bar{position:fixed;left:50%;bottom:6px;translate:-50% 0;z-index:20;display:flex;align-items:center;gap:2px;max-width:calc(100vw - 16px);overflow-x:auto;padding:6px;border-radius:999px;background:${tint(92, 'surface')};border:1px solid var(--ak-color-border);box-shadow:0 16px 40px -18px #0008;color:var(--ak-color-text)}
 body>.ak-bar[hidden],.ak-veil[hidden],.ak-panel[hidden],.ak-toast[hidden],body>.ak-progress[hidden]{display:none}
 body>.ak-bar button{display:grid;place-items:center;flex:none;min-width:44px;height:44px;padding:0 8px;border:0;border-radius:999px;background:none;color:inherit;font:600 14px var(--ak-font-body);font-variant-numeric:tabular-nums;cursor:pointer}
 body>.ak-bar button:hover{background:${tint(10, 'text')}}

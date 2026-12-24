@@ -9,7 +9,7 @@ import { mergeFontFaces, resolveCanvasFrame } from '../../blocks/canvas/drawing.
 import { CANVAS_FRAME_CSS } from '../../blocks/canvas/styles.js';
 import { DEFAULT_URL_SCHEMES } from '../../registry/prop-schema.js';
 import { escapeAttribute, escapeText, escapeUrl, renderAttributes } from '../../render/escape.js';
-import type { Box } from '../stage.js';
+import { type Box, STAGE } from '../stage.js';
 import { advance } from './face-widths.js';
 import { LABEL_FLOOR } from './type-floor.js';
 
@@ -31,6 +31,8 @@ export interface SlideFrame {
 }
 
 export interface SmallText {
+  /** The words set that small. */
+  text: string;
   /** Its size on the slide, in stage units. */
   size: number;
   /** The smallest size in the design that would be readable in this box. */
@@ -48,10 +50,17 @@ const LINK_LINE = 24;
 const LINK_GAP = 24;
 const MARGIN = 8;
 
+/**
+ * Where advances are hinted, a glyph is drawn on whole pixels: a monospace one
+ * of 9.6 takes 10, and a long caption would wrap in a panel sized without that.
+ */
 function wide(text: string): number {
   let width = 0;
-  for (const char of text) width += advance(char, false, 'high');
-  return (width * SIZE) / 1000;
+  for (const char of text) {
+    const own = (advance(char, false, 'high') * SIZE) / 1000;
+    width += Math.max(own, Math.round(own));
+  }
+  return width;
 }
 
 function rowsOfLinks(labels: readonly string[], width: number): number {
@@ -72,12 +81,6 @@ const safe = (href: string): boolean => {
   const scheme = /^\s*([a-z][a-z0-9+.-]*):/iu.exec(href)?.[1]?.toLowerCase();
   return scheme === undefined || (DEFAULT_URL_SCHEMES as readonly string[]).includes(scheme);
 };
-
-/** The smallest size any text layer of a drawing is set in, in the frame's pixels. */
-function smallestText(body: string): number {
-  const sizes = body.matchAll(/<text class="ak-text" [^>]*?font-size="([0-9.]+)"/gu);
-  return Math.min(...[...sizes].map((match) => Number(match[1])));
-}
 
 /**
  * `ids` starts every id of the drawing and differs between objects. The font
@@ -104,13 +107,14 @@ export function slideFrame(
   const height = Math.max(0, Math.min(box.w / ratio, box.h - below));
   const drawn = { w: height * ratio, h: height };
   const natural = { w: placed.width / placed.scale, h: placed.height / placed.scale };
-  const smallest = smallestText(placed.body);
-  const size = (smallest * drawn.w) / natural.w;
+  const least = placed.smallest;
+  const size = least === undefined ? Number.POSITIVE_INFINITY : (least.size * drawn.w) / natural.w;
   let small: SmallText | undefined;
-  if (size < LABEL_FLOOR - 0.01) {
-    const scale = LABEL_FLOOR / smallest;
+  if (least !== undefined && size < LABEL_FLOOR - 0.01) {
+    const scale = LABEL_FLOOR / least.size;
     const w = Math.ceil(natural.w * scale);
     small = {
+      text: least.text,
       size,
       atLeast: Math.ceil((LABEL_FLOOR * natural.w) / drawn.w),
       needs: { w, h: Math.ceil(natural.h * scale + belowAt(w)) },
@@ -152,7 +156,9 @@ export function slideFrame(
  * The rules that size one drawing: as tall as its box's width makes it, less
  * where the caption and links need the room, so they stay next to it. Where the
  * slide puts the object on a panel, the panel is only as large as what it holds:
- * centred across its box, and from its top like the panel of any block.
+ * centred across its box, and from its top like the panel of any block. A box
+ * that reaches an edge of the slide centres it down the box too, so that it
+ * does not sit in a corner and the drawing is as high as it is without a panel.
  */
 export function frameArtRule(id: string, frame: SlideFrame, box: Box): string {
   const px = (value: number): number => Math.round(value * 100) / 100;
@@ -160,7 +166,10 @@ export function frameArtRule(id: string, frame: SlideFrame, box: Box): string {
   const w = Math.min(box.w, frame.content);
   const h = Math.min(box.h, frame.drawn.h + frame.below);
   if (box.w - w < 1 && box.h - h < 1) return art;
-  return `${art}@media ${WIDE}{.ak-frame:not(.ak-bg-background) ${id}{width:${px(w)}px;height:${px(h)}px!important;margin-left:${px((box.w - w) / 2)}px}}`;
+  const edge =
+    box.x <= 0 || box.y <= 0 || box.x + box.w >= STAGE.width || box.y + box.h >= STAGE.height;
+  const down = edge && box.h - h >= 1 ? `;margin-top:${px((box.h - h) / 2)}px` : '';
+  return `${art}@media ${WIDE}{.ak-frame:not(.ak-bg-background) ${id}{width:${px(w)}px;height:${px(h)}px!important;margin-left:${px((box.w - w) / 2)}px${down}}}`;
 }
 
 /** Where a slide keeps its stage, rather than reflowing as a column. */

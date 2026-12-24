@@ -10,6 +10,7 @@ import { createMeasurer, wrapParagraph } from '../../src/deck/text-metrics.js';
 import type { BlockObject, DeckDocument } from '../../src/deck/types.js';
 import { validateDeck } from '../../src/deck/validate.js';
 import { designText, type Folder, folder, full, PAGE } from './canvas-bridge-fixtures.js';
+import { board, text } from './canvas-export-fixtures.js';
 
 let dir: Folder;
 let block: Record<string, unknown>;
@@ -266,6 +267,83 @@ describe('text of a design frame drawn too small', () => {
   });
 });
 
+/** A 960 by 540 drawing of the given text layers, one box unit for each pixel. */
+const drawingWith = (...layers: ReturnType<typeof text>[]) => {
+  dir.write('sized.akdesign', designText(board(layers, {}, { width: 960, height: 540 })));
+  dir.write('sized.yaml', PAGE);
+  dir.cli(
+    'canvas',
+    'frame',
+    'embed',
+    dir.at('sized.yaml'),
+    dir.at('sized.akdesign'),
+    '--frame',
+    'board',
+    '--alt',
+    'Plan',
+  );
+  const page = parse(dir.read('sized.yaml'));
+  return {
+    ...deck(),
+    assets: page.assets,
+    slides: [
+      {
+        layout: 'blank',
+        objects: [
+          { type: 'block', frame: { x: 0, y: 0, w: 960, h: 540 }, block: page.blocks.at(-1) },
+        ],
+      },
+    ],
+  } as DeckDocument;
+};
+const sized = (id: string, value: string, size: number, more: Record<string, unknown> = {}) =>
+  text(id, value, { width: 600, height: 60, textStyle: { fontSize: size }, ...more });
+
+describe('which text of a design frame counts as too small', () => {
+  it('leaves out text outside the frame, which nobody sees', () => {
+    const value = drawingWith(
+      sized('headline', 'Slide headline', 24),
+      sized('note', 'Note for the designer', 10, { x: 1100 }),
+    );
+    expect(smallText(value)).toEqual([]);
+    expect(() => compileDeck(value, { strict: true })).not.toThrow();
+  });
+
+  it('leaves out characters that draw nothing', () => {
+    const value = drawingWith(
+      sized('headline', 'Slide headline', 24),
+      sized('space', '\u00a0', 6, { y: 100 }),
+    );
+    expect(smallText(value)).toEqual([]);
+  });
+
+  it('quotes the text it means', () => {
+    const [found] = smallText(
+      drawingWith(
+        sized('headline', 'Slide headline', 24),
+        sized('source', 'Source: the annual survey of release teams and their habits', 8, {
+          y: 100,
+        }),
+      ),
+    );
+    expect(found?.message).toContain('"Source: the annual survey of release\u2026"');
+    expect(found?.message).toContain('is 8 units on the slide');
+  });
+});
+
+describe('the panel around a drawing', () => {
+  it('is wide enough for a monospace caption drawn on whole pixels', () => {
+    const value = drawingOf({ width: 360, height: 360 })(1120, 456);
+    const caption = 'The release path from a first draft to a shipped build, every step';
+    const object = value.slides[0]?.objects?.[0] as BlockObject;
+    object.block = { ...object.block, caption };
+    const { html } = compileDeck({ ...value, theme: { preset: 'terminal-mono' } });
+    const width = Number(/\{width:([\d.]+)px;height:[\d.]+px!important/.exec(html)?.[1]);
+    // Where advances are hinted, each 9.6 unit glyph at 16 px takes 10.
+    expect(width).toBeGreaterThanOrEqual(caption.length * 10);
+  });
+});
+
 describe('a short drawing on a slide', () => {
   it('needs no more height than it has at the width of its box', () => {
     const strip = drawingOf({ width: 1600, height: 200 }, 'The release path');
@@ -345,5 +423,18 @@ describe('a design frame in PowerPoint', () => {
     const result = exportDeckPptx(small, { allowFallback: true });
     expect(result.report?.slides[0]?.objects[0]?.reason).toContain('only in its alternative text');
     expect(slideText(result.bytes as Uint8Array)).toContain('more in the alternative text');
+  });
+
+  it('writes only what a very small box can hold', () => {
+    const tiny = deck();
+    const object = tiny.slides[0]?.objects?.[0] as BlockObject;
+    object.frame = { x: 80, y: 100, w: 90, h: 40 };
+    const result = exportDeckPptx(tiny, { allowFallback: true });
+    expect(result.ok).toBe(true);
+    expect(result.report?.slides[0]?.objects[0]?.reason).toContain('only in its alternative text');
+    const file = slideText(result.bytes as Uint8Array);
+    expect(file).not.toContain('<a:t>Design drawing not exported</a:t>');
+    expect(file).not.toContain('more in the alternative text</a:t>');
+    expect(file).toContain('Slide headline');
   });
 });

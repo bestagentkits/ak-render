@@ -175,12 +175,12 @@ const LIKELY_CUT = new Set(['deck/text-likely-cut', 'deck/block-likely-cut']);
 /** Drawn text under the slide's label size; `strict` refuses it too. */
 const SMALL_TEXT = 'deck/frame-text-small';
 
-function smallFrameText({ size, atLeast, needs }: SmallText): string {
+function smallFrameText({ text, size, atLeast, needs }: SmallText): string {
   const fix =
     needs.w <= STAGE.width && needs.h <= STAGE.height
       ? `give the object a box of about ${needs.w} by ${needs.h} units, or set text of at least ${atLeast} px in the design`
       : `set text of at least ${atLeast} px in the design; at its present sizes it would need a box of ${needs.w} by ${needs.h} units, larger than the slide`;
-  return `the smallest text of the drawing is ${Math.round(size * 10) / 10} units on the slide, under the ${LABEL_FLOOR} that can be read across a room; ${fix}`;
+  return `the smallest text of the drawing, "${text}", is ${Math.round(size * 10) / 10} units on the slide, under the ${LABEL_FLOOR} that can be read across a room; ${fix}`;
 }
 
 /** Cut-off findings before the rest, so that a capped reply still names them. */
