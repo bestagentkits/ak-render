@@ -12,7 +12,7 @@
  */
 
 import { randomBytes } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { lstatSync, readFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
@@ -256,10 +256,14 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
     return (await opened(id)) ?? info;
   }
 
-  /** The file's bytes, or nothing when it cannot be read. */
+  /**
+   * A hash of the file's bytes, or nothing when it cannot be read. A link is
+   * not followed: it can lead out of the folder, or to a pipe that never ends.
+   */
   function contentOf(path: string): string | undefined {
+    const file = join(store.root, path);
     try {
-      return fileSha(readFileSync(join(store.root, path)));
+      return lstatSync(file).isFile() ? fileSha(readFileSync(file)) : undefined;
     } catch {
       return undefined;
     }
