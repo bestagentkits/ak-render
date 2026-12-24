@@ -26,6 +26,14 @@ const KEPT: Record<string, RegExp[]> = {
     /'ak-render canvas library /u,
     /\['--force'\] : \[\]|options\.has\('--force'\)/u,
   ],
+  'canvas/agent/service.ts': [/needs confirm: true \(--yes on the command line\)/u],
+  'canvas/cli/agent.ts': [
+    /^const SWITCHES: /u,
+    /^ {4}own: \[\.\.\.ARGS, '--proposal', '--revision', '--yes'\],$/u,
+    /'ak-render canvas apply </u,
+  ],
+  // A comment on what Studio saves write through.
+  'canvas/studio/studio-save.ts': [/^ \* .*import or export with `--force`/u],
   'cli-document.ts': [
     /^ {2}' {2}ak-render document (?:restore|recover|export) <id> /u,
     /^ {2}'--confirm': 'confirm',$/u,
