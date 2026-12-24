@@ -17,4 +17,6 @@ export const CANVAS_AGENT_LIMITS = {
   nameChars: 80,
   valueChars: 120,
   keyChars: 128,
+  /** Token modes a design may have when a token changes, each checked for locks. */
+  modes: 64,
 } as const;

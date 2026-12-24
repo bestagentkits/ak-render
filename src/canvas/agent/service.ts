@@ -9,7 +9,7 @@
 import { randomBytes } from 'node:crypto';
 import { realpathSync } from 'node:fs';
 import { applyCommands, runCommands } from '../../design/commands/apply.js';
-import { lockChanges } from '../../design/commands/locks.js';
+import { lockChanges, lockViolations } from '../../design/commands/locks.js';
 import type { Command } from '../../design/commands/types.js';
 import { parseDesign } from '../../design/parse.js';
 import { designHash, serializeDesign } from '../../design/serialize.js';
@@ -140,6 +140,26 @@ export function createCanvasService(options: CanvasServiceOptions): CanvasServic
   };
 
   /**
+   * The design commands judge locks as the design is shown. A token holds a
+   * value for each mode, and a locked layer keeps its look in all of them.
+   */
+  function locksInOtherModes(before: DesignDocument, after: DesignDocument) {
+    if (before.tokens === after.tokens) return [];
+    const modes = new Set<string | undefined>([undefined]);
+    for (const document of [before, after])
+      for (const token of Object.values(document.tokens ?? {}))
+        for (const mode of Object.keys(token.modes ?? {})) modes.add(mode);
+    modes.delete(before.mode);
+    if (modes.size > CANVAS_AGENT_LIMITS.modes)
+      refuse('DOC_REJECTED', `a design may have ${CANVAS_AGENT_LIMITS.modes} token modes here`);
+    for (const mode of modes) {
+      const found = lockViolations({ ...before, mode }, { ...after, mode });
+      if (found.length > 0) return found;
+    }
+    return [];
+  }
+
+  /**
    * Run the commands through the design commands, with locks judged against
    * the file as it was and each copy as made. No lock of an existing layer may
    * change or go.
@@ -155,8 +175,10 @@ export function createCanvasService(options: CanvasServiceOptions): CanvasServic
         ? lost.map((nodeId) => ({ nodeId, aspect: undefined }))
         : !applied.ok && applied.code === 'LOCKED'
           ? (applied.locked ?? [])
-          : [];
-    if (lost.length > 0 || (!applied.ok && applied.code === 'LOCKED'))
+          : applied.ok
+            ? locksInOtherModes(base, applied.document)
+            : [];
+    if (violations.length > 0 || (!applied.ok && applied.code === 'LOCKED'))
       refuse(
         'DOC_FORBIDDEN',
         'a lock protects what this changes; nothing was written. Leave that aspect as it is, or ask the person to unlock the layer',

@@ -12,7 +12,7 @@ import { stepper } from '../../design/commands/apply.js';
 import type { Command } from '../../design/commands/types.js';
 import { designHash } from '../../design/serialize.js';
 import { parentIndex, subtreeIds } from '../../design/tree.js';
-import type { DesignDocument, DesignNode } from '../../design/types.js';
+import type { DesignDocument, DesignNode, PathOverride } from '../../design/types.js';
 import { badRequest, clip, refuse } from './answers.js';
 import {
   classOfField,
@@ -188,11 +188,24 @@ function tokenClasses(document: DesignDocument, name: string, type?: string): Ed
       if (uses(token)) names.add(other);
   }
   const found = new Set<EditClass>();
-  for (const node of Object.values(document.nodes))
-    for (const [field, value] of Object.entries(node)) {
-      const use = classOfField(field);
-      if (use !== undefined && uses(value)) found.add(use);
-    }
+  for (const node of Object.values(document.nodes)) {
+    const { overrides, nested, orphaned } = node as {
+      overrides?: Record<string, object>;
+      nested?: PathOverride[];
+      orphaned?: PathOverride[];
+    };
+    // An override reads a token just as a field of the layer itself does.
+    const layers = [
+      node,
+      ...Object.values(overrides ?? {}),
+      ...[...(nested ?? []), ...(orphaned ?? [])].map((entry) => entry.override),
+    ];
+    for (const layer of layers)
+      for (const [field, value] of Object.entries(layer)) {
+        const use = field === 'runs' ? 'style' : classOfField(field);
+        if (use !== undefined && uses(value)) found.add(use);
+      }
+  }
   return found.size > 0 ? [...found] : [type === 'number' ? 'geometry' : 'style'];
 }
 
