@@ -24,7 +24,10 @@ var AWAY = { NETWORK: true, REDIRECT: true, DOC_UNAVAILABLE: true, BAD_RESPONSE:
 // A refusal in the person's language. The server's own English is never part of
 // the sentence; it travels as the technical detail.
 function reason(value) {
-  return t(ERRORS[value.code] || 'requestFailed', value.held);
+  // Deleting a section a drawing links to is the one invalid document that a
+  // person can make by editing, so it is named.
+  var link = String(value.message).indexOf('or delete this drawing') >= 0;
+  return t(link ? 'errorDrawingLink' : ERRORS[value.code] || 'requestFailed', value.held);
 }
 function refusal(value) {
   var error = new Error(reason(value));

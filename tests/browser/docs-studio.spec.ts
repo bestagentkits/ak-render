@@ -1866,3 +1866,55 @@ test('a save that fails without a code does not say Studio stopped', async ({ pa
     page,
   );
 });
+
+const DRAWING_LINK = {
+  en: 'A drawing still points to a section you deleted. Undo, or delete the drawing, then save again.',
+  vi: 'Một hình vẽ vẫn trỏ đến mục bạn đã xoá. Hãy hoàn tác hoặc xoá hình vẽ đó, rồi lưu lại.',
+} as const;
+
+for (const lang of ['en', 'vi'] as const) {
+  test(`deleting a section a drawing points at is explained plainly (${lang})`, async ({
+    page,
+  }) => {
+    await withStudio(
+      `drawing-link-${lang}`,
+      async ({ root }) => {
+        const file = join(root, 'a.yaml');
+        const spec = readFileSync(
+          new URL('../../fixtures/pages/canvas-frame.yaml', import.meta.url),
+          'utf8',
+        ).replace('blocks:\n', 'blocks:\n  - { type: text, id: intro, text: Kept. }\n');
+        writeFileSync(file, spec);
+        if (lang === 'vi') await vietnamese(page);
+        else await page.reload();
+        const frame = editor(page);
+        await frame.locator('.ak-ed-doc [data-block-id="revenue"] h2').first().click();
+        await frame
+          .getByRole('button', { name: lang === 'vi' ? 'Xoá khối' : 'Delete block' })
+          .click();
+        await expect(frame.locator('.ak-ed-doc [data-block-id="revenue"]')).toHaveCount(0);
+        await frame
+          .getByRole('button', { name: lang === 'vi' ? 'Lưu' : 'Save', exact: true })
+          .click();
+        await expect(frame.locator('.ak-ed-status')).toContainText(DRAWING_LINK[lang]);
+        expect(readFileSync(file, 'utf8')).toBe(spec);
+
+        // Both ways out that it names lead to a save.
+        await frame.locator('.ak-ed-doc [data-block-id="intro"]').click();
+        await page.keyboard.press('ControlOrMeta+z');
+        await expect(frame.locator('.ak-ed-doc [data-block-id="revenue"]')).toHaveCount(1);
+        await page.keyboard.press('ControlOrMeta+Shift+z');
+        await expect(frame.locator('.ak-ed-doc [data-block-id="revenue"]')).toHaveCount(0);
+        await frame.locator('.ak-ed-doc [data-block-id="design-board"]').click();
+        await frame
+          .getByRole('button', { name: lang === 'vi' ? 'Xoá khối' : 'Delete block' })
+          .click();
+        await frame
+          .getByRole('button', { name: lang === 'vi' ? 'Lưu' : 'Save', exact: true })
+          .click();
+        await expect.poll(() => readFileSync(file, 'utf8')).not.toContain('type: canvas-frame');
+      },
+      page,
+    );
+  });
+}
