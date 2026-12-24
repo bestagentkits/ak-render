@@ -232,8 +232,8 @@ test.describe('figures of line charts', () => {
   const cases: [string, string, ChartObject[]][] = [
     ['monthly editorial', 'editorial', [monthly]],
     ['monthly blueprint', 'blueprint', [monthly]],
-    ['dense 11', 'editorial', dense(11, 36)],
-    ['dense 4321', 'blueprint', dense(4321, 36)],
+    ['dense, editorial', 'editorial', dense(11, 36)],
+    ['dense, blueprint', 'blueprint', dense(4321, 36)],
   ];
   for (const [name, theme, made] of cases) {
     test(`stay by their own points and clear of ties (${name})`, async ({ page }) => {
