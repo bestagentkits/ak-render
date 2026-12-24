@@ -187,6 +187,7 @@ function load(path: string) {
 export const AGENT_NOTES = [
   'Every agent verb also takes --args \'<json>\' or --args-file <file>, --grant <grantId>, --idempotency-key <key> and --dry-run; lists take "cursor" and "limit".',
   'ops: {"type":"set","id","props"}, {"type":"insert","parent","nodes","index"}, {"type":"delete","id"}, {"type":"move","id","parent","index"}, {"type":"duplicate","id","parent","index"}, {"type":"setToken","name","token"}. create takes insert ops under the parent "artboard".',
+  'A layer inside a component instance is changed on the instance: {"type":"set","id":"<instance>","props":{"overrides":{"<inner id>":{...}}}}. inspect of the instance lists what can be overridden.',
   'variants: [{"edits":[{"id":"<layer of objectId>","props":{...}}]}], up to 8.',
 ].join('\n  ');
 

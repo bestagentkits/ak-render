@@ -76,8 +76,7 @@ export function checkReplaced(
           after: b.overrides,
         });
         for (const edit of edits) for (const used of edit.classes) needed.add(used);
-      }
-      else needed.add(field === 'type' ? 'content' : classOfField(field));
+      } else needed.add(field === 'type' ? 'content' : classOfField(field));
     }
     const parent = was.get(id) ?? null;
     if ((now.get(id) ?? null) !== parent) needed.add('geometry');

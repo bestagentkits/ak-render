@@ -161,8 +161,9 @@ describe('ordinary edits', () => {
     ])
       expect(await preview([op])).toMatchObject({ ok: true });
     // Hiding the backdrop altogether is not the same as lying on it.
-    expect(reasons(await preview([set('card', { x: 0, y: 0, width: 1600, height: 900 })])).join())
-      .toContain('covers');
+    expect(
+      reasons(await preview([set('card', { x: 0, y: 0, width: 1600, height: 900 })])).join(),
+    ).toContain('covers');
   });
 
   it('retitle text that stays clear although its box reaches a layer outside', async () => {

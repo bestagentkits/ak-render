@@ -63,9 +63,7 @@ function inked(document: DesignDocument, item: SceneItem): Rect[] {
   const paint = layerPaint(document, node);
   const outline = nodeOutline(document, node, item.shown);
   const drawn = outline && pathBounds(outline.subpaths);
-  const box = drawn
-    ? union({ x: 0, y: 0, width, height }, drawn)
-    : { x: 0, y: 0, width, height };
+  const box = drawn ? union({ x: 0, y: 0, width, height }, drawn) : { x: 0, y: 0, width, height };
   const filled = !PAINTED_BY_FIELDS.has(node.type) || paint.fills.some(seen);
   const found: Rect[] = filled ? [box] : [];
 
@@ -154,8 +152,7 @@ export function visibleBoxes(scene: ResolvedScene): Map<string, Rect[]> {
           : undefined;
       if (back) source.push(mapped(back, held.reduce<Rect | undefined>(union, undefined) as Rect));
       for (const { x, y, blur, spread } of shadows)
-        for (const rect of source)
-          cast.push(grown(rect, blur * 1.5 + Math.max(0, spread), x, y));
+        for (const rect of source) cast.push(grown(rect, blur * 1.5 + Math.max(0, spread), x, y));
     }
     const painted = [...own, ...cast]
       .map((rect) => mapped(matrix, rect))

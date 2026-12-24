@@ -161,7 +161,13 @@ export function cardCalls(get: () => Workspace) {
       confirm: true,
     });
   const variants = (list: unknown, objectId = 'card'): Promise<Answer> =>
-    get().run({ action: 'variants', file, objectId, baseRevision: get().revision(), variants: list });
+    get().run({
+      action: 'variants',
+      file,
+      objectId,
+      baseRevision: get().revision(),
+      variants: list,
+    });
   const reasons = (answer: Answer) =>
     ((answer.rejected ?? []) as Array<{ reason: string; objectId?: string }>).map(
       (entry) => `${entry.objectId}:${entry.reason}`,

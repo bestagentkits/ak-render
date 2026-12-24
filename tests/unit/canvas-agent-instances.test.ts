@@ -76,26 +76,28 @@ describe('instance overrides', () => {
 
   it('follow the same rule on insert, re-insert and in variants', async () => {
     ws.grant(['card']);
-    const insert = (node: DesignNode): Command => ({ type: 'insert', parent: 'card', nodes: [node] });
+    const insert = (node: DesignNode): Command => ({
+      type: 'insert',
+      parent: 'card',
+      nodes: [node],
+    });
     expect(await preview([insert(badge(hot.overrides))])).toMatchObject({ ok: true });
-    expect(
-      reasons(await preview([insert(badge({ title: { text: 'x' } }))])),
-    ).toEqual(['badge-2/title:not-allowed']);
+    expect(reasons(await preview([insert(badge({ title: { text: 'x' } }))]))).toEqual([
+      'badge-2/title:not-allowed',
+    ]);
     const again = await preview([
       { type: 'delete', id: 'badge' },
       insert({ ...(ws.read().nodes.badge as object), ...hot } as never),
     ]);
     expect(again).toMatchObject({ ok: true });
-    expect(
-      await variants([{ edits: [{ id: 'badge', props: hot }] }]),
-    ).toMatchObject({ ok: true });
+    expect(await variants([{ edits: [{ id: 'badge', props: hot }] }])).toMatchObject({ ok: true });
 
     lock('chip-label', { content: true });
     ws.grant(['card']);
     expect(reasons(await preview([insert(badge(hot.overrides))])).join()).toContain('locked');
-    expect(
-      reasons(await variants([{ edits: [{ id: 'badge', props: hot }] }])).join(),
-    ).toContain('locked');
+    expect(reasons(await variants([{ edits: [{ id: 'badge', props: hot }] }])).join()).toContain(
+      'locked',
+    );
   });
 
   it('keep what a person overrode when a layer is made again', async () => {

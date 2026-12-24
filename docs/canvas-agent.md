@@ -41,9 +41,9 @@ tool without a shell, or run it in an environment that cannot reach the folder o
 | `query` | The outline narrowed by `type`, `name`, `text`, `token` or `under`. |
 | `selection` | The granted ids, with as many of those layers in full as fit; the rest are listed in `omitted`, to read with `inspect`. Canvas Studio does not publish its live selection. |
 | `preview` | Check `ops` against the grant at `baseRevision` and show the diff. Writes nothing. |
-| `variants` | The same for up to 8 copies of one layer, each `{"edits":[{"id","props"}]}` naming layers of the source. Copies go where no sibling is, inside their frame. |
+| `variants` | The same for up to 8 copies of one layer, each `{"edits":[{"id","props"}]}` naming layers of the source. Copies go where no sibling is, inside their frame; a sibling painted below that holds the source is a backdrop, and the copies stay inside it. |
 | `apply` | Write a preview, with `confirm: true` (`--yes`). |
-| `diff` | Show a preview again. |
+| `diff` | Show a preview again, its change list a page at a time (`cursor`, `limit`). |
 | `audit` | Findings in pages, for the design, or for the layers in `ids` / `under` and what they hold. |
 | `export` | A new file in the folder, through [`canvas export`](canvas-export.md). |
 
@@ -60,7 +60,11 @@ ak-render canvas apply designs/cards.akdesign --proposal <id> --revision <r> --y
 An answer is `{"ok": true, ...}` or a refusal with a `DOC_*` code, as for
 [documents](document-editing.md): `DOC_CONFLICT` with `head` for a stale revision,
 `DOC_FORBIDDEN` with `rejected` entries for what a grant or a lock does not allow. Exit status is
-0, 1 for a refusal, or 2 for a command line that cannot be read.
+0, 1 for a refusal, or 2 for a command line that cannot be read, a flag the action would ignore
+included.
+
+A preview shows as much of its change list as fits. When there is more, `diff.next` is the call that
+returns the rest.
 
 ## What a change must pass
 
@@ -70,14 +74,27 @@ An answer is `{"ok": true, ...}` or a refusal with a `DOC_*` code, as for
    the same id counts as an edit of every field that differs. Variants need only the kinds their
    edits change. Locks, assets, libraries and the token mode cannot be changed.
 2. Locks, judged by the design commands against the file as it was. A lock always wins over a
-   grant. A copy keeps the locks of its source.
+   grant. A copy keeps the locks of its source, at any depth.
 3. The design is resolved before and after. A layer outside the grant that looks or sits
    differently, such as a sibling that auto layout moves or a parent that grows, is refused unless
    the change to a granted component or token, applied alone, gives exactly that result. Those are
    listed in `alsoChanges`.
-4. A granted or new layer may not newly lie over a layer outside the grant that is painted below
-   it, by growing, moving, gaining paint or being restacked. This compares boxes, not pixels: a
-   round or partly transparent layer counts as its whole box.
+4. A granted or new layer may not newly paint over a layer outside the grant that is below it, by
+   growing, moving, gaining a fill, stroke or shadow, being shown or less faint, losing its clipping
+   or being restacked. What it painted over before stays allowed, and so does moving about on a
+   backdrop: a layer, not text, that it lay wholly on and still does, without growing past the
+   larger of its earlier size and half the backdrop.
+
+   This compares boxes, not pixels. A layer's boxes are its fills, strokes, picture, runs of glyphs
+   and outer shadows, cut by the clipping frames around it. A turned or round shape counts as the
+   upright rectangle around it, a partly transparent one as opaque, and only paint of almost no
+   opacity (0.02 or less) as none. Overlaps of half a design unit or less are ignored as rounding.
+
+An instance is changed through its `overrides`, one entry for each layer of its component:
+`{"type":"set","id":"badge","props":{"overrides":{"chip-label":{"text":"Sold out"}}}}`. Each field
+needs the same kind of change as on a layer, the locks of the instance and of the component's layer
+apply, and an entry for a layer the component does not hold is refused. `inspect` of an instance
+lists the layers and fields under `overridable`.
 
 All of this is checked again at `apply`, against the grant and the file as they are then.
 
@@ -98,6 +115,9 @@ the same.
 | `contrast` | Text below 4.5:1, or 3:1 when large, against the solid colour behind it, its own fills and the opacity of the layers around it included. |
 | `token-drift` | A literal colour or font equal (`info`) or close (`warning`) to a token. |
 | `missing-font` | A font family or glyphs the design cannot draw. |
+
+A preview lists what the change would introduce: a finding the layer did not have of that rule and
+kind, or one that got worse.
 
 Each finding has `rule`, `severity`, `objectId`, `measured`, `expected` and, where one command
 settles it, `fix`. A fix is only a proposal: send it through `preview`. Several token findings of
@@ -120,9 +140,9 @@ board of 1, 12 and 48 cards:
 
 | Change | Scoped calls | Scoped, with the tool listing | Full regeneration |
 | --- | --- | --- | --- |
-| Retitle one card | 339, at every size | 908 | 692, 6754, 26798 |
-| Three variants of a card | 1259, 1311, 1321 | 1828, 1880, 1890 | 1543, 7607, 27651 |
+| Retitle one card | 339, at every size | 925 | 692, 6754, 26798 |
+| Three variants of a card | 1259, 1311, 1321 | 1845, 1897, 1907 | 1543, 7607, 27651 |
 
-The listing and instructions of the `canvas` tool are about 569 estimated tokens, paid once while
+The listing and instructions of the `canvas` tool are about 586 estimated tokens, paid once while
 the tool is enabled. On a design of one card, a single edit therefore costs more scoped than
 regenerated; the scoped flow saves from a few cards up, and more with each further edit.

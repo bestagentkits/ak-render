@@ -71,7 +71,7 @@ export const LOCAL_CANVAS_TOOL: McpTool<McpContext, Promise<ToolResult>> = {
         items: { type: 'object' },
         maxItems: CANVAS_AGENT_LIMITS.ops,
         description:
-          '{type:"set",id,props}, insert{parent,nodes,index}, delete{id}, move{id,parent,index}, duplicate{id,parent,index}, setToken{name,token}.',
+          '{type:"set",id,props}, insert{parent,nodes,index}, delete{id}, move{id,parent,index}, duplicate{id,parent,index}, setToken{name,token}. Inside an instance: set its props {overrides:{<inner id>:{...}}}.',
       },
       objectId: { ...STRING, description: 'variants: the layer to copy.' },
       variants: {

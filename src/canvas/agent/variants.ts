@@ -145,7 +145,9 @@ export function variantCommands(
     if (!flows) {
       const place = freePlace(source, taken, rooms);
       if (!place) {
-        const around = [...under, ...(holder ? [holder.id] : [])].map((id) => clip(id)).join(' and ');
+        const around = [...under, ...(holder ? [holder.id] : [])]
+          .map((id) => clip(id))
+          .join(' and ');
         refuse(
           'DOC_REJECTED',
           index > 0

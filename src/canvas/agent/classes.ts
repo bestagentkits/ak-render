@@ -11,14 +11,7 @@ export interface Rejection {
   /** Position in the commands, when one command is the reason. */
   op?: number;
   objectId?: string;
-  reason:
-    | 'outside-grant'
-    | 'class'
-    | 'shared'
-    | 'indirect'
-    | 'covers'
-    | 'locked'
-    | 'not-allowed';
+  reason: 'outside-grant' | 'class' | 'shared' | 'indirect' | 'covers' | 'locked' | 'not-allowed';
   message: string;
 }
 

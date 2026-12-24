@@ -40,7 +40,11 @@ export function overridable(document: DesignDocument, nodes: readonly DesignNode
   const found: Record<string, unknown[]> = {};
   for (const node of nodes) {
     if (node.type !== 'instance') continue;
-    const layers = definitionLayers(document.nodes, document, (node as { component?: unknown }).component);
+    const layers = definitionLayers(
+      document.nodes,
+      document,
+      (node as { component?: unknown }).component,
+    );
     found[node.id] = layers.slice(0, CANVAS_AGENT_LIMITS.fullNodes).map((id) => {
       const layer = document.nodes[id] as DesignNode;
       const locks = effectiveLocks(document, id);
@@ -85,7 +89,10 @@ export function overrideEdits({ instance, nodes, document, before, after }: Over
     const classes = new Set<EditClass>();
     let differs = !Object.hasOwn(was, layer);
     for (const field of new Set([...Object.keys(a), ...Object.keys(b)])) {
-      if (canonicalStringify((a[field] ?? null) as JsonValue) === canonicalStringify((b[field] ?? null) as JsonValue))
+      if (
+        canonicalStringify((a[field] ?? null) as JsonValue) ===
+        canonicalStringify((b[field] ?? null) as JsonValue)
+      )
         continue;
       differs = true;
       if (field === 'runs') {
