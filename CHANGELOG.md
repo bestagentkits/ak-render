@@ -96,6 +96,10 @@ Release mechanics and the compatibility contract live in
 
 ### Fixed
 
+- Docs Studio no longer reloads over and over when a file is changed, renamed or
+  broken from outside while a reload waits, and it keeps following the file on a
+  slow disk. A refused save says whether the file is invalid, deleted or replaced
+  by a folder, and what to do. (#368)
 - Several programs saving to one documents folder on Windows no longer make a save
   fail with "the documents folder is not writable" when a lock file is still being
   removed; the save waits for it.
