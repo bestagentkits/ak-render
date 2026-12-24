@@ -125,11 +125,14 @@ describe('paint that grows stronger where it was', () => {
     await refused(set('veil', props), 'veil');
   });
 
-  it('is not new within one step, and fading is never new', async () => {
+  it('is not new within one step, is new past it, and fading is never new', async () => {
     use([under(), shape('veil', 600, 500, 300, 60, { opacity: 0.97 })]);
     ws!.grant(['veil']);
     await accepted(set('veil', { opacity: 1 }));
     await accepted(set('veil', { opacity: 0.3 }));
+    use([under(), shape('veil', 600, 500, 300, 60, { opacity: 0.9 })]);
+    ws!.grant(['veil']);
+    await refused(set('veil', { opacity: 1 }), 'veil');
   });
 
   it('counts an ancestor’s opacity', async () => {
@@ -265,11 +268,17 @@ describe('cards with soft shadows', () => {
   });
 
   it.each([
-    [8, 24],
-    [16, 40],
-  ])('gap %i, blur %i: a new shadow over a neighbour is refused', async (gap, blur) => {
-    cards(2, gap, blur, 4, false);
-    ws!.grant(['b']);
-    await refused(set('b', { shadows: [{ x: 0, y: 4, blur, color: '#00000026' }] }), 'b');
-  });
+    [8, 24, 12],
+    [16, 40, 24],
+  ])(
+    'gap %i: a shadow of blur %i reaches a neighbour, one of %i does not',
+    async (gap, far, near) => {
+      cards(2, gap, far, 4, false);
+      ws!.grant(['b']);
+      const shadowed = (blur: number) =>
+        set('b', { shadows: [{ x: 0, y: 4, blur, color: '#00000026' }] });
+      await accepted(shadowed(near));
+      await refused(shadowed(far), 'b');
+    },
+  );
 });

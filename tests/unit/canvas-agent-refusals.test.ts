@@ -68,7 +68,7 @@ describe('variants of a layer at an edge', () => {
   it.each([
     ['the right edge', 900, 60, 260, 220, 3],
     ['the bottom right corner', 900, 160, 260, 240, 3],
-    ['the bottom edge of the left side', 40, 160, 260, 240, 3],
+    ['the bottom edge, where only the left has room', 600, 160, 260, 240, 3],
     ['the bottom, where only the rows above have room', 40, 300, 1100, 100, 2],
     ['the right edge of a wider card', 860, 60, 300, 240, 2],
   ])('are placed in the free space, from %s', async (_name, x, y, width, height, count) => {
@@ -101,7 +101,8 @@ describe('variants of a layer at an edge', () => {
 });
 
 describe('a grant of a whole artboard', () => {
-  async function work(layers: number) {
+  const covers = { reason: 'covers' };
+  async function work(layers: number, everyLayer = false) {
     const shapes = Array.from(
       { length: layers },
       (_, at) =>
@@ -124,6 +125,8 @@ describe('a grant of a whole artboard', () => {
       width: 600,
       height: 600,
       children: shapes.map((shape) => shape.id),
+      // Faint to begin with, so that restoring it makes every layer new paint.
+      ...(everyLayer ? { opacity: 0.5 } : {}),
     } as unknown as DesignNode;
     // Outside the grant and below it, so that there is something to judge against.
     const back = { ...shapes[0], id: 'back', x: 0, y: 0, width: 600, height: 600 } as DesignNode;
@@ -136,16 +139,23 @@ describe('a grant of a whole artboard', () => {
       children: ['back', 'board'],
       nodes: Object.fromEntries([back, board, ...shapes].map((node) => [node.id, node])),
     });
-    ws.grant(['board'], { classes: ['content', 'geometry'] });
+    ws.grant(['board'], { classes: ['content', 'geometry', 'style'] });
     counted.calls = 0;
-    const answer = await preview([{ type: 'set', id: 's0', props: { x: 1 } }]);
-    expect(answer).toMatchObject({ ok: true });
+    const op = everyLayer
+      ? { type: 'set', id: 'board', props: { opacity: 1 } }
+      : { type: 'set', id: 's0', props: { x: 1 } };
+    const answer = await preview([op]);
+    if (everyLayer) expect(answer.rejected).toContainEqual(expect.objectContaining(covers));
+    else expect(answer).toMatchObject({ ok: true });
     return counted.calls;
   }
 
-  it('costs about as much for each layer however many there are', async () => {
-    const few = await work(150);
-    const many = await work(600);
+  it.each([
+    ['one layer changes', false],
+    ['every layer is judged', true],
+  ])('costs about as much for each layer however many there are: %s', async (_name, all) => {
+    const few = await work(150, all);
+    const many = await work(600, all);
     expect(few).toBeGreaterThan(0);
     expect(many).toBeLessThan(few * 6);
   });

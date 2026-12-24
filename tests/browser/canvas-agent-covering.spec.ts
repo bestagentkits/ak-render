@@ -8,12 +8,12 @@ import { expect, test } from '@playwright/test';
 import { sceneOf } from '../../src/canvas/agent/net-effect.js';
 import { sceneToSvg } from '../../src/canvas/render/scene-svg.js';
 import { canvasFontFaceCss } from '../../src/canvas/text/font-face.js';
-import { BUNDLED_FACES } from '../../src/canvas/text/fonts.js';
+import { DEFAULT_FAMILY } from '../../src/canvas/text/fonts.js';
 import type { DesignDocument, DesignNode } from '../../src/design/types.js';
 import { workspace } from '../unit/canvas-agent-fixture.js';
 
 const SEED = 2026;
-const ROUNDS = 500;
+const ROUNDS = Number(process.env.ROUNDS ?? 500);
 const WIDTH = 240;
 const HEIGHT = 180;
 /** A channel differing by less than this is within one step of strength. */
@@ -119,7 +119,7 @@ function change(layer: Layer, held: Layer[]): unknown {
   const y = Number(layer.y);
   const width = Number(layer.width);
   const height = Number(layer.height);
-  const sorts = [
+  const sorts: Array<() => unknown> = [
     () => set('g', { x: x + between(-30, 30), y: y + between(-30, 30) }),
     () => set('g', { width: width + between(-20, 30), height: height + between(-15, 30) }),
     () => set('g', { x: x + 6, y: y + 6, width: width - 12, height: height - 12 }),
@@ -173,6 +173,48 @@ function design(layers: Layer[], held: Layer[]): DesignDocument {
   };
 }
 
+type Box = { x: number; y: number; width: number; height: number };
+
+/** The line boxes, on the canvas, of the letters of one text layer. */
+function lines(document: DesignDocument, id: string): Box[] {
+  const item = sceneOf(document).items.get(id);
+  const text = item?.text;
+  if (!item || !text) return [];
+  const { x, y } = item.shown.bounds;
+  return text.lines.flatMap((line) =>
+    line.fragments.map((fragment) => ({
+      x: x + fragment.x,
+      y: y + text.ink.top,
+      width: fragment.width,
+      height: text.ink.bottom - text.ink.top,
+    })),
+  );
+}
+
+/**
+ * Where a retitled or restyled text lays letters over the line box its letters
+ * had already. Other letters cover other pixels of what lies below, and the rule
+ * allows that: a title can be changed where it stands. Past the old line box,
+ * and for every other change, each newly hidden pixel counts.
+ */
+function retitled(before: DesignDocument, after: DesignDocument, op: unknown): Box[] {
+  const { type, id, props } = op as { type: string; id?: string; props?: object };
+  if (type !== 'set' || !id || !props || !('text' in props || 'textStyle' in props)) return [];
+  const now = lines(after, id);
+  return lines(before, id).flatMap((old) =>
+    now.map((made) => {
+      const x = Math.max(old.x, made.x);
+      const y = Math.max(old.y, made.y);
+      return {
+        x,
+        y,
+        width: Math.min(old.x + old.width, made.x + made.width) - x,
+        height: Math.min(old.y + old.height, made.y + made.height) - y,
+      };
+    }),
+  );
+}
+
 /** The design without one layer of the artboard. */
 function without(document: DesignDocument, id: string): DesignDocument {
   const nodes = structuredClone(document.nodes) as Record<string, DesignNode>;
@@ -186,11 +228,13 @@ function without(document: DesignDocument, id: string): DesignDocument {
   return { ...document, nodes };
 }
 
-const families = canvasFontFaceCss([...new Set(BUNDLED_FACES.map((face) => face.family))]);
+// Every text here is set in the default family. Embedding the other bundled
+// faces draws the same pixels and makes each image megabytes to decode.
+const families = canvasFontFaceCss([DEFAULT_FAMILY]);
 const svg = (document: DesignDocument) => sceneToSvg(sceneOf(document), { fontCss: families });
 
 test('what is accepted hides nothing outside the grant', async ({ page }) => {
-  test.setTimeout(900_000);
+  test.setTimeout(600_000);
   await page.setContent('<canvas></canvas>');
   await page.evaluate(
     ([width, height]) => {
@@ -205,9 +249,9 @@ test('what is accepted hides nothing outside the grant', async ({ page }) => {
    * For one outside layer: how many pixels of it the granted layer hides after
    * the change and did not before, and how many it hides in each.
    */
-  const measure = (drawn: string[]) =>
+  const measure = (drawn: string[], excused: Box[]) =>
     page.evaluate(
-      async ({ drawn, seen }) => {
+      async ({ drawn, seen, excused }) => {
         const canvas = document.querySelector('canvas') as HTMLCanvasElement;
         const context = canvas.getContext('2d', { willReadFrequently: true });
         if (!context) throw new Error('no canvas');
@@ -250,11 +294,18 @@ test('what is accepted hides nothing outside the grant', async ({ page }) => {
             const is = own(x, y) - shows(after, afterBare, at);
             if (was > seen) newly.before += 1;
             if (is > seen) newly.after += 1;
-            if (is - was > seen) newly.count += 1;
+            const letters = excused.some(
+              (box) =>
+                x >= Math.floor(box.x) &&
+                x < box.x + box.width &&
+                y >= Math.floor(box.y) &&
+                y < box.y + box.height,
+            );
+            if (is - was > seen && !letters) newly.count += 1;
           }
         return newly;
       },
-      { drawn, seen: SEEN },
+      { drawn, seen: SEEN, excused },
     );
 
   const hid: string[] = [];
@@ -311,16 +362,20 @@ test('what is accepted hides nothing outside the grant', async ({ page }) => {
     }
     tally[answer.ok ? 'accepted' : 'refused'] += 1;
     let hidden = 0;
+    const excused = retitled(before, after, op);
     for (const target of outside) {
       const only = design([target], []);
-      const found = await measure([
-        svg(only),
-        svg(design([], [])),
-        svg(before),
-        svg(without(before, target.id)),
-        svg(after),
-        svg(without(after, target.id)),
-      ]);
+      const found = await measure(
+        [
+          svg(only),
+          svg(design([], [])),
+          svg(before),
+          svg(without(before, target.id)),
+          svg(after),
+          svg(without(after, target.id)),
+        ],
+        excused,
+      );
       // A layer the granted one lay wholly on stays its backdrop: moving on it
       // hides no more of it than before.
       const lies = (document: DesignDocument) => {
@@ -345,5 +400,7 @@ test('what is accepted hides nothing outside the grant', async ({ page }) => {
   console.log(`refused with nothing hidden: ${harmless.length}\n${harmless.join('\n')}`);
   expect(tally.accepted).toBeGreaterThan(ROUNDS / 5);
   expect(tally.refused).toBeGreaterThan(ROUNDS / 10);
+  // The comparison sees covering: many refused changes do hide something.
+  expect(tally.refused - harmless.length).toBeGreaterThan(ROUNDS / 20);
   expect(hid).toEqual([]);
 });
