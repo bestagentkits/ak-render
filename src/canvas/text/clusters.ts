@@ -9,7 +9,6 @@ import {
   MARK,
   NEWLINE,
   NONSPACING,
-  RTL,
   SPACE,
   SPECIAL_SPACE,
   WIDE,
@@ -117,8 +116,6 @@ function checkSource(
     report.add('bidi-control', 'a direction control is not applied or drawn', start, end);
   else if (/\p{Cc}/u.test(source) && !NEWLINE.test(source) && source !== '\t')
     report.add('control-character', 'a control character is not drawn', start, end);
-  if (RTL.test(source))
-    report.add('rtl-unsupported', 'right-to-left text is set left to right', start, end);
 }
 
 /** The clusters of `text`, each in the style of its first code unit. */

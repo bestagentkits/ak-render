@@ -92,10 +92,31 @@ export function selectionRects(layout: TextLayout, from: number, to: number): Re
   if (start === end) return out;
   for (const line of layout.lines) {
     if (end <= line.start || start >= line.end) continue;
+    if (line.stops.some((stop) => stop.end !== undefined)) {
+      out.push(...visualRects(line, start, end));
+      continue;
+    }
     const left = xAt(line, Math.max(start, line.start));
     let right = xAt(line, Math.min(end, line.contentEnd));
     if (line.breakKind === 'hard' && end > line.contentEnd) right += line.height / 4;
     if (right > left) out.push({ x: left, y: line.top, width: right - left, height: line.height });
+  }
+  return out;
+}
+
+/** A range that is one stretch of text may show as several stretches of a mixed line. */
+function visualRects(line: TextLine, start: number, end: number): Rect[] {
+  const spans = line.stops
+    .filter((s) => s.end !== undefined && s.offset >= start && s.offset < end)
+    .map((s) => [Math.min(s.x, s.end as number), Math.max(s.x, s.end as number)] as const)
+    .sort((a, b) => a[0] - b[0]);
+  const out: Rect[] = [];
+  for (const [left, right] of spans) {
+    if (right <= left) continue;
+    const previous = out.at(-1);
+    if (previous && left - (previous.x + previous.width) < 0.001)
+      previous.width = right - previous.x;
+    else out.push({ x: left, y: line.top, width: right - left, height: line.height });
   }
   return out;
 }

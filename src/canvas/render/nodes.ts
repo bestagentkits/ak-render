@@ -91,7 +91,12 @@ const text: NodeRenderer = (item, context) => {
       if (!fragment.shaped || fragment.tab || fragment.gap) continue;
       const style = fragment.style;
       const decoration = DECORATION[style.decoration];
-      const element = `<text class="ak-text" x="${num(fragment.x)}" y="${y}" font-family="${attr(`'${style.family}'`)}" font-size="${num(style.fontSize)}" font-weight="${num(style.fontWeight)}"${style.italic ? ' font-style="italic"' : ''}${style.letterSpacing ? ` letter-spacing="${num(style.letterSpacing)}"` : ''} fill="${attr(style.color ?? '#000000')}"${decoration ? ` text-decoration="${decoration}"` : ''}>${escapeText(fragment.shaped)}</text>`;
+      // Anchored at its `end`, a right-to-left string starts at its left edge. A
+      // fallback font shapes letters no face has, so those are fitted to the width set.
+      const direction = fragment.rtl
+        ? ` direction="rtl" text-anchor="end"${fragment.missing ? ` textLength="${num(fragment.width)}" lengthAdjust="spacingAndGlyphs"` : ''}`
+        : '';
+      const element = `<text class="ak-text" x="${num(fragment.x)}" y="${y}"${direction} font-family="${attr(`'${style.family}'`)}" font-size="${num(style.fontSize)}" font-weight="${num(style.fontWeight)}"${style.italic ? ' font-style="italic"' : ''}${style.letterSpacing ? ` letter-spacing="${num(style.letterSpacing)}"` : ''} fill="${attr(style.color ?? '#000000')}"${decoration ? ` text-decoration="${decoration}"` : ''}>${escapeText(fragment.shaped)}</text>`;
       out.push(
         context.links && fragment.href && isSafeHref(fragment.href)
           ? `<a href="${attr(escapeUrl(fragment.href))}">${element}</a>`

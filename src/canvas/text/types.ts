@@ -96,7 +96,6 @@ export type TextDiagnosticCode =
   | 'font-embedding-restricted'
   | 'control-character'
   | 'bidi-control'
-  | 'rtl-unsupported'
   | 'lone-surrogate'
   | 'run-splits-grapheme'
   | 'unresolved-token'
@@ -126,6 +125,8 @@ export interface TextFragment {
    */
   shaped: string;
   style: ResolvedTextStyle;
+  /** Set right to left: `x` is still its left edge and `shaped` is in text order. */
+  rtl?: true;
   /** True when the face has no glyph for it and the width is an estimate. */
   missing?: true;
   /** A tab: it takes space and draws nothing. */
@@ -140,6 +141,8 @@ export interface TextFragment {
 export interface CaretStop {
   offset: number;
   x: number;
+  /** The far edge of what follows this stop; set on text with right-to-left letters. */
+  end?: number;
 }
 
 export interface TextLine {

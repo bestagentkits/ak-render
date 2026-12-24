@@ -179,7 +179,10 @@ renderer can draw real links. A target `isSafeHref` refuses is left out and repo
 
 ## Limits
 
-- Left to right only. Right-to-left letters and direction controls are reported.
+- A line with right-to-left letters is ordered by the Unicode bidirectional algorithm, the
+  paragraph taking the direction of its first strong letter; `align` is unchanged. Direction
+  controls are reported and not applied. Arrow keys still move through the text in its stored
+  order.
 - No kerning, ligatures or hyphenation dictionary. A soft hyphen breaks a word.
 - A character no face has, emoji included, gets an estimated width and a `missing-glyph` report.
 - Line breaking covers spaces, hyphens, soft and zero-width break points and CJK. With no space,
