@@ -129,6 +129,20 @@ const plain = (x: number, y: number, width: number, height: number): Look => ({
   shadows: [],
 });
 
+const under = (rand: Rand) =>
+  plain(rand.tens(0, 300), rand.tens(0, 200), rand.tens(80, 160), rand.tens(80, 120));
+
+const outline = (rand: Rand): Look => ({
+  ...under(rand),
+  fills: [],
+  strokes: [{ paint, width: 10, align: 'outside' }],
+});
+
+const casting = (rand: Rand): Look => ({
+  ...under(rand),
+  shadows: [{ x: rand.pick([-60, 60]), y: 0, blur: 0, spread: 0, color: '#000000' }],
+});
+
 describe('covering, counted by cells', () => {
   it('refuses exactly the changes that hide more of a layer outside the grant', async () => {
     const rand = random(91);
@@ -139,6 +153,9 @@ describe('covering, counted by cells', () => {
       const under = rand.pick([
         [plain(rand.tens(0, 300), rand.tens(0, 200), rand.tens(40, 160), rand.tens(40, 120))],
         [plain(-100, -100, 700, 600)],
+        // An outline with nothing inside it, and a layer that casts a shadow.
+        [outline(rand)],
+        [casting(rand)],
         [
           plain(rand.tens(0, 300), rand.tens(0, 200), 80, 80),
           plain(rand.tens(0, 300), rand.tens(0, 200), 80, 80),

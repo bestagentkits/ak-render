@@ -58,8 +58,11 @@ function op({ pick, next }: Random, document: DesignDocument): Command {
     { opacity: pick([0.5, 1]) },
     { hidden: true },
     { name: 'Renamed' },
+    { shadows: [{ x: pick([-40, 40]), y: 0, blur: 0, spread: pick([0, 8]), color: '#000000' }] },
+    { fills: [], strokes: [{ paint: { kind: 'solid', color: '#000000' }, width: 4 }] },
     ...(node.type === 'text' ? [{ text: pick(['A', 'A much longer line of words']) }] : []),
   ]);
+  if (next() < 0.2) return carried({ pick, next }, document, id);
   const roll = next();
   if (roll < 0.55) return { type: 'set', id, props };
   if (roll < 0.65) return { type: 'duplicate', id };
@@ -73,6 +76,37 @@ function op({ pick, next }: Random, document: DesignDocument): Command {
     };
   const parent = parentIndex(document).get(id) ?? null;
   return { type: 'delete', id, parent } as unknown as Command;
+}
+
+const ENTRY = [
+  { text: 'Hot' },
+  { fills: [{ kind: 'solid' as const, color: '#ff0000' }] },
+  { x: 30 },
+  { opacity: 0.5 },
+];
+
+/**
+ * What one command can bring along with it: the entries an instance holds for
+ * layers of other definitions, or a copy of a layer under a new id.
+ */
+function carried({ pick, next }: Random, document: DesignDocument, id: string): Command {
+  const override = pick(ENTRY);
+  const at = [{ at: pick(['inner/chip-label', 'inner']), override }];
+  const parent = pick(['card', 'note', 'stack', 'board']);
+  const holder = parent === 'note' ? 'board' : parent;
+  const roll = next();
+  if (roll < 0.3) {
+    const entries = next() < 0.5 ? { nested: at } : { orphaned: at };
+    const box = { x: pick([0, 140]), y: pick([150, 190]), width: 140, height: 40 };
+    const node = { id: 'made', type: 'instance', component: 'tile', ...box, ...entries };
+    return { type: 'insert', parent: holder, nodes: [node as DesignNode] };
+  }
+  if (roll < 0.55)
+    return { type: 'set', id: 'badge', props: { overrides: { 'chip-label': override } } };
+  const source = document.nodes[id] as DesignNode;
+  if ('children' in source) return { type: 'duplicate', id };
+  const node = { ...source, id: 'copy', ...pick([{}, { x: 3 }, { locks: {} }]) };
+  return { type: 'insert', parent: holder, nodes: [node as DesignNode] };
 }
 
 /** A batch; a delete is followed by the same layer, changed, under its old id. */
@@ -117,6 +151,38 @@ function looks(document: DesignDocument): Map<string, string> {
 const classOf = (field: string) =>
   CLASSES.find((name) => (ASPECT_FIELDS[name] as readonly string[]).includes(field));
 
+/** The overrides an instance holds, as pairs of a path and what it sets. */
+function entries(node: DesignNode | undefined): Array<[string, object]> {
+  if (node?.type !== 'instance') return [];
+  return [
+    ...Object.entries(node.overrides ?? {}),
+    ...[...(node.nested ?? []), ...(node.orphaned ?? [])].map((entry): [string, object] => [
+      entry.at,
+      entry.override,
+    ]),
+  ];
+}
+
+/** The card design with a component that holds a chip, and a locked label. */
+function design(): DesignDocument {
+  const document = cardDesign();
+  document.children.push('tile');
+  Object.assign(document.nodes, {
+    tile: {
+      id: 'tile',
+      type: 'component',
+      x: 1900,
+      y: 0,
+      width: 140,
+      height: 50,
+      children: ['inner'],
+    },
+    inner: { id: 'inner', type: 'instance', component: 'chip', x: 0, y: 0, width: 120, height: 32 },
+  });
+  (document.nodes['chip-label'] as DesignNode).locks = { content: true };
+  return document;
+}
+
 /** Every way `after` breaks what the grant promised. */
 function broken(
   before: DesignDocument,
@@ -132,12 +198,27 @@ function broken(
   // Layers of a definition that is not granted stay out, whatever was named.
   for (const id of subtreeIds(before, 'chip')) if (!sharedNodes.has(id)) ids.delete(id);
   for (const id of sharedNodes) ids.add(id);
+  // Entries for layers of other definitions, new or changed: each field needs
+  // its class, and the content lock of the label holds through them.
+  for (const [id, node] of Object.entries(after.nodes)) {
+    const earlier = new Set(entries(before.nodes[id]).map(stable));
+    for (const [at, override] of entries(node)) {
+      if (earlier.has(stable([at, override]))) continue;
+      for (const field of Object.keys(override)) {
+        const name = classOf(field);
+        if (!name || !grant.classes.includes(name)) out.push(`${id} ${at} ${field} class`);
+        if (name === 'content' && at.endsWith('chip-label')) out.push(`${id} ${at} locked`);
+      }
+    }
+  }
   for (const [id, node] of Object.entries(before.nodes)) {
     const is = after.nodes[id] as unknown as Record<string, unknown> | undefined;
     const was = node as unknown as Record<string, unknown>;
     if (stable(is?.locks) !== stable(was.locks) && was.locks) out.push(`${id} lock`);
     for (const field of new Set([...Object.keys(was), ...Object.keys(is ?? {})])) {
       if (field === 'children' || stable(was[field]) === stable(is?.[field])) continue;
+      // Judged entry by entry above.
+      if (is && ids.has(id) && ['overrides', 'nested', 'orphaned'].includes(field)) continue;
       if (!ids.has(id)) out.push(`${id} stored ${field} outside the grant`);
       else if (is) {
         const name = classOf(field);
@@ -176,9 +257,10 @@ describe('random batches under random grants', () => {
     let accepted = 0;
     let shared = 0;
     let restricted = 0;
-    for (let round = 0; round < 700; round += 1) {
+    const brought = { entries: 0, copies: 0, shadows: 0, outlines: 0 };
+    for (let round = 0; round < 1100; round += 1) {
       open?.close();
-      open = workspace(cardDesign());
+      open = workspace(design());
       const grant = {
         objectIds: [
           rand.pick(LAYERS.filter((id) => id !== 'chip-label')),
@@ -211,6 +293,11 @@ describe('random batches under random grants', () => {
       })) as Record<string, any>;
       expect(applied).toMatchObject({ ok: true });
       accepted += 1;
+      const sent = JSON.stringify(ops);
+      if (/"(nested|orphaned|overrides)"/.test(sent)) brought.entries += 1;
+      if (sent.includes('"id":"copy"')) brought.copies += 1;
+      if (sent.includes('"shadows"')) brought.shadows += 1;
+      if (sent.includes('"strokes"')) brought.outlines += 1;
       if (grant.shared.length > 0) shared += 1;
       if (grant.classes.length < 3) restricted += 1;
       const found = broken(before, open.read(), ops, grant);
@@ -222,6 +309,7 @@ describe('random batches under random grants', () => {
     expect(accepted).toBeGreaterThan(80);
     expect(shared).toBeGreaterThan(50);
     expect(restricted).toBeGreaterThan(30);
-    // Seven hundred small workspaces on disk: slow on Windows, so the limit is wide.
-  }, 120_000);
+    expect(Math.min(...Object.values(brought))).toBeGreaterThan(0);
+    // A thousand small workspaces on disk: slow on Windows, so the limit is wide.
+  }, 240_000);
 });
