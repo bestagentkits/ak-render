@@ -313,37 +313,69 @@ function literals(node: DesignNode) {
   return { found, copy };
 }
 
-function distance(a: string, b: string): number {
-  const one = hexChannels(a);
-  const two = hexChannels(b);
-  return Math.max(
-    ...one.map((channel, at) => Math.abs(channel - (two[at] as number))),
-    Math.abs(alphaOf(a) - alphaOf(b)) * 255,
-  );
+type Channels = readonly number[];
+
+const channelsOf = (value: string): Channels => [...hexChannels(value), alphaOf(value) * 255];
+
+const distance = (one: Channels, two: Channels): number =>
+  Math.max(...one.map((channel, at) => Math.abs(channel - (two[at] as number))));
+
+interface Token {
+  name: string;
+  value: string;
 }
 
-function drift(document: DesignDocument, id: string): Finding[] {
-  const node = document.nodes[id] as DesignNode;
-  const tokens = Object.entries(document.tokens ?? {}).flatMap(([name, token]) => {
+interface Near {
+  token: Token;
+  far: number;
+}
+
+/**
+ * How to find the token nearest to a literal value. The tokens are listed and
+ * parsed once for an audit, and each value is looked up once; of tokens equally
+ * near, the first listed wins.
+ */
+function tokenIndex(document: DesignDocument) {
+  const colors: Array<Token & { channels: Channels }> = [];
+  const others = new Map<string, Token>();
+  const keyOf = (type: string, value: string) => `${type}\n${value.toLowerCase()}`;
+  for (const [name, { type }] of Object.entries(document.tokens ?? {})) {
     const value = resolveToken(document, name);
-    return typeof value === 'string' ? [{ name, type: token.type, value }] : [];
-  });
-  if (tokens.length === 0) return [];
+    if (typeof value !== 'string') continue;
+    if (type === 'color') colors.push({ name, value, channels: channelsOf(value) });
+    else if (!others.has(keyOf(type, value))) others.set(keyOf(type, value), { name, value });
+  }
+  const found = new Map<string, Near | undefined>();
+  const look = (type: string, value: string): Near | undefined => {
+    if (type !== 'color') {
+      const token = others.get(keyOf(type, value));
+      return token && { token, far: 0 };
+    }
+    const channels = channelsOf(value);
+    let near: Near | undefined;
+    for (const token of colors) {
+      const far = distance(channels, token.channels);
+      if (!near || far < near.far) near = { token, far };
+    }
+    return near;
+  };
+  return (type: string, value: string): Near | undefined => {
+    const key = `${type}\n${value}`;
+    if (!found.has(key)) found.set(key, look(type, value));
+    return found.get(key);
+  };
+}
+
+function drift(
+  document: DesignDocument,
+  id: string,
+  nearest: ReturnType<typeof tokenIndex>,
+): Finding[] {
+  const node = document.nodes[id] as DesignNode;
   const { found, copy } = literals(node);
   const fields = new Map<string, Finding>();
   const findings = found.flatMap(({ field, type, value, holder, key }): Finding[] => {
-    const near = tokens
-      .filter((token) => token.type === type)
-      .map((token) => ({
-        token,
-        far:
-          type === 'color'
-            ? distance(value, token.value)
-            : token.value.toLowerCase() === value.toLowerCase()
-              ? 0
-              : Number.POSITIVE_INFINITY,
-      }))
-      .sort((a, b) => a.far - b.far)[0];
+    const near = nearest(type, value);
     if (!near || near.far > DRIFT) return [];
     (holder as Record<string, unknown>)[key] = { token: near.token.name };
     const finding: Finding = {
@@ -373,6 +405,7 @@ export function auditDesign(
 ): AuditResult {
   const findings: Finding[] = [];
   let unmeasured = 0;
+  const nearest = tokenIndex(document);
   for (const item of paintOrder(scene)) {
     const owner = item.key.split('/')[0] as string;
     if (!only(owner)) continue;
@@ -382,7 +415,7 @@ export function auditDesign(
       if (found === 'unmeasured') unmeasured += 1;
       else if (found) findings.push(found);
     }
-    if (!item.key.includes('/')) findings.push(...drift(document, item.key));
+    if (!item.key.includes('/')) findings.push(...drift(document, item.key, nearest));
   }
   return { findings, unmeasured };
 }
