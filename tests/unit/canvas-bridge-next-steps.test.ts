@@ -247,3 +247,15 @@ describe('a pinned copy changed by hand', () => {
     expect(dir.cli('validate', dir.at('page.yaml')).code).toBe(0);
   });
 });
+
+it('offers a whole embed command for a page with no drawing', () => {
+  const said = frame('refresh', dir.at('page.yaml')).err;
+  const command = /`(ak-render canvas frame embed[^`]*)`/u.exec(said)?.[1] as string;
+  const [, ...args] = words(
+    command
+      .replace('<design.akdesign>', dir.at('design.akdesign'))
+      .replace('<id>', 'board')
+      .replace('<text>', 'Board'),
+  );
+  expect(dir.cli(...args).err).toBe('');
+});

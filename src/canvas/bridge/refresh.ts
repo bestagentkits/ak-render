@@ -198,7 +198,7 @@ function chosen(page: Page, block: string | undefined): FrameBlock {
     throw new BridgeError(
       'BLOCK_NEEDED',
       page.frames.length === 0
-        ? `${page.file} has no canvas-frame block; add one with \`ak-render canvas frame embed\``
+        ? `${page.file} has no canvas-frame block; add one with \`ak-render canvas frame embed ${shellWord(page.file)} <design.akdesign> --frame <id> --alt <text>\``
         : `${page.file} has several canvas frames; name one with --block (${names})`,
     );
   }
@@ -590,7 +590,10 @@ export function refreshFrame(
     const design = loadDesign(options.source);
     const id = frame.source.frame;
     if (frame.source.documentId && design.id !== frame.source.documentId)
-      throw new BridgeError('SOURCE_MISMATCH', 'that design is not the one this block records');
+      throw new BridgeError(
+        'SOURCE_MISMATCH',
+        'that design is not the one this block records; name the right file with --source, or embed the new design as its own block',
+      );
     compared = {
       state: { ...compared.state, status: 'changed' },
       fresh: pinFrom(design, id, options.source),
