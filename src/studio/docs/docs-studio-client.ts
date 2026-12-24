@@ -1285,6 +1285,13 @@ function changesList(diff) {
   if (diff.document.length) list.append(el('li', '', t('pageSettings')));
   return list;
 }
+// Which locks, by the object that holds them; the first ten, then a count.
+function lockNames(locks) {
+  var named = locks.slice(0, 10).map(function (item) {
+    return '\\u201c' + item.object + '\\u201d (' + item.locks.join(', ') + ')';
+  }).join(', ');
+  return locks.length > 10 ? named + ' ' + t('andMore', locks.length - 10) : named;
+}
 function restore(h, revision) {
   var overwrite = h.status === 'invalid' || h.status === 'missing';
   var text = t('restoreText', when(revision.at));
@@ -1296,8 +1303,18 @@ function restore(h, revision) {
   }).then(function (yes) {
     if (!yes || !onScreen(h)) return null;
     var agreed = dirty() ? words() : '';
-    return api('api/restore', { id: h.id, opened: h.path, revision: revision.id, base: h.base, overwrite: overwrite })
+    var send = function (locks) {
+      return api('api/restore', { id: h.id, opened: h.path, revision: revision.id, base: h.base, overwrite: overwrite, locks: locks });
+    };
+    return send(false)
       .then(function (reply) {
+        if (reply.status !== 'locked') return reply;
+        // A deck lock is overridden only once the person has read which ones.
+        return ask(t('restoreTitle'), t('restoreLocks', lockNames(reply.locks)), t('restoreLocksYes'), null, h.id)
+          .then(function (yes) { return yes && onScreen(h) ? send(true) : null; });
+      })
+      .then(function (reply) {
+        if (!reply) return null;
         if (reply.status === 'conflict') {
           // Said even when the newer revision was already announced; the banner
           // that follows a look at it offers Reload.

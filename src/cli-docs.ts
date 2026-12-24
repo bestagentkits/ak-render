@@ -9,6 +9,7 @@ import { createServer } from 'node:net';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import type { CliIo } from './cli.js';
 import { quote } from './cli-document.js';
+import { namedLocks } from './document/document-kind.js';
 import type { StoreError } from './document/document-types.js';
 import { exportRefusal } from './document/export-guard.js';
 import {
@@ -274,9 +275,21 @@ async function restore(args: Args, io: CliIo): Promise<number> {
   const result = await restoreRevision(store, info.id, revision, {
     baseRevision: head.document.revision.id,
     actor: ACTOR,
-    ...(args.on.has('overwrite') ? { overwriteExternal: true } : {}),
+    ...(args.on.has('overwrite') ? { overwriteExternal: true, overrideLocks: true } : {}),
   });
   if (!result.ok) {
+    if (result.code === 'LOCKED_OBJECTS') {
+      // The file on disk is replaced too, so one consent is asked for both.
+      const also =
+        info.status === 'invalid' || info.status === 'missing'
+          ? `, and writes over a file that is ${info.status}`
+          : '';
+      throw new Refusal(
+        result.code,
+        `${result.message}. Ask the person: the same restore with --overwrite overrides them${also}`,
+        look,
+      );
+    }
     const now = result.code === 'REVISION_CONFLICT' ? await store.find(info.id) : undefined;
     if (args.on.has('overwrite') || (now?.status !== 'invalid' && now?.status !== 'missing')) {
       throw refusal(result, look);
@@ -303,12 +316,13 @@ async function restore(args: Args, io: CliIo): Promise<number> {
       revision: result.document.revision.id,
       unchanged: result.unchanged,
       preserved: result.preserved,
+      ...(result.overriddenLocks ? { overriddenLocks: result.overriddenLocks } : {}),
     },
     result.unchanged
       ? `${info.path} already holds that content`
       : result.document.revision.id === head.document.revision.id
         ? `${info.path} was written again; the revision is still ${head.document.revision.id}`
-        : `restored ${revision} to ${info.path} as ${result.document.revision.id}`,
+        : `restored ${revision} to ${info.path} as ${result.document.revision.id}${result.overriddenLocks ? `, overriding ${namedLocks(result.overriddenLocks)}` : ''}`,
   );
 }
 

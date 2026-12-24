@@ -156,6 +156,8 @@ const EN = {
   restoreOverwrite:
     ' The file on disk is replaced; its current bytes are kept in the backup folder.',
   restoreDirty: ' Unsaved changes stay as a draft in this browser.',
+  restoreLocks: 'Restoring this version overrides locks on {0}. Restore anyway?',
+  restoreLocksYes: 'Override locks and restore',
   restoreConflict: 'The document changed meanwhile. Reload, then restore.',
   restored: 'Restored the version from {0}',
   versionFrom: 'Version from {0}',
@@ -459,6 +461,8 @@ const VI: typeof EN = {
   restoreText: 'Phiên bản lúc {0} được lưu lại thành bản mới nhất. Lịch sử không mất gì.',
   restoreOverwrite: ' Tệp trên đĩa sẽ bị thay; bản hiện tại được giữ trong thư mục sao lưu.',
   restoreDirty: ' Thay đổi chưa lưu được giữ làm bản nháp trong trình duyệt này.',
+  restoreLocks: 'Khôi phục phiên bản này sẽ ghi đè khóa của {0}. Vẫn khôi phục?',
+  restoreLocksYes: 'Ghi đè khóa và khôi phục',
   restoreConflict: 'Tài liệu vừa thay đổi. Hãy tải lại rồi khôi phục.',
   restored: 'Đã khôi phục phiên bản lúc {0}',
   versionFrom: 'Phiên bản lúc {0}',

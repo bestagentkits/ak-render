@@ -86,6 +86,15 @@ export function overriddenLocks(before: unknown, after: unknown): LockOverride[]
   return lockOverrides(before, isDeckSpec(after) ? after : {});
 }
 
+/** The first ten locks in words, and how many more objects have some. */
+export function namedLocks(locks: readonly LockOverride[]): string {
+  const named = locks
+    .slice(0, 10)
+    .map(({ object, locks }) => `the ${locks.join(' and ')} lock of "${object}"`);
+  const more = locks.length > 10 ? ` and those of ${locks.length - 10} more objects` : '';
+  return `${named.join(', ')}${more}`;
+}
+
 /** Every slide, object and group of a valid deck. */
 function nodesOf(deck: DeckDocument) {
   return deck.slides.flatMap((slide) => [slide, ...(slide.objects ?? []), ...(slide.groups ?? [])]);

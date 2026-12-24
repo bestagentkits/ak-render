@@ -644,13 +644,16 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
       return reply.status === 'conflict' ? { ...reply, ...(await wrongFile(id)) } : reply;
     }
     if (route === 'api/restore') {
-      return saveReply(
-        await restoreRevision(store, id, requiredText(body.revision, 'revision'), {
-          baseRevision: base,
-          actor: ACTOR,
-          ...consent,
-        }),
-      );
+      const result = await restoreRevision(store, id, requiredText(body.revision, 'revision'), {
+        baseRevision: base,
+        actor: ACTOR,
+        ...consent,
+        ...(body.locks === true ? { overrideLocks: true } : {}),
+      });
+      if (!result.ok && result.code === 'LOCKED_OBJECTS') {
+        return { status: 'locked', locks: result.locks, message: result.message };
+      }
+      return saveReply(result);
     }
     throw new HttpError(404, 'not found');
   }

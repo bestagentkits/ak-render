@@ -28,6 +28,7 @@ import {
   isDeckSpec,
   lockedChanges,
   nameDocumentIds,
+  namedLocks,
   overriddenLocks,
 } from './document-kind.js';
 import { prepareDocumentSpec, UNNAMED_TITLE } from './document-spec.js';
@@ -1134,11 +1135,7 @@ export function createDocumentService(options: DocumentServiceOptions): Document
     }
     if (args.confirm !== true) {
       const locks = await locksAtStake(parsed.documentId, args, action);
-      const named = locks
-        .slice(0, 10)
-        .map(({ object, locks }) => `the ${locks.join(' and ')} lock of "${object}"`);
-      const more = locks.length > 10 ? ` and those of ${locks.length - 10} more objects` : '';
-      const overriding = locks.length === 0 ? '' : `, overrides ${named.join(', ')}${more},`;
+      const overriding = locks.length === 0 ? '' : `, overrides ${namedLocks(locks)},`;
       const what =
         problem?.why === undefined
           ? `${action} brings back an earlier revision${overriding} and`
