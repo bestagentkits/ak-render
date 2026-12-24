@@ -19,6 +19,7 @@
  * `chart-figure-encoded.ts`, which reuses the bar and line drawing below.
  */
 
+import { withMarks } from '../data/number-marks.js';
 import { renderEncodedChart } from './chart-figure-encoded.js';
 import {
   bandCentre,
@@ -74,9 +75,9 @@ function defaultCartesian(input: ChartInput): CartesianOptions {
   return {
     frame: CARTESIAN,
     bounds,
-    grid: gridAndTicks(bounds, CARTESIAN),
-    format: formatNumber,
-    title: pointTitle,
+    grid: gridAndTicks(bounds, CARTESIAN, (value) => formatNumber(value, input.marks)),
+    format: (value) => formatNumber(value, input.marks),
+    title: (label, series, index) => pointTitle(label, series, index, input.marks),
   };
 }
 
@@ -250,7 +251,7 @@ export function radialChart(input: ChartInput, donut: boolean): string {
     const x2 = round(centreX + radius * Math.cos(end));
     const y2 = round(centreY + radius * Math.sin(end));
     const label = input.labels[index] ?? '';
-    const title = `<title>${escapeText(`${label}: ${value} (${round((value / total) * 100)}%)`)}</title>`;
+    const title = `<title>${escapeText(`${label}: ${withMarks(String(value), input.marks)} (${withMarks(String(round((value / total) * 100)), input.marks)}%)`)}</title>`;
     const colour = `ak-chart-slice ${seriesClass(index)}`;
     if (inner > 0) {
       const ix1 = round(centreX + inner * Math.cos(start));
@@ -269,7 +270,7 @@ export function radialChart(input: ChartInput, donut: boolean): string {
   if (donut) {
     parts.push(
       `<text class="ak-chart-total" x="${centreX}" y="${centreY - 2}" text-anchor="middle">${escapeText(
-        formatNumber(sum),
+        formatNumber(sum, input.marks),
       )}</text><text class="ak-chart-label" x="${centreX}" y="${centreY + 16}" text-anchor="middle">${escapeText(
         series.label,
       )}</text>`,
@@ -289,7 +290,10 @@ export function progressFrame(rows: number): Frame {
   };
 }
 
-export function progressChart(input: ChartInput, format: NumberFormatter = formatNumber): string {
+export function progressChart(
+  input: ChartInput,
+  format: NumberFormatter = (value) => formatNumber(value, input.marks),
+): string {
   const series = input.series[0];
   if (series === undefined) return '';
   const max = Math.max(1, ...series.values);
@@ -308,7 +312,7 @@ export function progressChart(input: ChartInput, format: NumberFormatter = forma
     );
     parts.push(
       `<rect class="ak-chart-bar ${seriesClass(0)}" tabindex="0" x="${trackStart}" y="${centre - 5}" width="${filled}" height="10" rx="5"><title>${escapeText(
-        `${label}: ${value}`,
+        `${label}: ${withMarks(String(value), input.marks)}`,
       )}</title></rect>`,
     );
     parts.push(
@@ -339,7 +343,10 @@ function dataTable(input: ChartInput): string {
   const rows = input.series
     .map((series) => {
       const cells = input.labels
-        .map((_, index) => `<td>${escapeText(String(series.values[index] ?? ''))}</td>`)
+        .map(
+          (_, index) =>
+            `<td>${escapeText(withMarks(String(series.values[index] ?? ''), input.marks))}</td>`,
+        )
         .join('');
       return `<tr><th scope="row">${escapeText(series.label)}</th>${cells}</tr>`;
     })
@@ -353,7 +360,9 @@ function textSummary(input: ChartInput): string {
   if (input.description !== undefined && input.description !== '') return input.description;
   const lines = input.series.map((series) => {
     const pairs = input.labels
-      .map((label, index) => `${label} ${series.values[index] ?? ''}`.trim())
+      .map((label, index) =>
+        `${label} ${withMarks(String(series.values[index] ?? ''), input.marks)}`.trim(),
+      )
       .join(', ');
     return `${series.label}: ${pairs}`;
   });

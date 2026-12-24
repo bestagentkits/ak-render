@@ -106,7 +106,7 @@ export function gaugeChart(input: ChartInput, encoded: EncodedChart): KindRender
 
 export function treemapChart(input: ChartInput, encoded: EncodedChart): KindRender {
   const format = numberFormatter(encoded.value.format);
-  const share = numberFormatter({ format: 'percent' });
+  const share = numberFormatter({ format: 'percent', marks: input.marks });
   const values = input.labels.map((_, index) => input.series[0]?.values[index] ?? 0);
   const total = values.reduce((sum, value) => sum + Math.max(0, value), 0);
   const rects = squarify(values, { x: 0, y: 0, width: WIDTH, height: TREEMAP_HEIGHT });

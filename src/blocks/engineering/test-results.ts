@@ -8,6 +8,7 @@
  */
 
 import { formatValue } from '../../data/format-value.js';
+import { type NumberMarks, numberMarks } from '../../data/number-marks.js';
 import { pathKey } from '../../diagnostics.js';
 import type { IrNode } from '../../ir.js';
 import { isPlainObject } from '../../json.js';
@@ -31,6 +32,7 @@ import {
   titleHeader,
 } from '../../render/block-helpers.js';
 import { escapeText, renderAttributes } from '../../render/escape.js';
+import type { RenderContext } from '../../render/render-context.js';
 
 export const TEST_RESULTS_MAX_CASES = 200;
 
@@ -94,8 +96,8 @@ function suites(node: IrNode): Suite[] {
   });
 }
 
-function duration(ms: number): string {
-  return formatValue(ms, { format: 'duration' });
+function duration(ms: number, marks: NumberMarks): string {
+  return formatValue(ms, { format: 'duration', marks });
 }
 
 function countPhrase(counts: Record<CaseStatus, number>): string {
@@ -127,11 +129,11 @@ function summaryBar(counts: Record<CaseStatus, number>, total: number): string {
   return `<svg class="ak-tests-bar" viewBox="0 0 100 1" preserveAspectRatio="none" aria-hidden="true" focusable="false">${rects}</svg>`;
 }
 
-function renderCase(item: TestCase): string {
+function renderCase(item: TestCase, marks: NumberMarks): string {
   const time =
     item.duration === undefined
       ? ''
-      : `<span class="ak-tests-time">${escapeText(duration(item.duration))}</span>`;
+      : `<span class="ak-tests-time">${escapeText(duration(item.duration, marks))}</span>`;
   const file =
     item.file === '' ? '' : `<code class="ak-tests-file">${escapeText(item.file)}</code>`;
   const message =
@@ -141,7 +143,8 @@ function renderCase(item: TestCase): string {
   )}<span class="ak-tests-name">${escapeText(item.name)}</span>${time}</div>${file}${message}</li>`;
 }
 
-function renderTestResults(node: IrNode): string {
+function renderTestResults(node: IrNode, context: RenderContext): string {
+  const marks = numberMarks(context.ir.meta.locale);
   const all = suites(node);
   const totals = emptyCounts();
   for (const suite of all)
@@ -156,9 +159,9 @@ function renderTestResults(node: IrNode): string {
 
   const stats = [
     ...STATUS_ORDER.map((status) => [STATUS_TEXT[status].label, String(totals[status]), status]),
-    ...(elapsed > 0 ? [['Duration', duration(elapsed), '']] : []),
+    ...(elapsed > 0 ? [['Duration', duration(elapsed, marks), '']] : []),
     ...(typeof coverage === 'number'
-      ? [['Coverage', formatValue(coverage, { format: 'percent' }), '']]
+      ? [['Coverage', formatValue(coverage, { format: 'percent', marks }), '']]
       : []),
   ]
     .map(
@@ -175,7 +178,7 @@ function renderTestResults(node: IrNode): string {
   );
   const suitesMarkup = ordered
     .map((suite) => {
-      const elapsedText = suite.duration > 0 ? ` · ${duration(suite.duration)}` : '';
+      const elapsedText = suite.duration > 0 ? ` · ${duration(suite.duration, marks)}` : '';
       return `<details${renderAttributes({
         class: 'ak-tests-suite',
         open: suite.counts.fail + suite.counts.flaky > 0,
@@ -184,7 +187,7 @@ function renderTestResults(node: IrNode): string {
         suite.name,
       )}</span><span class="ak-tests-suite-counts">${escapeText(
         `${countPhrase(suite.counts)}${elapsedText}`,
-      )}</span></summary><ul class="ak-tests-cases">${suite.cases.map(renderCase).join('')}</ul></details>`;
+      )}</span></summary><ul class="ak-tests-cases">${suite.cases.map((item) => renderCase(item, marks)).join('')}</ul></details>`;
     })
     .join('');
 

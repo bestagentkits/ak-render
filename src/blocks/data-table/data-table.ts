@@ -9,6 +9,7 @@
  */
 
 import { type DataRow, fieldValue } from '../../data/dataset-types.js';
+import { numberMarks } from '../../data/number-marks.js';
 import type { IrNode } from '../../ir.js';
 import type { BlockModule } from '../../registry/block-module.js';
 import { anchorProps, define, list, OPTIONAL_TITLE, str } from '../../registry/define-helpers.js';
@@ -130,7 +131,11 @@ function filteredByBar(node: IrNode, context: RenderContext): boolean {
 }
 
 function render(node: IrNode, context: RenderContext): string {
-  const columns = resolveColumns(node);
+  const marks = numberMarks(context.ir.meta.locale);
+  const columns = resolveColumns(node).map((column) => ({
+    ...column,
+    format: { ...column.format, marks },
+  }));
   const rows = node.data?.rows ?? [];
   const sorted = initialSort(rows, columns);
   const head = columns

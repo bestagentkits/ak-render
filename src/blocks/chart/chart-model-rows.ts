@@ -6,6 +6,7 @@
 
 import { fieldValue } from '../../data/dataset-types.js';
 import { type FormatSpec, formatValue } from '../../data/format-value.js';
+import type { NumberMarks } from '../../data/number-marks.js';
 import type { IrNode } from '../../ir.js';
 import type { JsonValue } from '../../json.js';
 import { stringProp } from '../../render/block-helpers.js';
@@ -38,13 +39,22 @@ function numeric(value: JsonValue): number | undefined {
 }
 
 /** The fallback table: the bound rows, one column per encoded field. */
-export function rowsTable(node: IrNode, magnitudeKey: string): ChartTable | undefined {
+export function rowsTable(
+  node: IrNode,
+  magnitudeKey: string,
+  marks?: NumberMarks,
+): ChartTable | undefined {
   const data = node.data;
   if (data === undefined) return undefined;
   const columns: { field: string; label: string; spec: FormatSpec; numeric: boolean }[] = [];
   const add = (prop: EncodingProp | undefined, field: string | undefined, isNumber: boolean) => {
     if (field === undefined || columns.some((column) => column.field === field)) return;
-    columns.push({ field, label: prop?.label ?? field, spec: formatSpec(prop), numeric: isNumber });
+    columns.push({
+      field,
+      label: prop?.label ?? field,
+      spec: formatSpec(prop, marks),
+      numeric: isNumber,
+    });
   };
   const kind = stringProp(node, 'kind');
   const x = encodingProp(node, 'x');
@@ -78,14 +88,14 @@ export interface Derived {
 }
 
 /** Derive a bound chart's labels and series (or points, cells, samples) from its rows. */
-export function deriveFromRows(node: IrNode, magnitudeKey: string): Derived {
+export function deriveFromRows(node: IrNode, magnitudeKey: string, marks?: NumberMarks): Derived {
   const kind = stringProp(node, 'kind');
   const rows = node.data?.rows ?? [];
   const x = encodingProp(node, 'x');
   const y = encodingProp(node, 'y');
   const magnitude = encodingProp(node, magnitudeKey);
   const groupField = SINGLE_SERIES_KINDS.includes(kind) ? undefined : seriesField(node);
-  const columns = new Categories(formatSpec(x));
+  const columns = new Categories(formatSpec(x, marks));
   const groups = new Categories({});
   const derived: Derived = {
     labels: columns.labels,
@@ -122,7 +132,7 @@ export function deriveFromRows(node: IrNode, magnitudeKey: string): Derived {
     return derived;
   }
   if (kind === 'heatmap') {
-    const rowCategories = new Categories(formatSpec(y));
+    const rowCategories = new Categories(formatSpec(y, marks));
     const sums = new Map<string, HeatCell>();
     for (const row of rows) {
       const value = numeric(read(row, magnitude?.field));
