@@ -24,6 +24,8 @@ workflows](deck-agent.md).
 
 `ak-render export <deck> --format pptx` writes a native PowerPoint file; see
 [PowerPoint export](slides-pptx.md) for what it keeps and what was not verified.
+`--format pdf` and `png` give one page or picture per visible slide; see
+[PDF and PNG export](slides.md#pdf-and-png-export).
 
 ## Rules
 
