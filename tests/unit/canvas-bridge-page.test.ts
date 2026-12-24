@@ -112,6 +112,17 @@ describe('a design frame pinned in a page', () => {
     expect(page).not.toContain('NOT-FOR-READERS');
   });
 
+  it('reads an unmapped widget layer as the block it refers to, not by its layer name', () => {
+    const design = JSON.parse(designText());
+    design.nodes.numbers = { ...design.nodes.numbers, name: 'SECRET-WIDGET-NAME' };
+    dir.write('art.akdesign', JSON.stringify(design));
+    expect(embed().err).toBe('');
+    const page = html();
+    expect(page).toContain('<li>revenue</li>');
+    expect(page).not.toContain('SECRET-WIDGET-NAME');
+    expect(page).not.toContain('page-spec');
+  });
+
   it('names a widget layer after the block it stands for and links to it', () => {
     embed();
     const page = spec();

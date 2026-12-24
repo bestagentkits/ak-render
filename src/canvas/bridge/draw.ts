@@ -5,7 +5,7 @@
  */
 
 import { nodeOf } from '../../design/tree.js';
-import type { DesignDocument } from '../../design/types.js';
+import type { DesignDocument, WidgetNode } from '../../design/types.js';
 import { EMBEDDED_FONTS } from '../../render/embedded-fonts.generated.js';
 import { escapeAttribute } from '../../render/escape.js';
 import { sha256Bytes } from '../../spec/sha256.js';
@@ -34,7 +34,9 @@ const cssName = (text: string): string =>
 
 /**
  * Draw the first frame of a pinned copy. `ids` starts every id of the drawing,
- * so that several drawings can share a page. `labels` names widget layers.
+ * so that several drawings can share a page. `labels` names widget layers; a
+ * layer without one is named after the block it refers to, never by the name
+ * the author gave the layer.
  */
 export function drawSnapshot(
   document: DesignDocument,
@@ -42,15 +44,13 @@ export function drawSnapshot(
   decompress: FontDecompressors,
   labels: ReadonlyMap<string, string> = new Map(),
 ): DrawnFrame {
-  if (labels.size > 0) {
-    const nodes = { ...document.nodes };
-    for (const [id, label] of labels) {
-      const node = nodes[id];
-      if (node?.type === 'widget')
-        nodes[id] = { ...node, name: label, shownAs: label } as typeof node;
-    }
-    document = { ...document, nodes };
+  const nodes = { ...document.nodes };
+  for (const [id, node] of Object.entries(nodes)) {
+    if (node.type !== 'widget') continue;
+    const label = labels.get(id) ?? (node as WidgetNode).ref.block;
+    nodes[id] = { ...node, name: label, shownAs: label } as typeof node;
   }
+  document = { ...document, nodes };
   const frameId = document.children[0] as string;
   if (!nodeOf(document, frameId))
     throw new BridgeError('SNAPSHOT_INVALID', 'the pinned copy has no frame');

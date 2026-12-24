@@ -13,10 +13,7 @@ import { compile } from '../../src/index.js';
 import { row, state, test } from './canvas-studio-support.js';
 
 const fixture = (name: string) =>
-  readFileSync(
-    fileURLToPath(new URL(`../../fixtures/pages/${name}`, import.meta.url)),
-    'utf8',
-  );
+  readFileSync(fileURLToPath(new URL(`../../fixtures/pages/${name}`, import.meta.url)), 'utf8');
 
 const HOST = `version: 1
 meta:
