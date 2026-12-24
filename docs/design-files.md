@@ -2,12 +2,15 @@
 
 A design file is the canonical, local source of a canvas design: JSON, no markup, styles or
 scripts. The code is in [`src/design/`](../src/design/index.ts), runs in browsers and Node, and is
-not imported by the page compiler, so ordinary pages carry none of it. It has no package export
-yet. Why AK owns this model: [ADR 0009](adr/0009-canvas-backend.md).
+not imported by the page compiler, so ordinary pages carry none of it. The package root
+exports it, [Canvas Studio](canvas-studio.md) edits it, and
+[`canvas import` and `canvas export`](canvas-export.md) move it as a package, YAML or JSON, and `canvas export`
+also writes one of its frames as SVG, PNG, JPEG, PDF or HTML. Why AK owns this model:
+[ADR 0009](adr/0009-canvas-backend.md).
 
 ## Shape
 
-`{format: "akdesign", version: 1, id, name?, children, nodes, tokens?, assets?}`
+`{format: "akdesign", version: 1, id, name?, children, nodes, tokens?, assets?, mode?, libraries?}`
 
 - `nodes` is a flat map; containers list their children in paint order. Every node has exactly one
   parent. Types: `artboard` (top level only), `frame`, `group`, `component`, `text`, `shape`,
@@ -16,6 +19,8 @@ yet. Why AK owns this model: [ADR 0009](adr/0009-canvas-backend.md).
 - Values may name a token (`{"token": "brand"}`). Tokens and component definitions must not form a
   cycle. Prototype `links` may.
 - Assets are embedded or referenced by SHA-256. SVG is not an asset type; import it as paths.
+- Strokes may set `cap` and `join`, a `star` its inner `ratio`, and a path point its handle `kind`.
+  What these and the other paint fields draw: [canvas vector and image layers](canvas-vector.md).
 - A `widget` names its target by a relative `ref.document` path without `.` or `..` segments.
 - Unsafe keys and non-finite numbers are refused anywhere, and repeated keys are refused on read.
 - An optional section or field is left out, not set to `null`: `"tokens": null` is refused.
@@ -176,6 +181,9 @@ matters to `reset` by id against an older baseline.
 
 An override applies only the fields in `OVERRIDE_FIELDS`
 ([types](../src/design/types.ts)); other keys stay in the file and are covered by locks.
+`nested` overrides layers inside the instances a definition holds, and `orphaned` keeps overrides
+whose layer is gone. Those, variants, token modes and shared libraries are described in
+[canvas libraries](canvas-libraries.md).
 `expandNode(doc, id)` returns `{ok: true, root}`, or `NOT_FOUND`, or `DESIGN_BOUNDS` when the tree
 passes the expanded layer or depth limit.
 

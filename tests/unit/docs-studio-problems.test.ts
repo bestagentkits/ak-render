@@ -44,6 +44,12 @@ const start = async () => {
   return studio;
 };
 const get = async (route: string) => (await fetch(`${studio?.url}${route}`)).json() as Promise<any>;
+/** The listing once every file has been read: until then it does not say what a slow one holds. */
+const listChecked = async () => {
+  await get('api/documents');
+  while ((await get('api/checks')).checking);
+  return get('api/documents');
+};
 const post = async (route: string, body: unknown) =>
   (
     await fetch(`${studio?.url}${route}`, {
@@ -93,11 +99,11 @@ describe('problems of a file that does not validate', () => {
     const at = new Date('2026-01-02T03:04:05Z');
     utimesSync(file, at, at);
     await start();
-    expect((await get('api/documents')).documents[0].status).toBe('invalid');
+    expect((await listChecked()).documents[0].status).toBe('invalid');
     writeFileSync(file, good);
     utimesSync(file, at, at);
     expect(statSync(file).mtime).toEqual(at);
-    expect((await get('api/documents')).documents[0].status).toBe('untracked');
+    expect((await listChecked()).documents[0].status).toBe('untracked');
   });
 });
 

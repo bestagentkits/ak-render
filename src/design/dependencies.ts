@@ -18,8 +18,12 @@ export function isTokenRef(value: unknown): value is TokenRef {
 /** Keys are `token:<name>` and `component:<id>`. */
 export function dependencyGraph(doc: DesignDocument): Map<string, string[]> {
   const graph = new Map<string, string[]>();
-  for (const [name, token] of Object.entries(doc.tokens ?? {}))
-    graph.set(`token:${name}`, isTokenRef(token.value) ? [`token:${token.value.token}`] : []);
+  for (const [name, token] of Object.entries(doc.tokens ?? {})) {
+    // Every mode's reference is an edge, so no mode can loop.
+    const values = [token.value, ...Object.values(token.modes ?? {})];
+    const uses = values.filter(isTokenRef).map((ref) => `token:${ref.token}`);
+    graph.set(`token:${name}`, [...new Set(uses)].sort());
+  }
   for (const [id, node] of Object.entries(doc.nodes)) {
     if (node.type !== 'component') continue;
     const uses = new Set<string>();

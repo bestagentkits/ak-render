@@ -11,6 +11,77 @@ Release mechanics and the compatibility contract live in
 
 ### Added
 
+- Web decks: a deck compiles to one offline HTML file with responsive slide
+  layouts, block and chart fitting, stage controls, reveal steps and offline
+  playback; a slide that would be cut off is refused unless `--allow-overflow`,
+  and one likely to be cut with common fonts is warned about and refused with
+  `--strict`.
+  See [docs/slides.md](./docs/slides.md). (#231, #235)
+- Agent workflows for decks: `compose` with the `deck-outline` intent drafts a
+  deck from a long report with section timings, speaker notes and sources;
+  `patch` and `document` edit it by slide and object id against a revision,
+  keeping locks, and `dryRun` previews a change; `validate`, render and a static
+  `audit-ui` take a deck, on the command line and over the local MCP server.
+  See [docs/deck-agent.md](./docs/deck-agent.md). (#234)
+- PowerPoint export: `ak-render export <deck> --format pptx` writes native
+  slides, with chart alt text taken from the data. Content that does not fit is
+  refused unless `--allow-overflow`, and is then reported as a major loss. (#233)
+
+### Changed
+
+- `compile`, `compose`, `publish` and `export` refuse an output path that is the
+  input file, and `compose` refuses `--spec-out` and the page both on standard
+  output. PNG and PDF export keep a symbolic link and the mode of the file they
+  replace.
+- When `--out` is standard output, such as `/dev/stdout`, receipts are written to
+  standard error, so the output stays the file alone.
+
+## [0.6.0] - 2026-12-24
+
+This release adds Docs and Canvas Studio. Slide decks are only a document format
+with validation so far, with no web player and no PowerPoint export yet.
+`validate` and compiling or rendering a deck file say so. Hosted
+(cloud) documents run in staging only and are off in production.
+
+### Added
+
+- The `attachment` block offers a file embedded in the page for download, with
+  its type, size and caption.
+- Embedded files: a root `assets` map holds allowlisted files as base64, checked
+  by their bytes, and `asset:<id>` puts one in an `image`, `video`, `audio` or
+  `attachment` block without any network request.
+- Prose props also take a list of spans, `{text, marks?, href?}`, with the marks
+  `strong`, `em` and `code`. `describe --json` marks these props `inline: true`.
+- `image` and `video` take an optional `width` and `height`, set together, so the
+  page reserves the box before the file loads.
+- `ak-render patch --stable-ids` (`stableIds: true` in the MCP `patch` tool)
+  writes derived block ids into the spec before a structural edit, so blocks keep
+  their ids. The package exports `materializeIds`, `copyWithFreshIds` and
+  `brokenReferences`.
+- With `AK_RENDER_MCP_APPS=1`, the local MCP server shows a `render` result as an
+  MCP App view in a client that supports it.
+- The package also exports `compileEditable`, the in-memory document store
+  `createMemoryDocumentStore`, the editor projection `applyProjection` and
+  `authoringCatalog`.
+- Hosted live sessions, where hosted media is bound (staging only): `probe`,
+  `thumbnail` and `transcode` jobs on uploaded files. Thumbnail and transcode
+  answer "unsupported" unless the deployment has an adapter for them.
+- Canvas libraries: share components, tokens and assets between designs at a
+  chosen release, preview an update before applying it, keep nested overrides,
+  switch variants and token modes, and import tokens from a codebase without
+  running its code. Canvas Studio previews an update, rolls back and pins. An
+  update leaves your own tokens alone unless you ask otherwise, and says what
+  it changes and what a rollback cannot give back. See
+  [docs/canvas-libraries.md](./docs/canvas-libraries.md).
+- `ak-render canvas export` writes one frame of a design as SVG, PNG, JPEG, PDF
+  or offline HTML, with a report of what became of every layer. Text is never
+  drawn in a font family other than the one asked for; a weight or slant the
+  family does not have is drawn in the nearest one, with a warning. See
+  [docs/canvas-export.md](./docs/canvas-export.md#frame-export). (#255)
+- Edit AK Cloud documents in the local Docs Studio with `ak-render docs cloud`;
+  a stale save keeps both versions, `push --to <id> --base <revision>` updates a
+  document from a file, and drafts are kept apart per Cloud address and key. See
+  [docs/cloud-docs-editing.md](./docs/cloud-docs-editing.md). (#225)
 - Editable HTML pages: `--editable` pages open in a full editor in the browser,
   offline, with block settings, charts, drafts, snapshots, save and history. The
   toolbar fits phones, and a host can set the interface language with `locale`.
@@ -31,9 +102,10 @@ Release mechanics and the compatibility contract live in
   deterministic text metrics, shared geometry, identity-preserving edits, an
   audience projection that leaves out notes and hidden content, `describe deck`
   and `schema/deck.v1.json`. Page Spec output is unchanged. (#228, #229, #230)
-- The `.akdesign` design model for the upcoming canvas, internal for now:
+- The `.akdesign` design model for the canvas, exported by the package:
   validated canonical files, commands with layer locks, undo history and local
-  revisions with drafts. (#248, #249, #250, #253)
+  revisions with drafts. See [docs/design-files.md](./docs/design-files.md).
+  (#248, #249, #250, #253)
 - Hosted documents, experimental and on in staging only (`DOCUMENTS_ENABLED`):
   Personal and Workspace ownership, Restricted or Workspace visibility, Viewer,
   Editor and Manager grants, transfer, link shares and a per-document audit
@@ -53,19 +125,67 @@ Release mechanics and the compatibility contract live in
   `beta` dist-tag with a GitHub prerelease whose notes come from the
   conventional commits (#330). See
   [docs/release-policy.md](./docs/release-policy.md#prereleases).
-- Canvas layout engine for the upcoming canvas, internal for now: deterministic
-  constraints and nested auto layout for `.akdesign` files, hit testing and
-  marquee selection, and detach, reorder, resize and reset as design commands
-  that respect geometry locks. (#252)
-- Canvas text engine for the upcoming canvas, internal for now: styled text
-  layout with pinned local fonts and line breaks that follow Chromium,
-  Vietnamese-safe caret, composition and undo, links, style locks that allow
-  text edits without restyling, and font embedding checks. Design files accept
-  embedded TTF, OTF, WOFF and WOFF2 fonts and safe links in text. (#254)
+- Canvas layout engine, exported by the package: deterministic constraints and
+  nested auto layout for `.akdesign` files, hit testing and marquee selection,
+  and detach, reorder, resize and reset as design commands that respect geometry
+  locks. See [docs/canvas-layout.md](./docs/canvas-layout.md). (#252)
+- Canvas text engine, exported by the package: styled text layout with pinned
+  local fonts and line breaks that follow Chromium, Vietnamese-safe caret,
+  composition and undo, links, style locks that allow text edits without
+  restyling, and font embedding checks. Design files accept embedded TTF, OTF,
+  WOFF and WOFF2 fonts and safe links in text. See
+  [docs/canvas-text.md](./docs/canvas-text.md). (#254)
+- Canvas Studio: `ak-render canvas studio <file.akdesign|folder>` edits design
+  files in the browser from a server on this machine only, with artboards,
+  layers, precise geometry, auto layout and text, undo, drafts and conflict-safe
+  saving, in English and Vietnamese. See
+  [docs/canvas-studio.md](./docs/canvas-studio.md). (#251) A file added while a
+  design is loading waits for it. (#255)
+- Vector and picture layers in Canvas Studio: shapes, a pen and point editing,
+  gradients, strokes and shadows, pictures with fit and crop, and SVG import that
+  says what it left out or changed. See
+  [docs/canvas-vector.md](./docs/canvas-vector.md). (#256)
+- Design packages: `ak-render canvas export` and `canvas import` move a design as
+  a portable `.akdesign.zip`, YAML or JSON, checking the file as untrusted input. See
+  [docs/canvas-export.md](./docs/canvas-export.md). (#255)
+
+### Changed
+
+- Emitted bytes: a spec that 0.5.0 accepted compiles to the same page, apart from
+  the version the page names (and so its artifact hash), except as the next two
+  entries say. This was checked on the repository's fixture pages and theme
+  snapshots.
+- Any URL that contains a raw control character, such as a tab or a trailing line
+  break, is now refused at its JSON path; 0.5.0 compiled it. This includes the
+  `src` of images and other media. Remove the character or percent-encode it.
+- `assets` is now a root field. 0.5.0 ignored it with a warning; it is now
+  checked, and a value that is not a map of embedded files is an error. If your
+  spec used a root `assets` key for anything else, remove or rename it.
 
 ### Fixed
 
+- Exporting a tall page to PNG no longer ends the whole process when the browser
+  closes, or time runs out, while a band is being written. It fails with its own error.
+- Renaming a document whose place is taken by a folder or a link no longer moves
+  that folder or link; the refusal names the step that works. (#374)
+- A document in a folder that can be read but not written no longer answers
+  that its revision history is damaged: it is shown as it is (revision 0, not
+  recorded), nothing is written, a change says the folder is not writable, and
+  Docs Studio says the same while keeping typed words as a draft.
+- Docs Studio no longer misses a change after a reload, and shows your own
+  restore, rename or replacement without waiting for an earlier check to answer.
+  A large broken file, and a link or folder standing in a file's place, are named
+  with the step that works. (#373)
+- Docs Studio no longer reloads over and over when a file is changed, renamed or
+  broken from outside while a reload waits, and it keeps following the file on a
+  slow disk. A refused save says whether the file is invalid, deleted or replaced
+  by a folder, and what to do. (#368)
+- Several programs saving to one documents folder on Windows no longer make a save
+  fail with "the documents folder is not writable" when a lock file is still being
+  removed; the save waits for it.
 - Documents stay writable when a save's lock file cannot be removed at once, and a misspelt `title` in a file without a version is named again with its rename. (#224)
+- A hosted document that names its title in `meta.title` is listed by that title
+  instead of Untitled.
 - Editable pages: text typed just before Save, History, export or a reload is no
   longer lost, and neither are typed block settings. Restoring a draft, snapshot
   or file keeps text typed meanwhile, and an open tab's draft is never deleted.

@@ -9,14 +9,16 @@
  * installed Chrome or Edge, or a Chromium Playwright already manages.
  */
 
-import { mkdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import {
   AUDIT_ORIGIN,
   launchPlaywrightChromium,
   type RouteLike,
   serveVirtualPage,
 } from '../audit/ui-audit-browser.js';
+import { isPipeOrDevice, type StagedOutput, stageOutput, writeWhole } from '../write-whole.js';
 import { ExportError, type ExportFormat } from './export-errors.js';
 import {
   measureFrameSignal,
@@ -25,6 +27,7 @@ import {
   withHighQuality,
 } from './export-ready.js';
 import { PngStitcher, readPngTile, type StitchIo } from './png-stitch.js';
+import { guardSignals, type SignalGuard } from './signal-guard.js';
 
 export {
   EXPORT_FORMATS,
@@ -226,6 +229,33 @@ const isTimeout = (error: unknown): boolean =>
   error instanceof Error && (error.name === 'TimeoutError' || /timeout/iu.test(error.message));
 
 export async function exportPage(options: ExportOptions): Promise<ExportReceipt> {
+  // A signal closes the browser; `end`, after every cleanup, ends the process by it.
+  const signals = guardSignals();
+  try {
+    if (!isPipeOrDevice(options.out)) return await exportToFile(options, signals);
+    // A write into a pipe may block this thread for ever, so the capture is held
+    // in a private file, and written once the browser, the file and the signal
+    // listeners are gone.
+    const held = mkdtempSync(join(tmpdir(), '.ak-render-'));
+    const drop = () => rmSync(held, { recursive: true, force: true });
+    process.once('exit', drop);
+    try {
+      const receipt = await exportToFile({ ...options, out: join(held, 'capture') }, signals);
+      const bytes = readFileSync(join(held, 'capture'));
+      drop();
+      await signals.end();
+      writeAtomically(options.out, bytes);
+      return { ...receipt, out: options.out };
+    } finally {
+      drop();
+      process.off('exit', drop);
+    }
+  } finally {
+    await signals.end();
+  }
+}
+
+async function exportToFile(options: ExportOptions, signals: SignalGuard): Promise<ExportReceipt> {
   const started = Date.now();
   const timeoutMs = options.timeoutMs ?? DEFAULT_EXPORT_TIMEOUT_MS;
   const deadline = started + timeoutMs;
@@ -244,10 +274,12 @@ export async function exportPage(options: ExportOptions): Promise<ExportReceipt>
   if (outIsDir) throw new ExportError('write-failed', `${options.out} is a directory, not a file`);
   let browser: ExportBrowser & { version(): string };
   try {
-    browser = (await launchPlaywrightChromium(choice.path, remaining(), [
-      ...EXPORT_ARGS,
-      ...(options.launchArgs ?? []),
-    ])) as unknown as ExportBrowser & { version(): string };
+    browser = (await launchPlaywrightChromium(
+      choice.path,
+      remaining(),
+      [...EXPORT_ARGS, ...(options.launchArgs ?? [])],
+      { handleSignals: false },
+    )) as unknown as ExportBrowser & { version(): string };
   } catch (error) {
     if (Date.now() >= deadline || isTimeout(error)) throw late('launching the browser');
     throw new ExportError(
@@ -255,10 +287,17 @@ export async function exportPage(options: ExportOptions): Promise<ExportReceipt>
       `${choice.path} did not start: ${firstLine(error)}`,
     );
   }
+  // Closed once: every caller waits for the same end of the browser.
+  let closing: Promise<void> | undefined;
+  const close = (): Promise<void> => {
+    closing ??= browser.close().catch(() => undefined);
+    return closing;
+  };
+  signals.onSignal(close);
   let expired = false;
   const watchdog = setTimeout(() => {
     expired = true;
-    void browser.close().catch(() => undefined);
+    void close();
   }, remaining());
   let step = 'loading the page';
   let pageError: string | undefined;
@@ -371,6 +410,7 @@ export async function exportPage(options: ExportOptions): Promise<ExportReceipt>
           maxPixels: options.maxCapturePixels ?? MAX_CAPTURE_PIXELS,
           remaining,
           progress,
+          interrupted: signals.interrupted,
         });
       } else {
         const bytes = await withDeadline(
@@ -381,6 +421,7 @@ export async function exportPage(options: ExportOptions): Promise<ExportReceipt>
           }),
           remaining(),
         );
+        stopIfInterrupted(signals.interrupted);
         writeAtomically(options.out, bytes);
         written = { bytes: bytes.length, tiles: 1 };
       }
@@ -415,7 +456,7 @@ export async function exportPage(options: ExportOptions): Promise<ExportReceipt>
     throw new ExportError('capture-failed', firstLine(error));
   } finally {
     clearTimeout(watchdog);
-    await browser.close().catch(() => undefined);
+    await close();
   }
 }
 
@@ -515,18 +556,28 @@ export interface PngCapture {
   progress?: BandProgress;
   /** File calls of the stitcher; tests pass a writer that fails. */
   io?: StitchIo;
+  /** Whether a signal has arrived; checked before anything is written. */
+  interrupted?: () => boolean;
+}
+
+/** Ends the capture once a signal has arrived, so that nothing more is written. */
+function stopIfInterrupted(interrupted: (() => boolean) | undefined): void {
+  if (interrupted?.() === true) {
+    throw new ExportError('capture-failed', 'the export was interrupted');
+  }
 }
 
 /**
  * Captures the page as PNG into `out`. A page within `maxPixels` is one
  * full-page screenshot, byte for byte what it always was; a larger one is
- * captured band by band and stitched as a stream through `out.partial`.
+ * captured band by band and stitched as a stream through a staged file.
  */
 export async function capturePng(
   page: CapturePage,
   capture: PngCapture,
 ): Promise<{ bytes: number; tiles: number }> {
   const size = await page.evaluate(fullPageSize);
+  stopIfInterrupted(capture.interrupted);
   const deviceWidth = Math.round(size.width * capture.scale);
   const deviceHeight = Math.round(size.height * capture.scale);
   const progress = capture.progress ?? { bands: 0, captured: 0, startedAt: Date.now() };
@@ -537,24 +588,31 @@ export async function capturePng(
       fullPage: true,
       timeout: capture.remaining(),
     });
+    stopIfInterrupted(capture.interrupted);
     writeAtomically(capture.out, bytes);
     return { bytes: bytes.length, tiles: 1 };
   }
   const band = bandHeight(size.width, capture.scale, capture.maxPixels);
   progress.bands = Math.ceil(size.height / band);
-  const partial = `${capture.out}.partial`;
+  let staged: StagedOutput;
   try {
-    mkdirSync(dirname(capture.out), { recursive: true });
+    staged = stageOutput(capture.out, '.partial');
   } catch (error) {
     throw new ExportError('write-failed', `could not write ${capture.out}: ${firstLine(error)}`);
   }
-  const shoot = (y: number): Promise<Buffer> =>
-    page.screenshot({
+  const { partial } = staged;
+  const shoot = (y: number): Promise<Buffer> => {
+    const shot = page.screenshot({
       type: 'png',
       fullPage: true,
       timeout: capture.remaining(),
       clip: { x: 0, y, width: size.width, height: Math.min(band, size.height - y) },
     });
+    // It can fail while the band before it is stitched, when nothing awaits it yet:
+    // unhandled, that would end the process. The loop still gets the error.
+    shot.catch(() => undefined);
+    return shot;
+  };
   let stitcher: PngStitcher | undefined;
   let tiles = 0;
   // The browser captures the next band while this one is stitched: two bands at most in flight.
@@ -562,6 +620,8 @@ export async function capturePng(
   try {
     for (let y = 0; next !== undefined; y += band) {
       const shot = await next;
+      // Its file is already removed; filling it again would bring it back.
+      stopIfInterrupted(capture.interrupted);
       next = y + band < size.height ? shoot(y + band) : undefined;
       const tile = readPngTile(shot);
       stitcher ??= new PngStitcher(partial, tile.width, capture.io);
@@ -571,12 +631,12 @@ export async function capturePng(
     }
     if (stitcher === undefined) throw new Error('the page has no height to capture');
     await stitcher.finish();
-    renameSync(partial, capture.out);
-    return { bytes: statSync(capture.out).size, tiles };
+    const bytes = staged.commit();
+    staged.discard();
+    return { bytes, tiles };
   } catch (error) {
-    next?.catch(() => undefined);
     stitcher?.abort();
-    rmSync(partial, { force: true });
+    staged.discard();
     if ((error as NodeJS.ErrnoException).syscall !== undefined) {
       throw new ExportError('write-failed', `could not write ${capture.out}: ${firstLine(error)}`);
     }
@@ -595,15 +655,11 @@ function withDeadline<T>(work: Promise<T>, ms: number): Promise<T> {
   return Promise.race([work, expiry]).finally(() => clearTimeout(timer));
 }
 
-/** Write through a sibling `.partial` so a reader never sees half a file. */
+/** Write through a staged sibling so a reader never sees half a file. */
 function writeAtomically(out: string, bytes: Buffer): void {
-  const partial = `${out}.partial`;
   try {
-    mkdirSync(dirname(out), { recursive: true });
-    writeFileSync(partial, bytes);
-    renameSync(partial, out);
+    writeWhole(out, bytes, '.partial');
   } catch (error) {
-    rmSync(partial, { force: true });
     throw new ExportError('write-failed', `could not write ${out}: ${firstLine(error)}`);
   }
 }

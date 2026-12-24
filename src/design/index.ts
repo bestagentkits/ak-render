@@ -9,6 +9,7 @@ export { DEFAULT_FONT_FAMILY } from './default-font.js';
 export { dependencyGraph, findCycles, isTokenRef } from './dependencies.js';
 export type { DesignCode, DesignDiagnostic } from './diagnostics.js';
 export * from './geometry.js';
+export { createPathResolver, type PathResolver } from './instance-paths.js';
 export { DESIGN_LIMITS } from './limits.js';
 export * from './migrate.js';
 export * from './parse.js';

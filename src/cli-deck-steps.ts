@@ -18,6 +18,14 @@ const pageFor = (file: string) =>
 export const renderStep = (file: string, out = pageFor(file)) => line([file, '--out', out]);
 export const validateStep = (file: string) => line(['validate', file]);
 
+/** `talk.yaml` exports to `talk.pptx` beside it. */
+export const pptxStep = (file: string) =>
+  line(['export', file, '--format', 'pptx', '--out', pageFor(file).replace(/html$/u, 'pptx')]);
+
+/** The two files a deck that validates can be turned into. */
+const deliverSteps = (file: string) =>
+  `render it with \`${renderStep(file)}\` or export PowerPoint with \`${pptxStep(file)}\``;
+
 /** `deck.yaml`, or `deck-2.yaml` and so on: a name nothing has here. */
 function freeName(stem: string, extension = '.yaml'): string {
   let name = `${stem}${extension}`;
@@ -72,13 +80,20 @@ export const notForDecks = (command: string, what: string, step: string) =>
 /** A deck that validates can be rendered; any other has to be checked first. */
 export function renderRefusal(command: string, file: string, text: string): string {
   return validateDeck(text).ok
-    ? notForDecks(command, 'render it', renderStep(file))
+    ? `${command} does not work on a deck; ${deliverSteps(file)}`
     : notForDecks(command, 'fix the file, checking it', validateStep(file));
+}
+
+/** A motion command reads pages; a deck gets its static audit instead. */
+export function motionRefusal(command: string, file: string, text: string): string {
+  const checked = notForDecks(command, 'check it', auditStep(file));
+  return validateDeck(text).ok ? `${checked}, then ${deliverSteps(file)}` : checked;
 }
 
 /** `repair` mends pages only: say how a deck is checked, then changed. */
 export function repairRefusal(file: string, text: string): string {
-  const title = validateDeck(text).deck?.meta.title;
+  const { ok, deck } = validateDeck(text);
+  const title = deck?.meta.title;
   // `patch` edits a file, so what came on standard input is saved to one first.
   const target = file === '-' ? freeName('deck') : file;
   const ops = JSON.stringify([{ op: 'replace', path: '/meta/title', value: title }]);
@@ -88,5 +103,6 @@ export function repairRefusal(file: string, text: string): string {
       : `change it with \`${line(['patch', target, ops])}\`, writing your change in its place`;
   const change = file === '-' ? `save it to ${target} and ${step}` : step;
   const check = file === '-' ? ', piping the same input in' : '';
-  return `${notForDecks('repair', 'check it', validateStep(file))}${check}, then ${change}`;
+  const deliver = ok ? `. Once it validates, ${deliverSteps(target)}` : '';
+  return `${notForDecks('repair', 'check it', validateStep(file))}${check}, then ${change}${deliver}`;
 }

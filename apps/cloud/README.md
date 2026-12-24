@@ -120,7 +120,7 @@ HTML:
   "bytes": 106964, "hash": "…", "title": "…", "theme": "editorial",
   "features": ["theme"], "nodes": 2, "warnings": [],
   "artifactUrl": "https://render.agentkit.best/v1/artifact/<uuid>",
-  "expiresAt": "…", "shared": false, "version": "0.5.0"
+  "expiresAt": "…", "shared": false, "version": "0.6.0"
 }
 ```
 
@@ -641,8 +641,8 @@ experimental) are bound only in `env.staging`: `DOCUMENTS_ENABLED=1`, the
 and the R2 bucket `ak-render-documents-staging` (`DOCUMENT_BODIES`).
 Workspace documents also need `WORKSPACE_MEMBERSHIP_URL` and the
 `WORKSPACE_MEMBERSHIP_SECRET` secret
-([contract](../../docs/document-membership-contract.md)). No environment sets
-them yet; until one does, Workspace documents are unavailable. The top
+([contract](../../docs/document-membership-contract.md)). Staging sets
+both; without them, Workspace documents are unavailable. The top
 level, which production deploys, has none of them, so production serves no
 document route or tool. Enabling them in production is an owner decision that
 needs its own bucket, the migration at the top level and the flag.

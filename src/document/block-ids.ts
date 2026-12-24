@@ -308,3 +308,30 @@ export function assignBlockIds(
   }
   return next;
 }
+
+/**
+ * Both specs with an id on every block, to compare them: ids the compiler
+ * derives are not content. A block of `after` without an id takes the id of the
+ * block of `before` it continues; one rewritten where it stood keeps the id of
+ * that place, so it reads as changed rather than as removed and added.
+ */
+export function identifiedPair(before: JsonValue, after: JsonValue): [JsonValue, JsonValue] {
+  const then = assignBlockIds(before);
+  const next = assignBlockIds(after, then);
+  const derived = materializeIds(after);
+  const earlier = materializeIds(then);
+  if (!derived.ok || !earlier.ok) return [then, next];
+  const known = new Map(blockSites(earlier.spec).map((site) => [site.id, site.block.type]));
+  const written = blockSites(after);
+  const places = blockSites(derived.spec);
+  const sites = blockSites(next);
+  const held = new Set(sites.map((site) => site.id));
+  sites.forEach(({ block }, index) => {
+    const place = places[index]?.id;
+    if (written[index]?.block.id !== undefined || known.has(block.id as string)) return;
+    if (place === undefined || held.has(place) || known.get(place) !== block.type) return;
+    block.id = place;
+    held.add(place);
+  });
+  return [then, next];
+}

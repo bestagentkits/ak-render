@@ -1,0 +1,495 @@
+{
+  "format": "akdesign",
+  "version": 1,
+  "id": "design-export-showcase",
+  "name": "Export showcase",
+  "children": [
+    "page",
+    "card"
+  ],
+  "nodes": {
+    "page": {
+      "id": "page",
+      "type": "artboard",
+      "x": 0,
+      "y": 0,
+      "width": 640,
+      "height": 480,
+      "name": "Showcase",
+      "clip": true,
+      "fills": [
+        {
+          "kind": "solid",
+          "color": "#ffffff"
+        }
+      ],
+      "children": [
+        "header",
+        "chips",
+        "mark",
+        "zigzag",
+        "photo",
+        "card-a",
+        "secret",
+        "ghost",
+        "tilted",
+        "glass",
+        "beside",
+        "faded"
+      ]
+    },
+    "header": {
+      "id": "header",
+      "type": "text",
+      "x": 32,
+      "y": 24,
+      "width": 576,
+      "height": 40,
+      "name": "SENTINEL-NAME",
+      "text": "Xin chào, thiết kế đẹp",
+      "textStyle": {
+        "fontSize": 28,
+        "fontWeight": 700,
+        "color": "#111827"
+      }
+    },
+    "chips": {
+      "id": "chips",
+      "type": "frame",
+      "x": 32,
+      "y": 84,
+      "width": 576,
+      "height": 88,
+      "name": "Chips",
+      "radius": 16,
+      "clip": true,
+      "fills": [
+        {
+          "kind": "solid",
+          "color": "#eef2ff"
+        }
+      ],
+      "strokes": [
+        {
+          "paint": {
+            "kind": "solid",
+            "color": "#6366f1"
+          },
+          "width": 2,
+          "align": "inside"
+        }
+      ],
+      "layout": {
+        "mode": "row",
+        "gap": 16,
+        "padding": 16,
+        "align": "center",
+        "justify": "start"
+      },
+      "children": [
+        "chip1",
+        "chip2",
+        "chip3",
+        "chip4"
+      ]
+    },
+    "chip1": {
+      "id": "chip1",
+      "type": "shape",
+      "x": 0,
+      "y": 0,
+      "width": 96,
+      "height": 56,
+      "shape": "rectangle",
+      "radius": 8,
+      "fills": [
+        {
+          "kind": "solid",
+          "color": "#f87171"
+        }
+      ]
+    },
+    "chip2": {
+      "id": "chip2",
+      "type": "shape",
+      "x": 0,
+      "y": 0,
+      "width": 96,
+      "height": 56,
+      "shape": "ellipse",
+      "fills": [
+        {
+          "kind": "solid",
+          "color": "#34d399"
+        }
+      ],
+      "opacity": 0
+    },
+    "chip3": {
+      "id": "chip3",
+      "type": "text",
+      "x": 0,
+      "y": 0,
+      "width": 140,
+      "height": 28,
+      "text": "Hàng tự xếp",
+      "textStyle": {
+        "fontSize": 18,
+        "color": "#1f2937"
+      }
+    },
+    "chip4": {
+      "id": "chip4",
+      "type": "shape",
+      "x": 0,
+      "y": 0,
+      "width": 80,
+      "height": 56,
+      "shape": "rectangle",
+      "layoutItem": {
+        "width": "fill"
+      },
+      "fills": [
+        {
+          "kind": "solid",
+          "color": "#60a5fa"
+        }
+      ]
+    },
+    "mark": {
+      "id": "mark",
+      "type": "shape",
+      "x": 32,
+      "y": 196,
+      "width": 140,
+      "height": 140,
+      "shape": "star",
+      "sides": 5,
+      "ratio": 0.5,
+      "fills": [
+        {
+          "kind": "linear",
+          "from": {
+            "x": 0,
+            "y": 0
+          },
+          "to": {
+            "x": 1,
+            "y": 1
+          },
+          "stops": [
+            {
+              "at": 0,
+              "color": "#f59e0b"
+            },
+            {
+              "at": 1,
+              "color": "#ef4444"
+            }
+          ]
+        }
+      ],
+      "strokes": [
+        {
+          "paint": {
+            "kind": "solid",
+            "color": "#7c2d12"
+          },
+          "width": 4,
+          "align": "outside"
+        }
+      ],
+      "shadows": [
+        {
+          "x": 0,
+          "y": 6,
+          "blur": 10,
+          "spread": 3,
+          "color": "#7c2d1266"
+        }
+      ]
+    },
+    "zigzag": {
+      "id": "zigzag",
+      "type": "path",
+      "x": 200,
+      "y": 196,
+      "width": 140,
+      "height": 140,
+      "fills": [
+        {
+          "kind": "solid",
+          "color": "#a78bfa"
+        }
+      ],
+      "subpaths": [
+        {
+          "closed": true,
+          "points": [
+            {
+              "x": 0,
+              "y": 140
+            },
+            {
+              "x": 20,
+              "y": 30,
+              "out": {
+                "x": 60,
+                "y": -10
+              }
+            },
+            {
+              "x": 90,
+              "y": 90,
+              "in": {
+                "x": 60,
+                "y": 100
+              }
+            },
+            {
+              "x": 140,
+              "y": 0
+            },
+            {
+              "x": 140,
+              "y": 140
+            }
+          ]
+        }
+      ]
+    },
+    "photo": {
+      "id": "photo",
+      "type": "image",
+      "x": 368,
+      "y": 196,
+      "width": 120,
+      "height": 140,
+      "asset": "quad",
+      "crop": {
+        "x": 0,
+        "y": 0,
+        "width": 0.5,
+        "height": 1
+      },
+      "fit": "cover",
+      "radius": 12,
+      "alt": "Bốn ô màu"
+    },
+    "card-a": {
+      "id": "card-a",
+      "type": "instance",
+      "x": 512,
+      "y": 196,
+      "width": 96,
+      "height": 140,
+      "component": "card"
+    },
+    "card": {
+      "id": "card",
+      "type": "component",
+      "x": 700,
+      "y": 0,
+      "width": 96,
+      "height": 140,
+      "fills": [
+        {
+          "kind": "solid",
+          "color": "#111827"
+        }
+      ],
+      "radius": 12,
+      "shadows": [
+        {
+          "x": 0,
+          "y": 8,
+          "blur": 16,
+          "spread": 0,
+          "color": "#00000055"
+        }
+      ],
+      "layout": {
+        "mode": "column",
+        "gap": 8,
+        "padding": 12,
+        "align": "start",
+        "justify": "start"
+      },
+      "children": [
+        "card-dot",
+        "card-label"
+      ]
+    },
+    "card-dot": {
+      "id": "card-dot",
+      "type": "shape",
+      "x": 0,
+      "y": 0,
+      "width": 32,
+      "height": 32,
+      "shape": "ellipse",
+      "fills": [
+        {
+          "kind": "solid",
+          "color": "#fbbf24"
+        }
+      ]
+    },
+    "card-label": {
+      "id": "card-label",
+      "type": "text",
+      "x": 0,
+      "y": 0,
+      "width": 72,
+      "height": 20,
+      "text": "Thẻ",
+      "textStyle": {
+        "fontSize": 14,
+        "color": "#ffffff"
+      }
+    },
+    "secret": {
+      "id": "secret",
+      "type": "text",
+      "x": 32,
+      "y": 360,
+      "width": 300,
+      "height": 24,
+      "hidden": true,
+      "text": "SENTINEL-HIDDEN",
+      "textStyle": {
+        "fontFamily": "JetBrains Mono",
+        "fontSize": 14
+      }
+    },
+    "ghost": {
+      "id": "ghost",
+      "type": "text",
+      "x": 32,
+      "y": 390,
+      "width": 300,
+      "height": 24,
+      "opacity": 0,
+      "text": "SENTINEL-GHOST",
+      "textStyle": {
+        "fontSize": 14
+      }
+    },
+    "tilted": {
+      "id": "tilted",
+      "type": "shape",
+      "x": 48,
+      "y": 372,
+      "width": 120,
+      "height": 60,
+      "shape": "rectangle",
+      "rotation": -12,
+      "fills": [
+        {
+          "kind": "solid",
+          "color": "#10b981"
+        }
+      ]
+    },
+    "glass": {
+      "id": "glass",
+      "type": "frame",
+      "x": 200,
+      "y": 372,
+      "width": 150,
+      "height": 80,
+      "name": "Glass",
+      "radius": 10,
+      "shadows": [
+        {
+          "x": 0,
+          "y": 6,
+          "blur": 8,
+          "spread": 0,
+          "color": "#00000066"
+        }
+      ],
+      "children": [
+        "pip",
+        "pip2"
+      ]
+    },
+    "pip": {
+      "id": "pip",
+      "type": "shape",
+      "x": 12,
+      "y": 16,
+      "width": 48,
+      "height": 48,
+      "shape": "ellipse",
+      "fills": [
+        {
+          "kind": "solid",
+          "color": "#0ea5e9"
+        }
+      ]
+    },
+    "pip2": {
+      "id": "pip2",
+      "type": "shape",
+      "x": 76,
+      "y": 16,
+      "width": 62,
+      "height": 48,
+      "shape": "rectangle",
+      "radius": 6,
+      "fills": [
+        {
+          "kind": "solid",
+          "color": "#f472b6"
+        }
+      ],
+      "shadows": [
+        {
+          "x": 0,
+          "y": 0,
+          "blur": 6,
+          "spread": 0,
+          "color": "#831843aa",
+          "inset": true
+        }
+      ]
+    },
+    "beside": {
+      "id": "beside",
+      "type": "text",
+      "x": 700,
+      "y": 380,
+      "width": 200,
+      "height": 24,
+      "text": "outside the frame",
+      "textStyle": {
+        "fontSize": 14
+      }
+    },
+    "faded": {
+      "id": "faded",
+      "type": "text",
+      "x": 370,
+      "y": 390,
+      "width": 240,
+      "height": 60,
+      "opacity": 0.6,
+      "align": "right",
+      "text": "Chữ mờ, hai dòng\nđược xuống hàng rõ ràng",
+      "textStyle": {
+        "fontSize": 18,
+        "color": "#374151"
+      }
+    }
+  },
+  "assets": {
+    "quad": {
+      "mime": "image/png",
+      "sha256": "aa55b188a9cdc960fef7ac5bbf160cf1799ee3ff0ed5962e6447e4b4a79c3584",
+      "size": 85,
+      "data": "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAHElEQVR42mP4z8AARwz/cSAKJZB5//8zwBEVJQC2jU+xu+S5aQAAAABJRU5ErkJggg==",
+      "name": "SENTINEL-FILE.png"
+    }
+  }
+}

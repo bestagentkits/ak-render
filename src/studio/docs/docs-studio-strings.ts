@@ -54,6 +54,7 @@ const EN = {
   notRunning: 'Studio is not running any more',
   requestFailed: 'Something went wrong',
   statusUntracked: 'not opened yet',
+  statusUnrecorded: 'not recorded',
   statusChanged: 'changed outside',
   statusInvalid: 'needs a fix',
   statusMissing: 'file missing',
@@ -89,6 +90,20 @@ const EN = {
   bannerDamaged:
     'The newest history record of {0} cannot be read. Nothing was changed. Recovering records the file as a new version and keeps the damaged record aside.',
   bannerChanged: '{0} changed on disk since you opened it.',
+  bannerUnrecorded:
+    '{0} is in a folder that cannot be written, so it cannot be saved here. What you type stays as a draft in this browser. To save it, make the folder writable. To work elsewhere, choose Download my text first and open that file there; copying the file leaves out what you typed.',
+  bannerUnrecordedNoDraft:
+    '{0} is in a folder that cannot be written, and this browser cannot keep a draft. Download your text before you leave this page.',
+  bannerWritable:
+    '{0} can be saved now. Save your text, or Reload from disk; what you typed stays as a draft in this browser.',
+  bannerWritableNoDraft:
+    '{0} can be saved now. Press Save, or choose Download my text first: this browser cannot keep a draft.',
+  bannerInvalidSealed:
+    '{0} was edited elsewhere and does not validate, and its folder cannot be written. Make the folder writable to fix or replace it, or download your text to keep it.',
+  bannerMissingSealed:
+    '{0} is no longer there, and its folder cannot be written. Make the folder writable, then write the file again, or download your text to keep it.',
+  bannerDamagedSealed:
+    'The newest history record of {0} cannot be read, and its folder cannot be written. Make the folder writable, then recover the history.',
   replaceTitle: 'Replace the file?',
   replaceText:
     'What you see here is written to {0}. The current bytes are kept in the backup folder.',
@@ -118,6 +133,8 @@ const EN = {
   vSaved: 'Saved',
   vRestored: 'Restored an earlier version',
   vOutside: 'Edited outside Studio',
+  vUnrecorded: 'Not recorded: the folder cannot be written',
+  vOutsideUnrecorded: 'Edited outside Studio; not recorded',
   vCopy: 'Copied from {0}',
   vRecovered: 'History recovered from the file',
   vImported: 'Imported page',
@@ -152,6 +169,8 @@ const EN = {
   exportedVersion: 'Exported the version you chose. Look in your downloads.',
   lastGood: 'Last good: {0}',
   bannerBlocked: '{0} is {1}, not a file. Remove or move it; nothing can be written until then.',
+  bannerBlockedSealed:
+    '{0} is {1}, not a file, and its folder cannot be written. Make the folder writable, then remove or move it.',
   blockedLink: 'a link',
   blockedFolder: 'a folder',
   blockedOther: 'something else',
@@ -160,7 +179,8 @@ const EN = {
   saveBeforeRename: 'Save before renaming.',
   errorConflict: 'The document changed meanwhile; reload it and apply the edit again.',
   errorInvalid: 'The document does not pass validation',
-  errorDenied: 'This folder cannot be written to.',
+  errorDenied: 'This folder cannot be written to. Make it writable, then try again.',
+  errorUnreadable: 'A file this needs cannot be read. Make it readable, then try again.',
   errorExists: 'A file with that name already exists.',
   errorHeld:
     'The history of the deleted {0} still holds that name. Choose another name, or open the missing document and use Replace file.',
@@ -168,6 +188,12 @@ const EN = {
     'The history of the deleted {0} still holds that name. Choose another name, or open the missing document and run the command shown there.',
   errorLocked: 'Another program is writing here; try again.',
   errorPath: 'That file name is not allowed.',
+  errorBlocked:
+    'Something else stands where the file was. Remove or move it, then press “Replace file”.',
+  errorBlockedLost:
+    'Something else stands where the file was. Remove or move it, bring the file back, then press “Recover history”.',
+  errorBlockedSealed:
+    'Something else stands where the file was, and this folder cannot be written to. Make the folder writable, then remove or move it.',
   errorWrong:
     'Nothing was written: this is no longer the document you opened. Choose it again from the list.',
   errorDeep: 'That name is too many folders deep to be listed. Use at most 8 folders.',
@@ -195,6 +221,90 @@ const EN = {
     'Correct {0} in a text editor, check it with the first command, and choose “Reload from disk”. If the history still cannot be read, run the second command: it asks first and says what it will do; if you agree, run it again with the flag it names. Then choose “Reload from disk”.',
   deckMissing: '{0} is no longer there. It may have been moved, renamed or deleted.',
   deckInvalid: '{0} was edited elsewhere and does not validate.',
+  // With documents in AK Cloud rather than a folder, `cloud_x` replaces `x`.
+  cloud_documents: 'Cloud documents',
+  cloudRoot: 'AK Cloud · your documents',
+  cloudRevision: 'Cloud · revision {0}',
+  cloud_noDocuments: 'No Cloud documents yet. Send one with: ak-render docs cloud push <spec>',
+  cloud_welcomeEyebrow: 'AK Cloud',
+  cloud_welcomeTitle: 'Pick a document.',
+  cloud_welcomeText:
+    'Saving writes a new revision to AK Cloud. Text you have not saved stays as a draft in this browser.',
+  cloud_reload: 'Reload from Cloud',
+  cloud_bannerChanged:
+    'A newer revision was saved in Cloud since you opened this. What you typed stays here.',
+  cloud_bannerGone:
+    'This document is not available to you: it was deleted, or your access ended. Download your text to keep it; ak-render docs cloud push <file> --new{0} sends it as a new document.',
+  cloud_errorGone: 'This document is not available to you: it was deleted, or your access ended.',
+  cloud_restoreConflict:
+    'Nothing was restored: a newer revision was saved. Reload, then restore again.',
+  cloud_you: 'A person',
+  cloud_checking: 'Checking this document…',
+  keepText: 'Download my text',
+  retry: 'Retry',
+  listOffline: 'AK Cloud cannot be reached, so your documents are not listed yet.',
+  unreachable: 'AK Cloud cannot be reached.',
+  listBusy:
+    'AK Cloud is taking too many requests, so your documents are not listed yet. Try again in {0} seconds.',
+  signedOut:
+    'AK Cloud did not accept the sign-in. Download your text before you start Studio again: drafts in this browser stay with the old key.',
+  opening: 'Opening “{0}”…',
+  stayHere: 'Stay on this document',
+  nothingDone: 'Nothing was done: another document is on screen now.',
+  aboutDoc: '“{0}”: {1}',
+  savedDoc: 'Saved',
+  notSavedDoc: 'The change to “{0}” was not saved: {1}.',
+  notSavedConflict:
+    'The change to “{0}” was not saved: it changed meanwhile. Open it and make the change again.',
+  notSavedRetry: 'Open “{0}” again.',
+  fileInvalid: 'its file was edited outside and is not valid',
+  fileMissing: 'its file was deleted outside',
+  fileBlocked: 'something else stands where its file was',
+  notSavedFix: 'Fix the file, or open “{0}” and press “Replace file”, then make the change again.',
+  notSavedReplace: 'Open “{0}” and press “Replace file”, then make the change again.',
+  notSavedClear: 'Remove or move it, then open “{0}” and press “Replace file”.',
+  notSavedStopped: 'Start Studio again, then open “{0}” and make the change again.',
+  notSavedRoom: 'Make it smaller or free up room, then open “{0}” and make the change again.',
+  bannerDone:
+    'Your change to “{0}” was made. Reload to show it. What you typed stays as a draft; if this browser cannot keep one, you are asked first.',
+  renamedDoc: 'Renamed to {0}',
+  openFailed: '“{0}” could not be opened: {1}',
+  openGone: 'it is not available to you',
+  historyDown: 'The history could not be fetched. It is asked for again when AK Cloud answers.',
+  copyHeading: 'Save as a new document',
+  copyCreate: 'Save as new',
+  copyTitle: '{0} (my copy)',
+  copyCancelled: 'Not saved: no new document was made.',
+  discardDrafts: 'Discard Cloud drafts at this address',
+  discardTitle: 'Discard all Cloud drafts?',
+  discardText:
+    'Every draft this browser keeps for Cloud documents at this address is removed, for every account, with any unsaved text in the open editor. Drafts kept while Studio ran on another port stay. Documents saved in AK Cloud are not changed.',
+  discardYes: 'Discard drafts',
+  discardedDrafts: 'Cloud drafts at this address were discarded.',
+  discardUnknown:
+    'The Cloud drafts could not be discarded: this browser does not let Studio find them. Clear the data of this site in the browser to remove them.',
+  discardBlocked:
+    'Some drafts are still in use by another Studio tab. Close the other tabs and discard again.',
+  cloud_nextRetry: 'Choose “Reload from Cloud” to try again.',
+  offline:
+    'AK Cloud cannot be reached. What you type is kept as a draft in this browser; save again when you are back online.',
+  offlineNoDraft:
+    'AK Cloud cannot be reached, and this browser could not keep a draft. Keep this tab open, or download a copy.',
+  errorOffline: 'AK Cloud cannot be reached',
+  errorUnavailable: 'AK Cloud is unavailable; try again shortly',
+  errorBusy: 'Too many requests to AK Cloud; wait a minute, then try again',
+  errorSignIn: 'AK Cloud did not accept the sign-in; check the key and start Studio again',
+  errorNotAllowed: 'You may not do this to this document; ask its manager for access',
+  errorQuota: 'Too large or over a limit of AK Cloud',
+  errorAnswer: 'AK Cloud sent an answer this version does not understand',
+  conflictTitle: 'Revision {0} was saved while you edited revision {1}',
+  conflictText:
+    'Nothing was written. In the editor, save yours as a new document to keep both, or save it over theirs; theirs stays in History.',
+  conflictDetails: 'What changed',
+  conflictTheirs: 'They changed',
+  conflictMine: 'You changed',
+  conflictHide: 'Hide',
+  conflictShow: 'Show theirs',
 };
 
 const VI: typeof EN = {
@@ -244,6 +354,7 @@ const VI: typeof EN = {
   notRunning: 'Studio không còn chạy nữa',
   requestFailed: 'Đã có lỗi xảy ra',
   statusUntracked: 'chưa mở lần nào',
+  statusUnrecorded: 'chưa được ghi lại',
   statusChanged: 'đã sửa bên ngoài',
   statusInvalid: 'cần sửa lỗi',
   statusMissing: 'mất tệp',
@@ -279,6 +390,20 @@ const VI: typeof EN = {
   bannerDamaged:
     'Không đọc được bản ghi lịch sử mới nhất của {0}. Chưa có gì bị thay đổi. Khôi phục sẽ ghi tệp thành phiên bản mới và cất riêng bản ghi hỏng.',
   bannerChanged: '{0} đã thay đổi trên đĩa kể từ lúc bạn mở.',
+  bannerUnrecorded:
+    '{0} nằm trong thư mục không ghi được nên không thể lưu tại đây. Nội dung bạn gõ được giữ thành bản nháp trong trình duyệt này. Để lưu, hãy cho phép ghi vào thư mục. Muốn làm tiếp ở nơi khác, hãy chọn Tải phần tôi đã gõ trước rồi mở tệp đó ở đó; chép tệp sẽ không kèm phần bạn đã gõ.',
+  bannerUnrecordedNoDraft:
+    '{0} nằm trong thư mục không ghi được, và trình duyệt này không giữ được bản nháp. Hãy tải nội dung của bạn xuống trước khi rời trang.',
+  bannerWritable:
+    'Giờ đã lưu được {0}. Hãy lưu phần bạn đã gõ, hoặc tải lại từ đĩa; phần đã gõ vẫn là bản nháp trong trình duyệt này.',
+  bannerWritableNoDraft:
+    'Giờ đã lưu được {0}. Hãy bấm Lưu, hoặc chọn Tải phần tôi đã gõ trước: trình duyệt này không giữ được bản nháp.',
+  bannerInvalidSealed:
+    '{0} đã bị sửa ở nơi khác và không hợp lệ, và thư mục chứa tệp không ghi được. Hãy cho phép ghi vào thư mục để sửa hoặc ghi đè, hoặc tải nội dung của bạn xuống để giữ lại.',
+  bannerMissingSealed:
+    'Không còn thấy {0}, và thư mục chứa tệp không ghi được. Hãy cho phép ghi vào thư mục rồi ghi lại tệp, hoặc tải nội dung của bạn xuống để giữ lại.',
+  bannerDamagedSealed:
+    'Không đọc được bản ghi lịch sử mới nhất của {0}, và thư mục chứa tệp không ghi được. Hãy cho phép ghi vào thư mục rồi khôi phục lịch sử.',
   replaceTitle: 'Ghi đè tệp?',
   replaceText:
     'Nội dung đang thấy sẽ được ghi vào {0}. Bản hiện tại được giữ trong thư mục sao lưu.',
@@ -307,6 +432,8 @@ const VI: typeof EN = {
   vSaved: 'Đã lưu',
   vRestored: 'Khôi phục một phiên bản cũ',
   vOutside: 'Sửa bên ngoài Studio',
+  vUnrecorded: 'Chưa ghi lại: thư mục không ghi được',
+  vOutsideUnrecorded: 'Sửa bên ngoài Studio; chưa ghi lại',
   vCopy: 'Sao chép từ {0}',
   vRecovered: 'Khôi phục lịch sử từ tệp',
   vImported: 'Trang được nhập',
@@ -340,6 +467,8 @@ const VI: typeof EN = {
   lastGood: 'Bản hợp lệ gần nhất: {0}',
   bannerBlocked:
     '{0} là {1}, không phải tệp. Hãy xóa hoặc chuyển nó đi; chưa thể ghi trước khi làm vậy.',
+  bannerBlockedSealed:
+    '{0} là {1}, không phải tệp, và thư mục chứa nó không ghi được. Hãy cho phép ghi vào thư mục rồi xóa hoặc chuyển nó đi.',
   blockedLink: 'một liên kết',
   blockedFolder: 'một thư mục',
   blockedOther: 'một thứ khác',
@@ -348,7 +477,8 @@ const VI: typeof EN = {
   saveBeforeRename: 'Hãy lưu trước khi đổi tên.',
   errorConflict: 'Tài liệu vừa thay đổi; hãy tải lại rồi sửa lại.',
   errorInvalid: 'Tài liệu không hợp lệ',
-  errorDenied: 'Không ghi được vào thư mục này.',
+  errorDenied: 'Không ghi được vào thư mục này. Hãy cho phép ghi vào thư mục rồi thử lại.',
+  errorUnreadable: 'Không đọc được một tệp cần dùng. Hãy cho phép đọc tệp rồi thử lại.',
   errorExists: 'Đã có tệp cùng tên.',
   errorHeld:
     'Lịch sử của tệp {0} đã xóa vẫn đang giữ tên này. Hãy chọn tên khác, hoặc mở tài liệu đang thiếu tệp và dùng “Ghi đè tệp”.',
@@ -356,6 +486,12 @@ const VI: typeof EN = {
     'Lịch sử của tệp {0} đã xóa vẫn đang giữ tên này. Hãy chọn tên khác, hoặc mở tài liệu đang thiếu tệp và chạy lệnh hiện ở đó.',
   errorLocked: 'Một chương trình khác đang ghi; hãy thử lại.',
   errorPath: 'Tên tệp này không được phép.',
+  errorBlocked:
+    'Có thứ khác đang nằm ở chỗ của tệp. Hãy xoá hoặc chuyển nó đi, rồi chọn “Ghi đè tệp”.',
+  errorBlockedLost:
+    'Có thứ khác đang nằm ở chỗ của tệp. Hãy xoá hoặc chuyển nó đi, đưa tệp trở lại, rồi chọn “Khôi phục lịch sử”.',
+  errorBlockedSealed:
+    'Có thứ khác đang nằm ở chỗ của tệp, và không ghi được vào thư mục này. Hãy cho phép ghi vào thư mục rồi xóa hoặc chuyển nó đi.',
   errorWrong: 'Chưa ghi gì: đây không còn là tài liệu bạn đã mở. Hãy chọn lại trong danh sách.',
   errorDeep:
     'Tên này nằm quá sâu nên sẽ không hiện trong danh sách. Dùng tối đa 8 thư mục lồng nhau.',
@@ -383,6 +519,90 @@ const VI: typeof EN = {
     'Sửa {0} bằng trình soạn văn bản, kiểm tra bằng lệnh thứ nhất rồi chọn “Tải lại từ đĩa”. Nếu lịch sử vẫn không đọc được, hãy chạy lệnh thứ hai: lệnh sẽ hỏi trước và cho biết sẽ làm gì; nếu bạn đồng ý, hãy chạy lại kèm cờ mà lệnh nêu. Sau đó chọn “Tải lại từ đĩa”.',
   deckMissing: 'Không còn thấy {0}. Tệp có thể đã được chuyển, đổi tên hoặc xóa.',
   deckInvalid: '{0} đã bị sửa ở nơi khác và không hợp lệ.',
+  cloud_documents: 'Tài liệu trên Cloud',
+  cloudRoot: 'AK Cloud · tài liệu của bạn',
+  cloudRevision: 'Cloud · bản sửa {0}',
+  cloud_noDocuments:
+    'Chưa có tài liệu trên Cloud. Gửi một tài liệu bằng: ak-render docs cloud push <spec>',
+  cloud_welcomeEyebrow: 'AK Cloud',
+  cloud_welcomeTitle: 'Chọn một tài liệu.',
+  cloud_welcomeText:
+    'Mỗi lần lưu ghi một bản sửa mới lên AK Cloud. Phần chưa lưu được giữ làm bản nháp trong trình duyệt này.',
+  cloud_reload: 'Tải lại từ Cloud',
+  cloud_bannerChanged:
+    'Đã có bản sửa mới hơn được lưu trên Cloud kể từ khi bạn mở. Phần bạn đã gõ vẫn còn ở đây.',
+  cloud_bannerGone:
+    'Bạn không mở được tài liệu này: tài liệu đã bị xoá hoặc bạn không còn quyền. Hãy tải phần đã gõ để giữ lại; ak-render docs cloud push <file> --new{0} sẽ gửi nó thành tài liệu mới.',
+  cloud_errorGone: 'Bạn không mở được tài liệu này: tài liệu đã bị xoá hoặc bạn không còn quyền.',
+  cloud_restoreConflict:
+    'Chưa khôi phục gì: đã có bản mới hơn được lưu. Hãy tải lại rồi khôi phục.',
+  cloud_you: 'Một người',
+  cloud_checking: 'Đang kiểm tra tài liệu…',
+  keepText: 'Tải phần tôi đã gõ',
+  retry: 'Thử lại',
+  listOffline: 'Không kết nối được AK Cloud nên chưa liệt kê được tài liệu của bạn.',
+  unreachable: 'Không kết nối được AK Cloud.',
+  listBusy:
+    'AK Cloud đang nhận quá nhiều yêu cầu nên chưa liệt kê được tài liệu của bạn. Hãy thử lại sau {0} giây.',
+  signedOut:
+    'AK Cloud không chấp nhận đăng nhập. Hãy tải phần đã gõ về trước khi mở lại Studio: bản nháp trong trình duyệt này vẫn thuộc về khoá cũ.',
+  opening: 'Đang mở “{0}”…',
+  stayHere: 'Ở lại tài liệu này',
+  nothingDone: 'Chưa làm gì: màn hình đã chuyển sang tài liệu khác.',
+  aboutDoc: '“{0}”: {1}',
+  savedDoc: 'Đã lưu',
+  notSavedDoc: 'Thay đổi cho “{0}” chưa được lưu: {1}.',
+  notSavedConflict:
+    'Thay đổi cho “{0}” chưa được lưu: tài liệu vừa thay đổi. Hãy mở lại và sửa lại.',
+  notSavedRetry: 'Hãy mở lại “{0}”.',
+  fileInvalid: 'tệp đã bị sửa bên ngoài và không hợp lệ',
+  fileMissing: 'tệp đã bị xoá bên ngoài',
+  fileBlocked: 'có thứ khác đang nằm ở chỗ của tệp',
+  notSavedFix: 'Hãy sửa tệp, hoặc mở “{0}” và chọn “Ghi đè tệp”, rồi sửa lại.',
+  notSavedReplace: 'Hãy mở “{0}” và chọn “Ghi đè tệp”, rồi sửa lại.',
+  notSavedClear: 'Hãy xoá hoặc chuyển nó đi, rồi mở “{0}” và chọn “Ghi đè tệp”.',
+  notSavedStopped: 'Hãy mở lại Studio, rồi mở “{0}” và sửa lại.',
+  notSavedRoom: 'Hãy làm nhỏ lại hoặc giải phóng dung lượng, rồi mở “{0}” và sửa lại.',
+  bannerDone:
+    'Thay đổi của bạn với “{0}” đã được thực hiện. Tải lại để xem thay đổi. Chữ bạn đã gõ vẫn được giữ thành bản nháp; nếu trình duyệt không lưu được, bạn sẽ được hỏi trước.',
+  renamedDoc: 'Đã đổi tên thành {0}',
+  openFailed: 'Không mở được “{0}”: {1}',
+  openGone: 'bạn không mở được tài liệu này',
+  historyDown: 'Chưa lấy được lịch sử. Sẽ hỏi lại khi AK Cloud trả lời.',
+  copyHeading: 'Lưu thành tài liệu mới',
+  copyCreate: 'Lưu thành bản mới',
+  copyTitle: '{0} (bản của tôi)',
+  copyCancelled: 'Chưa lưu: chưa tạo tài liệu mới.',
+  discardDrafts: 'Xoá bản nháp Cloud ở địa chỉ này',
+  discardTitle: 'Xoá mọi bản nháp Cloud?',
+  discardText:
+    'Mọi bản nháp trình duyệt này giữ cho tài liệu Cloud ở địa chỉ này, của mọi tài khoản, sẽ bị xoá, kể cả phần chưa lưu trong trình soạn đang mở. Bản nháp giữ khi Studio chạy ở cổng khác vẫn còn. Tài liệu đã lưu trên AK Cloud không đổi.',
+  discardYes: 'Xoá bản nháp',
+  discardedDrafts: 'Đã xoá bản nháp Cloud ở địa chỉ này.',
+  discardUnknown:
+    'Không bỏ được bản nháp Cloud: trình duyệt này không cho Studio tìm thấy chúng. Hãy xoá dữ liệu của trang này trong trình duyệt.',
+  discardBlocked:
+    'Một số bản nháp đang được thẻ Studio khác dùng. Hãy đóng các thẻ khác rồi xoá lại.',
+  cloud_nextRetry: 'Chọn “Tải lại từ Cloud” để thử lại.',
+  offline:
+    'Không kết nối được AK Cloud. Phần bạn gõ được giữ làm bản nháp trong trình duyệt này; hãy lưu lại khi có mạng.',
+  offlineNoDraft:
+    'Không kết nối được AK Cloud, và trình duyệt này không giữ được bản nháp. Đừng đóng thẻ này, hoặc tải một bản sao.',
+  errorOffline: 'Không kết nối được AK Cloud',
+  errorUnavailable: 'AK Cloud đang gián đoạn; hãy thử lại sau ít phút',
+  errorBusy: 'Gửi quá nhiều yêu cầu đến AK Cloud; chờ một phút rồi thử lại',
+  errorSignIn: 'AK Cloud không chấp nhận đăng nhập; hãy kiểm tra khoá rồi mở lại Studio',
+  errorNotAllowed: 'Bạn không được làm việc này với tài liệu; hãy xin quyền từ người quản lý',
+  errorQuota: 'Quá lớn hoặc vượt giới hạn của AK Cloud',
+  errorAnswer: 'AK Cloud trả về dữ liệu mà phiên bản này không hiểu',
+  conflictTitle: 'Bản sửa {0} đã được lưu trong khi bạn sửa bản {1}',
+  conflictText:
+    'Chưa ghi gì. Trong trình soạn, hãy lưu phần của bạn thành tài liệu mới để giữ cả hai, hoặc lưu đè lên bản của người kia; bản đó vẫn còn trong Lịch sử.',
+  conflictDetails: 'Những thay đổi',
+  conflictTheirs: 'Họ đã đổi',
+  conflictMine: 'Bạn đã đổi',
+  conflictHide: 'Ẩn',
+  conflictShow: 'Xem bản của họ',
 };
 
 export const STUDIO_STRINGS = { en: EN, vi: VI };

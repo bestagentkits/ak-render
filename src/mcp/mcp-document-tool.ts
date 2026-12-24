@@ -44,7 +44,8 @@ export function documentsFromEnv(
   };
 }
 
-const WHOLE = { type: 'integer', minimum: 1 };
+// 0 is what a folder that cannot be written shows without recording it.
+const WHOLE = { type: 'integer', minimum: 0 };
 
 export const LOCAL_DOCUMENT_TOOL: McpTool<McpContext, Promise<ToolResult>> = {
   name: 'document',
@@ -65,7 +66,10 @@ export const LOCAL_DOCUMENT_TOOL: McpTool<McpContext, Promise<ToolResult>> = {
       dryRun: { type: 'boolean', description: 'patch of a deck: report changes, write nothing.' },
       summary: { type: 'string', maxLength: 200 },
       idempotencyKey: { type: 'string', maxLength: 128 },
-      revision: { ...WHOLE, description: 'get, export: that revision; restore: to bring back.' },
+      revision: {
+        ...WHOLE,
+        description: 'get, export: that revision; restore: to bring back. 0: unrecorded.',
+      },
       from: WHOLE,
       to: WHOLE,
       limit: { type: 'integer', minimum: 1, maximum: 100 },

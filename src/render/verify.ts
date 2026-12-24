@@ -11,11 +11,20 @@ import { type Diagnostic, DiagnosticBag } from '../diagnostics.js';
 import type { IrDocument } from '../ir.js';
 import type { FeatureModule } from '../registry/block-module.js';
 import type { RuntimeFeature } from '../registry/roster.js';
+import {
+  cssImports,
+  cssLoadsRemotely,
+  isRemoteUrl,
+  isScriptUrl,
+  readTags,
+  type Tag,
+  urlsOf,
+} from './markup.js';
 import { motionDiagnostics } from './motion.js';
 
 export interface VerifyInput {
   html: string;
-  ir: IrDocument;
+  ir: Pick<IrDocument, 'policy'>;
   csp: string;
   styleNonce: string;
   scriptNonce: string;
@@ -24,6 +33,11 @@ export interface VerifyInput {
   js: string;
   /** Registry features; their markers are checked like the core ones. */
   moduleFeatures?: readonly FeatureModule[];
+  /**
+   * A slide deck: it has no skip link, and embeds widget CSS without the page
+   * features that would declare it. Every safety check still applies.
+   */
+  deck?: boolean;
 }
 
 /**
@@ -75,34 +89,15 @@ const SCRIPTED_FEATURES: readonly RuntimeFeature[] = [
   'diagram-viewer',
 ];
 
-function countMatches(text: string, pattern: RegExp): number {
-  return text.match(pattern)?.length ?? 0;
-}
-
-const INLINE_HANDLER = /<[^>]+\son[a-z]+\s*=/iu;
-const REMOTE_SOURCE = /\ssrc\s*=\s*["']?https?:/iu;
-const STYLESHEET_LINK = /<link[^>]+rel=["']?stylesheet/iu;
-const CSS_IMPORT = /@import/iu;
-const TH_WITHOUT_SCOPE = /<th(?=[\s>])(?![^>]*scope=)[^>]*>/iu;
-
-/**
- * Remove element bodies whose contents are not markup.
- *
- * The runtime is emitted into a `script` element, and its JavaScript legitimately
- * contains text such as `if (open = ...)`; scanning it as markup produced a
- * false "inline handler" report. Attribute-level checks must only ever look at
- * the markup.
- */
-function markupOnly(html: string): string {
-  return html
-    .replace(/<script\b[^>]*>[\s\S]*?<\/script>/giu, '<script></script>')
-    .replace(/<style\b[^>]*>[\s\S]*?<\/style>/giu, '<style></style>');
-}
-
 export function verifyDocument(input: VerifyInput): Diagnostic[] {
   const bag = new DiagnosticBag();
   const { html } = input;
-  const markup = markupOnly(html);
+  const tags = readTags(html);
+  const open = tags.filter((tag) => !tag.closing);
+  const named = (name: string): Tag[] => open.filter((tag) => tag.name === name);
+  const has = (tag: Tag, name: string): boolean => tag.attributes.some(([key]) => key === name);
+  const valuesOf = (name: string): string[] =>
+    open.flatMap((tag) => tag.attributes.filter(([key]) => key === name).map(([, value]) => value));
   const report = (
     message: string,
     code: 'SPEC_VALIDATION_ERROR' | 'INTERNAL_ERROR' | 'POLICY_VIOLATION' = 'INTERNAL_ERROR',
@@ -110,12 +105,12 @@ export function verifyDocument(input: VerifyInput): Diagnostic[] {
     bag.add({ code, message, path: '$' });
   };
 
-  if (countMatches(markup, /<h1[\s>]/giu) !== 1) {
-    report(`expected exactly one <h1>, found ${countMatches(markup, /<h1[\s>]/giu)}`);
+  if (named('h1').length !== 1) {
+    report(`expected exactly one <h1>, found ${named('h1').length}`);
   }
   if (!/<main[\s>]/iu.test(html)) report('missing a <main> landmark');
   if (!/<html[^>]+lang="/iu.test(html)) report('missing a language attribute on <html>');
-  if (!/<a class="ak-skip"/iu.test(html)) report('missing a skip link');
+  if (input.deck !== true && !/<a class="ak-skip"/iu.test(html)) report('missing a skip link');
 
   if (!/default-src 'none'/u.test(input.csp)) report("CSP must start from default-src 'none'");
   if (/unsafe-inline|unsafe-eval/iu.test(input.csp)) {
@@ -131,11 +126,33 @@ export function verifyDocument(input: VerifyInput): Diagnostic[] {
     report('CSP script nonce does not match the emitted script element');
   }
 
-  if (INLINE_HANDLER.test(markup)) {
+  if (open.some((tag) => tag.attributes.some(([name]) => /^on[a-z]/u.test(name)))) {
     report('emitted inline event handler attribute', 'POLICY_VIOLATION');
   }
-  if (STYLESHEET_LINK.test(markup)) report('emitted a remote stylesheet link', 'POLICY_VIOLATION');
-  if (CSS_IMPORT.test(markup)) report('emitted an @import rule', 'POLICY_VIOLATION');
+  if (
+    named('link').some((tag) =>
+      tag.attributes.some(([k, v]) => k === 'rel' && /stylesheet/iu.test(v)),
+    )
+  ) {
+    report('emitted a remote stylesheet link', 'POLICY_VIOLATION');
+  }
+  // Only where CSS is read: the same words in text or an attribute are data.
+  const styles = [...named('style').map((tag) => tag.text ?? ''), ...valuesOf('style')];
+  if ([...styles, input.css].some(cssImports)) {
+    report('emitted an @import rule', 'POLICY_VIOLATION');
+  }
+  if (named('base').length > 0) report('emitted a base element', 'POLICY_VIOLATION');
+  if (
+    named('meta').some((tag) =>
+      tag.attributes.some(([k, v]) => k === 'http-equiv' && /^\s*refresh\s*$/iu.test(v)),
+    )
+  ) {
+    report('emitted a meta refresh', 'POLICY_VIOLATION');
+  }
+  const urls = open.map(urlsOf);
+  if (urls.some(({ loads, links }) => [...loads, ...links].some(isScriptUrl))) {
+    report('emitted a script URL', 'POLICY_VIOLATION');
+  }
   // Faces are only ever inlined: any other source would be a request on open.
   // Every source of every face is checked, not just the first: a fallback list
   // could otherwise hide a remote `url()` or a `local()` lookup behind an
@@ -155,35 +172,39 @@ export function verifyDocument(input: VerifyInput): Diagnostic[] {
   if (fontSources.length > 0 !== input.csp.includes('font-src data:')) {
     report('CSP font-src does not match the embedded faces');
   }
-  if (/<script[^>]+src=/iu.test(markup)) report('emitted an external script', 'POLICY_VIOLATION');
-  if (/<iframe/iu.test(markup)) report('emitted an iframe', 'POLICY_VIOLATION');
+  if (named('script').some((tag) => has(tag, 'src') || has(tag, 'href'))) {
+    report('emitted an external script', 'POLICY_VIOLATION');
+  }
+  if (named('iframe').length > 0) report('emitted an iframe', 'POLICY_VIOLATION');
 
-  if (input.ir.policy.network === 'deny' && REMOTE_SOURCE.test(markup)) {
+  if (
+    input.ir.policy.network === 'deny' &&
+    (urls.some(({ loads }) => loads.some(isRemoteUrl)) ||
+      [...styles, input.css].some(cssLoadsRemotely))
+  ) {
     report(
       'emitted a remote resource reference while the network policy denies access',
       'POLICY_VIOLATION',
     );
   }
 
-  const images = markup.match(/<img\b[^>]*>/giu) ?? [];
-  for (const image of images) {
-    if (!/\salt="/iu.test(image)) report('an <img> element is missing alt text');
+  for (const image of named('img')) {
+    if (!has(image, 'alt')) report('an <img> element is missing alt text');
   }
 
-  const ids = [...markup.matchAll(/data-ak-id="([^"]+)"/gu)].map((match) => match[1] ?? '');
+  const ids = valuesOf('data-ak-id').filter((id) => id !== '');
   if (new Set(ids).size !== ids.length) {
     report('duplicate data-ak-id values: a target would resolve ambiguously');
   }
 
-  const tables = markup.match(/<table\b[^>]*>/giu) ?? [];
-  if (tables.length !== countMatches(markup, /<thead>/giu)) {
+  if (named('table').length !== named('thead').length) {
     report('every table must have a header row');
   }
-  if (TH_WITHOUT_SCOPE.test(markup)) report('a <th> element is missing a scope attribute');
-
-  const buttons = markup.match(/<button\b[^>]*>/giu) ?? [];
-  for (const button of buttons) {
-    if (!/\stype="/iu.test(button)) report('a <button> element is missing an explicit type');
+  if (named('th').some((tag) => !has(tag, 'scope'))) {
+    report('a <th> element is missing a scope attribute');
+  }
+  for (const button of named('button')) {
+    if (!has(button, 'type')) report('a <button> element is missing an explicit type');
   }
 
   if (!/:focus-visible/u.test(html)) report('missing a :focus-visible rule');
@@ -204,7 +225,7 @@ export function verifyDocument(input: VerifyInput): Diagnostic[] {
       feature.script !== undefined,
     ]),
   ];
-  for (const [feature, marker, scripted] of markers) {
+  for (const [feature, marker, scripted] of input.deck === true ? [] : markers) {
     const used = input.features.has(feature);
     const emitted = input.css.includes(marker);
     if (used && !emitted) report(`feature "${feature}" is used but its stylesheet was not emitted`);

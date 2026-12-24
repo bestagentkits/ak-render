@@ -19,7 +19,10 @@ ak-render compose talk.input.yaml --spec-out talk.yaml
 ak-render validate talk.yaml
 ak-render audit-ui talk.yaml
 ak-render talk.yaml --out talk.html
+ak-render export talk.yaml --format pptx --out talk.pptx
 ```
+
+`ak-render validate talk.yaml --strict` also fails on text likely to be cut with common fonts. PowerPoint export and `--strict` are command line only; see [PowerPoint export](slides-pptx.md).
 
 The result is a draft. A warning counts what was left out, by kind, and locates the first five parts (kind, line, first words) and three sections; add `listOmitted: true` to `content`, in the input file or the MCP call, to get all of them. Images and players are listed with their alt text, never turned into bullets, and struck text (`~~…~~`, `<del>`, `<s>`) is listed and left out. A `<del>`, `<s>` or `<strike>` reaches no further than its paragraph or HTML block. With no closing tag there it hides nothing, and if it may have been meant to strike text (an opener in an HTML block or alone on its line, or one closed in a later block) a warning names the lines; the tag itself reaches no slide. A tag named in a sentence, such as "the `<s>` token", raises nothing: the words and the `<s>` stay on the slide as written, and so does a tag written in backticks inside an HTML block, where the two backticks stand on one line with no tag between them, or right around that one tag; backticks of one length pair off in order along the line, and a pair that quotes nothing is still used up. A backtick that is all a `<kbd>` or `<code>` holds, or that stands inside a longer code span, pairs with nothing. On a line with an odd number of backticks a tag between two of them counts as quoted only when they are set off as code in a sentence is, with a space, bracket or quote before and a space or punctuation after; otherwise write the tag as `&lt;del&gt;`. What follows a heading that shows nothing, such as a struck one, gets a section under the report's title. Task boxes and alert tags of Markdown lists and quotes are said in words in the deck's language. Charts are not created from tables; add them as objects.
 
@@ -56,7 +59,7 @@ An agent does the same through the MCP `document` tool: `get` answers the outlin
 
 ## Options
 
-A deck takes `--theme` (a built-in preset) on render, validate, `audit-ui` and compose. Options that cannot apply to a deck, such as `--editable` or `audit-ui --preset publication`, are refused. `audit-ui` on a deck is a static check: no browser runs.
+A deck takes `--theme` (a built-in preset) on render, validate, `audit-ui`, compose and PowerPoint export, and `--strict` and `--allow-overflow` on render and validate. Options that cannot apply to a deck, such as `--editable` or `audit-ui --preset publication`, are refused. `audit-ui` on a deck is a static check: no browser runs.
 
 ## What an edit costs
 

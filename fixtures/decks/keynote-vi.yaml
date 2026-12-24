@@ -38,9 +38,9 @@ slides:
     layout: kpi
     objects:
       - { type: text, text: "Ba con số đã chuyển động" }
-      - { type: text, slot: metrics, text: "81%\ndùng mẫu có sẵn" }
-      - { type: text, slot: metrics, text: "4 phút\ntừ nháp đến chiếu", step: 1 }
-      - { type: text, slot: metrics, text: "0\nyêu cầu mạng", step: 2 }
+      - { type: text, slot: metrics, fontSize: 62, text: "81%\ndùng mẫu có sẵn" }
+      - { type: text, slot: metrics, fontSize: 62, text: "4 phút\ntừ nháp đến chiếu", step: 1 }
+      - { type: text, slot: metrics, fontSize: 62, text: "0\nyêu cầu mạng", step: 2 }
       - { type: text, slot: body, text: "Đo trên 214 báo cáo từ tháng 9 đến tháng 11.", step: 2 }
   - id: chart
     layout: chart
@@ -126,7 +126,7 @@ slides:
           objects:
             - { id: base, label: "Mặt nền", shape: plane, size: 6, rotation: [-90, 0, 0], tone: neutral }
             - { id: core, label: "Dịch vụ lõi", shape: icosahedron, size: 1.4, position: [0, 0.9, 0] }
-            - { id: a, label: "Nút ổn định", shape: box, size: 0.8, position: [2.2, 0.4, 0], tone: success }
+            - { id: a, label: "Nút ổn định", shape: sphere, size: 0.7, position: [2.2, 0.4, 0], tone: success }
             - { id: b, label: "Nút suy giảm", shape: sphere, size: 0.8, position: [-2.2, 0.4, 0], tone: warning }
   - id: roadmap
     layout: roadmap

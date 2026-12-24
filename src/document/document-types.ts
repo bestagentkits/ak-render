@@ -29,6 +29,14 @@ export interface DocumentActor {
 }
 
 /** One saved revision of a document. Immutable once written. */
+/** How to go on after a write that the folder refused. */
+export const NOT_WRITABLE_NEXT =
+  'nothing was written. Make the folder writable; then read the document again and repeat the change';
+
+/** The same where a copy of the file elsewhere would take the change: it carries no history. */
+export const NOT_WRITABLE_OR_COPY_NEXT =
+  'nothing was written. Make the folder writable, or copy the file to a folder you can write in; then read the document again and repeat the change';
+
 export interface RevisionMeta {
   /** Revision id, derived from the fields below, so it is stable across stores. */
   id: string;
@@ -46,6 +54,11 @@ export interface RevisionMeta {
   at: string;
   /** Optional one-line note, such as "updated Q3 figures". */
   message?: string;
+  /**
+   * Set on what a store shows of a file it could not record, such as in a
+   * folder that cannot be written. No save can be based on it.
+   */
+  unrecorded?: true;
 }
 
 /** A document at one revision. */

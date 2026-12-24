@@ -2,11 +2,11 @@
   "manifestVersion": 3,
   "package": {
     "name": "@bestagentkits/render",
-    "version": "0.5.0"
+    "version": "0.6.0"
   },
   "surfaces": {
     "stdio": {
-      "hash": "sha256:084a1b1d5eb8d85a87a1f2d875afae05949f2ae1ec2919d116eab5c88cb7642d",
+      "hash": "sha256:7b1d9849358e971d0bbb0903696836ebf14583499471ab801283753c15a9589b",
       "protocolVersions": [
         "2026-07-28",
         "2025-11-25",
@@ -217,7 +217,7 @@
       "skills": [
         {
           "uri": "skill://ak-render/SKILL.md",
-          "entryHash": "sha256:35f9ecc10afa437842f92d02c97ee341ff7e96cf6e1ca61b11d15a94d7f74947"
+          "entryHash": "sha256:220cbfd058cfd8b660dd45777ac5dda480adffd39ede87fc5611429475f89a2f"
         }
       ],
       "views": [
@@ -237,7 +237,7 @@
       ]
     },
     "remote": {
-      "hash": "sha256:f778ad28a64544179698125030d55e4cfaaad0128e6e9c617f109b9f60cdf06b",
+      "hash": "sha256:07e7b18d39a53ecf79a9f5edccacfa3f05770f650ae4603e635d4d730344ae1a",
       "protocolVersions": [
         "2026-07-28",
         "2025-11-25",
@@ -470,12 +470,12 @@
       "skills": [
         {
           "uri": "skill://ak-render/SKILL.md",
-          "entryHash": "sha256:35f9ecc10afa437842f92d02c97ee341ff7e96cf6e1ca61b11d15a94d7f74947"
+          "entryHash": "sha256:220cbfd058cfd8b660dd45777ac5dda480adffd39ede87fc5611429475f89a2f"
         }
       ]
     },
     "remoteDocuments": {
-      "hash": "sha256:72b81da79b713a4aeb2210b67d896471f04eecf5b33ca4c2297a63d96bf807dd",
+      "hash": "sha256:03a895ee5d3c1957c71ca7af45ea69338e2effe7b13d245cee98615a8f176a73",
       "protocolVersions": [
         "2026-07-28",
         "2025-11-25",
@@ -719,7 +719,7 @@
       "skills": [
         {
           "uri": "skill://ak-render/SKILL.md",
-          "entryHash": "sha256:35f9ecc10afa437842f92d02c97ee341ff7e96cf6e1ca61b11d15a94d7f74947"
+          "entryHash": "sha256:220cbfd058cfd8b660dd45777ac5dda480adffd39ede87fc5611429475f89a2f"
         }
       ]
     }
@@ -765,7 +765,7 @@
     "claude-plugin": {
       "manifest": "plugins/ak-render/.claude-plugin/plugin.json",
       "surface": "stdio",
-      "package": "@bestagentkits/render@0.5.0",
+      "package": "@bestagentkits/render@0.6.0",
       "pinMatchesSource": true,
       "hidden": [],
       "tools": [
@@ -792,7 +792,7 @@
     "codex-plugin": {
       "manifest": "mcp.json",
       "surface": "stdio",
-      "package": "@bestagentkits/render@0.5.0",
+      "package": "@bestagentkits/render@0.6.0",
       "pinMatchesSource": true,
       "hidden": [],
       "tools": [

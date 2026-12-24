@@ -24,7 +24,8 @@ export const draftLocation = (root: string, id: string) =>
  */
 export async function draftKeyFor(store: FileDocumentStore, id: string): Promise<string> {
   const numbers = [...(await store.sequences(id))].sort((a, b) => a[1] - b[1]);
-  return keyOf(id, numbers[0]?.[0] ?? '');
+  // 0 is what a read-only folder shows without recording it.
+  return keyOf(id, numbers.find(([, number]) => number > 0)?.[0] ?? '');
 }
 
 /** The page's own URL, before its scripts read it. */

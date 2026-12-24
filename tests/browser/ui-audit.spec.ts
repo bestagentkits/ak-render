@@ -55,7 +55,7 @@ test.describe('audit-ui publication preset', () => {
   test('passes a clean compiled fixture and writes one screenshot per check', async () => {
     const info = test.info();
     test.setTimeout(90_000);
-    const evidenceDir = join(workspace.dir(), 'evidence');
+    const evidenceDir = info.outputPath('evidence');
     const source = readFileSync(join(pagesDir, 'plan.yaml'), 'utf8');
     const report = await auditUi(source, {
       preset: 'publication',

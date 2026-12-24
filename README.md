@@ -67,7 +67,7 @@ Requires Node.js >= 20.11.
 
 ### Find the blocks you need
 
-There are 92 block types in eight categories (layout, content, data,
+There are 107 block types in eight categories (layout, content, data,
 interaction, media, showcase, engineering, product), from primitives (`section`,
 `grid`, `split`, `text`) to semantic blocks that carry the design for you
 (`hero`, `steps`, `timeline`, `kpi`, `data-table`, `chart`, `kanban`,
@@ -190,6 +190,8 @@ version permalinks. See [docs/publish-destinations.md](./docs/publish-destinatio
 
 **Local documents.** `ak-render docs studio <folder>` edits a folder of Page
 Specs with history, offline; see [docs/docs-studio.md](./docs/docs-studio.md).
+`ak-render docs cloud` does the same for documents in AK Cloud; see
+[docs/cloud-docs-editing.md](./docs/cloud-docs-editing.md).
 
 ### Start from a page recipe
 
@@ -233,6 +235,9 @@ ak-render plan.yaml --out plan.html --json     # print bytes, hash, features, wa
 ak-render - --out plan.html < plan.yaml        # read the spec from stdin
 ak-render plan.yaml --theme blueprint          # override the spec's theme
 ```
+
+When the page goes to standard output (no `--out`, or `--out /dev/stdout`),
+`--json` and the summary go to stderr, so nothing follows the page.
 
 ### Themes
 
@@ -600,12 +605,34 @@ import {
 | `motionCatalog()`, `searchMotions(query)`, `describeMotion(id, options)` | Motion recipe list, search and descriptor | Available |
 | `auditMotionSpec(spec)`, `auditMotionHtml(html)` | Deterministic motion findings for a spec or a compiled page | Available |
 | `loadTheme(input)` | Validate and resolve a theme preset | Available |
+| `exportDeckPptx(deck, options)` | A deck as a native `.pptx` with a per-object compatibility report ([PowerPoint export](docs/slides-pptx.md); not verified in PowerPoint or Keynote) | Available |
 | `buildThemeCatalog(options)` | Discover built-in, user, project, and explicit presets | Available |
+| `parseDesign`, `resolveLayout`, `resolveScene`, `sceneToSvg` and related canvas exports | Read, lay out and draw `.akdesign` design files ([design files](docs/design-files.md), [Canvas Studio](docs/canvas-studio.md), [import and export](docs/canvas-export.md), [libraries](docs/canvas-libraries.md)) | Available |
+
+## Web decks and PowerPoint
+
+A slide deck is a YAML or JSON file with `kind: deck` ([format](docs/deck.md);
+`ak-render describe deck` prints the contract):
+
+```bash
+ak-render validate deck.yaml
+ak-render deck.yaml --out deck.html                        # one offline web deck
+ak-render export deck.yaml --format pptx --out deck.pptx   # native PowerPoint
+```
+
+`ak-render compose` with the `deck-outline` intent drafts a deck from a long
+report, and `patch` or `document` edit it by slide and object id
+([agent workflows](docs/deck-agent.md)).
+
+[docs/slides.md](docs/slides.md) covers the web deck and
+[docs/slides-pptx.md](docs/slides-pptx.md) the PowerPoint export (not verified in
+PowerPoint or Keynote).
 
 ## CLI reference
 
 ```bash
 ak-render page.yaml --out page.html
+ak-render deck.yaml --out deck.html       # web deck (docs/slides.md)
 ak-render - --out page.html < page.yaml   # read the spec from stdin
 ak-render validate page.json [--suggest]
 ak-render compose <input|-> [--out <file.html>] [--spec-out <spec.yaml>] [--dry-run]
@@ -623,11 +650,16 @@ ak-render motion audit <spec|page.html|-> [--fail-on <severity>] [--baseline <re
 ak-render motion studio <spec> [--port <n>]  # local motion dashboard
 ak-render audit-ui <spec|page.html|-> [--preset <quick|publication>] [--rubric editorial] [--fail-on <severity>] [--qgp <mode|profile>]
 ak-render export <spec|-> --format <png|pdf> --out <file>  # local browser, 3D captured live
+ak-render export <deck|-> --format pptx --out <file>       # native PowerPoint from a deck (docs/slides-pptx.md)
 ak-render recipes
 ak-render recipe <name>                   # YAML by default
 ak-render resolve-post <post-url>         # authoring time: post URL -> social-post block
 ak-render themes
 ak-render mcp [--live]                    # MCP server over stdio; --live adds the live-preview tool
+ak-render canvas studio <file.akdesign|folder> [--port <n>]  # local design editor
+ak-render canvas export <file.akdesign> [--format <package|yaml|json>] [--out <file>]  # portable copy
+ak-render canvas export <file.akdesign> --format <svg|png|jpeg|pdf|html> [--frame <id|name>] [--out <file>]  # one frame
+ak-render canvas import <package.zip|design.yaml|design.json> [--out <file.akdesign>]
 
 ak-render <command> --help
 ak-render --version

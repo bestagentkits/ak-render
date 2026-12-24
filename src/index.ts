@@ -27,6 +27,7 @@ export {
 } from './audit/ui-audit-rules.js';
 export type { PosterSvgOptions } from './blocks/three/poster-export.js';
 export { export3dPosterSvg } from './blocks/three/poster-export.js';
+export * from './canvas/index.js';
 export type {
   ComposeInput,
   ComposeIntent,
@@ -51,7 +52,9 @@ export { PUBLICATION_LIMITS } from './compose/publication-slots.js';
 export type { DataRow, DataScalar, MaterializedData } from './data/dataset-types.js';
 export type { ValueFormat } from './data/format-value.js';
 export { VALUE_FORMATS } from './data/format-value.js';
+export { compileDeck } from './deck/html/index.js';
 export * as deck from './deck/index.js';
+export * from './deck/pptx/index.js';
 export type {
   Diagnostic,
   DiagnosticFix,

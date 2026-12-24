@@ -4,6 +4,7 @@
  * imported by a module the browser editor or the Worker bundle carries.
  */
 
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash, randomBytes } from 'node:crypto';
 import {
   closeSync,
@@ -35,12 +36,16 @@ export type FileStoreErrorCode =
   | 'ALREADY_EXISTS'
   /** The root is missing or is not a folder. */
   | 'BAD_ROOT'
+  /** A folder, a link or the like stands where a document's file was. */
+  | 'FILE_BLOCKED'
   | 'IO_ERROR';
 
 /** A failure of the environment rather than of the document (those are `StoreError`). */
 export class FileStoreError extends Error {
   /** With `ALREADY_EXISTS`: a path only a deleted document's history still holds. */
   held?: string;
+  /** With `PERMISSION_DENIED`: a write the folder kept refusing. */
+  refusedWrite?: true;
 
   constructor(
     readonly code: FileStoreErrorCode,
@@ -67,11 +72,74 @@ export function asStoreError(error: unknown, what: string): FileStoreError {
   if (code === 'EACCES' || code === 'EPERM' || code === 'EROFS') {
     return new FileStoreError('PERMISSION_DENIED', `permission denied: ${what}`, { cause: error });
   }
+  const why = code ?? (error instanceof Error ? error.message : String(error));
   return new FileStoreError(
     'IO_ERROR',
-    `${what}: ${code ?? (error instanceof Error ? error.message : String(error))}`,
+    `${what}: ${why}${code === 'EBUSY' ? '; another program is holding it, so try again' : ''}`,
     { cause: error },
   );
+}
+
+/** How long to wait before each further try of a write that was just refused. */
+const AGAIN_MS = [5, 15, 40, 90];
+
+const pause = new Int32Array(new SharedArrayBuffer(4));
+
+/**
+ * What the operation under way has learnt: the places that kept refusing, and
+ * whether anything has been written since the last of them did.
+ */
+const operation = new AsyncLocalStorage<{ refusing: Set<string>; stuck: boolean }>();
+
+/**
+ * Run one operation, which waits out a lasting refusal only once: its later
+ * writes there, and everywhere until one succeeds, are tried once. An
+ * operation started inside another is part of it.
+ */
+export function oneOperation<T>(task: () => T): T {
+  if (operation.getStore() !== undefined) return task();
+  return operation.run({ refusing: new Set<string>(), stuck: false }, task);
+}
+
+/** What a refusal is taken to hold for: one document's history, or a folder. */
+function placeOf(path: string): string {
+  const parts = path.split(sep);
+  const at = parts.lastIndexOf('.ak-docs');
+  return at < 0 || parts.length <= at + 2 ? dirname(path) : parts.slice(0, at + 2).join(sep);
+}
+
+/**
+ * Make a write, trying again while the refusal may pass by itself. One that
+ * stays is the folder's settled answer.
+ */
+function persist(write: () => void, path: string): void {
+  const place = placeOf(path);
+  const patience = operation.getStore();
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      write();
+      if (patience !== undefined) patience.stuck = false;
+      return;
+    } catch (error) {
+      const settled = patience?.stuck === true || patience?.refusing.has(place) === true;
+      const wait = settled ? undefined : AGAIN_MS[attempt];
+      if (wait === undefined || !passing(error)) {
+        if (patience !== undefined && passing(error)) {
+          patience.refusing.add(place);
+          patience.stuck = true;
+        }
+        throw error;
+      }
+      Atomics.wait(pause, 0, 0, wait);
+    }
+  }
+}
+
+/** A failed write as a `FileStoreError`, told apart from a refused read. */
+export function refused(error: unknown, what: string): FileStoreError {
+  const failure = asStoreError(error, what);
+  if (failure.code === 'PERMISSION_DENIED') failure.refusedWrite = true;
+  return failure;
 }
 
 export function fileSha(bytes: string | Buffer): string {
@@ -97,7 +165,13 @@ export function resolveRoot(root: string): string {
     return real;
   } catch (error) {
     if (error instanceof FileStoreError) throw error;
-    throw new FileStoreError('BAD_ROOT', `cannot open the folder ${root}`, { cause: error });
+    const advice =
+      errnoOf(error) === 'ENOENT'
+        ? ': it does not exist. Create the folder, then run the command again.'
+        : '';
+    throw new FileStoreError('BAD_ROOT', `cannot open the folder ${root}${advice}`, {
+      cause: error,
+    });
   }
 }
 
@@ -140,7 +214,7 @@ export function confine(root: string, path: string, makeParents = false): string
       try {
         mkdirSync(next);
       } catch (error) {
-        if (errnoOf(error) !== 'EEXIST') throw asStoreError(error, `cannot create ${segment}`);
+        if (errnoOf(error) !== 'EEXIST') throw refused(error, `cannot create ${segment}`);
       }
     } else if (found.isSymbolicLink() || !found.isDirectory()) {
       throw new FileStoreError('PATH_NOT_ALLOWED', `${path} passes through a link or a file`);
@@ -159,18 +233,43 @@ export function confine(root: string, path: string, makeParents = false): string
 }
 
 /** A directory the store owns, never through a link. */
-export function ownedDirectory(path: string): void {
+export function ownedDirectory(path: string, patient = true): void {
   const found = statOf(path);
   if (found === undefined) {
     try {
-      mkdirSync(path);
+      if (patient) persist(() => mkdirSync(path), path);
+      else mkdirSync(path);
     } catch (error) {
-      if (errnoOf(error) !== 'EEXIST') throw asStoreError(error, `cannot create ${basename(path)}`);
+      if (errnoOf(error) !== 'EEXIST') throw refused(error, `cannot create ${basename(path)}`);
     }
     return;
   }
   if (found.isSymbolicLink() || !found.isDirectory()) {
     throw new FileStoreError('PATH_NOT_ALLOWED', `${basename(path)} must be a real folder`);
+  }
+}
+
+/** `ownedDirectory` for a caller that can wait without stopping the process. */
+export async function ownedDirectoryInTurn(path: string): Promise<void> {
+  const patience = operation.getStore();
+  const place = placeOf(path);
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      ownedDirectory(path, false);
+      return;
+    } catch (error) {
+      const wait = AGAIN_MS[attempt];
+      const again = error instanceof FileStoreError && error.refusedWrite && passing(error.cause);
+      const settled = patience?.stuck === true || patience?.refusing.has(place) === true;
+      if (wait === undefined || !again || settled) {
+        if (patience !== undefined && again) {
+          patience.refusing.add(place);
+          patience.stuck = true;
+        }
+        throw error;
+      }
+      await new Promise((done) => setTimeout(done, wait));
+    }
   }
 }
 
@@ -201,7 +300,7 @@ export function atomicWrite(
   label = basename(path),
 ): void {
   const temporary = join(dirname(path), `.${basename(path)}.${randomBytes(6).toString('hex')}.tmp`);
-  try {
+  const once = () => {
     const mode = statOf(path)?.mode;
     const descriptor = openSync(temporary, 'wx', 0o644);
     try {
@@ -213,17 +312,24 @@ export function atomicWrite(
     }
     check?.();
     renameSync(temporary, path);
+  };
+  try {
+    persist(() => {
+      try {
+        once();
+      } finally {
+        try {
+          rmSync(temporary, { force: true });
+        } catch {
+          // The write is made or has its own error; the next sweep clears this.
+        }
+      }
+    }, path);
     syncDirectory(dirname(path));
   } catch (error) {
     if (error instanceof FileStoreError) throw error;
     if (errnoOf(error) === undefined) throw error;
-    throw asStoreError(error, `cannot write ${label}`);
-  } finally {
-    try {
-      rmSync(temporary, { force: true });
-    } catch {
-      // The write is made or has its own error; the next sweep clears this.
-    }
+    throw refused(error, `cannot write ${label}`);
   }
 }
 
@@ -376,18 +482,45 @@ function breakLock(path: string, staleMs: number, seen: Seen): void {
 const WAITER_QUIET_MS = 3_000;
 
 /**
+ * May this refusal pass by itself? Windows answers so for a name whose old file
+ * is still being deleted, or is held open by an antivirus or indexer.
+ */
+function passing(error: unknown): boolean {
+  return ['EPERM', 'EACCES', 'EBUSY'].includes(errnoOf(error) ?? '');
+}
+
+/**
  * The tickets of those waiting for `path`, oldest first. A ticket is a file a
  * waiter keeps fresh while it waits; one left by a killed process goes quiet,
- * is passed over, and is removed once no live waiter could be that old.
+ * is passed over, and is removed once no live waiter could be that old. One that
+ * cannot be looked at counts as fresh for as long as a silent one would;
+ * `refused` keeps since when, by this process's clock. The caller's `own` ticket
+ * always counts: losing sight of it must not put the caller ahead of others.
  */
-function waiting(path: string, abandonedMs: number): string[] {
+function waiting(
+  path: string,
+  abandonedMs: number,
+  refused: Map<string, number>,
+  own: string,
+): string[] {
   const prefix = `${basename(path)}.wait-`;
   return readdirSync(dirname(path))
     .filter((name) => name.startsWith(prefix))
     .sort()
     .filter((name) => {
+      if (name === own) return true;
       const ticket = join(dirname(path), name);
-      const touched = statOf(ticket)?.mtimeMs;
+      let touched: number | bigint | undefined;
+      try {
+        touched = statOf(ticket)?.mtimeMs;
+      } catch (error) {
+        // Being removed by its owner, or held for a moment: still ahead for now.
+        if (!passing((error as FileStoreError).cause)) throw error;
+        const since = refused.get(name) ?? performance.now();
+        refused.set(name, since);
+        return performance.now() - since <= WAITER_QUIET_MS;
+      }
+      refused.delete(name);
       if (touched === undefined) return false;
       // Dated ahead of this clock, by a clock set back or a server's running
       // fast, is as quiet as dated long ago.
@@ -407,12 +540,14 @@ async function acquire(path: string, options: LockOptions, record: LockRecord): 
   const ticket = `${path}.wait-${String(record.at).padStart(13, '0')}-${record.token}`;
   const abandoned = Math.max(options.timeoutMs, WAITER_QUIET_MS) * 2;
   let queued = false;
+  let firstRefused = 0;
   const seen: Seen = new Map();
+  const refused = new Map<string, number>();
   try {
     for (;;) {
       let ahead: string[];
       try {
-        ahead = waiting(path, abandoned);
+        ahead = waiting(path, abandoned, refused, basename(ticket));
       } catch (error) {
         throw asStoreError(error, `cannot lock ${label}`);
       }
@@ -423,7 +558,9 @@ async function acquire(path: string, options: LockOptions, record: LockRecord): 
           writeFileSync(path, JSON.stringify(record), { flag: 'wx' });
           return;
         } catch (error) {
-          if (errnoOf(error) !== 'EEXIST') throw asStoreError(error, `cannot lock ${label}`);
+          if (errnoOf(error) !== 'EEXIST' && !passing(error)) {
+            throw asStoreError(error, `cannot lock ${label}`);
+          }
         }
       }
       const found = readLock(path);
@@ -441,7 +578,12 @@ async function acquire(path: string, options: LockOptions, record: LockRecord): 
         writeFileSync(ticket, String(Date.now()));
         queued = true;
       } catch (error) {
-        throw asStoreError(error, `cannot lock ${label}`);
+        // The first ticket has a name of its own, so its refusal is the folder's.
+        // One already there may be held for a moment, and is fresh for now.
+        // A scanner can refuse even the first for a moment: try it again.
+        const again = passing(error) ? AGAIN_MS[queued ? 0 : firstRefused++] : undefined;
+        if (again === undefined) throw asStoreError(error, `cannot lock ${label}`);
+        if (!queued) await new Promise((done) => setTimeout(done, again));
       }
       // The next in line looks often; those further back can look less.
       const wait = Math.min(2 + place * 4, 40) * (0.5 + Math.random());

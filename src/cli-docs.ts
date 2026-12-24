@@ -4,7 +4,7 @@
  * one object.
  */
 
-import { readFileSync, realpathSync, statSync } from 'node:fs';
+import { readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import type { CliIo } from './cli.js';
@@ -16,6 +16,7 @@ import {
   type FileDocumentInfo,
   type FileDocumentStore,
   FileStoreError,
+  UNRECORDED,
   UNVERSIONED_NEXT,
 } from './document/file-store.js';
 import { atomicWrite } from './document/file-store-fs.js';
@@ -30,8 +31,24 @@ import {
 import { deckExportRefusal } from './studio/docs/docs-deck-advice.js';
 import { importEditablePage } from './studio/docs/docs-import.js';
 import { startDocsStudio } from './studio/docs/docs-studio-server.js';
+import { isPipeOrDevice, isStandardOutput } from './write-whole.js';
 
 export const DEFAULT_DOCS_PORT = 4873;
+
+/** The arguments of each `docs cloud` action, shown by help and usage errors. */
+export const CLOUD_DOCS_USAGE = {
+  studio: 'studio [--port <n>]',
+  list: 'list',
+  push: 'push <spec> [--new | --to <id> --base <revision>]',
+  pull: 'pull <id> --out <spec.json> [--overwrite]',
+  history: 'history <id>',
+  diff: 'diff <id> <from> [<to>]',
+  restore: 'restore <id> <revision>',
+  export: 'export <id> --out <file.html> [--overwrite] [--editable [--history <all|rev,...>]]',
+} as const;
+
+export const cloudDocsForm = (action: keyof typeof CLOUD_DOCS_USAGE) =>
+  `ak-render docs cloud ${CLOUD_DOCS_USAGE[action]} [--workspace <id>] [--json]`;
 
 export const DOCS_USAGE = [
   'ak-render docs studio [folder|file] [--port <n>] [--json]',
@@ -42,6 +59,7 @@ export const DOCS_USAGE = [
   'ak-render docs restore <path|id> <revision> [--root <folder>] [--overwrite] [--json]',
   'ak-render docs recover <path|id> [--root <folder>] [--json]',
   'ak-render docs export <path|id> --out <file.html> [--root <folder>] [--revision <id>] [--editable [--history <all|rev,...>]] [--json]',
+  ...(Object.keys(CLOUD_DOCS_USAGE) as (keyof typeof CLOUD_DOCS_USAGE)[]).map(cloudDocsForm),
 ].join('\n  ');
 
 const VALUES = ['root', 'query', 'from', 'title', 'port', 'out', 'history', 'revision'] as const;
@@ -146,7 +164,7 @@ async function list(args: Args, io: CliIo): Promise<number> {
   const width = Math.max(0, ...documents.map((item) => item.path.length));
   const lines = documents.map(
     (item) =>
-      `${item.id}  ${item.path.padEnd(width)}  ${item.status.padEnd(9)}  ${item.title}${item.unversioned ? `  (${UNVERSIONED_NEXT})` : ''}`,
+      `${item.id}  ${item.path.padEnd(width)}  ${item.status.padEnd(9)}  ${item.title}${item.unversioned ? `  (${UNVERSIONED_NEXT})` : ''}${item.note === UNRECORDED ? `  (${UNRECORDED})` : ''}`,
   );
   return print(
     io,
@@ -228,9 +246,10 @@ async function restore(args: Args, io: CliIo): Promise<number> {
   const revision = required(args, 1, 'a revision id (see ak-render docs history)');
   const look = suggest(args, `history ${quote(info.path)}`);
   if (info.blocked !== undefined) {
+    const then = info.status === 'damaged' ? `recreate ${info.path} and recover` : 'restore';
     throw new Refusal(
       'DOC_FILE_MISSING',
-      `${info.path} is ${info.blocked}, not a file; remove or move it, then restore`,
+      `${info.path} is ${info.blocked}, not a file; ${info.unwritable ? 'make the folder writable, then ' : ''}remove or move it, then ${then}`,
       look,
     );
   }
@@ -241,7 +260,11 @@ async function restore(args: Args, io: CliIo): Promise<number> {
     const recover = suggest(args, `recover ${quote(info.path)}`);
     // Recovering records the file, so a lost or broken one comes first.
     const fix = info.file === 'missing' ? 'recreate' : info.file === 'invalid' ? 'fix' : undefined;
-    const first = fix === undefined ? 'Once' : `First ${fix} ${info.path}. Then, once`;
+    const then = fix === undefined ? undefined : `${fix} ${info.path}`;
+    const steps = info.unwritable
+      ? ['make the folder writable', ...(then === undefined ? [] : [then])].join(', then ')
+      : then;
+    const first = steps === undefined ? 'Once' : `First ${steps}. Then, once`;
     throw new Refusal(
       head.code,
       `${head.message}. ${first} the person agrees, recover it with: ${recover}`,
@@ -361,6 +384,20 @@ async function exportDocument(args: Args, io: CliIo): Promise<number> {
         : info.status === 'missing'
           ? `${info.path} was deleted outside AK Render`
           : undefined;
+  // A damaged history cannot be recovered until a file is back under the name.
+  if (info.blocked !== undefined && info.status === 'damaged' && named === undefined) {
+    const readable = await store.revisions(info.id, { limit: 1 });
+    const good = readable.ok ? readable.revisions[0]?.id : undefined;
+    const older =
+      good === undefined
+        ? ''
+        : `. Or export an earlier revision by name with --revision: the last good one is ${good}`;
+    throw new Refusal(
+      'DOC_FILE_MISSING',
+      `${info.path} is ${info.blocked}, not a file; nothing was exported. ${info.unwritable ? 'Make the folder writable, then remove' : 'Remove'} or move it, then recreate ${info.path} and recover the history${older}`,
+      suggest(args, `history ${quote(info.path)}`),
+    );
+  }
   if (problem !== undefined && named === undefined) {
     const good = (await loadDocument(store, info.id)).document.revision.id;
     throw new Refusal(
@@ -377,15 +414,20 @@ async function exportDocument(args: Args, io: CliIo): Promise<number> {
   const html = editable
     ? await compileEditableDocument(store, loaded, { history: choice })
     : compilePublished(store, loaded);
+  // Asked before writing, which may replace the file standard output is.
+  const streamed = isStandardOutput(out);
   try {
-    // Replaced whole: a hard link to a history record keeps its own content.
-    atomicWrite(target, html, undefined, out);
+    // A pipe or device is written into, never replaced. A file is replaced
+    // whole: a hard link to a history record keeps its own content.
+    if (isPipeOrDevice(out)) writeFileSync(out, html, 'utf8');
+    else atomicWrite(target, html, undefined, out);
   } catch (error) {
     throw new Refusal('IO_ERROR', `cannot write ${out}: ${(error as Error).message}`);
   }
   const kind = editable ? 'editable' : 'published';
   return print(
-    io,
+    // Nothing follows a page written to standard output.
+    streamed ? { ...io, stdout: io.stderr } : io,
     args,
     { id: info.id, kind, out, bytes: Buffer.byteLength(html), history: chosen },
     `wrote the ${kind} copy of ${info.path} to ${out}`,
@@ -458,6 +500,7 @@ const ACTIONS: Record<string, (args: Args, io: CliIo) => Promise<number>> = {
 
 export async function runDocsCommand(argv: readonly string[], io: CliIo): Promise<number> {
   const [name, ...rest] = argv;
+  if (name === 'cloud') return (await import('./cli-docs-cloud.js')).runDocsCloudCommand(rest, io);
   const fail = (code: string, message: string, exit: number, next?: string) => {
     if (argv.includes('--json')) {
       io.stdout(

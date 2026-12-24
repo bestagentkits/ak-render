@@ -98,7 +98,9 @@ const UNSET: Record<string, unknown> = {
 export function unusedDeckFlag(flags: object, allowed: readonly string[]): string | undefined {
   for (const [name, value] of Object.entries(flags)) {
     if (value === undefined || value === UNSET[name]) continue;
-    if (name === 'profile' || name === 'profiler' || allowed.includes(name)) continue;
+    // `given` lists the flags as typed; each one is also a field of its own.
+    if (name === 'given' || name === 'profile' || name === 'profiler') continue;
+    if (allowed.includes(name)) continue;
     const flag =
       name === 'themeDiscovery'
         ? '--no-theme-discovery'

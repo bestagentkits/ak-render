@@ -14,20 +14,21 @@ typography, motion, accessibility, and security.
 
 Use `ak-render` if it is on `PATH`. Otherwise prefix every command with
 `npx -y @bestagentkits/render`. Node.js 20.11 or later is required. This guide
-teaches 0.5.0; older releases lack `mcp --live`, and releases before 0.4.0
-also lack `compose`, `repair`, `patch`, `publish`, `audit-ui` and the motion
+teaches 0.6.0; older releases lack `document`, span lists in prose and
+declared media size, embedded files, releases before 0.5.0 also lack `mcp --live`, and releases
+before 0.4.0 also lack `compose`, `repair`, `patch`, `publish`, `audit-ui` and the motion
 commands, so check
 `npx -y @bestagentkits/render --version` first. Every command except `mcp`
 accepts `--json`, and none prompts.
 
-Everything above [Newer than 0.5.0](#newer-than-050) works with 0.5.0, the
+Everything above [Newer than 0.6.0](#newer-than-060) works with 0.6.0, the
 version the plugins pin and npm serves as `latest`. Use a command from that
 section only when `--version` reports a newer release.
 
 ## The loop
 
 1. **Find the blocks.** Search by intent, or list one category. The full
-   catalog of block types (92 in 0.5.0) and every action is about 8 kB:
+   catalog of block types (107 in 0.6.0) and every action is about 8 kB:
 
    ```bash
    npx -y @bestagentkits/render search-catalog sortable table
@@ -149,7 +150,7 @@ the compile command:
 npx -y @bestagentkits/render themes
 ```
 
-The twelve built-in presets in 0.5.0 are `blueprint`, `crimson-press`,
+The twelve built-in presets in 0.6.0 are `blueprint`, `crimson-press`,
 `data-console`, `editorial`, `executive-report`, `newspaper`, `paper-ink`,
 `product-studio`, `research-notebook`, `swiss-clean`, `terminal-mono`, and
 `warm-signal`, and
@@ -159,7 +160,7 @@ lists. Don't try to restyle the page.
 ## Rules
 
 - **The outer shape is fixed.** Root fields are `version`, `meta`, `theme`,
-  `policy`, `state`, `datasets`, `blocks`; `meta` takes only `title`,
+  `policy`, `state`, `datasets`, `assets`, `blocks`; `meta` takes only `title`,
   `description`, `locale`, `slug`; `theme` is an object
   (`theme: { preset: editorial }`); every block names its type with
   `type`, never `name`. Dates and bylines go in blocks, not `meta`.
@@ -172,6 +173,21 @@ lists. Don't try to restyle the page.
   renders as inline code, so write `` `ak-render validate` `` for a command,
   path or URL. Titles, table cells, `meta.title`, `code` blocks, and
   `terminal` lines stay literal.
+- **Links and emphasis in prose.** Only a prose prop, a `text` prop whose
+  `describe --json` description is not "Emitted verbatim" (a text block's
+  `text`, a `caption`, a `list` item's `text`), also takes a list of spans,
+  each `{text, marks?, href?}` with marks `strong`, `em`, `code`:
+  `text: [{text: "Read the "}, {text: "guide", href: "#guide", marks: [strong]}]`.
+  Span text is literal; a plain string renders as before. Verbatim text
+  (`code`, a `checklist` item) takes only a string.
+- **Declared media size.** `image` and `video` take optional `width` and
+  `height` (whole pixels, 1 to 16384), set together. The page then reserves
+  the box before the file loads, so nothing below it jumps. Give them only
+  when the real size is known; one without the other fails validation at its
+  path.
+- **No slide decks in 0.6.0.** A `kind: deck` file is not a page spec, and
+  0.6.0 neither renders nor exports one. Newer releases do: see
+  [Newer than 0.6.0](#newer-than-060).
 - **Never invent data.** Every number, date, name, path, and finding must come
   from the conversation, the repository, or tool output. If a value is
   unknown, leave the block out or ask. Don't fill it with a plausible guess.
@@ -277,21 +293,6 @@ These go beyond the core loop above. Reach for one when it saves a round trip.
   `action: "finish"` and `out`. `live: false` or `motion: false` opts out.
   Without `--live` nothing changes and nothing listens. See
   [live preview](https://github.com/bestagentkits/ak-render/blob/main/docs/live-preview.md).
-
-## Newer than 0.5.0
-
-- **Links and emphasis in prose.** Only a prose prop, a `text` prop whose
-  `describe --json` description is not "Emitted verbatim" (a text block's
-  `text`, a `caption`, a `list` item's `text`), also takes a list of spans,
-  each `{text, marks?, href?}` with marks `strong`, `em`, `code`:
-  `text: [{text: "Read the "}, {text: "guide", href: "#guide", marks: [strong]}]`.
-  Span text is literal; a plain string renders as before. Verbatim text
-  (`code`, a `checklist` item) takes only a string.
-- **Declared media size.** `image` and `video` take optional `width` and
-  `height` (whole pixels, 1 to 16384), set together. The page then reserves
-  the box before the file loads, so nothing below it jumps. Give them only
-  when the real size is known; one without the other fails validation at its
-  path.
 - **Saved documents.** For a report a person also edits, use
   `ak-render document` (`outline`, `read --block <ids>`, `patch --base <revision>`)
   instead of rewriting the spec. On `DOC_CONFLICT`, make the call it names and
@@ -301,10 +302,18 @@ These go beyond the core loop above. Reach for one when it saves a round trip.
   outside: tell the person, restore only with their yes, and export an older
   revision only if they choose it. The MCP `document` tool needs
   `AK_RENDER_DOCUMENTS_DIR`.
+
+## Newer than 0.6.0
+
 - **Slide decks.** For a talk, `compose` with `intent: deck-outline` and
   `content: {reportFile, durationMinutes}` (MCP: `report` as text) drafts a deck
   (`kind: deck`) with timings, speaker notes and sources. Read
   `describe deck-outline` and `describe deck` first, and the warning that counts
   what was left out. Edit by id with `patch` or `document`
-  (`/slides/@<slide>/objects/@<object>`), then render with
-  `ak-render talk.yaml --out talk.html`.
+  (`/slides/@<slide>/objects/@<object>`).
+- **Deliver a deck.** `ak-render validate talk.yaml --strict` also fails on text
+  likely to be cut, `ak-render talk.yaml --out talk.html` compiles the player and
+  `ak-render export talk.yaml --format pptx --out talk.pptx` writes PowerPoint.
+  Content that would be cut off is refused unless `--allow-overflow`. `audit-ui`
+  gives a static review. MCP `validate`, `audit-ui` and `render` take a deck;
+  `--strict` and PowerPoint export are command line only.

@@ -41,7 +41,7 @@ function done(transaction) {
 }
 
 /** @returns {Promise<{ backend: object | null, reason?: 'blocked' | 'error' }>} */
-export function openIndexedDbBackend(source) {
+export function openIndexedDbBackend(source, name = DB_NAME) {
   let factory = source;
   try {
     factory ??= globalThis.indexedDB;
@@ -61,7 +61,7 @@ export function openIndexedDbBackend(source) {
     const timer = setTimeout(() => finish({ backend: null, reason: 'blocked' }), OPEN_TIMEOUT_MS);
     let request;
     try {
-      request = factory.open(DB_NAME, DB_VERSION);
+      request = factory.open(name, DB_VERSION);
     } catch {
       clearTimeout(timer);
       finish({ backend: null, reason: 'blocked' });

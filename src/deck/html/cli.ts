@@ -10,7 +10,9 @@ import { createModelResolver } from '../../assets/model-assets.js';
 import { createPointCloudResolver } from '../../assets/point-cloud-assets.js';
 import type { Diagnostic } from '../../diagnostics.js';
 import { isRenderError } from '../../errors.js';
+import { printable } from '../../printable.js';
 import { parseSpec } from '../../spec/parse.js';
+import { isStandardOutput } from '../../write-whole.js';
 import { isDeckDocument, validateDeck } from '../validate.js';
 import { compileDeck } from './compile.js';
 
@@ -22,6 +24,12 @@ export interface DeckCliContext {
   dir: string;
   out?: string;
   json: boolean;
+  /** Downgrade clipped content from an error to a warning. */
+  allowOverflow?: boolean;
+  /** Fail on content likely to be cut with the fonts of common systems. */
+  strict?: boolean;
+  /** A preset named on the command line, used instead of the deck's own theme. */
+  theme?: string;
   io: { stdout: (text: string) => void; stderr: (text: string) => void };
 }
 
@@ -42,8 +50,49 @@ function report(context: DeckCliContext, diagnostics: readonly Diagnostic[]): vo
   }
 }
 
+/** The deck as written, or with the theme the command line asked for. */
+function deckInput(context: DeckCliContext): unknown {
+  if (context.theme === undefined) return context.text;
+  // A deck that is wrong as written is reported as it is written.
+  if (!validateDeck(context.text, { source: context.source }).ok) return context.text;
+  return { ...(parseSpec(context.text) as object), theme: context.theme };
+}
+
+function compileFor(context: DeckCliContext): ReturnType<typeof compileDeck> {
+  return compileDeck(deckInput(context), {
+    source: context.source,
+    modelResolver: createModelResolver(context.dir),
+    pointCloudResolver: createPointCloudResolver(context.dir),
+    localAssetCheck: createLocalAssetCheck(context.dir),
+    ...(context.allowOverflow === true ? { allowOverflow: true } : {}),
+    ...(context.strict === true ? { strict: true } : {}),
+  });
+}
+
+/** Validation includes what only rendering can tell: whether everything fits. */
 export function validateDeckCommand(context: DeckCliContext): number {
-  const { ok, diagnostics, deck } = validateDeck(context.text, { source: context.source });
+  const checked = validateDeck(deckInput(context), { source: context.source });
+  const { deck } = checked;
+  let { ok, diagnostics } = checked;
+  if (ok) {
+    try {
+      diagnostics = compileFor(context).diagnostics;
+    } catch (error) {
+      if (!isRenderError(error)) throw error;
+      ok = false;
+      const found = error.details?.diagnostics;
+      diagnostics = Array.isArray(found)
+        ? (found as Diagnostic[])
+        : [
+            {
+              code: error.code,
+              severity: 'error',
+              message: error.message,
+              path: error.path ?? '$',
+            },
+          ];
+    }
+  }
   if (context.json) {
     context.io.stdout(
       `${JSON.stringify({ ok, kind: 'deck', slides: deck?.slides.length ?? 0, diagnostics }, null, 2)}\n`,
@@ -51,7 +100,9 @@ export function validateDeckCommand(context: DeckCliContext): number {
   } else {
     if (ok)
       context.io.stdout(
-        `ok: ${context.source}\n  title: ${deck?.meta.title}\n  slides: ${deck?.slides.length}\n`,
+        printable(
+          `ok: ${context.source}\n  title: ${deck?.meta.title}\n  slides: ${deck?.slides.length}\n`,
+        ),
       );
     report(context, diagnostics);
   }
@@ -61,12 +112,7 @@ export function validateDeckCommand(context: DeckCliContext): number {
 export function renderDeckCommand(context: DeckCliContext): number {
   let result: ReturnType<typeof compileDeck>;
   try {
-    result = compileDeck(context.text, {
-      source: context.source,
-      modelResolver: createModelResolver(context.dir),
-      pointCloudResolver: createPointCloudResolver(context.dir),
-      localAssetCheck: createLocalAssetCheck(context.dir),
-    });
+    result = compileFor(context);
   } catch (error) {
     if (!isRenderError(error)) throw error;
     context.io.stderr(`ak-render: ${error.message} (${error.path ?? '$'})\n`);
@@ -75,6 +121,12 @@ export function renderDeckCommand(context: DeckCliContext): number {
     return 1;
   }
   const { html, diagnostics, ...summary } = result;
+  // When the page goes to standard output, the receipt does not. Asked before
+  // the write, which may replace the file standard output is.
+  const say =
+    context.out === undefined || isStandardOutput(context.out)
+      ? context.io.stderr
+      : context.io.stdout;
   if (context.out !== undefined) {
     try {
       mkdirSync(dirname(resolve(context.out)), { recursive: true });
@@ -87,13 +139,13 @@ export function renderDeckCommand(context: DeckCliContext): number {
     }
   } else context.io.stdout(html);
   if (context.json) {
-    context.io.stdout(
+    say(
       `${JSON.stringify({ source: context.source, out: context.out ?? null, kind: 'deck', ...summary, warnings: diagnostics }, null, 2)}\n`,
     );
   } else {
     const line = `${summary.slides} slides, ${summary.bytes} bytes, hash ${summary.hash}`;
-    if (context.out === undefined) context.io.stderr(`ak-render: ${line}\n`);
-    else context.io.stdout(`wrote ${line} to ${context.out}\n`);
+    if (context.out === undefined) say(`ak-render: ${line}\n`);
+    else say(`wrote ${line} to ${context.out}\n`);
     report(context, diagnostics);
   }
   return 0;

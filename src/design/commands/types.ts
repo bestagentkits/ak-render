@@ -1,5 +1,13 @@
 /** The only ways a design changes. Commands are plain JSON, so UI, SDK and agents send the same ones. */
-import type { Asset, DesignDocument, DesignNode, LockAspect, Locks, Token } from '../types.js';
+import type {
+  Asset,
+  DesignDocument,
+  DesignNode,
+  LibraryUse,
+  LockAspect,
+  Locks,
+  Token,
+} from '../types.js';
 
 export type Command =
   /** `nodes[0]` is the new child of `parent`; the rest are its descendants. */
@@ -13,7 +21,11 @@ export type Command =
   | { type: 'setLocks'; id: string; locks: Locks }
   | { type: 'setToken'; name: string; token: Token | null }
   | { type: 'setAsset'; id: string; asset: Asset | null }
-  | { type: 'setName'; name: string };
+  | { type: 'setName'; name: string }
+  /** The token mode the design is drawn in; `null` for the tokens' own values. */
+  | { type: 'setMode'; mode: string | null }
+  /** Record or drop which release of a library the design holds definitions from. */
+  | { type: 'setLibrary'; id: string; library: LibraryUse | null };
 
 export type CommandErrorCode =
   | 'REVISION_CONFLICT'

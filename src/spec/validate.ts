@@ -3,13 +3,14 @@
  * rendering it. Used by the CLI and by skills that want a pre-flight check.
  */
 
+import { validateDeck } from '../deck/validate.js';
 import { type Diagnostic, type DiagnosticFix, type FixHint, fixHintsOf } from '../diagnostics.js';
 import { isRenderError, RenderError } from '../errors.js';
 import { isJsonValue } from '../json.js';
 import { DEFAULT_REGISTRY } from '../registry/registry.js';
 import { documentSegments, toPointer, valueAt } from './json-patch.js';
 import { type LocalAssetCheck, missingLocalAssets } from './local-asset-references.js';
-import { normalizeSpec } from './normalize.js';
+import { isDeckFile, normalizeSpec } from './normalize.js';
 import { type ParseOptions, parseSpec } from './parse.js';
 
 export interface ValidateOptions extends ParseOptions {
@@ -70,6 +71,13 @@ export function validate(input: unknown, options: ValidateOptions = {}): Validat
   }
 
   const result = normalizeSpec(document);
+  if (isDeckFile(document)) {
+    return {
+      ok: false,
+      diagnostics: [...result.diagnostics, ...validateDeck(document).diagnostics],
+      summary: emptySummary(),
+    };
+  }
   const errors = result.diagnostics.some((diagnostic) => diagnostic.severity === 'error');
   // Only a spec that normalized cleanly has trustworthy asset paths to check.
   const diagnostics =
