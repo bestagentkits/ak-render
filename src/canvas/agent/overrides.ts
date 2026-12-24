@@ -13,8 +13,6 @@ import { clip, refuse } from './answers.js';
 import { classOfField, type EditClass, type Rejection, runClasses } from './classes.js';
 import { CANVAS_AGENT_LIMITS } from './limits.js';
 
-type Patches = Record<string, Record<string, unknown>>;
-
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
@@ -196,7 +194,13 @@ export function overrideEdits({
   for (const at of new Set([...was.keys(), ...now.keys()])) {
     const a = was.get(at);
     const b = now.get(at);
-    edit((b ?? a)!.path, a?.override ?? {}, b?.override ?? {}, b !== undefined, a === undefined);
+    edit(
+      ((b ?? a) as Entry).path,
+      a?.override ?? {},
+      b?.override ?? {},
+      b !== undefined,
+      a === undefined,
+    );
   }
   // Entries held aside draw nothing until their layer returns, so each one that
   // is written or dropped counts in full. Those carried over unchanged do not.

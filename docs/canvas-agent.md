@@ -85,16 +85,25 @@ returns the rest.
    backdrop: a layer, not text, that it lay wholly on and still does, without growing past the
    larger of its earlier size and half the backdrop.
 
-   This compares boxes, not pixels. A layer's boxes are its fills, strokes, picture, runs of glyphs
-   and outer shadows, cut by the clipping frames around it. A turned or round shape counts as the
-   upright rectangle around it, a partly transparent one as opaque, and only paint of almost no
-   opacity (0.02 or less) as none. Overlaps of half a design unit or less are ignored as rounding.
+   This compares boxes, not pixels, with two readings. After the change a layer counts as all it
+   may paint: its fills, strokes, picture, runs of glyphs and outer shadows, cut by the clipping
+   frames around it, a turned or round shape as the upright rectangle around it, a partly
+   transparent one as opaque, and only paint of almost no opacity (0.02 or less) as none. Before
+   the change it exempts only what it certainly painted. A round or turned shape exempts no more
+   than a rectangle inscribed in it, a star, polygon, line or path nothing, an outline only the
+   band of its stroke, a fading gradient nothing, and a frame's shadow only the shadow of each box
+   it holds. A part that is as it was, or a smaller part of an upright rectangle, is not new, so
+   recolouring, retitling and shrinking stay allowed. Overlaps of half a design unit or less are
+   ignored as rounding. Growing or moving a round or turned shape over a layer it already partly
+   covered can therefore be refused.
 
 An instance is changed through its `overrides`, one entry for each layer of its component:
 `{"type":"set","id":"badge","props":{"overrides":{"chip-label":{"text":"Sold out"}}}}`. Each field
 needs the same kind of change as on a layer, the locks of the instance and of the component's layer
-apply, and an entry for a layer the component does not hold is refused. `inspect` of an instance
-lists the layers and fields under `overridable`.
+apply, and an entry for a layer the component does not hold is refused. `nested` and `orphaned`
+entries are judged the same way, with the locks of every component along their path. `inspect` of
+an instance lists the layers and fields under `overridable`; a long list is cut, and
+`overridableMore` then gives the total and the call that reads the rest.
 
 All of this is checked again at `apply`, against the grant and the file as they are then.
 
