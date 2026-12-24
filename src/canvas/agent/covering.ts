@@ -123,7 +123,14 @@ export function checkCovers(
   judged: Pick<Judged, 'made' | 'sources'>,
   { was, now }: { was: ResolvedScene; now: ResolvedScene },
   variants: ReadonlySet<string> = new Set(),
-): { rejected: Rejection[]; hidden: string[]; named?: string[]; unchecked?: string } {
+): {
+  rejected: Rejection[];
+  hidden: string[];
+  named?: string[];
+  /** The outside layers that `rejected` is about, as ids a grant can name. */
+  covered?: string[];
+  unchecked?: string;
+} {
   const scope = scopeOf(before, grant);
   const locked = lockedIn(before);
   // Paint too faint to see is judged only together with other paint.
@@ -160,8 +167,9 @@ export function checkCovers(
   const hidden = new Set<string>();
 
   /**
-   * Each layer of `painters` that newly lies over one of `targets`, given to
-   * `found` with what it covers: the first such layer, or with `all` every one.
+   * Each layer that newly lies over one or more targets, given to `found` once
+   * for every target it covers. The painters are the granted and new layers, or
+   * with `shared` those that only a shared change reaches.
    */
   function newlyOver(
     shared: boolean,
@@ -255,14 +263,7 @@ export function checkCovers(
             );
           });
         };
-        if (!settled) {
-          if (shared) {
-            for (const under of below) if (covers(under)) found(item.key, under);
-          } else {
-            const under = below.find(covers);
-            if (under !== undefined) found(item.key, under);
-          }
-        }
+        if (!settled) for (const under of below) if (covers(under)) found(item.key, under);
       }
       const pieces = later.get(item.key);
       if (!pieces?.length) continue;
@@ -446,17 +447,24 @@ export function checkCovers(
     return undefined;
   }
 
-  const reject = (key: string, message: string) => {
+  // Every covered layer, though each painter is refused only once.
+  const covered = new Set<string>();
+  const reject = (key: string, under: string, message: string) => {
+    covered.add(ownerOf(under));
     if (rejected.length < CANVAS_AGENT_LIMITS.rejections)
       rejected.push({ objectId: clip(key), reason: 'covers', message });
   };
-  newlyOver(false, (key, under) =>
-    reject(key, `it would newly lie over ${clip(under)}, which is outside the grant`),
-  );
+  const refused = new Set<string>();
+  newlyOver(false, (key, under) => {
+    if (refused.has(key)) covered.add(ownerOf(under));
+    else reject(key, under, `it would newly lie over ${clip(under)}, which is outside the grant`);
+    refused.add(key);
+  });
   if (rejected.length === 0) {
     const left = combined(false, (key, under) =>
       reject(
         key,
+        under,
         `together with other layers it would newly lie over ${clip(under)}, which is outside the grant`,
       ),
     );
@@ -483,7 +491,7 @@ export function checkCovers(
     // Only a name is at stake, so what is left unjudged is left unnamed.
     combined(false, note, held);
   }
-  return { rejected, hidden: [...hidden], named: [...named] };
+  return { rejected, hidden: [...hidden], named: [...named], covered: [...covered] };
 }
 
 /** Whether a lock holds a layer of a scene, its own or one from around it. */

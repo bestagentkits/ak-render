@@ -216,6 +216,28 @@ export function createCanvasService(options: CanvasServiceOptions): CanvasServic
     if (rejected.length > 0) refuse('DOC_FORBIDDEN', message, { rejected });
   };
 
+  /**
+   * Grants do not combine and none can be added to, so a layer to be covered
+   * takes a new grant of all that this one holds and that layer.
+   */
+  function coversRefusal(
+    current: DesignDocument,
+    grant: Grant,
+    under: readonly string[],
+    locked: (id: string) => boolean,
+  ): string {
+    const held = grant.objectIds.filter((id) => Object.hasOwn(current.nodes, id));
+    const command = [
+      'ak-render canvas grant <file>',
+      `--ids ${[...new Set([...held, ...under])].sort().join(',')}`,
+      `--allow ${grant.classes.join(',')}`,
+      ...(grant.sharedDefinitions.length ? [`--shared ${grant.sharedDefinitions.join(',')}`] : []),
+      ...(grant.expiresRevision === undefined ? [] : ['--once']),
+    ].join(' ');
+    const lock = under.some(locked) ? '; a lock still protects its own fields' : '';
+    return `this change would cover layers outside the grant; nothing was written. Where it can lie clear of them, move or resize what you add or change. Where it lies on one already, as on a background, ask the person to run: ${command} and use the id of that grant${lock}`;
+  }
+
   /** Everything a change must pass, against the file as it is now. */
   function judge(
     current: DesignDocument,
@@ -247,6 +269,7 @@ export function createCanvasService(options: CanvasServiceOptions): CanvasServic
       checkCovers(current, grant, judged, { was, now }, copied);
     const first = covering(scenes.was, scenes.now);
     let covered = first.rejected;
+    let under = first.covered;
     let unchecked = first.unchecked;
     const hidden = new Set(first.hidden);
     // Locked layers that the grant holds and this change covers.
@@ -255,6 +278,7 @@ export function createCanvasService(options: CanvasServiceOptions): CanvasServic
       if (covered.length > 0 || unchecked !== undefined) break;
       const found = covering(sceneOf(shownIn(current, mode)), sceneOf(shownIn(next, mode)));
       covered = found.rejected;
+      under = found.covered;
       unchecked = found.unchecked;
       for (const key of found.hidden) hidden.add(key);
       for (const key of found.named ?? []) named.add(key);
@@ -273,11 +297,8 @@ export function createCanvasService(options: CanvasServiceOptions): CanvasServic
           ],
         },
       );
-    refuseIf(
-      covered,
-      'this change would cover layers outside the grant; nothing was written. Where it can lie clear of them, move or resize what you add or change. Where it lies on one already, as on a background, ask the person to add that layer to the grant; its lock still protects its own fields',
-    );
     const locked = lockedIn(current);
+    refuseIf(covered, coversRefusal(current, grant, under ?? [], locked));
     refuseIf(
       [...hidden]
         .filter(locked)

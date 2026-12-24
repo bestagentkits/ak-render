@@ -142,8 +142,9 @@ except within the allowance below. Coverage that the change does not add to is n
 - Over an unlocked layer, such a copy adds room for its own size, no larger than its source, so
   variants may fill a backdrop.
 
-A layer that lies on a backdrop, such as a title on a background, cannot lie clear of it. Where a
-change on it is refused, ask the person to add the backdrop to the grant: a granted layer may be
+A layer that lies on a backdrop, such as a title on a background, cannot lie clear of it. No command
+adds to a grant, and grants do not combine, so where a change on it is refused the answer gives the
+`canvas grant` command for a new grant of the same layers and the backdrop. A granted layer may be
 covered, and its lock still protects its own fields.
 
 When more paint lies over one another than can be added up, the change is refused as too large to

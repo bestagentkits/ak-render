@@ -10,7 +10,7 @@ import { cardCalls, type Workspace, workspace } from './canvas-agent-fixture.js'
 
 let ws: Workspace | undefined;
 afterEach(() => ws?.close());
-const { preview, reasons } = cardCalls(() => ws as Workspace);
+const { preview, apply, reasons } = cardCalls(() => ws as Workspace);
 
 type More = Record<string, unknown>;
 const locks = { content: true, style: true, geometry: true };
@@ -147,6 +147,63 @@ describe('a locked layer inside the grant', () => {
   });
 });
 
+describe('every locked layer of the grant that a change covers', () => {
+  const photo = (id: string, x: number) => shape(id, x, 100, 200, 300, { locks });
+
+  it('is named, in the preview and the answer of apply', async () => {
+    const ids = ['p1', 'p2', 'p3'];
+    use([photo('p1', 100), photo('p2', 350), photo('p3', 600), shape('veil', 900, 100, 700, 300)]);
+    ws!.grant([...ids, 'veil']);
+    const answer = await preview([set('veil', { x: 100 })]);
+    expect(answer).toMatchObject({ ok: true, hidden: ids });
+    expect(await apply(answer)).toMatchObject({ ok: true, hidden: ids });
+  });
+
+  it('is named when one of them lies inside a granted group', async () => {
+    const logo = shape('logo', 100, 100, 200, 100, { locks });
+    use([background(), group('content', [logo])], [logo]);
+    ws!.grant(['content', 'bg']);
+    const answer = await preview([
+      { type: 'insert', parent: 'content', nodes: [shape('new', 100, 100, 300, 200)] },
+    ]);
+    expect(answer).toMatchObject({ ok: true, hidden: ['bg', 'logo'] });
+  });
+});
+
+describe('a change that covers layers outside the grant', () => {
+  const grown = () => preview([set('veil', { x: 100, width: 700 })]);
+  const layers = (more: More) => [
+    shape('photo', 100, 100, 200, 300, more),
+    shape('chart', 350, 100, 200, 300),
+    shape('veil', 900, 100, 200, 300),
+  ];
+
+  it('is told the grant command that holds them too', async () => {
+    use(layers({ locks }));
+    ws!.grant(['veil']);
+    const answer = await grown();
+    expect(reasons(answer).join()).toContain(':covers');
+    expect(answer.message).toContain(
+      'ak-render canvas grant <file> --ids chart,photo,veil --allow content,geometry,style',
+    );
+    expect(answer.message).toContain('lock still protects');
+    expect(answer.message).not.toContain('to the grant');
+
+    const grantId = ws!.grant(['veil', 'chart', 'photo']);
+    expect(await preview([set('veil', { x: 100, width: 700 })], { grantId })).toMatchObject({
+      ok: true,
+    });
+  });
+
+  it('hears nothing of a lock where none is on them', async () => {
+    use(layers({}));
+    ws!.grant(['veil']);
+    const answer = await grown();
+    expect(answer.message).toContain('--ids chart,photo,veil');
+    expect(answer.message).not.toContain('lock');
+  });
+});
+
 describe('two halves over a locked photo', () => {
   it('are still refused', async () => {
     use([
@@ -157,6 +214,6 @@ describe('two halves over a locked photo', () => {
     ws!.grant(['left', 'right']);
     const answer = await preview([set('left', { x: 100 }), set('right', { x: 300 })]);
     expect(reasons(answer).join()).toContain(':covers');
-    expect(answer.message).toContain('add that layer to the grant');
+    expect(answer.message).toContain('--ids left,photo,right');
   });
 });
