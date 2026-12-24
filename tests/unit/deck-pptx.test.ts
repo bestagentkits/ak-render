@@ -750,10 +750,10 @@ describe('ak-render export --format pptx safety', () => {
       '--allow-fallback',
       '--include-author',
     ]) {
+      // Compile and validate take --strict for a deck, so they read the file first.
       for (const args of [
-        ['validate', 'x.yaml'],
         ['export', 'x.yaml', '--format', 'png', '--out', 'x.png'],
-        ['x.yaml'],
+        ...(flag === '--strict' ? [] : [['validate', 'x.yaml'], ['x.yaml']]),
       ]) {
         const c = capture();
         expect(await run([...args, flag], c.io), `${args} ${flag}`).toBe(2);
