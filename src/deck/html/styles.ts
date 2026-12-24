@@ -159,6 +159,11 @@ ${TEXT_LIST} li:not(.ak-level-0){color:var(--ak-color-text-muted)}
 .ak-widget .ak-badge{flex-shrink:0}
 /* A long title wraps; the language beside it keeps its own width. */
 .ak-widget .ak-code-lang{flex:none;max-width:50%;overflow-wrap:anywhere}
+/* A right-to-left tree indents from the right. Left as written for the other
+   direction, each row is pulled past the edge it starts from. */
+.ak-widget[dir="rtl"] .ak-tree ul{margin-left:0;margin-right:.5em;padding-left:0;padding-right:1.15em;border-left:0;border-right:var(--ak-border-width) solid var(--ak-color-border)}
+.ak-widget[dir="rtl"] .ak-tree :is(li[data-status],summary){margin-left:0;margin-right:-.45em}
+.ak-widget[dir="rtl"] .ak-tree-note{margin-left:0;margin-right:auto}
 /* A table column is sized by its longest word, so a status is not one that breaks. */
 .ak-widget td .ak-badge{white-space:nowrap;overflow-wrap:normal}
 .ak-obj-block.ak-centred{display:flex;flex-direction:column;justify-content:safe center}
