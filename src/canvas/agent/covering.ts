@@ -109,7 +109,8 @@ export function checkCovers(
       const faint = noMore(strongest(area), strongest(painted));
       const covered = (settled ? [] : below).find((under) => {
         if (chain.includes(under)) return false;
-        const targets = boxes(later.get(under) as Piece[]);
+        // What of the layer below paint could hide.
+        const targets = (later.get(under) as Piece[]).map((piece) => piece.core ?? piece.box);
         const wasLower = lower(under, source);
         const inner = targets.map(within);
         const fresh = wasLower ? changed : area;

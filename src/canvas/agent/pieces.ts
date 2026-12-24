@@ -70,6 +70,11 @@ export interface Piece {
   /** Letters and their shadows, which fill only part of their box. */
   glyph: boolean;
   scales?: Scales | undefined;
+  /**
+   * For a shadow, where it is at least half as dark as it gets. Beyond that it
+   * is too faint for paint laid over it to hide anything.
+   */
+  core?: Rect | undefined;
 }
 
 const BOXES = new Set(['artboard', 'frame', 'component', 'instance']);
@@ -447,6 +452,7 @@ export function visiblePieces(scene: ResolvedScene): Map<string, Piece[]> {
           const by = (blur / 2) * reach(strength) + Math.max(0, spread);
           cast.push({
             box: grown(piece.box, by, x, y),
+            core: grown(piece.box, Math.max(0, spread), x, y),
             certain: piece.certain.map((r) => grown(r, spread - blur / 2, x, y)).filter(solid),
             key: text(['shadow', x, y, blur, spread, piece.key]),
             radii: piece.radii,
@@ -469,12 +475,13 @@ export function visiblePieces(scene: ResolvedScene): Map<string, Piece[]> {
           : [];
       if (within) certain = cut(certain, within.certain);
       const monotone = straight && piece.radii !== null;
-      const { scales } = piece;
+      const { scales, core } = piece;
       const centre = scales && apply(matrix, scales);
       return [
         {
           ...piece,
           box: shown,
+          core: core && (within ? overlap(mapped(matrix, core), within.box) : mapped(matrix, core)),
           certain,
           // Where it must repeat its geometry, the geometry is part of the key.
           key: `${piece.key}${within?.key ?? ''}${monotone ? '' : text([matrix, piece.box])}`,

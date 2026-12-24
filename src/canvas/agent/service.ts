@@ -142,12 +142,8 @@ export function createCanvasService(options: CanvasServiceOptions): CanvasServic
   const shownIn = ({ mode: _, ...document }: DesignDocument, mode: string | undefined) =>
     mode === undefined ? document : { ...document, mode };
 
-  /**
-   * The design commands judge locks as the design is shown. A token holds a
-   * value for each mode, and a locked layer keeps its look in all of them.
-   */
-  function locksInOtherModes(before: DesignDocument, after: DesignDocument) {
-    if (before.tokens === after.tokens) return [];
+  /** Every way a design can be shown, but for the way it is shown now. */
+  function otherModes(before: DesignDocument, after: DesignDocument) {
     const modes = new Set<string | undefined>([undefined]);
     for (const document of [before, after])
       for (const token of Object.values(document.tokens ?? {}))
@@ -155,7 +151,16 @@ export function createCanvasService(options: CanvasServiceOptions): CanvasServic
     modes.delete(before.mode);
     if (modes.size > CANVAS_AGENT_LIMITS.modes)
       refuse('DOC_REJECTED', `a design may have ${CANVAS_AGENT_LIMITS.modes} token modes here`);
-    for (const mode of modes) {
+    return modes;
+  }
+
+  /**
+   * The design commands judge locks as the design is shown. A token holds a
+   * value for each mode, and a locked layer keeps its look in all of them.
+   */
+  function locksInOtherModes(before: DesignDocument, after: DesignDocument) {
+    if (before.tokens === after.tokens) return [];
+    for (const mode of otherModes(before, after)) {
       const found = lockViolations(shownIn(before, mode), shownIn(after, mode));
       if (found.length > 0) return found;
     }
@@ -231,8 +236,15 @@ export function createCanvasService(options: CanvasServiceOptions): CanvasServic
       shifts.rejected,
       'this change reaches layers outside the grant; nothing was written. Keep their size and place as they are, or ask the person to grant them too',
     );
+    // A token may paint in one mode what it leaves clear in another.
+    let covered = checkCovers(current, grant, judged, scenes);
+    for (const mode of otherModes(current, next)) {
+      if (covered.length > 0) break;
+      const was = sceneOf(shownIn(current, mode));
+      covered = checkCovers(current, grant, judged, { was, now: sceneOf(shownIn(next, mode)) });
+    }
     refuseIf(
-      checkCovers(current, grant, judged, scenes),
+      covered,
       'this change would cover layers outside the grant; nothing was written. Move or resize what you add or change so that it lies clear of them, or ask the person to grant them',
     );
     return { next, changes: applied.changes, also: shifts.also, scenes };
