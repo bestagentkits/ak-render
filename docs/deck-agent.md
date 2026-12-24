@@ -40,7 +40,7 @@ ak-render document read talk.yaml --block where-we-are-title --root .
 ak-render document patch talk.yaml '[{"op":"replace","path":"/slides/@where-we-are/objects/@where-we-are-title/text","value":"Where we stand"}]' --base 1 --root . --actor agent
 ```
 
-An agent does the same through the MCP `document` tool: `get` answers the outline with `headRevision`, and `patch` takes the same `/slides/@…` paths (`/blocks/@…` paths are for pages).
+An agent does the same through the MCP `document` tool, which the local server lists only when `AK_RENDER_DOCUMENTS_DIR` names a folder: `get` answers the outline with `headRevision`, and `patch` takes the same `/slides/@…` paths (`/blocks/@…` paths are for pages).
 
 ```json
 { "action": "get", "documentId": "talk.yaml" }
@@ -55,7 +55,10 @@ An agent does the same through the MCP `document` tool: `get` answers the outlin
 - `repair`, `publish`, `export` to PNG or PDF, `motion` and `docs export` do not take a deck; each refusal names what to run instead.
 - Comments in a hand-written YAML deck stay with their slides when slides are added, removed or moved.
 - Docs Studio does not open a deck; its panel names the commands to run.
-- Exporting needs `confirm: true`, and the exported copy drops notes, timing and hidden content.
+- `document export` to `.html` needs `confirm: true` (`--confirm`), and that copy drops speaker notes, sources, timing and hidden slides and objects. An export to `.yaml` or `.json` is the full private spec with all of them; it needs `confirm` only to overwrite a file, and the reply lists what it holds in `privateFields`. Send other people the HTML, not the spec.
+- A deck whose content would be cut off is refused, naming the object and by how much. `allowOverflow: true` on MCP `validate`, `render` and `document` `export` (`--allow-overflow` on the command line) accepts it.
+- MCP `validate` and `render` list the first 20 diagnostics, errors first, and count the rest in `moreDiagnostics`.
+- `docs restore` of a deck that would override a lock writes nothing and names the locks; with `--overwrite` it restores and names them again. A Docs Studio restore asks with the same names.
 
 ## Options
 

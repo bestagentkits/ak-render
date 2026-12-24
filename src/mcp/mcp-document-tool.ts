@@ -76,6 +76,7 @@ export const LOCAL_DOCUMENT_TOOL: McpTool<McpContext, Promise<ToolResult>> = {
       cursor: { type: 'string' },
       out: { type: 'string', description: 'export: .yaml, .json or .html file.' },
       confirm: { type: 'boolean', description: 'Only after the person approves.' },
+      allowOverflow: { type: 'boolean', description: 'export: a deck with cut-off content.' },
     },
     required: ['action'],
     additionalProperties: false,

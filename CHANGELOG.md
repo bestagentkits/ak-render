@@ -43,6 +43,18 @@ Release mechanics and the compatibility contract live in
 - When `--out` is standard output, such as `/dev/stdout`, receipts are written to
   standard error, so the output stays the file alone.
 
+### Fixed
+
+- Deck restores: `docs restore` and Docs Studio no longer override deck locks
+  without saying so. The command needs `--overwrite` and names the locks.
+- Decks in MCP and `document`: `allowOverflow` is accepted by MCP `validate`,
+  `render` and `document export`, an overflow refusal names only options that
+  surface takes, a deck spec export says which private fields it holds, and MCP
+  diagnostics are capped with a count of the rest.
+- Decks that cannot be drawn: refusals and the Docs Studio panel suggest only
+  commands that work for them, and none that writes in a folder that cannot be
+  written. (#390)
+
 ## [0.6.0] - 2026-12-24
 
 This release adds Docs and Canvas Studio. Slide decks are only a document format

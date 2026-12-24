@@ -16,8 +16,16 @@ import { deckWithTheme } from '../deck/agent/theme-override.js';
 import { checkDeck, isDeckSource } from '../deck/html/cli.js';
 import { compileDeck } from '../deck/html/compile.js';
 import { isDeckDocument } from '../deck/validate.js';
-import { failure, ToolArgumentError, type ToolResult, text } from './mcp-protocol.js';
-import { checkComposeFlags } from './mcp-tool-definitions.js';
+import {
+  boundedDiagnostics,
+  failure,
+  ToolArgumentError,
+  type ToolResult,
+  text,
+} from './mcp-protocol.js';
+import { checkComposeFlags, optionalBoolean } from './mcp-tool-definitions.js';
+
+const OVERFLOW = 'allowOverflow: true';
 
 export const isDeckInput = (spec: unknown): boolean =>
   typeof spec === 'string' ? isDeckSource(spec) : isDeckDocument(spec);
@@ -40,9 +48,19 @@ export function validateDeckTool(args: Record<string, unknown>, cwd: string): To
   if (args.suggest === true) {
     throw new ToolArgumentError('"suggest" has no effect on a deck; call validate without it');
   }
-  accept(args, ['spec', 'suggest'], 'call validate with spec only');
-  const { ok, diagnostics, deck } = checkDeck(args.spec, { source: '<spec>', dir: cwd });
-  const result = { ok, kind: 'deck', slides: deck?.slides.length ?? 0, diagnostics };
+  accept(args, ['spec', 'suggest', 'allowOverflow'], 'call validate with spec and allowOverflow');
+  const { ok, diagnostics, deck } = checkDeck(args.spec, {
+    source: '<spec>',
+    dir: cwd,
+    overflowOption: OVERFLOW,
+    ...(optionalBoolean(args, 'allowOverflow') ? { allowOverflow: true } : {}),
+  });
+  const result = {
+    ok,
+    kind: 'deck',
+    slides: deck?.slides.length ?? 0,
+    ...boundedDiagnostics(diagnostics),
+  };
   return ok ? text(result) : failure(result);
 }
 
@@ -62,12 +80,18 @@ export function renderDeckTool(
   cwd: string,
   out: string,
 ): ToolResult {
-  accept(args, ['spec', 'out', 'theme'], 'call render with spec, out and theme');
+  accept(
+    args,
+    ['spec', 'out', 'theme', 'allowOverflow'],
+    'call render with spec, out, theme and allowOverflow',
+  );
   const { html, diagnostics, ...summary } = compileDeck(themed(args), {
     source: '<spec>',
     modelResolver: createModelResolver(cwd),
     pointCloudResolver: createPointCloudResolver(cwd),
     localAssetCheck: createLocalAssetCheck(cwd),
+    overflowOption: OVERFLOW,
+    ...(optionalBoolean(args, 'allowOverflow') ? { allowOverflow: true } : {}),
   });
   mkdirSync(dirname(out), { recursive: true });
   writeFileSync(out, html, 'utf8');
