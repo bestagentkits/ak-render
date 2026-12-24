@@ -1,14 +1,14 @@
 {
   "schema": "ak-render.deck-matrix/v1",
-  "commit": "e31a28d1e1d9407c1a011f3b5562f83956cba094",
+  "commit": "f8bb389ee276fc0d2e615d42726b1fbc79e7a975",
   "machine": "linux x64, Intel(R) Xeon(R) Processor @ 2.10GHz, 4 CPUs",
   "files": {
-    "matrix-en.html": "sha256:db2fe06496bc7ed11830276bae6030b387721ece146d5253d3b59ad4c18ce824",
-    "matrix-vi.html": "sha256:a87193a3a3d6af9bb16478e246677b01265e9f32f40af05de6d45514321fe452",
-    "matrix-en.pptx": "sha256:86256c52f21b3ace4ecfa23be6a23c0ebab4c5d14802afb184dd44645dada762",
-    "matrix-en-notes.pptx": "sha256:acbbb572e5556157e19e29a1f22595ef2417189a75c91bc57778d5d526667d47",
-    "matrix-vi.pptx": "sha256:d99995e2437cb6950b3ecd02a60a3c898d9409fe9c68a145826f35195a52b23e",
-    "matrix-vi-notes.pptx": "sha256:a043535dabcb9c8b37587a29af9735e4546eb614ed4d979adae3d02461413377"
+    "matrix-en.html": "sha256:16a849d6e03c2d53160c463e36e9677ce97177e24f77ac3abf8215b1d29caddd",
+    "matrix-vi.html": "sha256:e05655c101a546f838edadb7851f2acc484c6d77ec493a3f48c281e3f0822a75",
+    "matrix-en.pptx": "sha256:a4dda8563710dd0b5f5db1d813c9c37e1d87a0eb6091b2e77cd91623a9d95655",
+    "matrix-en-notes.pptx": "sha256:e7b95668c8b724a6c20b43b6f364a7cfcd4c7b03f03b0571fc6b3e3e6ea70948",
+    "matrix-vi.pptx": "sha256:fa7adc079f930c1ea683b3ac23a3a6881feeacaca5c2602e1031d97bc8638f89",
+    "matrix-vi-notes.pptx": "sha256:b1a8efbd8bc4462293972b712d6413327039b410f53d7565cfd7c14016bcd6f1"
   },
   "rows": [
     {
@@ -178,14 +178,14 @@
       "milestone": "P1",
       "mode": "browser",
       "status": "pass",
-      "evidence": "en: pdftotext output (4653 characters) holds no canary; vi: pdftotext output (5780 characters) holds no canary"
+      "evidence": "en: pdftotext output (4655 characters) holds no canary; vi: pdftotext output (5780 characters) holds no canary"
     },
     {
       "id": "pptx.export",
       "milestone": "P1",
       "mode": "node",
       "status": "pass",
-      "evidence": "vi: 37 slides, 154 XML parts parsed, 448921 bytes, report {\"editable\":98,\"vector\":0,\"bitmap\":3,\"unsupported\":5,\"minor\":0,\"major\":0,\"critical\":5}; en: 37 slides, 154 XML parts parsed, 444209 bytes, report {\"editable\":98,\"vector\":0,\"bitmap\":3,\"unsupported\":5,\"minor\":0,\"major\":0,\"critical\":5}"
+      "evidence": "vi: 37 slides, 154 XML parts parsed, 448753 bytes, report {\"editable\":98,\"vector\":0,\"bitmap\":3,\"unsupported\":5,\"minor\":0,\"major\":0,\"critical\":5}; en: 37 slides, 154 XML parts parsed, 444041 bytes, report {\"editable\":98,\"vector\":0,\"bitmap\":3,\"unsupported\":5,\"minor\":0,\"major\":0,\"critical\":5}"
     },
     {
       "id": "pptx.core-editable",
@@ -317,11 +317,11 @@
     }
   ],
   "metrics": {
-    "startupMs": 90,
-    "inputLatencyMs": 16,
-    "heapBytes": 916480,
+    "startupMs": 61,
+    "inputLatencyMs": 11,
+    "heapBytes": 909960,
     "repairPasses": null,
-    "htmlBytes": 403290,
-    "pptxBytes": 448921
+    "htmlBytes": 403241,
+    "pptxBytes": 448753
   }
 }
