@@ -160,8 +160,7 @@ test.describe('deck chart value labels', () => {
 
   for (const [name, viewport, atLeast] of [
     ['stage', { width: 1280, height: 800 }, 80],
-    // Fewer on a phone: a figure that does not clearly favour its own point is left out.
-    ['phone', { width: 390, height: 800 }, 75],
+    ['phone', { width: 390, height: 800 }, 80],
   ] as const) {
     test(`cover no mark, line, axis text or each other (${name})`, async ({ page }) => {
       await page.setViewportSize(viewport);
