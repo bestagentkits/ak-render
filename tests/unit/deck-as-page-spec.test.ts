@@ -1,8 +1,10 @@
 /** A deck handed to a page-spec command is named as a deck, not repaired into a page. */
 
+import { tmpdir } from 'node:os';
 import { describe, expect, it } from 'vitest';
 import { run } from '../../src/cli.js';
 import { compile, deck, validate } from '../../src/index.js';
+import { handleMcpMessage } from '../../src/mcp-server.js';
 
 const VALID = deck.EXAMPLE_DECK;
 const BROKEN = JSON.stringify({ kind: 'deck', version: 1 });
@@ -44,6 +46,25 @@ describe('a deck where a page spec is expected', () => {
       expect(code).toBe(1);
       expect(text).toMatch(NOTICE);
       expect(text).not.toContain('blocks');
+    }
+  });
+
+  it('says so from the MCP validate and render tools', async () => {
+    for (const [name, extra] of [
+      ['validate', {}],
+      ['render', { out: 'deck-refused.html' }],
+    ] as const) {
+      const response = await handleMcpMessage(
+        {
+          jsonrpc: '2.0',
+          id: 1,
+          method: 'tools/call',
+          params: { name, arguments: { spec: VALID, ...extra } },
+        },
+        { cwd: tmpdir(), home: tmpdir() },
+      );
+      const result = response?.result as { content: { text: string }[] } | undefined;
+      expect(result?.content.map((part) => part.text).join('\n')).toMatch(NOTICE);
     }
   });
 
