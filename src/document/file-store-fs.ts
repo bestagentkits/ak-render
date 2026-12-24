@@ -386,9 +386,11 @@ function passing(error: unknown): boolean {
 /**
  * The tickets of those waiting for `path`, oldest first. A ticket is a file a
  * waiter keeps fresh while it waits; one left by a killed process goes quiet,
- * is passed over, and is removed once no live waiter could be that old.
+ * is passed over, and is removed once no live waiter could be that old. One that
+ * cannot be looked at counts as fresh for as long as a silent one would;
+ * `refused` keeps since when, by this process's clock.
  */
-function waiting(path: string, abandonedMs: number): string[] {
+function waiting(path: string, abandonedMs: number, refused: Map<string, number>): string[] {
   const prefix = `${basename(path)}.wait-`;
   return readdirSync(dirname(path))
     .filter((name) => name.startsWith(prefix))
@@ -400,9 +402,12 @@ function waiting(path: string, abandonedMs: number): string[] {
         touched = statOf(ticket)?.mtimeMs;
       } catch (error) {
         // Being removed by its owner, or held for a moment: still ahead for now.
-        if (passing((error as FileStoreError).cause)) return true;
-        throw error;
+        if (!passing((error as FileStoreError).cause)) throw error;
+        const since = refused.get(name) ?? performance.now();
+        refused.set(name, since);
+        return performance.now() - since <= WAITER_QUIET_MS;
       }
+      refused.delete(name);
       if (touched === undefined) return false;
       // Dated ahead of this clock, by a clock set back or a server's running
       // fast, is as quiet as dated long ago.
@@ -423,11 +428,12 @@ async function acquire(path: string, options: LockOptions, record: LockRecord): 
   const abandoned = Math.max(options.timeoutMs, WAITER_QUIET_MS) * 2;
   let queued = false;
   const seen: Seen = new Map();
+  const refused = new Map<string, number>();
   try {
     for (;;) {
       let ahead: string[];
       try {
-        ahead = waiting(path, abandoned);
+        ahead = waiting(path, abandoned, refused);
       } catch (error) {
         throw asStoreError(error, `cannot lock ${label}`);
       }

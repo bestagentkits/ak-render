@@ -105,6 +105,16 @@ describe('a waiting ticket that cannot be looked at', () => {
     expect(readdirSync(dir)).toEqual([]);
   });
 
+  it('is passed over once it has stayed so for as long as a silent one may', async () => {
+    const other = `${lock}.wait-0000000000001-other`;
+    writeFileSync(other, '1');
+    faults.refuseLook = (path) => (path === other ? 'EPERM' : '');
+    const start = performance.now();
+    expect(await take()).toBe('ran');
+    expect(performance.now() - start).toBeGreaterThan(2_900);
+    expect(readdirSync(dir)).toEqual([basename(other)]);
+  });
+
   it('does not turn a save into a folder that cannot be written', async () => {
     const store = createFileDocumentStore({ root: dir });
     const spec = { version: 1, meta: { title: 'T' }, blocks: [{ type: 'text', text: 'a' }] };
