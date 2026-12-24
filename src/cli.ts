@@ -352,6 +352,7 @@ function deckContext(file: string, text: string, io: CliIo, flags: Flags) {
     io,
     ...out,
     allowOverflow: flags.allowOverflow === true,
+    strict: flags.strict === true,
     ...(flags.theme === undefined ? {} : { theme: flags.theme }),
   };
 }
@@ -1412,7 +1413,7 @@ const COMMANDS: Record<string, Command> = {
   compile: {
     summary: 'Compile a Page Spec to a standalone HTML artifact.',
     usage:
-      'ak-render <spec.yaml|spec.json|-> [--out <file.html>] [--theme <preset>] [--editable] [--allow-overflow] [--json]',
+      'ak-render <spec.yaml|spec.json|-> [--out <file.html>] [--theme <preset>] [--editable] [--allow-overflow] [--strict] [--json]',
     run: compileCommand,
   },
   compose: {
@@ -1447,7 +1448,8 @@ const COMMANDS: Record<string, Command> = {
   },
   validate: {
     summary: 'Validate a Page Spec without rendering it.',
-    usage: 'ak-render validate <spec.yaml|spec.json|-> [--suggest] [--allow-overflow] [--json]',
+    usage:
+      'ak-render validate <spec.yaml|spec.json|-> [--suggest] [--allow-overflow] [--strict] [--json]',
     run: (args, io, flags) => {
       const file = args[0];
       if (file === undefined) {

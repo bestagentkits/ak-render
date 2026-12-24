@@ -1,7 +1,7 @@
 /**
  * Full slides a person would write, around and past what a frame holds: whatever
  * compiles without a finding is never drawn far past its frame. A slide that
- * only some faces would clip is warned about, not refused.
+ * the fonts of common systems would clip is warned about as likely cut, not refused.
  */
 import { expect, test } from '@playwright/test';
 import { compileDeck } from '../../src/deck/html/compile.js';
@@ -22,7 +22,7 @@ test('a slide that compiles without a finding is not visibly cut', async ({ cont
     try {
       const result = compileDeck(heavyDeck(item));
       html = result.html;
-      warned = result.diagnostics.some((d) => d.details?.rule === 'deck/block-tight');
+      warned = result.diagnostics.some((d) => d.details?.rule === 'deck/block-likely-cut');
     } catch (error) {
       // Refused with an error: nothing ships.
       expect(String(error)).toContain('would be clipped on the slide');

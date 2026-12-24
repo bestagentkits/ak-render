@@ -25,6 +25,8 @@ export interface DeckCliContext {
   json: boolean;
   /** Downgrade clipped content from an error to a warning. */
   allowOverflow?: boolean;
+  /** Fail on content likely to be cut with the fonts of common systems. */
+  strict?: boolean;
   /** A preset named on the command line, used instead of the deck's own theme. */
   theme?: string;
   io: { stdout: (text: string) => void; stderr: (text: string) => void };
@@ -62,6 +64,7 @@ function compileFor(context: DeckCliContext): ReturnType<typeof compileDeck> {
     pointCloudResolver: createPointCloudResolver(context.dir),
     localAssetCheck: createLocalAssetCheck(context.dir),
     ...(context.allowOverflow === true ? { allowOverflow: true } : {}),
+    ...(context.strict === true ? { strict: true } : {}),
   });
 }
 

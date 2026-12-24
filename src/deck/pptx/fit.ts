@@ -4,14 +4,19 @@
  */
 
 import type { Diagnostic } from '../../diagnostics.js';
-import type { ResolvedDeck, ResolvedSlide } from '../geometry.js';
+import { likelyCutText, type ResolvedDeck, type ResolvedSlide } from '../geometry.js';
 import { slideChart } from '../html/charts.js';
 import { arrangeCards, fitRows } from '../html/rows.js';
 import type { FontChoice } from '../text-metrics.js';
 
 export interface Clipped {
   objectId: string;
-  rule: 'deck/text-overflow' | 'deck/text-tight' | 'deck/table-overflow' | 'deck/chart-overflow';
+  rule:
+    | 'deck/text-overflow'
+    | 'deck/text-tight'
+    | 'deck/text-likely-cut'
+    | 'deck/table-overflow'
+    | 'deck/chart-overflow';
   message: string;
 }
 
@@ -28,8 +33,17 @@ export function fitSlide(
   layout: string,
   deck: Pick<ResolvedDeck, 'diagnostics'>,
   heading: FontChoice,
-): { slide: ResolvedSlide; clipped: Clipped[]; tight: Clipped[] } {
+): {
+  slide: ResolvedSlide;
+  clipped: Clipped[];
+  tight: Clipped[];
+  likely: Clipped[];
+  /** Objects whose layout measure replaces the geometry's word on fitting. */
+  judged: ReadonlySet<string>;
+} {
   const tight: Clipped[] = [];
+  const likely: Clipped[] = [];
+  const judged = new Set<string>();
   const clipped: Clipped[] = deck.diagnostics.flatMap((d) => {
     const rule = String(d.details?.rule);
     if (!GEOMETRY.has(rule) || d.details?.slide !== slide.id || d.nodeId === undefined) return [];
@@ -46,7 +60,15 @@ export function fitSlide(
         message: `the ${what} does not fit the "${layout}" layout at the smallest readable size: it needs ${fit.overflow.needed} of ${Math.round(object.frame.h)} units of height. To split: copy the slide and divide it between the two, or shorten the text`,
       });
     }
-    if (fit.tight !== undefined) {
+    if (fit.judged === true) judged.add(object.id);
+    if (fit.likely !== undefined) {
+      const what = object.table === undefined ? 'text' : 'table';
+      likely.push({
+        objectId: object.id,
+        rule: 'deck/text-likely-cut',
+        message: likelyCutText(what, fit.likely, object.frame.h),
+      });
+    } else if (fit.tight !== undefined) {
       tight.push({
         objectId: object.id,
         rule: 'deck/text-tight',
@@ -59,7 +81,13 @@ export function fitSlide(
     }
     return fit.object;
   });
-  return { slide: { ...slide, objects }, clipped, tight };
+  // The geometry's own word stands for the objects the layout did not measure.
+  for (const d of deck.diagnostics) {
+    if (d.details?.rule !== 'deck/text-likely-cut' || d.details?.slide !== slide.id) continue;
+    if (d.nodeId === undefined || judged.has(d.nodeId)) continue;
+    likely.push({ objectId: d.nodeId, rule: 'deck/text-likely-cut', message: d.message });
+  }
+  return { slide: { ...slide, objects }, clipped, tight, likely, judged };
 }
 
 export const clippedDiagnostic = (

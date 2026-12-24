@@ -19,6 +19,7 @@ import {
   createMeasurer,
   type FontChoice,
   fontFromStack,
+  hasReference,
   wrapParagraph,
 } from './text-metrics.js';
 import {
@@ -88,6 +89,8 @@ export interface ResolvedText {
   tight?: boolean;
   /** Height the text needs, insets included. */
   height: number;
+  /** Set on tight text the reference face would not fit either: its height there. */
+  usual?: number;
   overflow: boolean;
 }
 
@@ -251,7 +254,7 @@ function layoutText(
 ): ResolvedText {
   const measurer = createMeasurer(font, style.weight);
   const prose = style.font === 'body' && holdsProse(frame.h, style.size, style.lineHeight);
-  const attempt = (size: number, capped: boolean): ResolvedText => {
+  const attempt = (size: number, capped: boolean, face = measurer): ResolvedText => {
     let tall = 0;
     let gaps = 0;
     let tooWide = false;
@@ -266,12 +269,12 @@ function layoutText(
         inlinePlainText(paragraph.text as unknown as JsonValue) ?? '',
         width,
         own,
-        measurer,
+        face,
       );
       tall += lines.length * own * (detail?.lineHeight ?? style.lineHeight);
       // Wrapping splits long words, so only a frame narrower than a glyph overflows.
       const available = inner - margin - pad;
-      tooWide ||= lines.some((line) => measurer.width(line, own) > available + 0.5);
+      tooWide ||= lines.some((line) => face.width(line, own) > available + 0.5);
       if (index > 0 && paragraph.level !== undefined) gaps += size * 0.4;
       const spare = round2(available - width);
       return { ...paragraph, lines, ...(spare > 0 ? { spare } : {}) };
@@ -319,6 +322,15 @@ function layoutText(
     // The lower inset is room a last line is drawn into without being cut.
     if (!wide && tall + TEXT_INSET.y <= frame.h + 0.5) {
       result = { ...result, overflow: false, tight: true };
+      const said = paragraphs.every((p) =>
+        hasReference(font, inlinePlainText(p.text as unknown as JsonValue) ?? ''),
+      );
+      if (said) {
+        const face = createMeasurer(font, style.weight, true);
+        const usual = attempt(size, result.capped ?? false, face).height;
+        // The same room for a last line as the certain count is given.
+        if (usual > frame.h + TEXT_INSET.y + 0.5) result = { ...result, usual };
+      }
     }
   }
   for (const char of measurer.missing) missing.add(char);
@@ -379,6 +391,10 @@ function layoutTable(
     overflow: result.overflow && certainly(),
   };
 }
+
+/** The same words for text and tables, wherever the verdict is reached. */
+export const likelyCutText = (what: 'text' | 'table', usual: number, height: number): string =>
+  `the ${what} will likely be cut off by about ${Math.max(1, Math.ceil(usual - height))} of its ${Math.round(height)} units of height with the fonts of common systems; shorten it, enlarge the frame or split the slide`;
 
 /** The text style an object starts from, before fitting. */
 function styleFor(object: DeckObject, slot: Slot | undefined): TextStyle {
@@ -468,6 +484,11 @@ function resolveSlide(
             : `text is wider than its frame of ${frame.w} units at the smallest size ${out.text.fontSize}; widen the frame`,
           tall ? { needed: out.text.height, available: frame.h } : { availableWidth: frame.w },
         );
+      } else if (out.text.usual !== undefined) {
+        report('deck/text-likely-cut', likelyCutText('text', out.text.usual, frame.h), {
+          needed: out.text.usual,
+          available: frame.h,
+        });
       } else if (out.text.tight) {
         report(
           'deck/text-tight',

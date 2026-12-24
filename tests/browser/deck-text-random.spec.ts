@@ -18,7 +18,16 @@ for (const seed of seeds) {
     test.setTimeout(1_800_000);
     const silent: string[] = [];
     const needless: string[] = [];
-    const rates = { silent: 0, warned: 0, warnedFitting: 0, refused: 0, invalid: 0 };
+    const rates = {
+      silent: 0,
+      warned: 0,
+      warnedFitting: 0,
+      likely: 0,
+      likelyFitting: 0,
+      cutOnlyTight: 0,
+      refused: 0,
+      invalid: 0,
+    };
     const plain = { fitting: 0, warned: 0 };
     for (const item of randomSlides(seed, count)) {
       let result: ReturnType<typeof compileDeck>;
@@ -30,7 +39,8 @@ for (const seed of seeds) {
       }
       const rules = result.diagnostics.map((d) => String(d.details?.rule));
       const refused = rules.some((rule) => /^deck\/.*overflow$/u.test(rule));
-      const warned = rules.some((rule) => rule.endsWith('tight'));
+      const likely = rules.some((rule) => rule.endsWith('likely-cut'));
+      const warned = likely || rules.some((rule) => rule.endsWith('tight'));
       const spills = await slideSpills(context, result.html);
       if (refused) {
         rates.refused += 1;
@@ -38,6 +48,9 @@ for (const seed of seeds) {
       } else if (warned) {
         rates.warned += 1;
         if (spills.length === 0) rates.warnedFitting += 1;
+        if (likely) rates.likely += 1;
+        if (likely && spills.length === 0) rates.likelyFitting += 1;
+        if (!likely && spills.length > 0) rates.cutOnlyTight += 1;
       } else {
         rates.silent += 1;
         if (spills.length > 0) silent.push(`${item.name}: ${spills[0]}`);

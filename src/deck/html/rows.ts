@@ -14,7 +14,13 @@ import { inlinePlainText } from '../../inline-text.js';
 import type { JsonValue } from '../../json.js';
 import { LIST_INDENT, lineRoom, type ResolvedObject, TABLE_TEXT, TEXT_INSET } from '../geometry.js';
 import { getLayout } from '../layouts.js';
-import { certainLines, createMeasurer, type FontChoice, wrapParagraph } from '../text-metrics.js';
+import {
+  certainLines,
+  createMeasurer,
+  type FontChoice,
+  hasReference,
+  wrapParagraph,
+} from '../text-metrics.js';
 import {
   AGENDA,
   ATTRIBUTION,
@@ -95,18 +101,24 @@ interface Run {
   spacing?: number;
 }
 
-/** `certain` counts the fewest lines any browser breaking could give. */
-function lineCount(text: string, run: Run, certain = false): number {
-  const measurer = createMeasurer(run.font, run.weight);
+/**
+ * Which lines are counted: with room to spare for any face, as the reference
+ * face sets them, or the fewest any browser breaking could give.
+ */
+type Count = 'most' | 'usual' | 'least';
+
+function lineCount(text: string, run: Run, count: Count): number {
+  const measurer = createMeasurer(run.font, run.weight, count === 'usual');
   const spaced = run.spacing ?? 0;
   const shown = spaced > 0 ? text.toUpperCase() : text;
   const each = [...shown].length === 0 ? 0 : measurer.width(shown, 1) / [...shown].length;
-  if (certain) {
+  if (count === 'least') {
     const room = Math.max(run.width, run.size);
     return certainLines(shown, room, run.size, measurer, spaced * run.size);
   }
   // Spacing adds the same to every character, which narrows the line to fill.
-  const width = run.width / SLACK / (1 + (each > 0 ? spaced / each : 0));
+  const slack = count === 'usual' ? 1 : SLACK;
+  const width = run.width / slack / (1 + (each > 0 ? spaced / each : 0));
   return wrapParagraph(shown, Math.max(width, run.size), run.size, measurer).length;
 }
 
@@ -116,7 +128,7 @@ function textHeight(
   size: number,
   heading: FontChoice,
   capped: boolean,
-  certain = false,
+  count: Count = 'most',
 ): number {
   const text = object.text as NonNullable<ResolvedObject['text']>;
   const inner = object.frame.w - box.sides;
@@ -143,7 +155,7 @@ function textHeight(
         width: lineRoom(inner, own, { margin, pad, capped }),
         ...(box.spacing === undefined ? {} : { spacing: box.spacing }),
       },
-      certain,
+      count,
     );
     height += lines * own * text.lineHeight;
     if (listed) {
@@ -160,7 +172,7 @@ function textHeight(
 }
 
 /** Row heights as the browser lays the table out at `size`. */
-function tableRows(object: ResolvedObject, size: number, certain = false): number[] {
+function tableRows(object: ResolvedObject, size: number, count: Count = 'most'): number[] {
   const source = object.source as { columns: string[]; rows: (string | number)[][] };
   const table = object.table as NonNullable<ResolvedObject['table']>;
   const inner = object.frame.w / source.columns.length - 2 * CELL.x;
@@ -178,7 +190,7 @@ function tableRows(object: ResolvedObject, size: number, certain = false): numbe
             width: inner,
             ...(head ? { spacing: CELL.headSpacingEm } : {}),
           },
-          certain,
+          count,
         ),
       ),
     );
@@ -194,6 +206,10 @@ export interface RowFit {
   overflow?: { rule: 'deck/text-overflow' | 'deck/table-overflow'; needed: number };
   /** Set when the smallest size may not fit, though it is not certain. */
   tight?: number;
+  /** Set on a tight one the reference face would not fit either: its height there. */
+  likely?: number;
+  /** This measure replaces the geometry's own word on whether the text fits. */
+  judged?: boolean;
 }
 
 /** Layouts whose slots are cards in one row, by the slot names that make the row. */
@@ -266,17 +282,29 @@ export function fitRows(layout: string, object: ResolvedObject, heading: FontCho
       rows = tableRows(object, size);
     }
     let tight: number | undefined;
+    let likely: number | undefined;
     if (total() > frame.h + 0.5) {
+      const counted = (count: Count): number =>
+        tableRows(object, size, count).reduce((sum, h) => sum + h, 0);
       // Refused only where the narrowest lines do not fit either.
-      if (tableRows(object, size, true).reduce((sum, h) => sum + h, 0) > frame.h + 0.5) {
+      if (counted('least') > frame.h + 0.5) {
         return { object, overflow: { rule: 'deck/table-overflow', needed: total() } };
       }
       tight = total();
+      const source = object.source as { columns: string[]; rows: (string | number)[][] };
+      const said = [source.columns, ...source.rows].every((row) =>
+        row.every((cell) => hasReference(table.font, String(cell))),
+      );
+      if (said && counted('usual') > frame.h + 0.5) likely = counted('usual');
+      // A row height is the least a row takes. Lines added for safety would be
+      // drawn as space and push the last row out, so a tight table gets none.
+      rows = tableRows(object, size, said ? 'usual' : 'least');
     }
     if (size === table.fontSize && tight === undefined) return { object };
     return {
       object: { ...object, table: { ...table, fontSize: size, rowHeights: rows } },
       ...(tight === undefined ? {} : { tight }),
+      ...(likely === undefined ? {} : { likely }),
     };
   }
   const box = boxFor(layout, object.slot);
@@ -296,20 +324,30 @@ export function fitRows(layout: string, object: ResolvedObject, heading: FontCho
     needed = textHeight(object, box, size, heading, capped);
   }
   let tight: number | undefined;
+  let likely: number | undefined;
   if (needed > frame.h + 0.5) {
     // As for any text, the lower inset is room a last line is drawn into.
-    if (textHeight(object, box, size, heading, false, true) > frame.h + TEXT_INSET.y + 0.5) {
+    const room = frame.h + TEXT_INSET.y + 0.5;
+    if (textHeight(object, box, size, heading, false, 'least') > room) {
       return { object, overflow: { rule: 'deck/text-overflow', needed: Math.ceil(needed) } };
     }
     tight = Math.ceil(needed);
+    const said = text.paragraphs.every((p) => {
+      const words = inlinePlainText(p.text as unknown as JsonValue) ?? '';
+      return hasReference(text.font, words) && hasReference(heading, words);
+    });
+    const usual = said ? textHeight(object, box, size, heading, capped, 'usual') : 0;
+    if (usual > room) likely = Math.ceil(usual);
   }
   const freed = text.capped === true && !capped;
-  if (size === text.fontSize && !freed && tight === undefined) return { object };
+  if (size === text.fontSize && !freed && tight === undefined) return { object, judged: true };
   const { capped: _, ...rest } = text;
   const paragraphs = freed ? text.paragraphs.map(({ spare: __, ...p }) => p) : text.paragraphs;
   const kept = capped ? { capped } : {};
   return {
     object: { ...object, text: { ...rest, ...kept, paragraphs, fontSize: size } },
     ...(tight === undefined ? {} : { tight }),
+    ...(likely === undefined ? {} : { likely }),
+    judged: true,
   };
 }

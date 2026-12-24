@@ -24,7 +24,7 @@ import { verifyDocument } from '../../render/verify.js';
 import { parseEmbeddedAssets } from '../../spec/embedded-assets.js';
 import { VERSION } from '../../version.js';
 import { audienceDeck } from '../audience.js';
-import { type ResolvedDeck, resolveDeck, resolveDeckTheme } from '../geometry.js';
+import { likelyCutText, type ResolvedDeck, resolveDeck, resolveDeckTheme } from '../geometry.js';
 import { seriesCss } from '../series-colors.js';
 import { fontFromStack } from '../text-metrics.js';
 import { type ValidateDeckOptions, validateDeck } from '../validate.js';
@@ -164,6 +164,9 @@ function decor(slide: AudienceSlide, number: number, section: number, deckTitle:
   return `<div class="ak-decor" aria-hidden="true">${parts.join('')}</div>`;
 }
 
+/** What `strict` refuses although it may fit: cut with the fonts of common systems. */
+const LIKELY_CUT = new Set(['deck/text-likely-cut', 'deck/block-likely-cut']);
+
 /** Findings the stage adds to the geometry's own: all with what to do next. */
 function advice(resolved: ResolvedDeck): Diagnostic[] {
   const out: Diagnostic[] = resolved.diagnostics.map((d) => {
@@ -272,7 +275,8 @@ function resolveLinks(
 }
 
 export function compileDeck(input: unknown, options: CompileDeckOptions = {}): CompileDeckResult {
-  const validated = validateDeck(input, options);
+  // Strictness is applied to the finished verdicts below, not to the geometry's.
+  const validated = validateDeck(input, { ...options, strict: false });
   const deck = validated.deck;
   if (deck === undefined) {
     const first = validated.diagnostics.find((d) => d.severity === 'error');
@@ -365,6 +369,8 @@ export function compileDeck(input: unknown, options: CompileDeckOptions = {}): C
   }
   const ink: string[] = [];
   const headingFont = fontFromStack(theme.light['font-heading'] ?? '');
+  /** Objects whose layout measure replaces the geometry's word on fitting. */
+  const judged = new Set<string>();
   /* What the layout draws around text is measured before anything is written. */
   const fitted = slides.map((slide) =>
     arrangeCards(slide.layout, slide.objects, headingFont).map((object) => {
@@ -380,7 +386,18 @@ export function compileDeck(input: unknown, options: CompileDeckOptions = {}): C
           details: { rule: fit.overflow.rule, slide: slide.id },
         });
       }
-      if (fit.tight !== undefined) {
+      if (fit.judged === true) judged.add(object.id);
+      if (fit.likely !== undefined) {
+        const what = object.table === undefined ? 'text' : 'table';
+        overflow.push({
+          code: 'SPEC_BOUNDS_ERROR',
+          severity: 'warning',
+          path: `slides[${slide.source}].objects[${object.paint}]`,
+          nodeId: object.id,
+          message: likelyCutText(what, fit.likely, object.frame.h),
+          details: { rule: 'deck/text-likely-cut', slide: slide.id },
+        });
+      } else if (fit.tight !== undefined) {
         overflow.push({
           code: 'SPEC_BOUNDS_ERROR',
           severity: 'warning',
@@ -529,16 +546,32 @@ export function compileDeck(input: unknown, options: CompileDeckOptions = {}): C
     ...validated.diagnostics.filter(
       (d) => !resolved.diagnostics.some((r) => r.message === d.message),
     ),
-    ...advice(resolved),
+    ...advice(resolved).filter(
+      (d) =>
+        !judged.has(d.nodeId ?? '') ||
+        (d.details?.rule !== 'deck/text-tight' && d.details?.rule !== 'deck/text-likely-cut'),
+    ),
     ...overflow,
     ...rendered.diagnostics,
   ].map((d): Diagnostic => {
-    if (!CLIPPED.has(String(d.details?.rule))) return d;
+    const rule = String(d.details?.rule);
+    if (options.strict === true && LIKELY_CUT.has(rule)) return { ...d, severity: 'error' };
+    if (!CLIPPED.has(rule)) return d;
     return { ...d, severity: options.allowOverflow === true ? 'warning' : 'error' };
   });
   const clipped = diagnostics.filter(
     (d) => d.severity === 'error' && CLIPPED.has(String(d.details?.rule)),
   );
+  const likely = diagnostics.filter(
+    (d) => d.severity === 'error' && LIKELY_CUT.has(String(d.details?.rule)),
+  );
+  if (likely.length > 0 && clipped.length === 0) {
+    throw new RenderError(
+      'SPEC_BOUNDS_ERROR',
+      `${likely.length} object(s) would likely be cut off with the fonts of common systems; fix them or drop --strict`,
+      { path: likely[0]?.path ?? '$', details: { diagnostics } },
+    );
+  }
   if (clipped.length > 0) {
     throw new RenderError(
       'SPEC_BOUNDS_ERROR',

@@ -10,7 +10,14 @@
 
 import type { JsonValue } from '../../json.js';
 import { fileTreeFolders } from '../../render/showcase-blocks.js';
-import { advance, type Bound, displaySize, narrowest, proseWidth } from './face-widths.js';
+import {
+  advance,
+  type Bound,
+  displaySize,
+  narrowest,
+  proseWidth,
+  referenceAdvance,
+} from './face-widths.js';
 import { certainHeight, type Measure } from './fit-certain.js';
 import {
   accordionColumns,
@@ -30,6 +37,7 @@ import {
   statLayout,
   TOKENS,
 } from './layout.js';
+import { usualHeight } from './usual-scale.js';
 
 type Block = Record<string, unknown>;
 
@@ -75,16 +83,26 @@ const arr = (value: unknown): Block[] => (Array.isArray(value) ? (value as Block
 const obj = (value: unknown): Block =>
   value !== null && typeof value === 'object' ? (value as Block) : {};
 
+/** The reference faces' own allowance: kerning aside, what 15 px metrics owe 16 px text. */
+const USUAL = 1.02;
+const USUAL_BODY = (USUAL * 16) / 15;
+
 /** The estimate being taken, and whether it had to break a word to take it. */
 let bound: Bound = 'high';
 let split = false;
+/** A character the reference faces say nothing about was measured. */
+let unreferenced = false;
 
 /** An advance width in px for text of 15 px in the theme's faces. */
 export function textWidth(text: string, mono = false): number {
   let width = 0;
   for (const char of text) {
     if (bound === 'high') width += advance(char, mono, 'high');
-    else {
+    else if (bound === 'usual') {
+      const wide = referenceAdvance(char, mono);
+      if (wide === undefined && !/\s/u.test(char)) unreferenced = true;
+      width += wide ?? 250;
+    } else {
       const wide = narrowest(char, mono);
       width += wide >= 1000 ? wide : Math.max(0, wide - TRACKING) * KERNING;
     }
@@ -124,7 +142,13 @@ function wrapped(part: string, room: number, mono: boolean): number {
 }
 
 /** Wrapped lines of `text` (newlines kept) in `width` px. */
-export function lines(text: unknown, width: number, mono = false, margin = MARGIN): number {
+export function lines(
+  text: unknown,
+  width: number,
+  mono = false,
+  margin = MARGIN,
+  exact = false,
+): number {
   const value = Array.isArray(text) ? text.map((run) => str(obj(run).text)).join('') : str(text);
   if (value === '') return 0;
   if (bound === 'low') {
@@ -139,7 +163,8 @@ export function lines(text: unknown, width: number, mono = false, margin = MARGI
         0,
       );
   }
-  const room = Math.max(width, 40) / margin;
+  const spare = bound !== 'usual' ? margin : exact ? USUAL : USUAL_BODY;
+  const room = Math.max(width, 40) / spare;
   return value.split('\n').reduce((total, part) => total + wrapped(part, room, mono), 0);
 }
 
@@ -176,8 +201,9 @@ const titled = (block: Block, width: number): number =>
 const longestWord = (text: string): number =>
   Math.max(0, ...(text.match(TOKENS) ?? []).map((token) => textWidth(token.trim())));
 
-/** An allowance on an upper bound; a lower bound takes the width as measured. */
-const slack = (factor: number): number => (bound === 'low' ? 1 : factor);
+/** An allowance on an upper bound; the other two take the width as measured. */
+const slack = (factor: number): number =>
+  bound === 'high' ? factor : bound === 'usual' ? USUAL_BODY : 1;
 
 /** A table with automatic column widths, approximated by the square root of each column's text. */
 function tableHeight(head: readonly string[], rows: readonly string[][], width: number): number {
@@ -205,7 +231,7 @@ const sized = (
   width: number,
   size: number,
   { mono = false, spare = NEAR }: { mono?: boolean; spare?: number } = {},
-): number => lines(text, (width * 15) / size, mono, spare);
+): number => lines(text, (width * 15) / size, mono, spare, true);
 
 /** The title line of a block whose slide metrics set it at 22 over 28. */
 const heading = (block: Block, width: number, after: number): number =>
@@ -219,9 +245,16 @@ function statFits(block: Block, inner: number): boolean {
     ...arr(block.items).map((item) => {
       const text = str(item.value);
       let width = 0;
-      for (const char of text) width += advance(char, false, bound) / 1000;
+      for (const char of text) {
+        if (bound !== 'usual') width += advance(char, false, bound) / 1000;
+        else {
+          const wide = referenceAdvance(char, false);
+          if (wide === undefined && !/\s/u.test(char)) unreferenced = true;
+          width += (wide ?? 250) / 1000;
+        }
+      }
       const spare = /[\u2e80-\uffef]/u.test(text) ? 1.17 : 1.1;
-      return width * (bound === 'low' ? 0.95 : spare);
+      return width * (bound === 'low' ? 0.95 : bound === 'usual' ? USUAL : spare);
     }),
   );
   return em * FIGURE.least <= inner;
@@ -456,8 +489,8 @@ const ESTIMATORS: Record<string, Estimator> = {
       // Each folder above a file indents its row.
       const room = w - 80 - 14 * Math.max(0, parts.length - 2);
       const status = str(item.status);
-      const badge = status === '' ? 0 : textWidth(status) * NEAR + 36;
-      const taken = textWidth(name) * MARGIN + badge;
+      const badge = status === '' ? 0 : textWidth(status) * slack(NEAR) + 36;
+      const taken = textWidth(name) * slack(MARGIN) + badge;
       const note = str(item.note);
       return (
         34 +
@@ -468,7 +501,7 @@ const ESTIMATORS: Record<string, Estimator> = {
         // otherwise takes lines of its own.
         (note === ''
           ? 0
-          : taken + textWidth(note) * MARGIN + 32 <= room
+          : taken + textWidth(note) * slack(MARGIN) + 32 <= room
             ? 6
             : 6 + lines(note, Math.max(room, w - 260)) * LINE)
       );
@@ -554,10 +587,22 @@ const ESTIMATORS: Record<string, Estimator> = {
       )
     );
   },
-  'feature-matrix': (b, w) =>
-    96 +
-    titled(b, w) +
-    sum(arr(b.rows), (row) => 26 + Math.max(1, lines(row.feature, w * 0.35)) * LINE),
+  'feature-matrix': (b, w) => {
+    // Every column keeps its longest word, and a plan room for its mark: past
+    // that the table scrolls sideways.
+    const names = ['Feature', ...arr(b.rows).map((row) => str(row.feature))];
+    const columns = (b.plans as unknown[] | undefined) ?? [];
+    const narrowest =
+      Math.max(...names.map(longestWord)) * 1.1 +
+      32 +
+      sum(columns.map(str), (plan) => Math.max(longestWord(plan) * 1.1, 39) + 32);
+    if (bound === 'high' && narrowest > w) return Number.POSITIVE_INFINITY;
+    return (
+      96 +
+      titled(b, w) +
+      sum(arr(b.rows), (row) => 26 + Math.max(1, lines(row.feature, w * 0.35)) * LINE)
+    );
+  },
   testimonial: (b, w) => {
     const items = arr(b.items);
     // As many columns of 17 rem as fit, and no more than there are quotes.
@@ -785,8 +830,10 @@ function diagramHeight(block: Block, markup: string, width: number): number {
       // W and M are far wider than the average letter the measure assumes.
       const wideLetters = (node[1]?.match(/[WM]/gu)?.length ?? 0) * 6;
       const natural = name * 1.1 + wideLetters + 38 + arrow;
+      // Surely too wide only when the name alone is: the arrow can give way.
+      const widest = bound === 'high' ? natural : name + 38;
       // In a narrow frame a node wider than the row is cut off rather than wrapped.
-      if (natural > width - 32 && width < 480) return Number.POSITIVE_INFINITY;
+      if (widest > width - 32 && width < 480) return Number.POSITIVE_INFINITY;
       const wide = Math.min(width, natural);
       if (row + wide > width - 48 && row > 0) {
         extra.push(0);
@@ -915,6 +962,9 @@ export function refusedTypes(block: Block): string[] {
   ];
 }
 
+/** How far past a frame a browser can draw before anything is seen to be cut. */
+const DRAWN_PLAY = 2;
+
 export interface Fit {
   /** The size to draw at; the smallest one when nothing is sure to fit. */
   zoom: number;
@@ -926,6 +976,11 @@ export interface Fit {
   /** The lower and upper estimates of the height in slide units at the smallest size. */
   least: number;
   needed: number;
+  /**
+   * The height in the reference faces, where they can say: over the frame it is
+   * likely to be cut. Never a reason to refuse, nor to stay silent.
+   */
+  usual?: number;
 }
 
 function measure(
@@ -934,11 +989,12 @@ function measure(
   width: number,
   zoom: number,
   side: Bound,
-): { height: number; split: boolean } {
+): { height: number; split: boolean; unreferenced: boolean } {
   bound = side;
   split = false;
+  unreferenced = false;
   const height = blockHeight(block, width / zoom, markup);
-  const result = { height: Math.ceil((height + 4) * zoom), split };
+  const result = { height: Math.ceil((height + 4) * zoom), split, unreferenced };
   bound = 'high';
   return result;
 }
@@ -982,7 +1038,12 @@ export function fitBlock(block: Block, markup: string, frame: { w: number; h: nu
     const upper = measure(block, markup, frame.w, zoom, 'high');
     needed = upper.height;
     // Set larger than asked only with room to spare: rounding at a zoom adds up.
-    if (needed <= frame.h - (zoom > 1 ? SPARE : 0) && !upper.split) {
+    // The certain count can pass the estimate (a table's squeezed columns).
+    if (
+      needed <= frame.h - (zoom > 1 ? SPARE : 0) &&
+      !upper.split &&
+      certain(block, markup, frame.w / zoom) * zoom <= frame.h
+    ) {
       return { zoom, fits: true, tight: false, least: 0, needed };
     }
   }
@@ -994,8 +1055,20 @@ export function fitBlock(block: Block, markup: string, frame: { w: number; h: nu
   // above: or on a word, value or column the narrowest glyphs cannot narrow.
   const impossible = !Number.isFinite(measure(block, markup, frame.w, 1, 'low').height);
   const least = impossible ? Number.POSITIVE_INFINITY : Math.floor(certain(block, markup, frame.w));
-  const fits = least <= frame.h;
-  return { zoom: 1, fits, tight: fits, least, needed };
+  const fits = least <= frame.h + DRAWN_PLAY;
+  const reference = measure(block, markup, frame.w, 1, 'usual');
+  const most = Math.max(needed, least);
+  const usual = reference.unreferenced
+    ? undefined
+    : usualHeight(type, reference.height, least, most);
+  return {
+    zoom: 1,
+    fits,
+    tight: fits,
+    least,
+    needed: most,
+    ...(usual === undefined ? {} : { usual }),
+  };
 }
 
 /** The layout the estimate measured, as rules for the fixed stage. */
@@ -1012,6 +1085,17 @@ export function fitFinding(
   const high = Math.round(frame.h);
   const split =
     'To split: copy the slide and divide its items between the two, or shorten the text';
+  if (fit.tight && (fit.usual ?? 0) > frame.h) {
+    const over = (fit.usual as number) - frame.h;
+    const how = Number.isFinite(over)
+      ? `by about ${Math.ceil(over)} of its ${high} units of height`
+      : `or scroll sideways in its ${Math.round(frame.w)} units of width`;
+    return {
+      severity: 'warning',
+      rule: 'deck/block-likely-cut',
+      message: `the "${type}" block will likely be cut off ${how} with the fonts of common systems. ${split}`,
+    };
+  }
   if (fit.tight) {
     // The upper estimate is loose, so no amount cut off is claimed from it.
     const over = Math.ceil(fit.needed - frame.h);

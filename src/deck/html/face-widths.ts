@@ -8,7 +8,8 @@
 import { DECK_FONT_TABLES, type DeckFontTable } from '../font-metrics.generated.js';
 import { FALLBACK_CHARS, FALLBACK_WIDTHS } from './fallback-widths.generated.js';
 
-export type Bound = 'low' | 'high';
+/** `usual` is the reference face of a stack: what common systems draw it like. */
+export type Bound = 'low' | 'usual' | 'high';
 
 export interface FaceStacks {
   heading: string;
@@ -17,6 +18,9 @@ export interface FaceStacks {
 }
 
 type Widths = Readonly<Record<Bound, ReadonlyMap<string, number>>>;
+
+/** The bundled face that stands for each kind of system stack. */
+const REFERENCE = { sans: 'Geist', serif: 'Fraunces', mono: 'JetBrains Mono' } as const;
 
 /** System faces a stack may lead with, which the fallback tables stand for. */
 const SYSTEM_FACE =
@@ -38,6 +42,7 @@ function widthsOf(stack: string): Widths {
   if (bundled) {
     return {
       low: mapOf(bundled.chars, bundled.regular, bundled.unitsPerEm),
+      usual: mapOf(bundled.chars, bundled.regular, bundled.unitsPerEm),
       high: mapOf(bundled.chars, bundled.bold, bundled.unitsPerEm),
     };
   }
@@ -45,8 +50,11 @@ function widthsOf(stack: string): Widths {
     families.at(-1) === 'monospace' ? 'mono' : families.at(-1) === 'serif' ? 'serif' : 'sans';
   // A named face with no table may be narrower than any measured one.
   const known = SYSTEM_FACE.test(families[0] ?? '');
+  const stand = DECK_FONT_TABLES.find((t) => t.name === REFERENCE[generic]) as DeckFontTable;
   return {
     low: known ? mapOf(FALLBACK_CHARS, FALLBACK_WIDTHS[generic].low) : new Map(),
+    // A named face nobody measured has no reference either.
+    usual: known ? mapOf(stand.chars, stand.regular, stand.unitsPerEm) : new Map(),
     high: mapOf(FALLBACK_CHARS, FALLBACK_WIDTHS[generic].high),
   };
 }
@@ -100,7 +108,7 @@ export function proseWidth(): number {
  * The advance of one character in thousandths of an em. Text on a slide is set
  * in the heading or the body face, so the bound covers both; code takes its own.
  */
-export function advance(char: string, mono: boolean, bound: Bound): number {
+export function advance(char: string, mono: boolean, bound: 'low' | 'high'): number {
   const known = mono
     ? cached(faces.mono)[bound].get(char)
     : bound === 'high'
@@ -113,6 +121,21 @@ export function advance(char: string, mono: boolean, bound: Bound): number {
   if (code >= 0x2e80) return 1000;
   if (/\s/u.test(char)) return 250;
   return bound === 'high' ? 1000 : 400;
+}
+
+/**
+ * One character in the reference faces, or undefined where they say nothing
+ * about it: another script, an emoji or a face nobody measured.
+ */
+export function referenceAdvance(char: string, mono: boolean): number | undefined {
+  const known = mono
+    ? cached(faces.mono).usual.get(char)
+    : max(cached(faces.body).usual.get(char), cached(faces.heading).usual.get(char));
+  if (known !== undefined) return known;
+  const code = char.codePointAt(0) ?? 0;
+  if (/\p{M}|\u200d|\ufe0f/u.test(char)) return 0;
+  // A full-width glyph takes a whole em in every face.
+  return code >= 0x2e80 && code < 0x1f000 && !(code >= 0xff61 && code <= 0xffdc) ? 1000 : undefined;
 }
 
 /**

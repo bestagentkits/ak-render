@@ -105,12 +105,32 @@ export interface Measurer {
 const widthMargin = (table: DeckFontTable): number =>
   table.name.endsWith('Mono') ? 1.045 : WIDTH_MARGIN;
 
-export function createMeasurer(font: FontChoice, weight: number): Measurer {
+/**
+ * Whether the reference face says anything about how wide `text` is drawn: the
+ * face itself where it is embedded, the bundled stand-in for a system stack. A
+ * named face without a table, or a script the face does not cover, has none.
+ */
+export function hasReference(font: FontChoice, text: string): boolean {
+  if (!font.measured && font.system === undefined) return false;
+  const table = DECK_FONT_TABLES.find((entry) => entry.name === font.family);
+  if (table === undefined) return false;
+  const widths = widthMap(table, 400);
+  return [...text].every(
+    (char) =>
+      widths.has(char) ||
+      /\s|\p{M}|\u200d|\ufe0f/u.test(char) ||
+      isFullWidth(char.codePointAt(0) as number),
+  );
+}
+
+/** `reference` measures as the reference face sets it, not as the widest might. */
+export function createMeasurer(font: FontChoice, weight: number, reference = false): Measurer {
   const table =
     DECK_FONT_TABLES.find((entry) => entry.name === font.family) ??
     (DECK_FONT_TABLES[0] as DeckFontTable);
   const widths = widthMap(table, weight);
-  const margin = !font.measured || font.system ? FALLBACK_MARGIN : widthMargin(table);
+  const margin =
+    !reference && (!font.measured || font.system) ? FALLBACK_MARGIN : widthMargin(table);
   const missing = new Set<string>();
   // A system stack resolves to a face of its kind; a bundled face is embedded.
   // Any other named face has no table, so only its full-width glyphs are known.

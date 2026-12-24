@@ -521,7 +521,13 @@ export function exportDeckPptx(input: unknown, options: PptxOptions = {}): PptxR
     const unsure = sized.tight.map((c) =>
       clippedDiagnostic(c, `slides[${position}]`, slide.id, true),
     );
-    return { ...built, unsure };
+    // Probably lost, so strict mode refuses it; the file is still right without.
+    for (const found of sized.likely) {
+      const report = built.report.objects.find((o) => o.id === found.objectId);
+      if (report !== undefined) degrade(report, 'major', `likely cut: ${found.message}`);
+      unsure.push(clippedDiagnostic(found, `slides[${position}]`, slide.id, true));
+    }
+    return { ...built, unsure, judged: sized.judged };
   });
   const reports = slides.map((s) => s.report);
   const usesMono = resolved.slides.some((s) =>
@@ -572,9 +578,15 @@ export function exportDeckPptx(input: unknown, options: PptxOptions = {}): PptxR
     slides: reports,
   };
   const diagnostics = [
-    ...publicDiagnostics(validation.diagnostics, selection).filter(
-      (d) => !CLIPPING.has(String(d.details?.rule)),
-    ),
+    ...publicDiagnostics(validation.diagnostics, selection).filter((d) => {
+      const rule = String(d.details?.rule);
+      // Said again per slide, after the layout's own measure.
+      if (rule === 'deck/text-likely-cut') return false;
+      if (rule === 'deck/text-tight' && slides.some((s) => s.judged.has(d.nodeId ?? ''))) {
+        return false;
+      }
+      return !CLIPPING.has(rule);
+    }),
     ...clipped,
     ...slides.flatMap((s) => s.faint),
     ...slides.flatMap((s) => s.unsure),
