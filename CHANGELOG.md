@@ -19,7 +19,10 @@ Release mechanics and the compatibility contract live in
   See [docs/slides.md](./docs/slides.md). (#231, #235)
 - PowerPoint export: `ak-render export <deck> --format pptx` writes native
   slides, with chart alt text taken from the data. Content that does not fit is
-  refused unless `--allow-overflow`, and is then reported as a major loss. (#233)
+  refused unless `--allow-overflow`, and is then reported as a major loss. With
+  `--out /dev/stdout` and `2>&1` to the same file or pipe, the loss report is not
+  printed, to keep the file intact; keep stderr separate or use `--out <file>`.
+  (#233)
 - Design frames in pages: a `canvas-frame` block shows one frame of an `.akdesign`
   from a pinned copy, so the page builds offline and its words are read out in
   order. `ak-render canvas frame embed`, `status`, `refresh` and `recover` pin,

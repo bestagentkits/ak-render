@@ -66,3 +66,15 @@ describe('control characters under --json', () => {
     expect(await cli(page, '--json')).toContain(title);
   });
 });
+
+describe('control characters from the document commands under --json', () => {
+  it.each([
+    ['docs', ['docs', 'history', title, '--json']],
+    ['document', ['document', 'read', title, '--json']],
+  ])('%s escapes them', async (_, args) => {
+    const out = await cli(...args);
+    expect(out).toContain('\\u009b');
+    expect(out).not.toMatch(/[\u007f-\u009f]/u);
+    expect(() => JSON.parse(out)).not.toThrow();
+  });
+});
