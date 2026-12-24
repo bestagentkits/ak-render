@@ -123,14 +123,15 @@ function readLocks(value: unknown): Pick<FrameBlock, 'locks' | 'badLocks'> {
   return { locks: locks as FrameBlock['locks'], badLocks };
 }
 
-function readPage(file: string): Page {
+function readPage(file: string, missing = 'check the page path'): Page {
   let text: string;
   try {
     text = readFileSync(file, 'utf8');
   } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code ?? 'read failed';
     throw new BridgeError(
       'READ_FAILED',
-      `cannot read ${file} (${(error as NodeJS.ErrnoException).code ?? 'read failed'})`,
+      `cannot read ${file} (${code})${code === 'ENOENT' ? `; ${missing}` : ''}`,
     );
   }
   const spec = parseSpec(text, { source: file });
@@ -246,10 +247,25 @@ function loadDesign(path: string): DesignDocument {
       'SOURCE_UNREADABLE',
       `${path} is not a .akdesign, .json or .yaml design; import a package first with \`ak-render canvas import\``,
     );
+  if (!existsSync(path))
+    throw new BridgeError(
+      'SOURCE_UNREADABLE',
+      `there is no design file at ${path}; check the path, then run the command again`,
+    );
   try {
     return loadInput(path, kind).document;
   } catch (error) {
     throw new BridgeError('SOURCE_UNREADABLE', (error as Error).message);
+  }
+}
+
+/** Pin a frame of the design read from `file`, naming that file in a refusal. */
+function pinFrom(design: DesignDocument, frameId: string, file: string): Snapshot {
+  try {
+    return extractSnapshot(design, frameId, nodeDecompressors);
+  } catch (error) {
+    if (!(error instanceof BridgeError)) throw error;
+    throw new BridgeError(error.code, `${file}: ${error.message}`);
   }
 }
 
@@ -296,13 +312,15 @@ function compare(page: Page, frame: FrameBlock, override: string | undefined): C
   });
   /** What has to go first when a lock would refuse the refresh. */
   const unlocked = (next: string, resized: boolean): string => {
+    const held = [
+      ...(frame.locks.content ? ['locks.content'] : []),
+      ...(frame.locks.geometry && resized ? ['locks.geometry'] : []),
+    ].join(' and ');
     const lock = frame.badLocks
       ? `correct locks of ${name} in ${page.file} (only content and geometry, each true or false)`
-      : frame.locks.content
-        ? `remove locks.content from ${name} in ${page.file}`
-        : frame.locks.geometry && resized
-          ? `remove locks.geometry from ${name} in ${page.file}`
-          : undefined;
+      : held
+        ? `remove ${held} from ${name} in ${page.file}`
+        : undefined;
     return lock && !unusable ? `${lock}, then run ${next}` : next;
   };
   let pin: ReturnType<typeof pinned>;
@@ -359,11 +377,12 @@ function compare(page: Page, frame: FrameBlock, override: string | undefined): C
   try {
     fresh = extractSnapshot(design, frame.source.frame ?? pin.frameId, nodeDecompressors);
   } catch (error) {
-    if (!(error instanceof BridgeError)) throw error;
+    // Whatever a design does wrong stays with its own block.
+    const gone = error instanceof BridgeError && error.code === 'FRAME_GONE';
     return state(
-      error.code === 'FRAME_GONE' ? 'frame-gone' : 'source-unreadable',
-      `${error.message}; the page still shows the pinned copy`,
-      `undo that change in the design, or run ${orRecover}`,
+      gone ? 'frame-gone' : 'source-unreadable',
+      `${(error as Error).message}; the page still shows the pinned copy`,
+      `undo that change or repair the design, or run ${orRecover}`,
     );
   }
   const same = fresh.text === pin.text;
@@ -418,9 +437,13 @@ function apply(page: Page, ops: unknown[], dryRun: boolean): PatchFileResult {
   if (!result.applied || result.errors > result.baseErrors) {
     const first = result.diagnostics.find((d) => d.severity === 'error');
     const message = first?.message ?? 'the page would not build';
+    const full = /a patched spec holds at most (\d+) bytes/u.exec(message);
     throw new BridgeError(
       'PAGE_REFUSED',
-      `nothing was written: ${first?.path ?? '$'}: ${message}${message.includes('a patched spec holds at most') ? '; use smaller pictures or fonts in that frame' : ''}`,
+      full
+        ? `nothing was written: with this copy ${page.file} would hold more than a page can, ${Number(full[1]) / 1024 / 1024} MiB in all; use smaller pictures or fonts in this frame, or remove another frame or embedded file from the page`
+        : // A path into the edit this made means nothing to the reader.
+          `nothing was written: ${first?.path.startsWith('ops[') ? '' : `${first?.path ?? '$'}: `}${message}`,
     );
   }
   return result;
@@ -436,9 +459,12 @@ export interface EmbedRequest {
 }
 
 export function embedFrame(specFile: string, request: EmbedRequest) {
-  const page = readPage(specFile);
+  const page = readPage(
+    specFile,
+    'create the page first, a Page Spec with `version`, `meta.title` and `blocks`, then run this again',
+  );
   const design = loadDesign(request.design);
-  const snapshot = extractSnapshot(design, request.frame, nodeDecompressors);
+  const snapshot = pinFrom(design, request.frame, request.design);
   const { id, entry } = assetOf(snapshot);
   const base =
     request.block ??
@@ -491,11 +517,14 @@ export function refreshFrame(
       'LOCKED',
       `block "${frame.block}": locks must hold only content and geometry, each true or false; correct it in ${page.file} before refreshing`,
     );
-  if (frame.locks.content)
+  if (frame.locks.content) {
+    const { state } = compare(page, frame, options.source);
+    // For a changed design the status names every lock that is in the way.
     throw new BridgeError(
       'LOCKED',
-      `block "${frame.block}" has a content lock; remove locks.content from it to refresh`,
+      `block "${frame.block}" has a content lock. Next: ${state.status === 'changed' && state.next ? state.next : `remove locks.content from it to refresh`}`,
     );
+  }
   // A pin that cannot be read is replaced from the design it names.
   let compared = compare(page, frame, options.source);
   if (
@@ -510,16 +539,18 @@ export function refreshFrame(
       throw new BridgeError('SOURCE_MISMATCH', 'that design is not the one this block records');
     compared = {
       state: { ...compared.state, status: 'changed' },
-      fresh: extractSnapshot(design, id, nodeDecompressors),
+      fresh: pinFrom(design, id, options.source),
       file: options.source,
     };
   }
   const { state, fresh, file } = compared;
-  if (!fresh || !file)
+  if (!fresh || !file) {
+    const design = options.source ?? frame.source.document;
     throw new BridgeError(
       state.status.toUpperCase().replaceAll('-', '_'),
-      `${state.message}${state.next ? `. Next: ${state.next}` : ''}`,
+      `${design && state.status === 'source-unreadable' ? `${design}: ` : ''}${state.message}${state.next ? `. Next: ${state.next}` : ''}`,
     );
+  }
   const { id, entry } = assetOf(fresh);
   const moved = options.source ? recordable(specFile, options.source) : undefined;
   if (state.status === 'current' && (moved === undefined || moved === frame.source.document))
@@ -591,6 +622,12 @@ export function recoverFrame(
   const page = readPage(specFile);
   const frame = chosen(page, options.block);
   const pin = pinned(page, frame);
+  const kind = kindOf(options.out);
+  if (kind !== 'json' && kind !== 'yaml')
+    throw new BridgeError(
+      'OUTPUT_REFUSED',
+      `${options.out} was not written; end the --out name in .akdesign, .json or .yaml, so that it can be read back`,
+    );
   if (!options.dryRun) {
     const problem = writeOutput(options.out, new TextEncoder().encode(pin.text), false, specFile);
     if (problem)

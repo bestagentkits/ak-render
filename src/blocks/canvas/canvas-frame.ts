@@ -88,7 +88,11 @@ function pinAgain(node: IrNode): string {
   const derived = derivedNodeId(node.type, node.path);
   const block =
     node.id === derived || node.id.startsWith(`${derived}-`)
-      ? `/${node.path.replace(/\[(\d+)\]/g, '/$1').replaceAll('.', '/')}`
+      ? // The path starts at `$`, which a JSON Pointer does not name.
+        node.path
+          .slice(1)
+          .replace(/\[(\d+)\]/g, '/$1')
+          .replaceAll('.', '/')
       : node.id;
   const source = node.props.source as { frame?: string } | undefined;
   return source?.frame === undefined

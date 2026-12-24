@@ -13,21 +13,23 @@ ak-render canvas frame refresh <page> [--block <id>] [--source <design>]
 ak-render canvas frame recover <page> [--block <id>] --out <new.akdesign>
 ```
 
-- `embed` adds the block and its copy and keeps the page's comments and layout.
+- `embed` adds the block and its copy to a page that already exists, and keeps the page's comments and
+  layout.
 - `status` compares each copy with its design: `current`, `changed`, `source-missing`,
   `source-unreadable`, `source-mismatch`, `frame-gone` or `pin-invalid`, each with the next step.
   It exits 1 unless every frame is current or changed.
 - `refresh` rewrites one block of one page and names the layers that differ. `--dry-run` shows that
   without writing. A missing or unreadable design leaves the page as it was.
 - `recover` writes the pinned copy out as a design file, with the layer ids of the original, so it
-  opens in [Canvas Studio](canvas-studio.md) and `--source` accepts it. It never replaces a file.
+  opens in [Canvas Studio](canvas-studio.md) and `--source` accepts it. The `--out` name ends
+  in `.akdesign`, `.json` or `.yaml`, and it never replaces a file.
 
 A design is found by the path recorded in `source.document`, which is relative to the page's folder
 and never leaves it. A design outside that folder is not recorded; name it with `--source`.
 
 `locks.content: true` refuses a refresh. `locks.geometry: true` refuses one that changes the size of
 the frame, or one whose pinned copy cannot be read to compare sizes. Remove the lock to take the
-change. A `locks` value that is not understood also refuses a refresh. `status` names the lock to
+change. A `locks` value that is not understood also refuses a refresh. `status` names every lock to
 remove before the command it suggests.
 
 A refresh or embed writes only over the page text it read. If the file changed in between, nothing is

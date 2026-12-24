@@ -38,6 +38,16 @@ export { BridgeError };
 const isFrame = (node: DesignNode | undefined): boolean =>
   node?.type === 'artboard' || node?.type === 'frame';
 
+/** The frames a design has to offer, for a refusal to name. */
+function frameList(doc: DesignDocument): string {
+  const ids = Object.values(doc.nodes)
+    .filter((node) => isFrame(node) && node.hidden !== true)
+    .map((node) => node.id)
+    .sort();
+  const more = ids.length > 20 ? ` and ${ids.length - 20} more` : '';
+  return ids.length ? `; its frames are ${ids.slice(0, 20).join(', ')}${more}` : '; it has none';
+}
+
 /** The frame's layers and the definitions they draw, with the roots they hang from. */
 function closure(doc: DesignDocument, frameId: string): { ids: Set<string>; roots: string[] } {
   const ids = new Set(subtreeIds(doc, frameId));
@@ -72,7 +82,15 @@ function carried(assets: NonNullable<DesignDocument['assets']>, decompress: Font
         );
       const kept = knownAsset(asset);
       if (!asset.mime.startsWith('font/')) return [id, kept];
-      const bytes = storedFont(decodeBase64(asset.data), decompress);
+      let bytes: Uint8Array;
+      try {
+        bytes = storedFont(decodeBase64(asset.data), decompress);
+      } catch (error) {
+        throw new BridgeError(
+          'SNAPSHOT_FONT',
+          `font asset "${id}" cannot be read (${(error as Error).message}); replace or remove that font in the design`,
+        );
+      }
       return [
         id,
         { ...kept, data: encodeBase64(bytes), size: bytes.length, sha256: sha256Bytes(bytes) },
@@ -161,7 +179,10 @@ export function extractSnapshot(
 ): Snapshot {
   const frame = nodeOf(source, frameId);
   if (!isFrame(frame))
-    throw new BridgeError('FRAME_GONE', `the design has no artboard or frame "${frameId}"`);
+    throw new BridgeError(
+      'FRAME_GONE',
+      `the design has no artboard or frame "${frameId}"${frameList(source)}`,
+    );
   if (frame?.hidden === true || frame?.opacity === 0)
     throw new BridgeError('FRAME_HIDDEN', `frame "${frameId}" is hidden, so it draws nothing`);
   const whole = cutOut(source, frameId, decompress);
