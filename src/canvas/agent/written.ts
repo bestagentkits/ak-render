@@ -36,8 +36,7 @@ export function marksOf(changes: readonly Change[]): Mark[] {
       const added = now.filter((id) => !old.includes(id));
       const removed = old.filter((id) => !now.includes(id));
       // Nothing came or went: the order is what was written.
-      if (added.length === 0 && removed.length === 0)
-        return [{ ...at, field, hash: hashOf(now) }];
+      if (added.length === 0 && removed.length === 0) return [{ ...at, field, hash: hashOf(now) }];
       return [
         ...added.map((id) => ({ ...at, field: `+${id}` })),
         ...removed.map((id) => ({ ...at, field: `-${id}` })),
@@ -55,7 +54,9 @@ export function stillWritten(document: DesignDocument, marks: readonly Mark[]): 
   return marks.every(({ section, key, field, hash }) => {
     const value = own(section === 'root' ? document : document[section], key);
     if (field === undefined)
-      return hash === undefined ? value === undefined : value !== undefined && hashOf(value) === hash;
+      return hash === undefined
+        ? value === undefined
+        : value !== undefined && hashOf(value) === hash;
     if (value === undefined) return false;
     if (field.startsWith('+') || field.startsWith('-')) {
       const holds = ((value as { children?: string[] }).children ?? []).includes(field.slice(1));

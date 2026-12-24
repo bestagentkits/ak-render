@@ -28,8 +28,8 @@ import {
 import { saveDesignFile } from '../studio/studio-save.js';
 import { badRequest, brief, type CanvasAnswer, clip, page, Refused, refuse } from './answers.js';
 import { auditDesign, introduced } from './audit.js';
-import { type Diff, summarize } from './diff.js';
 import { copyBase } from './copy-locks.js';
+import { type Diff, summarize } from './diff.js';
 import { exportDesign } from './export-file.js';
 import {
   checkCommands,
@@ -341,8 +341,7 @@ export function createCanvasService(options: CanvasServiceOptions): CanvasServic
     const held = once.held;
     if (
       held &&
-      (held.answer.revision === loaded.revision ||
-        stillWritten(loaded.document, held.marks ?? []))
+      (held.answer.revision === loaded.revision || stillWritten(loaded.document, held.marks ?? []))
     )
       return replay(held.answer);
     if (proposal.answer && proposal.answer.revision === loaded.revision)

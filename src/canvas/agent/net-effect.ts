@@ -245,8 +245,7 @@ export function checkCovers(
   for (const item of paintOrder(now)) {
     const [owner = '', ...rest] = item.key.split('/');
     const added = judged.made.has(owner) && !was.items.has(item.key);
-    const changed =
-      added || (scope.covers(owner) && looks(was, item.key) !== looks(now, item.key));
+    const changed = added || (scope.covers(owner) && looks(was, item.key) !== looks(now, item.key));
     const area = changed && paints(now.document, item) ? extent(now, item.key) : undefined;
     if (area) {
       const chain = new Set<string>();

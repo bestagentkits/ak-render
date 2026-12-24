@@ -51,7 +51,9 @@ describe('a granted shared definition', () => {
   it('does not excuse a move it did not cause', async () => {
     for (const shared of ['token:ink', 'token:surface', 'chip']) {
       ws.grant(['heading'], { sharedDefinitions: [shared] });
-      const answer = await preview(grow, { grantId: ws.grant(['heading'], { sharedDefinitions: [shared] }) });
+      const answer = await preview(grow, {
+        grantId: ws.grant(['heading'], { sharedDefinitions: [shared] }),
+      });
       expect(reasons(answer)).toContain('caption:indirect');
     }
   });
@@ -121,7 +123,10 @@ describe('deleting a layer and inserting the same id', () => {
   it('counts a new place among its siblings as geometry', async () => {
     ws.grant(['card'], { classes: ['content'] });
     const [remove, insert] = replace({});
-    const answer = await preview([remove as Command, { ...(insert as object), index: 1 } as Command]);
+    const answer = await preview([
+      remove as Command,
+      { ...(insert as object), index: 1 } as Command,
+    ]);
     expect(reasons(answer)).toContain('title:class');
   });
 
@@ -186,9 +191,9 @@ describe('a replayed apply', () => {
     expect(await apply(first)).toMatchObject({ ok: true });
     ws.write(before);
     const second = await retitle();
-    expect(await ws.run({ action: 'diff', file: FILE, proposalId: second.proposalId })).toMatchObject(
-      { applied: false },
-    );
+    expect(
+      await ws.run({ action: 'diff', file: FILE, proposalId: second.proposalId }),
+    ).toMatchObject({ applied: false });
     const applied = await apply(second);
     expect(applied).toMatchObject({ ok: true });
     expect(applied.replay).toBeUndefined();
@@ -253,7 +258,9 @@ describe('a one-time grant', () => {
   it('stays ended when the file returns to its revision', async () => {
     ws.grant(['card'], { once: true });
     const before = ws.read();
-    expect(await apply(await preview([set('title', { text: 'Once' })]))).toMatchObject({ ok: true });
+    expect(await apply(await preview([set('title', { text: 'Once' })]))).toMatchObject({
+      ok: true,
+    });
     ws.write(before);
     expect(held()).toEqual([]);
     expect(await preview([set('title', { text: 'Twice' })])).toMatchObject({
@@ -293,7 +300,13 @@ describe('links in text runs', () => {
 });
 
 describe('covering layers outside the grant', () => {
-  const big = { x: 0, y: 0, width: 1600, height: 900, fills: [{ kind: 'solid', color: '#000000' }] };
+  const big = {
+    x: 0,
+    y: 0,
+    width: 1600,
+    height: 900,
+    fills: [{ kind: 'solid', color: '#000000' }],
+  };
 
   it('refuses a copy enlarged over them', async () => {
     ws.grant(['other-chip']);
@@ -339,7 +352,13 @@ describe('covering layers outside the grant', () => {
 
 describe('variants', () => {
   const variants = async (list: unknown, objectId = 'card'): Promise<Answer> =>
-    ws.run({ action: 'variants', file: FILE, objectId, baseRevision: ws.revision(), variants: list });
+    ws.run({
+      action: 'variants',
+      file: FILE,
+      objectId,
+      baseRevision: ws.revision(),
+      variants: list,
+    });
   const retitle = (text: string) => ({ edits: [{ id: 'title', props: { text } }] });
   type Box = { x: number; y: number; width: number; height: number };
   const overlaps = (a: Box, b: Box) =>
@@ -415,7 +434,11 @@ describe('what a person can read before applying', () => {
   it('shows what an added layer holds', async () => {
     ws.grant(['card']);
     const answer = await preview([
-      { type: 'insert', parent: 'card', nodes: [{ ...words('extra'), y: 190, text: 'Hello there' }] },
+      {
+        type: 'insert',
+        parent: 'card',
+        nodes: [{ ...words('extra'), y: 190, text: 'Hello there' }],
+      },
     ]);
     const added = answer.diff.entries.find((e: { id: string }) => e.id === 'extra');
     expect(added).toMatchObject({

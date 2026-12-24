@@ -147,9 +147,7 @@ describe('the audit reads the design as it is drawn', () => {
     });
     expect(titles(document)).toEqual([]);
     const faint = changed({ card: { ...solid('#000000'), opacity: 0.3 }, title: white });
-    expect(titles(faint)).toMatchObject([
-      { measured: { background: '#b3b3b3', ratio: 2.1 } },
-    ]);
+    expect(titles(faint)).toMatchObject([{ measured: { background: '#b3b3b3', ratio: 2.1 } }]);
   });
 
   it('finds what a clipping frame cuts through a group or a plain frame', () => {

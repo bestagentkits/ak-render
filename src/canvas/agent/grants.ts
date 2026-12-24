@@ -426,4 +426,3 @@ export function scopeOf(document: DesignDocument, grant: Grant) {
       inScope(tree, grant, id) && sharedOutside(tree, grant, id) === undefined,
   };
 }
-

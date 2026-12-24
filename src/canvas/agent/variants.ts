@@ -41,10 +41,8 @@ interface Box {
 /** The upright box around a layer as stored. */
 function boxOf(node: DesignNode): Box {
   const turn = ((node.rotation ?? 0) * Math.PI) / 180;
-  const width =
-    Math.abs(node.width * Math.cos(turn)) + Math.abs(node.height * Math.sin(turn));
-  const height =
-    Math.abs(node.width * Math.sin(turn)) + Math.abs(node.height * Math.cos(turn));
+  const width = Math.abs(node.width * Math.cos(turn)) + Math.abs(node.height * Math.sin(turn));
+  const height = Math.abs(node.width * Math.sin(turn)) + Math.abs(node.height * Math.cos(turn));
   return {
     x: node.x + (node.width - width) / 2,
     y: node.y + (node.height - height) / 2,
@@ -60,7 +58,11 @@ const meets = (a: Box, b: Box) =>
  * The first free place for a copy of `source`: in its row to the right, then
  * in the rows below, inside `room` when the copy has a parent.
  */
-function freePlace(source: DesignNode, taken: Box[], room: DesignNode | undefined): Box | undefined {
+function freePlace(
+  source: DesignNode,
+  taken: Box[],
+  room: DesignNode | undefined,
+): Box | undefined {
   const { width, height } = source;
   const across = width + GAP;
   const down = height + GAP;
