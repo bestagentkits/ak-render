@@ -47,7 +47,11 @@ export function drawSnapshot(
   const nodes = { ...document.nodes };
   for (const [id, node] of Object.entries(nodes)) {
     if (node.type !== 'widget') continue;
-    const label = labels.get(id) ?? (node as WidgetNode).ref.block;
+    // A second drawing of one layer, out of a component, has a suffixed id.
+    const label =
+      labels.get(id) ??
+      labels.get(id.replace(/\.[0-9a-f]{8}$/, '')) ??
+      (node as WidgetNode).ref.block;
     nodes[id] = { ...node, name: label, shownAs: label } as typeof node;
   }
   document = { ...document, nodes };

@@ -10,43 +10,12 @@
 import { type ExpandedNode, expandNode, resolveTokens } from '../../design/resolve.js';
 import { nodeOf } from '../../design/tree.js';
 import { type DesignDocument, type DesignNode, OVERRIDE_FIELDS } from '../../design/types.js';
+import { knownNode } from './known-fields.js';
 
 type Record_ = Record<string, unknown>;
 
-const COMMON = [
-  'id',
-  'type',
-  'x',
-  'y',
-  'width',
-  'height',
-  'rotation',
-  'flipX',
-  'flipY',
-  'opacity',
-  'hidden',
-  'fills',
-  'strokes',
-  'radius',
-  'shadows',
-  'constraints',
-  'layoutItem',
-];
-const CONTAINER = ['children', 'layout', 'clip'];
-const BY_TYPE: Record<string, string[]> = {
-  artboard: CONTAINER,
-  frame: CONTAINER,
-  group: CONTAINER,
-  component: CONTAINER,
-  text: ['text', 'textStyle', 'runs', 'align', 'verticalAlign'],
-  shape: ['shape', 'sides', 'ratio'],
-  path: ['subpaths', 'fillRule'],
-  image: ['asset', 'fit', 'crop', 'alt'],
-  instance: ['component', 'overrides', 'nested'],
-  widget: ['ref'],
-};
 /** Values a layer can hold that are shown only when the layer is. */
-const CONTENT = ['text', 'asset', 'alt'] as const;
+const CONTENT = ['text', 'asset', 'alt', 'runs'] as const;
 
 interface Drawn {
   /** Layers drawn somewhere, and the definitions of drawn instances. */
@@ -60,7 +29,7 @@ interface Drawn {
 const said = (field: string, value: unknown) => `${field}:${JSON.stringify(value)}`;
 const last = (path: string) => path.split('/').at(-1) as string;
 
-function look(root: ExpandedNode): Drawn {
+function look(source: DesignDocument, root: ExpandedNode): Drawn {
   const drawn: Drawn = { kept: new Set(), clear: new Map(), shown: new Map() };
   const visit = ({ key, node, children }: ExpandedNode) => {
     if (node.hidden === true) return;
@@ -74,7 +43,7 @@ function look(root: ExpandedNode): Drawn {
     const values = drawn.shown.get(id) ?? new Set();
     for (const field of CONTENT) {
       const value = (node as unknown as Record_)[field];
-      if (value !== undefined) values.add(said(field, value));
+      if (value !== undefined) values.add(said(field, resolveTokens(source, value)));
     }
     drawn.shown.set(id, values);
     children.forEach(visit);
@@ -100,7 +69,7 @@ function override(patch: Record_, target: string, drawn: Drawn): Record_ | undef
 
 function cleaned(node: Record_, drawn: Drawn): Record_ {
   const id = node.id as string;
-  const out = only(node, [...COMMON, ...(BY_TYPE[node.type as string] ?? [])]);
+  const out = { ...node };
   if (Array.isArray(out.children))
     out.children = out.children.filter(
       (child: string) => drawn.kept.has(child) || drawn.clear.has(child),
@@ -110,6 +79,7 @@ function cleaned(node: Record_, drawn: Drawn): Record_ {
     out.text = '';
     delete out.runs;
   }
+  if ('runs' in out && !shown?.has(said('runs', out.runs))) delete out.runs;
   if ('asset' in out && !shown?.has(said('asset', out.asset))) {
     const other = [...(shown ?? [])].find((value) => value.startsWith('asset:'));
     if (other) out.asset = JSON.parse(other.slice('asset:'.length));
@@ -174,9 +144,19 @@ export function drawnNodes(
   ids: ReadonlySet<string>,
   sizeOf: (key: string) => { width: number; height: number } | undefined,
 ): DesignDocument['nodes'] | undefined {
+  // Read from here on as the format knows it, so that no other key travels.
+  source = {
+    ...source,
+    nodes: Object.fromEntries(
+      Object.entries(source.nodes).map(([id, node]) => [
+        id,
+        knownNode(node as unknown as Record_) as unknown as DesignNode,
+      ]),
+    ),
+  };
   const expanded = expandNode(source, frameId);
   if (!expanded.ok) return undefined;
-  const drawn = look(expanded.root);
+  const drawn = look(source, expanded.root);
   const nodes: Record<string, DesignNode> = {};
   for (const id of [...ids].sort()) {
     const node = resolveTokens(source, nodeOf(source, id)) as unknown as Record_;

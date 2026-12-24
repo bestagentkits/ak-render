@@ -63,7 +63,7 @@ for (const count of [1, 2]) {
     designs.forEach((design, i) => {
       const file = join(studio.folder, `art-${i}.akdesign`);
       writeFileSync(file, serializeDesign(design));
-      embedFrame(host, { design: file, frame: 'board', alt: `Drawing ${i}`, id: `art-${i}` });
+      embedFrame(host, { design: file, frame: 'board', alt: `Drawing ${i}`, block: `art-${i}` });
     });
     await page.setViewportSize({ width: 900, height: 700 });
 

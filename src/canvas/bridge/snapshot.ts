@@ -6,17 +6,22 @@
  * changed" compares. Browser-safe.
  */
 
+import { DEFAULT_FONT_FAMILY } from '../../design/default-font.js';
 import { parseDesign } from '../../design/parse.js';
 import { serializeDesign } from '../../design/serialize.js';
 import { nodeOf, subtreeIds } from '../../design/tree.js';
 import type { DesignDocument, DesignNode } from '../../design/types.js';
 import { decodeBase64 } from '../../spec/embedded-assets.js';
 import { sha256Bytes } from '../../spec/sha256.js';
-import { withoutUnusedAssets } from '../io/unused-assets.js';
+import { referencedAssets } from '../library/references.js';
 import { resolveScene } from '../render/resolved.js';
 import type { FontDecompressors } from '../text/font-container.js';
 import { createFontRegistry, documentFonts } from '../text/fonts.js';
+import { BridgeError } from './bridge-error.js';
+import { detached } from './detach.js';
 import { drawnNodes } from './drawn-only.js';
+import { knownAsset } from './known-fields.js';
+import { assertSameDrawing } from './same-drawing.js';
 import { storedFont } from './stored-fonts.js';
 
 /** The media type of a pinned copy among a page's embedded assets. */
@@ -28,15 +33,7 @@ export const SNAPSHOT_TYPE = 'application/vnd.akdesign+json';
  */
 export const SNAPSHOT_MAX_BYTES = 2 * 1024 * 1024;
 
-export class BridgeError extends Error {
-  constructor(
-    readonly code: string,
-    message: string,
-  ) {
-    super(message);
-    this.name = 'BridgeError';
-  }
-}
+export { BridgeError };
 
 const isFrame = (node: DesignNode | undefined): boolean =>
   node?.type === 'artboard' || node?.type === 'frame';
@@ -73,7 +70,7 @@ function carried(assets: NonNullable<DesignDocument['assets']>, decompress: Font
           'SNAPSHOT_ASSET_MISSING',
           `asset "${id}" has no bytes in the design file, so a page could not carry it`,
         );
-      const { name: _name, ...kept } = asset;
+      const kept = knownAsset(asset);
       if (!asset.mime.startsWith('font/')) return [id, kept];
       const bytes = storedFont(decodeBase64(asset.data), decompress);
       return [
@@ -97,20 +94,18 @@ export interface Snapshot {
   text: string;
 }
 
-/**
- * The frame as a design of its own. Where it sits on the canvas, and how it
- * stretches in a parent, are not part of it: its size is the size it has there.
- */
-export function extractSnapshot(
-  source: DesignDocument,
-  frameId: string,
-  decompress: FontDecompressors,
-): Snapshot {
-  const frame = nodeOf(source, frameId);
-  if (!isFrame(frame))
-    throw new BridgeError('FRAME_GONE', `the design has no artboard or frame "${frameId}"`);
-  if (frame?.hidden === true || frame?.opacity === 0)
-    throw new BridgeError('FRAME_HIDDEN', `frame "${frameId}" is hidden, so it draws nothing`);
+/** The assets the carried layers name, with the fonts that stand in for the default one. */
+function used(source: DesignDocument, nodes: DesignDocument['nodes']) {
+  const named = referencedAssets(Object.values(nodes), [], source);
+  return Object.fromEntries(
+    Object.entries(source.assets ?? {}).filter(
+      ([id, asset]) => named.has(id) || asset.family === DEFAULT_FONT_FAMILY,
+    ),
+  );
+}
+
+/** The frame cut out of `source`, with only what it draws. */
+function cutOut(source: DesignDocument, frameId: string, decompress: FontDecompressors): Snapshot {
   const scene = resolveScene(source, createFontRegistry(documentFonts(source, decompress).faces));
   const shown = scene.items.get(frameId)?.shown;
   if (!shown) throw new BridgeError('FRAME_GONE', 'the layout did not place that frame');
@@ -130,6 +125,9 @@ export function extractSnapshot(
     if (roots.includes(id)) {
       node.x = 0;
       node.y = 0;
+    }
+    // A definition keeps how it sizes itself, which its instances take after.
+    if (id === frameId) {
       delete node.layoutItem;
       delete node.constraints;
     }
@@ -138,18 +136,47 @@ export function extractSnapshot(
   const root = nodes[frameId] as DesignNode;
   root.width = shown.width;
   root.height = shown.height;
-  const cut: DesignDocument = {
+  const assets = used(source, nodes);
+  const document: DesignDocument = {
     format: source.format,
     version: source.version,
     id: source.id,
     children: roots,
     nodes,
-    ...(source.assets ? { assets: source.assets } : {}),
+    ...(Object.keys(assets).length ? { assets: carried(assets, decompress) } : {}),
   };
-  const { document } = withoutUnusedAssets(cut);
-  if (document.assets) document.assets = carried(document.assets, decompress);
   const text = serializeDesign(document);
   return { document: parseSnapshot(text).document, text };
+}
+
+/**
+ * The frame as a design of its own. Where it sits on the canvas, and how it
+ * stretches in a parent, are not part of it: its size is the size it has there.
+ * A copy that would not draw like the design is refused.
+ */
+export function extractSnapshot(
+  source: DesignDocument,
+  frameId: string,
+  decompress: FontDecompressors,
+): Snapshot {
+  const frame = nodeOf(source, frameId);
+  if (!isFrame(frame))
+    throw new BridgeError('FRAME_GONE', `the design has no artboard or frame "${frameId}"`);
+  if (frame?.hidden === true || frame?.opacity === 0)
+    throw new BridgeError('FRAME_HIDDEN', `frame "${frameId}" is hidden, so it draws nothing`);
+  const whole = cutOut(source, frameId, decompress);
+  try {
+    assertSameDrawing(source, frameId, whole.document, decompress);
+    return whole;
+  } catch (error) {
+    if (!(error instanceof BridgeError) || error.code !== 'SNAPSHOT_DIFFERS') throw error;
+    const scene = resolveScene(source, createFontRegistry(documentFonts(source, decompress).faces));
+    const apart = detached(source, frameId, scene);
+    if (!apart) throw error;
+    const copy = cutOut(apart, frameId, decompress);
+    assertSameDrawing(source, frameId, copy.document, decompress);
+    return copy;
+  }
 }
 
 /** Read a pinned copy. It is checked like any design, and holds its frame first. */
