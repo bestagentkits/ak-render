@@ -26,6 +26,7 @@ import { compile } from '../render/render.js';
 import { patchSpecFile } from '../spec/patch-file.js';
 import { buildThemeCatalog, type ThemeCatalog } from '../theme/theme-catalog.js';
 import { type McpAppsSurface, withRenderView } from './apps/mcp-app-view.js';
+import type { McpDesigns } from './mcp-canvas-tool.js';
 import type { McpDocuments } from './mcp-document-tool.js';
 import { LOCAL_LIVE_TOOL, type LocalLiveHost } from './mcp-live-local.js';
 import { LIVE_INSTRUCTIONS } from './mcp-live-tool.js';
@@ -75,6 +76,8 @@ export interface McpContext {
   profiler?: StageProfiler;
   /** Present only with `AK_RENDER_DOCUMENTS_DIR`: the `document` tool's directory. */
   documents?: McpDocuments;
+  /** Present only with `AK_RENDER_DESIGNS_DIR`: the `canvas` tool's folder. */
+  designs?: McpDesigns;
   /** Present only when the server was started for live preview (`mcp --live`). */
   live?: LocalLiveHost;
   /** The experimental MCP App view's state; present only with `AK_RENDER_MCP_APPS=1`. */
