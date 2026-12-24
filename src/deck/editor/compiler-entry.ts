@@ -16,7 +16,7 @@ import {
 } from '../arrange.js';
 import { diffDecks } from '../diff.js';
 import { resolveDeck } from '../geometry.js';
-import { type CompileDeckOptions, compileDeck } from '../html/compile.js';
+import { type CompileDeckOptions, compileDeck, everySlide } from '../html/compile.js';
 import { LAYOUTS } from '../layouts.js';
 import * as operations from '../operations.js';
 import type { DeckDocument } from '../types.js';
@@ -38,8 +38,10 @@ function compile(spec: unknown, options: CompileDeckOptions = {}) {
  * would see each. Hidden objects take no room there, so they stay out.
  */
 function preview(deck: DeckDocument) {
-  const shown = { ...deck, slides: deck.slides.map(({ hidden: _hidden, ...slide }) => slide) };
-  const { parts, diagnostics } = compileDeck(shown, { allowOverflow: true, parts: true });
+  const { parts, diagnostics } = compileDeck(everySlide(deck), {
+    allowOverflow: true,
+    parts: true,
+  });
   return { ...parts, diagnostics };
 }
 

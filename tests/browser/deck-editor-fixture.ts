@@ -71,6 +71,12 @@ export function editorDeck(): DeckDocument {
             alt: 'Team mark',
             frame: { x: 520, y: 260, w: 240, h: 200 },
           },
+          {
+            id: 'aside',
+            type: 'block',
+            block: { type: 'callout', title: 'Next', text: 'Ship the importer first' },
+            frame: { x: 80, y: 520, w: 640, h: 140 },
+          },
         ],
       },
     ],

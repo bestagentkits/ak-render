@@ -165,7 +165,9 @@ export function openTextEditor({ stage, object, strings: t, onChange, onClose })
   done.dataset.action = 'text-done';
   bar.append(done);
   root.addEventListener('keydown', (event) => {
-    // The deck's own shortcuts must not act while words are typed.
+    // Save goes on to the deck, which takes the typed words first.
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') return;
+    // The deck's other shortcuts must not act while words are typed.
     event.stopPropagation();
     if (event.key === 'Escape' || (event.key === 'Enter' && (event.ctrlKey || event.metaKey))) {
       event.preventDefault();

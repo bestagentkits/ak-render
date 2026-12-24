@@ -1,6 +1,13 @@
 /** Small DOM helpers of the deck editor. */
 
 let ids = 0;
+/** How each typed field hands over a value it has not reported yet. */
+const unsent = new WeakMap();
+
+/** Report what is being typed in the focused field, before anything reads the deck. */
+export function flushField() {
+  unsent.get(document.activeElement)?.();
+}
 
 export function el(tag, className, text) {
   const node = document.createElement(tag);
@@ -37,7 +44,15 @@ export function input(type, value, onChange) {
     control.addEventListener('change', () => onChange(control.checked));
   } else {
     control.value = value ?? '';
-    control.addEventListener('change', () => onChange(control.value));
+    let sent = control.value;
+    const send = () => {
+      // A half-typed figure such as "1e" reads as empty; it erases nothing.
+      if (control.value === sent || control.validity.badInput) return;
+      sent = control.value;
+      onChange(control.value);
+    };
+    control.addEventListener('change', send);
+    unsent.set(control, send);
   }
   return control;
 }

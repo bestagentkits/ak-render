@@ -238,11 +238,16 @@ export function createInspector(app) {
     ];
   }
 
-  function contentOf(object, update) {
+  function contentOf(object, update, placed) {
+    // With no size of its own the field shows the one the slide draws.
+    const drawn = placed.text?.fontSize;
     const textStyle = () => [
       field(
         t.fontSize,
-        number(object.fontSize, (value) => update({ fontSize: value }), { min: '8' }),
+        number(object.fontSize, (value) => update({ fontSize: value }), {
+          min: '8',
+          placeholder: drawn === undefined ? '' : String(Math.round(drawn)),
+        }),
         'font-size',
       ),
       field(
@@ -385,10 +390,12 @@ export function createInspector(app) {
       update({ hidden: on ? true : null }),
     );
     hiddenBox.dataset.key = 'hidden';
+    // Taking content out of the audience's view is a change to it.
+    hiddenBox.disabled = object.locks?.includes('content') === true;
     hidden.append(hiddenBox, el('span', '', t.hidden));
     return [
       heading(t.types[object.type]),
-      ...contentOf(object, update),
+      ...contentOf(object, update, placed),
       heading(t.position),
       position,
       actionRow(

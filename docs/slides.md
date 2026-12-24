@@ -89,7 +89,13 @@ paste, duplicate, group, undo and save. The editor speaks English, or Vietnamese
 for a deck with `meta.lang: vi`.
 
 Every change goes through the deck operations, so a lock refuses typing,
-moving, deleting and restoring over it. Unlock the object first.
+moving, deleting and restoring over it. Unlock the object first. Restoring a
+draft of the open file keeps the unlocks its author made, but not over a lock
+set since.
+
+The editor rebuilds every slide from the file alone. A deck with a widget that
+needs a file beside the source (a `model-3d` or `point-cloud-3d` block with a
+local `src`) is refused by `--editable`, with the reason.
 
 - **Save** writes the file you confirm and says so only after the write
   completed. A refused or interrupted write leaves the deck unsaved.

@@ -197,7 +197,8 @@ export function duplicateObject(deck: DeckDocument, objectId: string): DeckEditR
 export function removeObject(deck: DeckDocument, objectId: string): DeckEditResult {
   return edit(deck, ({ deck: next }) => {
     const { slide, object, path } = findObject(next, objectId);
-    guard(object, 'content', path);
+    // Deleting discards whatever any of the locks protects.
+    for (const lock of LOCK_KINDS) guard(object, lock, path);
     keepingLockedFrames(slide, () => detach(slide, object));
   });
 }

@@ -119,6 +119,7 @@ const EN = {
   overflow: (n) => `${count(n, 'object')} would be cut off on the slide`,
   loading: 'Opening the editor…',
   noCompiler: 'This copy carries no compiler, so it can only be read.',
+  cannotOpen: (why) => `This deck can only be read here: ${why}`,
   newText: 'New text',
   newSlide: 'New slide',
   save: {
@@ -263,6 +264,7 @@ const VI = {
   restoring: 'Đang khôi phục…',
   overflow: (n) => `${n} đối tượng sẽ bị cắt trên trang chiếu`,
   loading: 'Đang mở trình sửa…',
+  cannotOpen: (why) => `Bài trình chiếu này chỉ đọc được ở đây: ${why}`,
   noCompiler: 'Bản này không kèm trình biên dịch nên chỉ đọc được.',
   newText: 'Chữ mới',
   newSlide: 'Trang mới',

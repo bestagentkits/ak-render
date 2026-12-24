@@ -6,7 +6,7 @@
 
 import type { Diagnostic } from '../../diagnostics.js';
 import { DiagnosticBag } from '../../diagnostics.js';
-import { RenderError } from '../../errors.js';
+import { isRenderError, RenderError } from '../../errors.js';
 import { stableHash } from '../../hash.js';
 import { inlinePlainText } from '../../inline-text.js';
 import type { IrDocument } from '../../ir.js';
@@ -29,6 +29,7 @@ import { likelyCutText, type ResolvedDeck, resolveDeck, resolveDeckTheme } from 
 import { seriesCss } from '../series-colors.js';
 import { STAGE } from '../stage.js';
 import { fontFromStack } from '../text-metrics.js';
+import type { DeckDocument } from '../types.js';
 import { type ValidateDeckOptions, validateDeck } from '../validate.js';
 import { accentCss, type ShapeText, shapeInkCss } from './accent-css.js';
 import { type AudienceSlide, audienceSlides } from './audience.js';
@@ -311,6 +312,32 @@ function resolveLinks(
   return { body: kept, findings };
 }
 
+/** The deck with its hidden slides shown, as the editor draws it. */
+export function everySlide(deck: DeckDocument): DeckDocument {
+  return { ...deck, slides: deck.slides.map(({ hidden: _hidden, ...slide }) => slide) };
+}
+
+/**
+ * The editor draws every slide from the file alone, without the files beside
+ * the source. A deck it could not draw that way is refused when it is built,
+ * not found out when it is opened.
+ */
+function assertRebuildable(deck: DeckDocument): void {
+  try {
+    compileDeck(everySlide(deck), { allowOverflow: true, parts: true });
+  } catch (error) {
+    if (!isRenderError(error)) throw error;
+    throw new RenderError(
+      error.code,
+      `an editable deck must rebuild every slide from the file alone, and cannot here: ${error.message}`,
+      {
+        ...(error.path === undefined ? {} : { path: error.path }),
+        ...(error.details === undefined ? {} : { details: error.details }),
+      },
+    );
+  }
+}
+
 export function compileDeck(input: unknown, options: CompileDeckOptions = {}): CompileDeckResult {
   // Strictness is applied to the finished verdicts below, not to the geometry's.
   const validated = validateDeck(input, { ...options, strict: false });
@@ -326,6 +353,7 @@ export function compileDeck(input: unknown, options: CompileDeckOptions = {}): C
       },
     );
   }
+  if (options.editable === true) assertRebuildable(deck);
   const resolved = resolveDeck(deck);
   const theme = resolveDeckTheme(deck, new DiagnosticBag());
   useFaces(
@@ -361,7 +389,14 @@ export function compileDeck(input: unknown, options: CompileDeckOptions = {}): C
   refuseBlocks(slides, validated.diagnostics);
   // Bytes come from the audience copy only, never from the source deck's assets.
   const shared = audienceDeck(deck);
-  const rendered = renderSlideBlocks(shared, widgets, options);
+  // A widget is compiled as part of a finished page: `editable` and the editor
+  // bundles must never reach it.
+  const { modelResolver, pointCloudResolver, localAssetCheck } = options;
+  const rendered = renderSlideBlocks(shared, widgets, {
+    ...(modelResolver === undefined ? {} : { modelResolver }),
+    ...(pointCloudResolver === undefined ? {} : { pointCloudResolver }),
+    ...(localAssetCheck === undefined ? {} : { localAssetCheck }),
+  });
   const context: ObjectContext = {
     assets: parseEmbeddedAssets(shared.assets).assets,
     widgets: new Map(

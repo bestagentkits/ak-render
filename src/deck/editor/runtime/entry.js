@@ -23,7 +23,7 @@ import { createSaveMenu } from '../../../editor/runtime/save-menu.js';
 import { inlinePlainText } from '../../../inline-text.ts';
 import { specHash } from '../../../spec/spec-hash.ts';
 import { createCanvas } from './canvas.js';
-import { el } from './dom.js';
+import { el, flushField } from './dom.js';
 import { createFrames } from './frames.js';
 import { createInspector } from './inspector.js';
 import { createRail } from './rail.js';
@@ -66,10 +66,11 @@ async function boot() {
   const main = document.querySelector('.ak-doc');
   if (source === null || main === null) return;
   const t = deckStringsFor(uiLanguage());
+  /** The file stays the reading view, and says why there is no editor. */
+  const cannotEdit = (why) => document.body.prepend(el('p', 'ak-de-missing', why));
   const compiler = await loadCompiler();
   if (compiler === null) {
-    const note = el('p', 'ak-de-missing', t.noCompiler);
-    document.body.prepend(note);
+    cannotEdit(t.noCompiler);
     return;
   }
   const root = document.documentElement;
@@ -81,8 +82,15 @@ async function boot() {
   let originHash = specHash(origin);
   let slideId = deck.slides[0].id;
   let selection = [];
-  let resolved = tools.resolve(deck);
-  let preview = tools.preview(deck);
+  let resolved;
+  let preview;
+  try {
+    resolved = tools.resolve(deck);
+    preview = tools.preview(deck);
+  } catch (error) {
+    cannotEdit(t.cannotOpen(error instanceof Error ? error.message : String(error)));
+    return;
+  }
   const undoStack = [];
   const redoStack = [];
   let lastKey = null;
@@ -131,6 +139,7 @@ async function boot() {
   /** Make `next` the open deck, one undo step per `key`. */
   function commit(next, key = null) {
     if (next === deck) return;
+    unsaid = '';
     if (key === null || key !== lastKey) {
       undoStack.push(snapshot());
       if (undoStack.length > UNDO_LIMIT) undoStack.shift();
@@ -200,8 +209,20 @@ async function boot() {
     textEditor?.close();
   }
 
+  /** A change refused while typing was handed over; what follows keeps saying it. */
+  let unsaid = '';
+
+  /** Put what is still being typed, in a field or on a slide, into the deck. */
+  function settle() {
+    const said = outcome;
+    flushField();
+    textEditor?.commit();
+    if (outcome !== said && outcomeDeck === deck && outcome !== '') unsaid = outcome;
+  }
+
   function stepHistory(from, to) {
     if (locked) return;
+    settle();
     closeText();
     const next = from.pop();
     if (next === undefined) return;
@@ -223,6 +244,7 @@ async function boot() {
 
   // --- choosing --------------------------------------------------------------
   function showSlide(id) {
+    flushField();
     if (id === slideId) return;
     closeText();
     slideId = id;
@@ -241,6 +263,8 @@ async function boot() {
     slide().groups?.find((group) => group.members.includes(id))?.members ?? [id];
 
   function select(ids, mode = 'set') {
+    // Choosing redraws the panel, which would take a typed value with it.
+    flushField();
     closeText();
     const chosen = ids.flatMap(groupOf);
     if (mode === 'toggle') {
@@ -664,8 +688,20 @@ async function boot() {
     setTimeout(() => URL.revokeObjectURL(url), 0);
   }
 
-  function refusal(spec) {
-    const overridden = tools.lockOverrides(deck, spec);
+  const locksIn = (spec, id) =>
+    spec.slides.flatMap((s) => s.objects ?? []).find((o) => o.id === id)?.locks ?? [];
+
+  /**
+   * Why `spec` may not replace the open deck. A draft of this very file carries
+   * the unlocks its author made, so for it only a lock set since counts.
+   */
+  function refusal(spec, { ownFile = false } = {}) {
+    const overridden = tools
+      .lockOverrides(deck, spec)
+      .filter(
+        ({ object, locks }) =>
+          !ownFile || locks.some((lock) => !locksIn(origin, object).includes(lock)),
+      );
     if (overridden.length === 0) return '';
     const names = overridden.map(({ object }) => {
       const held = deck.slides.flatMap((s) => s.objects ?? []).find((o) => o.id === object);
@@ -678,7 +714,7 @@ async function boot() {
     documentId: identity,
     origin,
     current: () => {
-      textEditor?.commit();
+      settle();
       return deck;
     },
     valid: () => true,
@@ -712,7 +748,7 @@ async function boot() {
     documentId: identity,
     strings: t.save,
     current: () => {
-      textEditor?.commit();
+      settle();
       return deck;
     },
     origin: () => origin,
@@ -726,9 +762,14 @@ async function boot() {
     history: docHistory,
     adapter: null,
   });
-  const saveMenu = createSaveMenu(saver, { notify: say, history: docHistory });
+  // Kept until the next change: "Saving…" must not be the only report of it.
+  const notify = (text) => say(unsaid === '' ? text : `${unsaid} · ${text}`);
+  const saveMenu = createSaveMenu(saver, { notify, history: docHistory });
   actions.append(docHistory.button);
-  const download = make(actions, 'download', t.download, () => downloadSource(deck));
+  const download = make(actions, 'download', t.download, () => {
+    settle();
+    downloadSource(deck);
+  });
   download.classList.add('ak-de-download');
   actions.append(saveMenu.wrap);
   head.append(name, status, actions);
@@ -736,6 +777,23 @@ async function boot() {
   body.append(rail.root, center, inspector.root);
   shell.append(head, body);
   document.body.append(shell, docHistory.banner, docHistory.panel, saveMenu.menu);
+  // A button keeps the focus where it was, so a typed value is taken first.
+  shell.addEventListener(
+    'click',
+    (event) => {
+      if (event.target.closest('button') !== null) settle();
+    },
+    true,
+  );
+  // The first thing typed can already be undone.
+  inspector.root.addEventListener('input', () => {
+    undoButton.disabled = false;
+  });
+  // Before the history module's own listeners, which write the draft.
+  window.addEventListener('pagehide', settle);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') settle();
+  });
 
   function renderStatus() {
     const dirty = specHash(deck) !== originHash;
@@ -856,7 +914,7 @@ async function boot() {
   document.addEventListener('paste', onPaste);
 
   window.addEventListener('beforeunload', (event) => {
-    textEditor?.commit();
+    settle();
     if (specHash(deck) !== originHash && !docHistory.held()) event.preventDefault();
   });
 
@@ -864,7 +922,7 @@ async function boot() {
   const printed = el('style');
   printed.nonce = NONCE;
   window.addEventListener('beforeprint', () => {
-    textEditor?.commit();
+    settle();
     const { parts } = compiler.compile(deck, { allowOverflow: true, parts: true });
     printed.textContent = parts.css;
     document.head.append(printed);
@@ -876,13 +934,13 @@ async function boot() {
   Object.defineProperty(window, 'akDeckEditor', {
     value: Object.freeze({
       spec: () => {
-        textEditor?.commit();
+        settle();
         return structuredClone(deck);
       },
       state: () => ({ slideId, selection: [...selection], dirty: specHash(deck) !== originHash }),
       history: () => docHistory.debug(),
       flushDraft: () => {
-        textEditor?.commit();
+        settle();
         return docHistory.flush();
       },
     }),

@@ -5,6 +5,7 @@ import { buildDeckEditorCompiler } from '../../scripts/editor-compiler-bundle.mj
 import { DECK_EDITOR_RUNTIME } from '../../src/deck/editor/deck-runtime.generated.js';
 import { compileDeck } from '../../src/deck/html/compile.js';
 import type { DeckDocument } from '../../src/deck/types.js';
+import { parseSpec } from '../../src/spec/parse.js';
 import { browserWorkspace } from './browser-workspace.js';
 import { editorDeck, PRIVATE } from './deck-editor-fixture.js';
 
@@ -16,7 +17,7 @@ test.beforeAll(async () => {
   bundle = await buildDeckEditorCompiler();
 });
 
-function editable(deck: DeckDocument = editorDeck()) {
+function editable(deck: DeckDocument | string = editorDeck()) {
   const { html } = compileDeck(deck, {
     editable: true,
     editorRuntime: DECK_EDITOR_RUNTIME,
@@ -316,7 +317,7 @@ test.describe('standalone deck editor', () => {
     await expect.poll(async () => (await spec(page)).slides[3]?.groups?.length ?? 0).toBe(0);
     await tool(page, 'add-table').click();
     await tool(page, 'add-shape').click();
-    await expect.poll(async () => (await spec(page)).slides[3]?.objects?.length).toBe(4);
+    await expect.poll(async () => (await spec(page)).slides[3]?.objects?.length).toBe(5);
     expect((await spec(page)).slides[0]?.notes).toBe('Say thank you');
   });
 
@@ -467,6 +468,249 @@ test.describe('standalone deck editor', () => {
     await expect.poll(() => asked).toBe(true);
     await context.close();
   });
+
+  for (const name of ['keynote-en', 'keynote-vi']) {
+    test(`${name} opens, saves, reopens and publishes what the command line writes`, async ({
+      page,
+    }) => {
+      const text = readFileSync(`fixtures/decks/${name}.yaml`, 'utf8');
+      const file = editable(text);
+      await fakeFileSystem(page, { 'review.html': file.html });
+      const first = await open(page, file.url);
+      await expect(page.locator('.ak-de')).toBeVisible();
+      await tool(page, 'save').click();
+      // Said in the deck's language; both name the file.
+      await expect(status(page)).toContainText('review.html', { timeout: 20000 });
+      writeFileSync(file.path, (await fsFiles(page))['review.html'] as string, 'utf8');
+      const again = await page.context().newPage();
+      const second = await open(again, file.url);
+      // Worded in the deck's language, so found by place: publishing is last.
+      await tool(again, 'more').click();
+      const published = await downloaded(again, () =>
+        again.locator('.ak-ed-save-item').last().getByRole('button').click(),
+      );
+      expect(published.html === compileDeck(text).html).toBe(true);
+      expect([...first.problems, ...second.problems]).toEqual([]);
+    });
+  }
+
+  test('a pasted widget saves a file that opens and can be edited', async ({ page }) => {
+    const file = editable();
+    await fakeFileSystem(page, { 'review.html': file.html });
+    await open(page, file.url);
+    await slide(page, 3).click();
+    await object(page, 'aside').click();
+    await page.keyboard.press('ControlOrMeta+c');
+    await page.keyboard.press('ControlOrMeta+v');
+    await expect(status(page)).toContainText('Pasted 1 item');
+    await tool(page, 'save').click();
+    await expect(status(page)).toContainText('Saved to review.html', { timeout: 20000 });
+    writeFileSync(file.path, (await fsFiles(page))['review.html'] as string, 'utf8');
+    const again = await page.context().newPage();
+    const { problems } = await open(again, file.url);
+    await slide(again, 3).click();
+    await expect(again.locator('.ak-de-obj:not([hidden])')).toHaveCount(4);
+    expect(problems).toEqual([]);
+  });
+
+  test('a deck the file cannot draw by itself says why it cannot be edited', async ({ page }) => {
+    const file = editable();
+    const broken = file.html.replace('"type":"callout"', '"type":"no-such-block"');
+    writeFileSync(file.path, broken, 'utf8');
+    await page.goto(file.url);
+    await expect(page.locator('.ak-de-missing')).toContainText('no-such-block');
+    await expect(page.getByText('Where we are').first()).toBeVisible();
+  });
+
+  for (const how of ['click', 'shortcut'] as const) {
+    test(`Save by ${how} keeps what is still being typed in a field`, async ({ page }) => {
+      const file = editable();
+      await fakeFileSystem(page, { 'review.html': file.html });
+      await open(page, file.url);
+      const save = () =>
+        how === 'click' ? tool(page, 'save').click() : page.keyboard.press('ControlOrMeta+s');
+      await page.getByLabel('Section').click();
+      await page.keyboard.type('Opening');
+      await save();
+      await expect(status(page)).toContainText('Saved to review.html', { timeout: 20000 });
+      expect((await fsFiles(page))['review.html']).toContain('"section":"Opening"');
+
+      await object(page, 'body').click();
+      await page.getByLabel('Text size').click();
+      await page.keyboard.type('30');
+      await save();
+      await expect
+        .poll(async () => (await fsFiles(page))['review.html'])
+        .toContain('"fontSize":30');
+      expect((await state(page)).dirty).toBe(false);
+
+      // A value the deck refuses is said, not lost behind "Saved".
+      await object(page, 'body').click();
+      await page.getByLabel('Text size').click();
+      await page.keyboard.press('ControlOrMeta+a');
+      await page.keyboard.type('2');
+      await save();
+      await expect(status(page)).toContainText('Saved to review.html', { timeout: 20000 });
+      await expect(status(page)).toContainText('Not changed:');
+    });
+  }
+
+  test('a value still in a field reaches download, undo, the draft and the leave warning', async ({
+    page,
+  }) => {
+    const file = editable();
+    await open(page, file.url);
+    const type = async (text: string) => {
+      await page.getByLabel('Section').click();
+      await page.keyboard.press('ControlOrMeta+a');
+      await page.keyboard.type(text);
+    };
+    const section = async () => (await spec(page)).slides[0]?.section;
+
+    await type('one');
+    await tool(page, 'undo').click();
+    await expect.poll(section).toBeUndefined();
+
+    await type('two');
+    const source = await downloaded(page, () => tool(page, 'download').click());
+    expect(source.html).toContain('"section": "two"');
+
+    await type('three');
+    const menu = await saveMenu(page);
+    await page.keyboard.press('Escape');
+    await expect(menu).toBeHidden();
+    await expect.poll(section).toBe('three');
+
+    // A click elsewhere in the editor redraws the field away.
+    await type('four');
+    await object(page, 'body').click();
+    await expect.poll(section).toBe('four');
+    await object(page, 'body').press('Escape');
+
+    await type('five');
+    await page.evaluate(() =>
+      (window as unknown as { akDeckEditor: Editor }).akDeckEditor.flushDraft(),
+    );
+    await page.reload();
+    await page.locator('.ak-ed-recover .ak-ed-btn--primary').click();
+    await expect(page.getByLabel('Section')).toHaveValue('five');
+
+    await type('six');
+    let asked = false;
+    page.on('dialog', async (dialog) => {
+      asked = dialog.type() === 'beforeunload';
+      await dialog.dismiss();
+    });
+    await page.close({ runBeforeUnload: true });
+    await expect.poll(() => asked).toBe(true);
+  });
+
+  test('Ctrl+S while typing on a slide saves the typed words', async ({ page }) => {
+    const file = editable();
+    await fakeFileSystem(page, { 'review.html': file.html });
+    await open(page, file.url);
+    await object(page, 'body').dblclick();
+    await page.keyboard.press('ControlOrMeta+End');
+    await page.keyboard.type(' today');
+    await page.keyboard.press('ControlOrMeta+s');
+    await expect(status(page)).toContainText('Saved to review.html', { timeout: 20000 });
+    expect((await fsFiles(page))['review.html']).toContain('Two launches ahead today');
+    // The words are still being edited.
+    await expect(page.locator('.ak-de-text')).toBeVisible();
+  });
+
+  test('a draft never undoes a lock set since the file was opened', async ({ page }) => {
+    const file = editable();
+    await open(page, file.url);
+    const flush = () =>
+      page.evaluate(() =>
+        (window as unknown as { akDeckEditor: Editor }).akDeckEditor.flushDraft(),
+      );
+    await object(page, 'body').dblclick();
+    await page.keyboard.press('ControlOrMeta+End');
+    await page.keyboard.type(' draft words');
+    await page.keyboard.press('Escape');
+    await flush();
+    await page.reload();
+    const banner = page.locator('.ak-ed-recover');
+    await expect(banner).toBeVisible();
+    await object(page, 'body').click();
+    await page.locator('[data-lock="content"]').check();
+    await banner.locator('.ak-ed-btn--primary').click();
+    await expect(banner.getByRole('alert')).toContainText('lock on “Text: Imports are up”');
+    expect(JSON.stringify(await spec(page))).not.toContain('draft words');
+
+    await page.locator('[data-lock="content"]').uncheck();
+    await banner.locator('.ak-ed-btn--primary').click();
+    await expect.poll(async () => JSON.stringify(await spec(page))).toContain('draft words');
+  });
+
+  test('a draft keeps the unlock its author made on the same file', async ({ page }) => {
+    const file = editable();
+    await open(page, file.url);
+    await object(page, 'title').click();
+    await page.locator('[data-lock="content"]').uncheck();
+    await object(page, 'title').dblclick();
+    await page.keyboard.press('ControlOrMeta+End');
+    await page.keyboard.type(' unlocked');
+    await page.keyboard.press('Escape');
+    await page.evaluate(() =>
+      (window as unknown as { akDeckEditor: Editor }).akDeckEditor.flushDraft(),
+    );
+    await page.reload();
+    await page.locator('.ak-ed-recover .ak-ed-btn--primary').click();
+    await expect.poll(async () => JSON.stringify(await spec(page))).toContain('unlocked');
+  });
+
+  test('the inspector shows the current text size and locks hold visibility', async ({ page }) => {
+    await open(page, editable().url);
+    await object(page, 'body').click();
+    await expect(page.getByLabel('Text size')).toHaveAttribute('placeholder', /^\d+$/u);
+    await expect(page.getByLabel('Hidden from the audience')).toBeEnabled();
+    await object(page, 'title').click();
+    await expect(page.getByLabel('Hidden from the audience')).toBeDisabled();
+  });
+
+  for (const lang of ['en', 'vi']) {
+    test(`no status is clipped at 768 wide in ${lang}`, async ({ page }) => {
+      await page.setViewportSize({ width: 768, height: 1024 });
+      const deck = parseSpec(
+        readFileSync('fixtures/decks/handoff.yaml', 'utf8'),
+      ) as unknown as DeckDocument;
+      deck.meta.lang = lang;
+      const file = editable(deck);
+      await fakeFileSystem(page, { 'review.html': file.html });
+      await open(page, file.url);
+      const whole = async (step: string) => {
+        if (process.env.AK_SHOTS !== undefined) {
+          await page.screenshot({ path: join(process.env.AK_SHOTS, `status-${lang}-${step}.png`) });
+          console.log(
+            step,
+            await status(page).evaluate((n) =>
+              JSON.stringify([n.clientWidth, n.clientHeight, n.scrollWidth, n.scrollHeight]),
+            ),
+          );
+        }
+        const cut = await status(page).evaluate((node) => [
+          node.scrollWidth - node.clientWidth,
+          node.scrollHeight - node.clientHeight,
+        ]);
+        expect(cut, `${step}: ${await status(page).innerText()}`).toEqual([0, 0]);
+      };
+      await whole('opened');
+      await page.locator('.ak-de-notes-input').fill('typed');
+      await expect(status(page)).toHaveAttribute('data-draft', 'saved');
+      await whole('draft');
+      await tool(page, 'save').click();
+      await expect(status(page)).toContainText('review.html', { timeout: 20000 });
+      await whole('saved');
+      await setFs(page, { permission: 'denied' });
+      await page.locator('.ak-de-notes-input').fill('again');
+      await tool(page, 'save').click();
+      await expect.poll(async () => (await status(page).innerText()).length).toBeGreaterThan(60);
+      await whole('refused');
+    });
+  }
 
   for (const [width, height] of [
     [1440, 900],

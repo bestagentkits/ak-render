@@ -3,9 +3,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildDeckEditorCompiler } from '../../scripts/editor-compiler-bundle.mjs';
+import { createModelResolver } from '../../src/assets/model-assets.js';
 import { run } from '../../src/cli.js';
 import { compileDeck } from '../../src/deck/html/compile.js';
-import { pasteObjects, pasteSlides } from '../../src/deck/operations.js';
+import { pasteObjects, pasteSlides, removeObject } from '../../src/deck/operations.js';
 import type { DeckDocument } from '../../src/deck/types.js';
 
 const PIXEL =
@@ -89,6 +90,16 @@ describe('pasting into a deck', () => {
   });
 });
 
+describe('deleting an object', () => {
+  it.each(['content', 'geometry', 'motion'] as const)('is refused under a %s lock', (lock) => {
+    const source = deck();
+    source.slides[0]!.objects![1]!.locks = [lock];
+    const result = removeObject(source, 'body');
+    expect(result.ok).toBe(false);
+    expect(result.deck.slides[0]!.objects).toHaveLength(3);
+  });
+});
+
 describe('an editable deck', () => {
   const dir = mkdtempSync(join(tmpdir(), 'deck-editor-'));
   afterAll(() => rmSync(dir, { recursive: true, force: true }));
@@ -144,6 +155,55 @@ describe('an editable deck', () => {
     ]) {
       expect(published).not.toContain(word);
     }
+  });
+
+  const carried = () => {
+    const scope: { akRenderCompiler?: { compile: (s: unknown) => { html: string } } } = {};
+    new Function('globalThis', bundle)(scope);
+    return scope.akRenderCompiler!;
+  };
+  const build = (input: unknown) =>
+    compileDeck(input, {
+      editable: true,
+      editorRuntime: '/*! Tiptap test */void 0',
+      editorCompiler: bundle,
+    }).html;
+  const mainOf = (html: string) => /<main[\s\S]*?<\/main>/u.exec(html)![0];
+
+  it.each(['keynote-en', 'keynote-vi'])(
+    'keeps the editor out of the widgets of %s and publishes what the command line writes',
+    (name) => {
+      const file = join(import.meta.dirname, `../../fixtures/decks/${name}.yaml`);
+      const text = readFileSync(file, 'utf8');
+      const plain = compileDeck(text).html;
+      const html = build(text);
+      expect(mainOf(html)).toBe(mainOf(plain));
+      // One history stylesheet: the widgets were not compiled as an editable page.
+      const style = /<style nonce="[^"]*">([\s\S]*?)<\/style>/u.exec(html)![1]!;
+      expect(style.split('.ak-ed-status[data-state="warning"]{').length).toBe(2);
+      expect(carried().compile(sourceOf(html)).html).toBe(plain);
+    },
+  );
+
+  it('refuses to be built around a model it could not rebuild offline', () => {
+    const dir3d = join(import.meta.dirname, '../../fixtures/3d');
+    const withModel = deck();
+    // On a hidden slide too: the editor draws every slide.
+    withModel.slides[1]!.objects!.push({
+      id: 'crate',
+      type: 'block',
+      frame: { x: 80, y: 200, w: 640, h: 400 },
+      block: { type: 'model-3d', summary: 'A crate', src: 'models/crate.glb' },
+    });
+    const modelResolver = createModelResolver(dir3d);
+    expect(() =>
+      compileDeck(withModel, {
+        modelResolver,
+        editable: true,
+        editorRuntime: '/*! Tiptap test */void 0',
+        editorCompiler: bundle,
+      }),
+    ).toThrow(/editable deck.*models\/crate\.glb|models\/crate\.glb.*editable deck/su);
   });
 
   it('is written by --editable', async () => {

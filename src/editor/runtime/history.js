@@ -117,7 +117,7 @@ function channelFor(documentId) {
  * @param {() => object} host.current The spec open in the editor now.
  * @param {(before: unknown, after: unknown) => object} [host.diff] How two versions differ.
  * @param {object} [host.strings] Wording of an editor that is not a page's.
- * @param {(spec: object) => string} [host.refusal] Why `spec` must not replace what
+ * @param {(spec: object, how?: { ownFile: boolean }) => string} [host.refusal] Why `spec` must not replace what
  *   is open (a lock would be overridden); empty when it may.
  * @param {() => boolean} host.valid
  * @param {(spec: object) => void} host.load Replace the editor content.
@@ -769,14 +769,14 @@ export function createHistory(host) {
 
   /**
    * Put a draft in the editor. False when what is open cannot be kept first,
-   * null when another restore is already running.
+   * a sentence when the host refuses it, null when another restore is running.
    */
   async function restoreDraft(shown) {
     const done = await restorer.run(async () => {
       const draft = await latestDraft(shown);
-      // Words typed on this very file carry the unlocks their author made; a
-      // draft of an older one must not undo a lock set since.
-      if (draft.baseHash !== baseHash && (host.refusal?.(draft.spec) ?? '') !== '') return false;
+      // A draft must not undo a lock: the refusal says which one.
+      const why = host.refusal?.(draft.spec, { ownFile: draft.baseHash === baseHash }) ?? '';
+      if (why !== '') return why;
       const keep = (content) => keepContent(content, t.draftEntry, [draft.hash]);
       const kept = host.current();
       if (!(await keep(kept))) return false;
@@ -892,8 +892,11 @@ export function createHistory(host) {
           onCompare: async () => diffView((await latestDraft(found.draft)).spec, t.draftEntry),
           onRestore: async () => {
             const done = await restoreDraft(found.draft);
-            if (done === false) say(t.restoreRefused);
-            if (done !== true) return;
+            if (done === null) return;
+            if (done !== true) {
+              say(done || t.restoreRefused);
+              return;
+            }
             banner.hidden = true;
             say(t.restoredDraft);
             await renderPanel();
@@ -942,9 +945,9 @@ export function createHistory(host) {
             // Storage failed part-way: nothing was replaced.
           }
           if (done === null) return;
-          if (!done) {
+          if (done !== true) {
             restore.disabled = false;
-            const why = el('p', 'ak-ed-recover-text', t.restoreRefused);
+            const why = el('p', 'ak-ed-recover-text', done || t.restoreRefused);
             why.setAttribute('role', 'alert');
             extra.replaceChildren(why);
             return;
