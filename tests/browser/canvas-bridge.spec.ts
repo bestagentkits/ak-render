@@ -1,0 +1,134 @@
+/** A design frame pinned in pages: what a reader gets, and reopening it in the Studio. */
+import { readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { expect, type Page } from '@playwright/test';
+import {
+  embedFrame,
+  frameStatus,
+  recoverFrame,
+  refreshFrame,
+} from '../../src/canvas/bridge/refresh.js';
+import { compile } from '../../src/index.js';
+import { row, state, test } from './canvas-studio-support.js';
+
+const fixture = (name: string) =>
+  readFileSync(
+    fileURLToPath(new URL(`../../fixtures/pages/${name}`, import.meta.url)),
+    'utf8',
+  );
+
+const HOST = `version: 1
+meta:
+  title: Host
+blocks:
+  - type: text
+    text: Before the drawing.
+`;
+
+/** Write the fixture page beside the test and open it, noting anything fetched. */
+const open = async (page: Page, folder: string) => {
+  const file = join(folder, 'page.html');
+  writeFileSync(file, compile(fixture('canvas-frame.yaml')).html);
+  const fetched: string[] = [];
+  page.on('request', (request) => {
+    if (!/^(file|data):/.test(request.url())) fetched.push(request.url());
+  });
+  await page.goto(pathToFileURL(file).href);
+  return fetched;
+};
+
+for (const width of [390, 1440]) {
+  test(`reads and fits at ${width} px without scripts or a network`, async ({
+    browser,
+    studio,
+  }) => {
+    const context = await browser.newContext({
+      javaScriptEnabled: false,
+      viewport: { width, height: 900 },
+    });
+    const page = await context.newPage();
+    const fetched = await open(page, studio.folder);
+
+    const art = page.getByRole('img', { name: /^A release goes from a drafted change/ });
+    await expect(art).toBeVisible();
+    const box = await art.boundingBox();
+    expect(box?.width).toBeGreaterThan(200);
+    expect(box?.width).toBeLessThanOrEqual(Math.min(width, 640));
+    expect((box?.width ?? 0) / (box?.height ?? 1)).toBeCloseTo(2, 1);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      width,
+    );
+
+    // The words of the drawing are read in the order they are seen.
+    await expect(page.locator('.ak-canvas .ak-sr li')).toHaveText([
+      'How a release ships',
+      'Draft the change',
+      'Review it twice',
+      'Ship to staging',
+      'Revenue',
+      'Read the full report',
+    ]);
+    await page.getByRole('link', { name: 'Revenue', exact: true }).click();
+    expect(page.url()).toContain('#ak-sec-revenue');
+
+    await page.emulateMedia({ media: 'print' });
+    await expect(art).toBeVisible();
+    expect(fetched).toEqual([]);
+    await context.close();
+  });
+}
+
+test('reopens a linked frame in the Studio and refreshes one page only', async ({
+  page,
+  studio,
+}) => {
+  const design = join(studio.folder, 'demo.akdesign');
+  writeFileSync(design, fixture('assets/release-path.akdesign'));
+  const [first, second] = ['first.yaml', 'second.yaml'].map((name) => {
+    const file = join(studio.folder, name);
+    writeFileSync(file, HOST);
+    embedFrame(file, { design, frame: 'board', alt: 'The release path' });
+    return file;
+  }) as [string, string];
+  const untouched = readFileSync(second, 'utf8');
+  const before = readFileSync(first, 'utf8');
+
+  await studio.open(page);
+  await row(page, 'title').click();
+  await page.locator('.stage').focus();
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('Control+s');
+  await expect(state(page)).toHaveText('Saved');
+
+  // Saving the design changes no page by itself.
+  expect(readFileSync(first, 'utf8')).toBe(before);
+  expect(frameStatus(first).map((frame) => frame.status)).toEqual(['changed']);
+
+  refreshFrame(first);
+  expect(frameStatus(first).map((frame) => frame.status)).toEqual(['current']);
+  expect(readFileSync(second, 'utf8')).toBe(untouched);
+  expect(frameStatus(second).map((frame) => frame.status)).toEqual(['changed']);
+});
+
+test('opens a recovered copy of a deleted source with the same layers', async ({
+  page,
+  studio,
+}) => {
+  const host = join(studio.folder, 'page.yaml');
+  writeFileSync(host, HOST);
+  // The page was linked to a design that is deleted afterwards.
+  const linked = join(studio.folder, 'art.akdesign');
+  writeFileSync(linked, fixture('assets/release-path.akdesign'));
+  embedFrame(host, { design: linked, frame: 'board', alt: 'The release path' });
+  rmSync(linked);
+  rmSync(join(studio.folder, 'demo.akdesign'));
+  expect(frameStatus(host).map((frame) => frame.status)).toEqual(['source-missing']);
+  expect(compile(readFileSync(host, 'utf8')).html).toContain('How a release ships');
+
+  recoverFrame(host, { out: join(studio.folder, 'demo.akdesign') });
+
+  await studio.open(page);
+  for (const id of ['board', 'title', 'label-1', 'numbers', 'more'])
+    await expect(row(page, id)).toBeAttached();
+});
