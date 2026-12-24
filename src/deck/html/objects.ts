@@ -19,6 +19,7 @@ import { afterFigures, numericColumns } from '../numeric-columns.js';
 import type { ShapeObject, TableObject } from '../types.js';
 import { type ChartIssues, slideChart } from './charts.js';
 import { SPARSE_TYPES } from './fit.js';
+import { isFrameBlock } from './frames.js';
 
 export interface ObjectContext {
   assets: ReadonlyMap<string, EmbeddedAsset>;
@@ -268,6 +269,7 @@ export function objectMarkup(
       ? ['ak-linear', `ak-${source.shape}`]
       : []),
     ...(source.type === 'shape' && source.shape === 'ellipse' ? ['ak-ellipse'] : []),
+    ...(source.type === 'block' && isFrameBlock(source.block) ? ['ak-has-frame'] : []),
     ...(source.type === 'block' && SPARSE_TYPES.has(String(source.block.type))
       ? ['ak-centred']
       : []),

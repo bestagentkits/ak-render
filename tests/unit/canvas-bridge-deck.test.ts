@@ -2,6 +2,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
 import { resolveCanvasFrame } from '../../src/canvas/bridge/resolve.js';
 import { audienceDeck } from '../../src/deck/audience.js';
+import { compileDeck } from '../../src/deck/html/compile.js';
+import { exportDeckPptx } from '../../src/deck/pptx/export.js';
 import type { BlockObject, DeckDocument } from '../../src/deck/types.js';
 import { validateDeck } from '../../src/deck/validate.js';
 import { designText, type Folder, folder, full, PAGE } from './canvas-bridge-fixtures.js';
@@ -124,5 +126,109 @@ describe('a design frame on a slide', () => {
     expect(resolveCanvasFrame(block, assets, box, 's1-')).toEqual(first);
     expect(first.scale).toBe(3.6);
     expect(resolveCanvasFrame(block, assets, box, 's2-').body).not.toContain('s1-');
+  });
+});
+
+/** Two slides: the frame twice on the first and once on the second. */
+const threeFrames = (): DeckDocument => {
+  const value = deck();
+  const object = value.slides[0]?.objects?.[0] as BlockObject;
+  const at = (x: number): BlockObject => ({ ...object, frame: { x, y: 100, w: 500, h: 400 } });
+  value.slides = [
+    { layout: 'blank', objects: [at(80), at(700)] },
+    { layout: 'blank', objects: [at(80)] },
+  ];
+  return value;
+};
+
+describe('a design frame in the web deck', () => {
+  it('draws the frame with its name, words, links and fonts', () => {
+    const { html, diagnostics } = compileDeck(deck());
+    expect(diagnostics.filter((d) => d.severity === 'error')).toEqual([]);
+    expect(html).toContain(
+      'aria-label="The plan at a glance" class="ak-canvas-art" height="200" role="img"',
+    );
+    expect(html).toContain('<li>Slide headline</li><li>revenue</li><li>Read the report</li>');
+    expect(html).toContain('<a href="https://example.com/report" rel="noreferrer noopener">');
+    expect(html).toContain('@font-face');
+    expect(html).not.toContain('art.akdesign');
+  });
+
+  it('gives every drawing on every slide ids of its own, the same each time', () => {
+    const { html } = compileDeck(threeFrames());
+    expect(compileDeck(threeFrames()).html).toBe(html);
+    const ids = [...html.matchAll(/ id="([^"]*)"/g)].map((match) => match[1] as string);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(html.match(/class="ak-canvas-art"/g)).toHaveLength(3);
+    // The stylesheet of the frame is in the file once.
+    expect(html.match(/\.ak-canvas\{margin-inline:0/g)).toHaveLength(1);
+  });
+
+  it('leaves a deck without a frame free of frame styles', () => {
+    const plain = deck();
+    plain.slides = [{ layout: 'blank', objects: [] }];
+    expect(compileDeck(plain).html).not.toContain('ak-canvas');
+  });
+
+  it('refuses a box too small for the drawing under its caption', () => {
+    const small = deck();
+    const object = small.slides[0]?.objects?.[0] as BlockObject;
+    object.frame = { x: 80, y: 100, w: 500, h: 100 };
+    object.block = { ...object.block, caption: 'The release path' };
+    expect(() => compileDeck(small)).toThrow(/clipped/);
+    const found = compileDeck(small, { allowOverflow: true }).diagnostics;
+    expect(found.map((d) => d.details?.rule)).toContain('deck/block-overflow');
+  });
+
+  it('refuses a frame inside another block, and says where it goes', () => {
+    const nested = deck();
+    const object = nested.slides[0]?.objects?.[0] as BlockObject;
+    object.block = { type: 'stack', blocks: [object.block] };
+    expect(() => compileDeck(nested)).toThrow(/as its own block object/);
+  });
+
+  it('refuses a widget mapping, which only a page can hold', () => {
+    const mapped = deck();
+    const object = mapped.slides[0]?.objects?.[0] as BlockObject;
+    object.block = { ...object.block, widgets: [{ layer: 'numbers', block: 'revenue' }] };
+    const found = errors(mapped);
+    expect(found).toHaveLength(1);
+    expect(found[0]).toMatchObject({ path: 'slides[0].objects[0].block.widgets' });
+    expect(found[0]?.message).toContain('a deck has none; remove widgets');
+  });
+});
+
+describe('a design frame in PowerPoint', () => {
+  const slideText = (bytes: Uint8Array) => Buffer.from(bytes).toString('latin1');
+
+  it('reports the lost drawing for the object and writes nothing unasked', () => {
+    const result = exportDeckPptx(deck());
+    expect(result.ok).toBe(false);
+    expect(result.report?.slides[0]?.objects[0]).toMatchObject({
+      status: 'unsupported',
+      loss: 'critical',
+    });
+    expect(result.diagnostics.map((d) => d.message).join()).toContain('no native PowerPoint form');
+  });
+
+  it('keeps the words and links of the drawing in the fallback', () => {
+    const result = exportDeckPptx(deck(), { allowFallback: true });
+    expect(result.ok).toBe(true);
+    expect(result.report?.slides[0]?.objects[0]).toMatchObject({ fallback: 'placeholder' });
+    const file = slideText(result.bytes as Uint8Array);
+    for (const words of ['Design drawing not exported', 'Slide headline', 'Read the report'])
+      expect(file).toContain(words);
+    expect(file).toContain('https://example.com/report');
+    expect(file).not.toContain('art.akdesign');
+    expect(exportDeckPptx(deck(), { allowFallback: true, strict: true }).ok).toBe(false);
+  });
+
+  it('says what a small box shows only in its alternative text', () => {
+    const small = deck();
+    const object = small.slides[0]?.objects?.[0] as BlockObject;
+    object.frame = { x: 80, y: 100, w: 500, h: 110 };
+    const result = exportDeckPptx(small, { allowFallback: true });
+    expect(result.report?.slides[0]?.objects[0]?.reason).toContain('only in its alternative text');
+    expect(slideText(result.bytes as Uint8Array)).toContain('more in the alternative text');
   });
 });

@@ -12,7 +12,7 @@ import { inlinePlainText } from '../../inline-text.js';
 import type { IrDocument } from '../../ir.js';
 import type { JsonValue } from '../../json.js';
 import { escapeAttribute, escapeText } from '../../render/escape.js';
-import { embeddedFontCss } from '../../render/font-faces.js';
+import { embeddedFamilies, embeddedFontCss } from '../../render/font-faces.js';
 import {
   applyMotionPolicy,
   motionDiagnostics,
@@ -35,6 +35,7 @@ import { type ChartIssues, omittedLabelFinding } from './charts.js';
 import { slideDiagram } from './diagram-slide.js';
 import { proseMeasure, useFaces } from './face-widths.js';
 import { columnRules, fitBlock, fitFinding, refusal, refusedTypes } from './fit.js';
+import { frameArtRule, isFrameBlock, LEAST_DRAWING, slideFrame } from './frames.js';
 import { identified } from './layout.js';
 import {
   frameRules,
@@ -185,7 +186,7 @@ function advice(resolved: ResolvedDeck): Diagnostic[] {
 function refuseBlocks(slides: readonly AudienceSlide[], before: readonly Diagnostic[]): void {
   const refused: Diagnostic[] = slides.flatMap((slide) =>
     slide.objects.flatMap((object) =>
-      object.source.type === 'block'
+      object.source.type === 'block' && !isFrameBlock(object.source.block)
         ? refusedTypes(object.source.block).map((type) => ({
             code: 'SPEC_VALIDATION_ERROR' as const,
             severity: 'error' as const,
@@ -309,7 +310,7 @@ export function compileDeck(input: unknown, options: CompileDeckOptions = {}): C
 
   const widgets: SlideBlock[] = slides.flatMap((slide) =>
     slide.objects.flatMap((object) =>
-      object.source.type === 'block'
+      object.source.type === 'block' && !isFrameBlock(object.source.block)
         ? [
             {
               id: object.id,
@@ -339,14 +340,38 @@ export function compileDeck(input: unknown, options: CompileDeckOptions = {}): C
     heading: resolved.theme.heading,
   };
 
+  /* Design frames are drawn from their pinned copies, not by the page compiler. */
+  const faces = new Map<string, string>();
+  const framed: string[] = [];
+  const frameFindings: Diagnostic[] = [];
+  slides.forEach((slide, i) => {
+    for (const object of slide.objects) {
+      if (object.source.type !== 'block' || !isFrameBlock(object.source.block)) continue;
+      const ids = `ak-cv-${i + 1}-${object.paint + 1}-`;
+      const drawn = slideFrame(object.source.block, shared.assets, object.frame, ids, faces);
+      context.widgets = new Map(context.widgets).set(object.id, drawn.markup);
+      framed.push(frameArtRule(`#${objectDomId(object.id)}`, drawn.ratio, object.frame.w));
+      if (drawn.below === 0 || object.frame.h - drawn.below >= LEAST_DRAWING) continue;
+      frameFindings.push({
+        code: 'SPEC_BOUNDS_ERROR',
+        severity: 'error',
+        path: `slides[${slide.source}].objects[${object.paint}].block`,
+        nodeId: object.id,
+        message: `the caption and links under the drawing need ${drawn.below} of ${Math.round(object.frame.h)} units of height and leave it too little room; enlarge the object, shorten the caption or remove links from the design`,
+        details: { rule: 'deck/block-overflow', slide: slide.id },
+      });
+    }
+  });
+
   const chartIssues = new Map<string, ChartIssues>();
   context.chartIssues = chartIssues;
   const geometry: string[] = [];
   const named = new Map(widgets.map((widget) => [widget.id, widget.block]));
-  const overflow: Diagnostic[] = [];
+  const overflow: Diagnostic[] = [...frameFindings];
+  geometry.push(...framed);
   for (const slide of slides) {
     for (const object of slide.objects) {
-      if (object.source.type !== 'block') continue;
+      if (object.source.type !== 'block' || isFrameBlock(object.source.block)) continue;
       const markup = context.widgets.get(object.id) ?? '';
       const block = named.get(object.id) ?? object.source.block;
       const fit = fitBlock(block, markup, object.frame);
@@ -479,6 +504,7 @@ export function compileDeck(input: unknown, options: CompileDeckOptions = {}): C
         ) +
         shapeInks.css +
         `\n.ak-obj-block{--ak-measure:${proseMeasure()}}`,
+      framed.length > 0,
     ),
     policy,
   );
@@ -490,8 +516,13 @@ export function compileDeck(input: unknown, options: CompileDeckOptions = {}): C
       { path: '$' },
     );
   }
+  const themed = new Set(embeddedFamilies(theme).map((font) => font.family));
   const css = [
     embeddedFontCss(theme, markup),
+    ...[...faces.keys()]
+      .filter((family) => !themed.has(family))
+      .sort()
+      .map((family) => faces.get(family) as string),
     rendered.css === '' ? theme.css : rendered.css,
     sheet,
   ]

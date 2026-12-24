@@ -527,11 +527,22 @@ function checkBlock(
   deck: DeckDocument,
   bag: DiagnosticBag,
 ): void {
+  let checked = block;
+  if (block.type === 'canvas-frame' && Array.isArray(block.widgets) && block.widgets.length > 0) {
+    fail(
+      bag,
+      `${path}.widgets`,
+      'widgets maps a layer to a block of a page, and a deck has none; remove widgets, and the layer reads as the block id its design names',
+      'deck/block-widgets',
+    );
+    const { widgets: _widgets, ...rest } = block;
+    checked = rest;
+  }
   const result = validate({
     version: 1,
     meta: { title: deck.meta.title },
     ...(deck.assets === undefined ? {} : { assets: deck.assets }),
-    blocks: [block],
+    blocks: [checked],
   });
   for (const d of result.diagnostics) {
     // Findings about the wrapper page are not about the author's block.

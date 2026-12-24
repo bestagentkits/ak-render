@@ -482,6 +482,7 @@ export function exportDeckPptx(input: unknown, options: PptxOptions = {}): PptxR
     charts: [],
     radius: Number.parseFloat(theme[scheme]['radius-medium'] ?? '') || 0,
     allowFallback: options.allowFallback === true,
+    frameAssets: audience.assets,
   };
   const base = {
     palette,

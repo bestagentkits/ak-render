@@ -958,6 +958,9 @@ const WHY_NOT: Record<string, string> = {
 /** Why `type` cannot go on a slide, or `undefined` when it can. */
 export function refusal(type: string): string | undefined {
   if (ADMITTED_TYPES.includes(type)) return undefined;
+  // A block object draws its frame; inside a container nothing sizes it.
+  if (type === 'canvas-frame')
+    return 'a "canvas-frame" block goes on a slide as its own block object, not inside another block';
   const hint =
     WHY_NOT[type] ?? 'use deck text, table, chart or image objects, or keep it on a web page';
   return `a "${type}" block has no static form that fits a slide; ${hint}`;

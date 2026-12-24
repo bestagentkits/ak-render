@@ -133,7 +133,9 @@ full-width slot, or split the slide.
 results against Chromium on one Linux machine; the system faces of macOS and
 Windows were not measured. A block with no
 static form (a dialog, a calendar, or a `chart` or `image` block, which have their
-own object types) is refused. A chart name too long for its place is shortened on
+own object types) is refused. A
+[design frame](canvas-bridge.md#slide-decks) (`canvas-frame`) is fitted whole into its object's box
+instead of being zoomed like a page block. A chart name too long for its place is shortened on
 the slide, reported, and kept in full in the chart's hidden table. A value
 label with no room is left out ([rule](#chart-value-labels)), and the value stays
 in that table; on a phone such a chart also lists its values under the drawing.

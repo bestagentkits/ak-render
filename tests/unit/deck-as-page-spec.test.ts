@@ -81,7 +81,7 @@ describe('a deck where a page spec is expected', () => {
   });
 
   it('fails MCP validate for a deck that render would refuse to draw', async () => {
-    // A pinned design frame validates, but no slide renderer draws it yet.
+    // A design frame inside another block validates, but a slide cannot size it.
     const source = readFileSync(
       new URL('../../fixtures/pages/canvas-frame.yaml', import.meta.url),
       'utf8',
@@ -95,7 +95,12 @@ describe('a deck where a page spec is expected', () => {
       version: 1,
       meta: { title: 'Deck' },
       assets,
-      slides: [{ layout: 'blank', objects: [{ type: 'block', frame, block }] }],
+      slides: [
+        {
+          layout: 'blank',
+          objects: [{ type: 'block', frame, block: { type: 'stack', blocks: [block] } }],
+        },
+      ],
     });
     expect(deck.validateDeck(spec).ok).toBe(true);
     const response = await handleMcpMessage(
