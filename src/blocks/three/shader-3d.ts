@@ -1,5 +1,6 @@
 /** Shader 3D: closed shader presets on a lit surface, with typed controls, state bindings and a poster. */
 
+import { type NumberMarks, numberMarks, withMarks } from '../../data/number-marks.js';
 import { pathIndex, pathKey } from '../../diagnostics.js';
 import type { IrNode } from '../../ir.js';
 import type { JsonValue } from '../../json.js';
@@ -399,9 +400,9 @@ export function shaderPoster(params: ShaderParams, label: string, uid: string): 
 }
 
 const title = (value: string) => value.charAt(0).toUpperCase() + value.slice(1).replace('-', ' ');
-const formatValue = (value: number) => String(round(value));
+const formatValue = (value: number, marks: NumberMarks) => withMarks(String(round(value)), marks);
 
-function controlsHtml(node: IrNode, params: ShaderParams): string {
+function controlsHtml(node: IrNode, params: ShaderParams, marks: NumberMarks): string {
   const kinds = CONTROL_KINDS.filter((kind) => stringList(node.props.controls).includes(kind));
   if (kinds.length === 0) return '';
   const parts: string[] = [];
@@ -419,9 +420,10 @@ function controlsHtml(node: IrNode, params: ShaderParams): string {
   for (const param of SHADER_PARAMS) {
     if (!kinds.includes(param)) continue;
     const { min, max, step } = PARAM_RANGES[param];
-    const value = formatValue(params[param]);
+    // The input's value stays machine-readable; only the readout takes the page's marks.
+    const value = String(round(params[param]));
     parts.push(
-      `<div class="ak-sh-control"><label><span>${title(param)}</span><input type="range" disabled data-ak-sh-param="${param}" min="${min}" max="${max}" step="${step}" value="${value}"></label><output>${value}</output></div>`,
+      `<div class="ak-sh-control"><label><span>${title(param)}</span><input type="range" disabled data-ak-sh-param="${param}" min="${min}" max="${max}" step="${step}" value="${value}"></label><output>${formatValue(params[param], marks)}</output></div>`,
     );
   }
   return `<div class="ak-sh-controls">${parts.join('')}</div>`;
@@ -447,7 +449,7 @@ function renderShader(node: IrNode, context: RenderContext): string {
       `<figcaption class="ak-3d-caption">${escapeText(summary)}<span class="ak-sh-meta">${escapeText(
         `${title(params.preset)} · ${title(params.shape)} · ${passes} · seed ${params.seed}`,
       )}</span></figcaption>`,
-      controlsHtml(node, params),
+      controlsHtml(node, params, numberMarks(context.ir.meta.locale)),
     ].join(''),
   );
 }

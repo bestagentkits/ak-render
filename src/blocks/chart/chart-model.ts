@@ -8,6 +8,7 @@
  * the diagnostics never disagree about what the chart shows.
  */
 
+import type { NumberMarks } from '../../data/number-marks.js';
 import type { IrNode } from '../../ir.js';
 import { isPlainObject, type JsonValue } from '../../json.js';
 import { listProp, numProp, objectListProp, str, stringProp } from '../../render/block-helpers.js';
@@ -83,7 +84,7 @@ function overlayX(value: JsonValue | undefined, numericAxis: boolean, derived: D
   return derived.rawToLabel.get(text) ?? text;
 }
 
-export function buildChartInput(node: IrNode): ChartInput {
+export function buildChartInput(node: IrNode, marks?: NumberMarks): ChartInput {
   const kind = stringProp(node, 'kind', 'bar');
   const title = stringProp(node, 'title');
   const description = stringProp(node, 'description');
@@ -92,6 +93,7 @@ export function buildChartInput(node: IrNode): ChartInput {
     id: node.id,
     labels: [],
     series: [],
+    ...(marks === undefined ? {} : { marks }),
     ...(title === '' ? {} : { title }),
     ...(description === '' ? {} : { description }),
   };
@@ -105,18 +107,18 @@ export function buildChartInput(node: IrNode): ChartInput {
 
   const magnitude = magnitudeEncoding(node);
   const derived =
-    node.data === undefined ? deriveInline(node) : deriveFromRows(node, magnitude.key);
+    node.data === undefined ? deriveInline(node) : deriveFromRows(node, magnitude.key, marks);
   if (SORTABLE_KINDS.includes(kind)) {
     sortCategories(derived.labels, derived.series, effectiveSort(node));
   }
   const numericAxis = NUMERIC_X_KINDS.includes(kind);
   const cartesian = CARTESIAN_KINDS.includes(kind);
-  const magnitudeAxis = axisSpec(magnitude.prop);
-  const y = magnitude.key === 'y' ? magnitudeAxis : axisSpec(encodingProp(node, 'y'));
-  const table = rowsTable(node, magnitude.key);
+  const magnitudeAxis = axisSpec(magnitude.prop, marks);
+  const y = magnitude.key === 'y' ? magnitudeAxis : axisSpec(encodingProp(node, 'y'), marks);
+  const table = rowsTable(node, magnitude.key, marks);
   const target = node.props.target;
   const encoded: EncodedChart = {
-    x: axisSpec(encodingProp(node, 'x')),
+    x: axisSpec(encodingProp(node, 'x'), marks),
     y,
     value: magnitude.key === 'value' ? magnitudeAxis : y,
     points: derived.points,

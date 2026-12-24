@@ -7,6 +7,7 @@
  */
 
 import { type FormatSpec, formatValue } from '../data/format-value.js';
+import { type NumberMarks, withMarks } from '../data/number-marks.js';
 import type { ChartSeries } from './chart-types.js';
 
 export interface Bounds {
@@ -60,12 +61,13 @@ export function round(value: number): number {
   return Math.round(value * 100) / 100;
 }
 
-/** Group digits with a thin comma, deterministically and without locale data. */
-export function formatNumber(value: number): string {
+/** Group digits, deterministically and without locale data. */
+export function formatNumber(value: number, marks?: NumberMarks): string {
   const rounded = round(value);
   const [whole = '0', fraction] = String(Math.abs(rounded)).split('.');
   const grouped = whole.replace(/\B(?=(\d{3})+(?!\d))/gu, ',');
-  return `${rounded < 0 ? '-' : ''}${grouped}${fraction === undefined ? '' : `.${fraction}`}`;
+  const figure = `${grouped}${fraction === undefined ? '' : `.${fraction}`}`;
+  return `${rounded < 0 ? '-' : ''}${withMarks(figure, marks)}`;
 }
 
 /**

@@ -445,6 +445,8 @@ const NODE_FIELDS: Record<string, Record<string, Check>> = {
   },
 };
 
+export const KNOWN_TYPES: readonly string[] = Object.keys(NODE_FIELDS);
+
 const NODE_CHECKS = new Map(
   Object.entries(NODE_FIELDS).map(([type, fields]) => [type, object({ ...BASE, ...fields })]),
 );

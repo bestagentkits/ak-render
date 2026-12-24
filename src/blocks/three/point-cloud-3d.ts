@@ -1,5 +1,6 @@
 /** Point cloud 3D: coordinates and intensity at true proportions, clip box, spatial pick and level of detail. */
 
+import { type NumberMarks, numberMarks, withMarks } from '../../data/number-marks.js';
 import type { IrNode } from '../../ir.js';
 import type { JsonValue } from '../../json.js';
 import type { BlockModule } from '../../registry/block-module.js';
@@ -195,7 +196,11 @@ function bucket(v: number, scale: AxisScale): number {
   return Math.min(COLOR_STEPS - 1, Math.floor(t * COLOR_STEPS));
 }
 
-export function pointCloudConfig(node: IrNode, layout: CloudLayout): Record<string, JsonValue> {
+export function pointCloudConfig(
+  node: IrNode,
+  layout: CloudLayout,
+  marks?: NumberMarks,
+): Record<string, JsonValue> {
   const half = halfExtents(layout);
   const { orbit, target } = cloudCamera(half);
   const axes: Record<string, JsonValue> = {};
@@ -205,7 +210,10 @@ export function pointCloudConfig(node: IrNode, layout: CloudLayout): Record<stri
       title: axisTitle(scale),
       unit: scale.unit,
       w: worldAxis(layout.up, axis).w,
-      ticks: scale.ticks.map((t) => [worldTick(layout, axis, t), formatTick(t, scale)]),
+      ticks: scale.ticks.map((t) => [
+        worldTick(layout, axis, t),
+        withMarks(formatTick(t, scale), marks),
+      ]),
     };
   }
   const color = colorScale(layout);
@@ -314,7 +322,12 @@ function posterFrame(layout: CloudLayout, half: Vec3, at: ReturnType<typeof orbi
   return out.join('');
 }
 
-function posterLabels(layout: CloudLayout, half: Vec3, at: ReturnType<typeof orbitProjector>) {
+function posterLabels(
+  layout: CloudLayout,
+  half: Vec3,
+  at: ReturnType<typeof orbitProjector>,
+  marks?: NumberMarks,
+) {
   const labels: PosterLabel[] = [];
   for (const axis of AXES) {
     const scale = layout.scales[axis];
@@ -323,7 +336,13 @@ function posterLabels(layout: CloudLayout, half: Vec3, at: ReturnType<typeof orb
       const p = at(edgePoint(w, worldTick(layout, axis, t), half, 1));
       // The end ticks stay on a phone, where the inner ones would be too small to read.
       const end = k === 0 || k === scale.ticks.length - 1;
-      labels.push({ x: p.x, y: p.y, text: formatTick(t, scale), title: false, end });
+      labels.push({
+        x: p.x,
+        y: p.y,
+        text: withMarks(formatTick(t, scale), marks),
+        title: false,
+        end,
+      });
     });
     const p = at(edgePoint(w, w === 1 ? half[1] + 0.14 : 0, half, w === 1 ? 1 : 0.2 / TICK_OFFSET));
     labels.push({ x: p.x, y: p.y, text: axisTitle(scale), title: true });
@@ -341,7 +360,12 @@ function posterLabels(layout: CloudLayout, half: Vec3, at: ReturnType<typeof orb
     .join('');
 }
 
-export function pointCloudPoster(layout: CloudLayout, label: string, selected: number): string {
+export function pointCloudPoster(
+  layout: CloudLayout,
+  label: string,
+  selected: number,
+  marks?: NumberMarks,
+): string {
   const half = halfExtents(layout);
   const { orbit, target } = cloudCamera(half);
   const at = orbitProjector(orbit, target);
@@ -371,40 +395,40 @@ export function pointCloudPoster(layout: CloudLayout, label: string, selected: n
     label,
   )}" preserveAspectRatio="xMidYMid meet"><g class="ak-pc-frame">${posterFrame(layout, half, at)}</g><g class="ak-pc-dots">${dots
     .map((d) => d.svg)
-    .join('')}</g>${pick}<g class="ak-pc-ticks">${posterLabels(layout, half, at)}</g></svg>`;
+    .join('')}</g>${pick}<g class="ak-pc-ticks">${posterLabels(layout, half, at, marks)}</g></svg>`;
 }
 
 /* ---------- legend, status, selection and the tables ---------- */
 
-function legend(layout: CloudLayout): string {
+function legend(layout: CloudLayout, marks?: NumberMarks): string {
   const { scale } = colorScale(layout);
   const steps = Array.from({ length: COLOR_STEPS }, (_, i) => `<span class="q${i}"></span>`).join(
     '',
   );
   const key = layout.intensity ? axisTitle(scale) : `Height: ${axisTitle(scale)}`;
   return `<div class="ak-pc-legend"><span class="ak-pc-key">${escapeText(key)}</span><span>${escapeText(
-    formatTick(scale.domain[0], scale),
+    withMarks(formatTick(scale.domain[0], scale), marks),
   )}</span><span class="ak-pc-bar" aria-hidden="true">${steps}</span><span>${escapeText(
-    formatTick(scale.domain[1], scale),
+    withMarks(formatTick(scale.domain[1], scale), marks),
   )}</span></div>`;
 }
 
-export function staticStatus(layout: CloudLayout): string {
+export function staticStatus(layout: CloudLayout, marks?: NumberMarks): string {
   const inBox = layout.count - layout.clippedCount;
   const clip =
     layout.clippedCount > 0
-      ? `; ${formatCount(layout.clippedCount)} outside the clip box are hidden`
+      ? `; ${formatCount(layout.clippedCount, marks)} outside the clip box are hidden`
       : '';
   const sample =
     inBox > POSTER_POINTS
-      ? ` This drawing shows an even sample of ${formatCount(POSTER_POINTS)} of the ${formatCount(inBox)} in the box.`
+      ? ` This drawing shows an even sample of ${formatCount(POSTER_POINTS, marks)} of the ${formatCount(inBox, marks)} in the box.`
       : '';
-  return `${formatCount(layout.count)} points${clip}.${sample}`;
+  return `${formatCount(layout.count, marks)} points${clip}.${sample}`;
 }
 
-const valueCells = (layout: CloudLayout, i: number) =>
+const valueCells = (layout: CloudLayout, i: number, marks?: NumberMarks) =>
   [layout.x[i], layout.y[i], layout.z[i], ...(layout.intensity ? [layout.intensity[i]] : [])].map(
-    (v) => String(v ?? ''),
+    (v) => withMarks(String(v ?? ''), marks),
   );
 
 function columnTitles(layout: CloudLayout): string[] {
@@ -413,11 +437,11 @@ function columnTitles(layout: CloudLayout): string[] {
   return titles;
 }
 
-function selection(layout: CloudLayout, selected: number): string {
+function selection(layout: CloudLayout, selected: number, marks?: NumberMarks): string {
   if (selected < 0)
     return '<div class="ak-pc-pick" aria-live="polite"><p>No point selected. Pick one in the view.</p></div>';
   const titles = columnTitles(layout);
-  const values = valueCells(layout, selected);
+  const values = valueCells(layout, selected, marks);
   const rows = titles
     .map((t, k) => `<div><dt>${escapeText(t)}</dt><dd>${escapeText(values[k] ?? '')}</dd></div>`)
     .join('');
@@ -427,7 +451,7 @@ function selection(layout: CloudLayout, selected: number): string {
   )}</dd></div>${rows}</dl>${clip}</div>`;
 }
 
-function statsTable(layout: CloudLayout): string {
+function statsTable(layout: CloudLayout, marks?: NumberMarks): string {
   const columns: [string, number[], AxisScale][] = AXES.map((axis) => [
     axisTitle(layout.scales[axis]),
     layout[axis],
@@ -446,15 +470,16 @@ function statsTable(layout: CloudLayout): string {
         sum += v;
       }
       const mean = (sum / Math.max(1, values.length)).toFixed(Math.min(6, scale.digits + 2));
-      return `<tr><th scope="row">${escapeText(title)}</th><td>${lo}</td><td>${hi}</td><td>${mean}</td></tr>`;
+      return `<tr><th scope="row">${escapeText(title)}</th><td>${withMarks(String(lo), marks)}</td><td>${withMarks(String(hi), marks)}</td><td>${withMarks(mean, marks)}</td></tr>`;
     })
     .join('');
   return `<table class="ak-pc-stats"><caption>All ${formatCount(
     layout.count,
+    marks,
   )} points</caption><thead><tr><th scope="col">Column</th><th scope="col">Min</th><th scope="col">Max</th><th scope="col">Mean</th></tr></thead><tbody>${rows}</tbody></table>`;
 }
 
-function sampleTable(layout: CloudLayout, selected: number): string {
+function sampleTable(layout: CloudLayout, selected: number, marks?: NumberMarks): string {
   const shown = Math.min(TABLE_ROWS, layout.count);
   const indices = Array.from({ length: shown }, (_, i) => i);
   if (selected >= shown) indices.push(selected);
@@ -464,16 +489,16 @@ function sampleTable(layout: CloudLayout, selected: number): string {
     const clip = layout.clipped[i] ? ' <small class="ak-pc-clip">clipped</small>' : '';
     return `<tr data-ak-pc-point="${escapeAttribute(id)}"${mark}><th scope="row">${escapeText(
       id,
-    )}${clip}</th>${valueCells(layout, i)
+    )}${clip}</th>${valueCells(layout, i, marks)
       .map((v) => `<td>${v}</td>`)
       .join('')}</tr>`;
   });
   const caption =
     shown < layout.count
-      ? `First ${formatCount(shown)} of ${formatCount(layout.count)} points, in data order${
+      ? `First ${formatCount(shown, marks)} of ${formatCount(layout.count, marks)} points, in data order${
           selected >= shown ? ', and the selected point' : ''
         }`
-      : `All ${formatCount(layout.count)} points`;
+      : `All ${formatCount(layout.count, marks)} points`;
   return `<div class="ak-pc-table" role="region" tabindex="0" aria-label="${escapeAttribute(
     caption,
   )}"><table><caption>${escapeText(caption)}</caption><thead><tr><th scope="col">Point</th>${columnTitles(
@@ -482,7 +507,7 @@ function sampleTable(layout: CloudLayout, selected: number): string {
     .map((h) => `<th scope="col">${escapeText(h)}</th>`)
     .join(
       '',
-    )}</tr></thead><tbody>${foldRows(rows)}</tbody></table></div>${foldDisclosure(rows.length)}`;
+    )}</tr></thead><tbody>${foldRows(rows)}</tbody></table></div>${foldDisclosure(rows.length, marks)}`;
 }
 
 function selectedIndex(
@@ -501,6 +526,7 @@ function selectedIndex(
 
 export function renderPointCloud(node: IrNode, context: RenderContext): string {
   const layout = cloudLayout(node, context.pointClouds?.get(node.id));
+  const marks = numberMarks(context.ir.meta.locale);
   const summary = stringProp(node, 'summary');
   const selected = selectedIndex(node, layout, context.ir.state);
   return element(
@@ -509,16 +535,16 @@ export function renderPointCloud(node: IrNode, context: RenderContext): string {
       class: 'ak-block ak-3d ak-pc',
       'data-ak-3d': 'pointcloud',
       'data-ak-3d-state': 'static',
-      'data-ak-scene': JSON.stringify(pointCloudConfig(node, layout)),
+      'data-ak-scene': JSON.stringify(pointCloudConfig(node, layout, marks)),
     }),
     [
       titleHeader(node),
-      `<div class="ak-3d-stage">${pointCloudPoster(layout, summary, selected)}</div>`,
+      `<div class="ak-3d-stage">${pointCloudPoster(layout, summary, selected, marks)}</div>`,
       `<figcaption class="ak-3d-caption">${escapeText(summary)}</figcaption>`,
-      legend(layout),
-      `<p class="ak-pc-status" aria-live="polite">${escapeText(staticStatus(layout))}</p>`,
-      selection(layout, selected),
-      `<div class="ak-pc-data">${statsTable(layout)}${sampleTable(layout, selected)}</div>`,
+      legend(layout, marks),
+      `<p class="ak-pc-status" aria-live="polite">${escapeText(staticStatus(layout, marks))}</p>`,
+      selection(layout, selected, marks),
+      `<div class="ak-pc-data">${statsTable(layout, marks)}${sampleTable(layout, selected, marks)}</div>`,
     ].join(''),
   );
 }

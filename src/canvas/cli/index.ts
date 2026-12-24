@@ -2,6 +2,7 @@
  * `ak-render canvas <subcommand>`: the commands over design files. Each
  * subcommand is one entry here.
  */
+import { AGENT_COMMANDS, AGENT_NOTES } from './agent.js';
 import { EXPORT_USAGE, runExport } from './export.js';
 import { FRAME_USAGE, runFrame } from './frame.js';
 import { IMPORT_USAGE, runImport } from './import.js';
@@ -21,6 +22,8 @@ export interface CanvasCliFlags {
   out?: string | undefined;
   format?: string | undefined;
   frame?: string | undefined;
+  idempotencyKey?: string | undefined;
+  limit?: string | undefined;
 }
 
 export interface CanvasCommand {
@@ -56,10 +59,10 @@ export const CANVAS_COMMANDS: Record<string, CanvasCommand> = {
     summary: 'Share components and tokens between designs, at a chosen release.',
     run: runLibrary,
   },
+  ...AGENT_COMMANDS,
 };
 
-export const CANVAS_USAGE = Object.values(CANVAS_COMMANDS)
-  .map((command) => command.usage)
+export const CANVAS_USAGE = [...Object.values(CANVAS_COMMANDS).map((c) => c.usage), AGENT_NOTES]
   .filter(Boolean)
   .join('\n  ');
 
