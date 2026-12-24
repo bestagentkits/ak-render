@@ -105,29 +105,60 @@ function drop(partial: string): void {
   if (staging.size === 0) stopListening();
 }
 
-/** Whether `out` is a pipe or device: it cannot be renamed over, only written into. */
+/**
+ * The descriptor `out` names, as /dev/stdout, /dev/fd/N and links to them do.
+ * Read from the names along the way: on macOS what `stat` says of such a name
+ * does not match what the descriptor itself says, and nothing can be renamed
+ * over it.
+ */
+function descriptorNamed(out: string): number | undefined {
+  let at = resolve(out);
+  try {
+    for (let hops = 0; hops < 40; hops += 1) {
+      if (at === '/dev/stdout') return 1;
+      const named = /^\/(?:dev|proc\/(?:self|thread-self))\/fd\/(\d+)$/u.exec(at);
+      if (named) return Number(named[1]);
+      if (lstatSync(at, { throwIfNoEntry: false })?.isSymbolicLink() !== true) break;
+      at = resolve(dirname(at), readlinkSync(at));
+    }
+  } catch {
+    // Unreadable on the way: not a name for a descriptor.
+  }
+  return undefined;
+}
+
+/**
+ * Whether `out` is a pipe, a device or a name for an open descriptor: it cannot
+ * be renamed over, only written into.
+ */
 export function isPipeOrDevice(out: string): boolean {
-  // Follows links, so /dev/stdout on a pipe is seen as the pipe.
+  if (descriptorNamed(out) !== undefined) return true;
+  // Follows links, so a link to a pipe is seen as the pipe.
   const found = statSync(out, { throwIfNoEntry: false });
   return found !== undefined && !found.isFile() && !found.isDirectory();
 }
 
 /**
- * A signal that arrived during a synchronous write is delivered on the next
- * turn of the event loop, so the listeners stay until then; removed at once,
- * it would be lost and the process would carry on.
+ * A signal that arrived during a synchronous write is delivered when the event
+ * loop next polls, so the listeners stay until then; removed at once, it would
+ * be lost and the process would carry on. That takes two turns: a write made
+ * from a poll callback reaches the first immediate before polling again.
  */
 function release(partial: string): void {
   staging.delete(partial);
-  setImmediate(() => {
-    if (staging.size === 0) stopListening();
-  });
+  setImmediate(() =>
+    setImmediate(() => {
+      if (staging.size === 0) stopListening();
+    }),
+  );
 }
 
 /** Whether writing to `out` writes into this process's standard output. */
 export function isStandardOutput(out: string): boolean {
   try {
-    const found = statSync(out);
+    const named = descriptorNamed(out);
+    if (named === 1) return true;
+    const found = named === undefined ? statSync(out) : fstatSync(named);
     const stdout = fstatSync(1);
     return found.dev === stdout.dev && found.ino === stdout.ino;
   } catch {
