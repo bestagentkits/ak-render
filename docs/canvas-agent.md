@@ -146,6 +146,9 @@ A layer that lies on a backdrop, such as a title on a background, cannot lie cle
 adds to a grant, and grants do not combine, so where a change on it is refused the answer gives the
 `canvas grant` command for a new grant of the same layers and the backdrop. A granted layer may be
 covered, and its lock still protects its own fields.
+A covered component, or a layer inside one, is named to `--shared`. Where the command would be too
+long, or would name more than one grant takes, the answer gives the number of covered layers and a
+few of them instead: move clear of them, or grant a frame or group that holds them.
 
 When more paint lies over one another than can be added up, the change is refused as too large to
 check (`too-large`), which does not say that it covers anything. Locked layers are judged first.

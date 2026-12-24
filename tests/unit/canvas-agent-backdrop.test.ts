@@ -4,6 +4,8 @@
  * takes all of it does not.
  */
 import { afterEach, describe, expect, it } from 'vitest';
+import { bounded } from '../../src/canvas/agent/answers.js';
+import { CANVAS_AGENT_LIMITS } from '../../src/canvas/agent/limits.js';
 import type { Command } from '../../src/design/commands/types.js';
 import type { DesignDocument, DesignNode } from '../../src/design/types.js';
 import { cardCalls, type Workspace, workspace } from './canvas-agent-fixture.js';
@@ -215,5 +217,111 @@ describe('two halves over a locked photo', () => {
     const answer = await preview([set('left', { x: 100 }), set('right', { x: 300 })]);
     expect(reasons(answer).join()).toContain(':covers');
     expect(answer.message).toContain('--ids left,photo,right');
+  });
+});
+
+describe('a change that covers more layers than one grant command can name', () => {
+  /** `count` small tiles, and a veil beside them. */
+  const tiles = (count: number, name = (at: number) => `tile-${at}`) => [
+    ...Array.from({ length: count }, (_, at) =>
+      shape(name(at), (at % 100) * 16, 100 + Math.floor(at / 100) * 16, 10, 10),
+    ),
+    shape('veil', 1700, 1000, 100, 60),
+  ];
+  const veilOverAll = set('veil', { x: 0, y: 90, width: 1700, height: 700 });
+
+  /** The grant the message prints, made as `canvas grant` would make it. */
+  function asPrinted(message: string) {
+    const words = message.split('ask the person to run: ')[1]?.split(' and use the id')[0];
+    if (!words?.startsWith('ak-render canvas grant <file> ')) return undefined;
+    const parts = words.split(' ');
+    const valuesOf = (name: string) =>
+      parts.includes(name) ? (parts[parts.indexOf(name) + 1] as string).split(',') : [];
+    return ws!.grant(valuesOf('--ids'), {
+      classes: valuesOf('--allow'),
+      sharedDefinitions: valuesOf('--shared'),
+      once: parts.includes('--once'),
+    });
+  }
+
+  async function refused(layers: DesignNode[]) {
+    use(layers);
+    ws!.grant(['veil']);
+    const answer = await preview([veilOverAll]);
+    expect(answer).toMatchObject({ ok: false, code: 'DOC_FORBIDDEN' });
+    expect(Buffer.byteLength(JSON.stringify(answer))).toBeLessThanOrEqual(
+      CANVAS_AGENT_LIMITS.replyBytes,
+    );
+    return answer;
+  }
+
+  it('prints the command while the grant still takes it', async () => {
+    const answer = await refused(tiles(199));
+    expect(asPrinted(answer.message)).toBeDefined();
+  });
+
+  it.each([200, 2500])(
+    'gives the count and a few names instead, with %i layers covered',
+    async (count) => {
+      const answer = await refused(tiles(count));
+      expect(() => asPrinted(answer.message)).not.toThrow();
+      expect(answer.message).not.toContain('--ids');
+      expect(answer.message).toContain(`${count} layers`);
+      expect(answer.message).toContain('tile-0, ');
+      expect(answer.message).toContain('clear of');
+      expect(answer.message).toContain('frame or group');
+      expect(Buffer.byteLength(answer.message)).toBeLessThan(2048);
+    },
+    60_000,
+  );
+
+  it('prints no command that would be very long', async () => {
+    const answer = await refused(tiles(150, (at) => `tile-${'x'.repeat(50)}-${at}`));
+    expect(answer.message).not.toContain('--ids');
+    expect(answer.message).toContain('150 layers');
+    expect(Buffer.byteLength(answer.message)).toBeLessThan(2048);
+  });
+});
+
+describe('a covered component definition', () => {
+  it('is named to --shared in the printed command', async () => {
+    const label = shape('chip-label', 0, 0, 100, 50);
+    const chip = {
+      id: 'chip',
+      type: 'component',
+      x: 300,
+      y: 300,
+      width: 200,
+      height: 100,
+      fills: solid('#336699'),
+      children: ['chip-label'],
+    } as unknown as DesignNode;
+    use([chip, shape('veil', 900, 100, 400, 300)], [label]);
+    ws!.grant(['veil']);
+    const answer = await preview([set('veil', { x: 250, y: 250 })]);
+    expect(answer.message).toContain(
+      'ak-render canvas grant <file> --ids veil --allow content,geometry,style --shared chip and use',
+    );
+    const grantId = ws!.grant(['veil'], { sharedDefinitions: ['chip'] });
+    expect(await preview([set('veil', { x: 250, y: 250 })], { grantId })).toMatchObject({
+      ok: true,
+    });
+  });
+});
+
+describe('any refusal', () => {
+  it('is cut to fit a reply', () => {
+    const huge = 'é"'.repeat(40_000);
+    const cut = bounded({
+      ok: false,
+      code: 'DOC_FORBIDDEN',
+      message: huge,
+      next: { action: 'inspect', file: huge },
+      rejected: Array.from({ length: 2000 }, (_, at) => ({ objectId: `l${at}`, message: huge })),
+    });
+    expect(cut).toMatchObject({ ok: false, code: 'DOC_FORBIDDEN' });
+    expect(Buffer.byteLength(JSON.stringify(cut))).toBeLessThanOrEqual(
+      CANVAS_AGENT_LIMITS.replyBytes,
+    );
   });
 });

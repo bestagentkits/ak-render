@@ -13,6 +13,8 @@ export const CANVAS_AGENT_LIMITS = {
   /** Layers or tokens one grant names. */
   grantEntries: 200,
   rejections: 20,
+  /** Bytes of a grant command that a refusal prints for a person to run. */
+  grantCommandBytes: 4096,
   diffEntries: 40,
   nameChars: 80,
   valueChars: 120,

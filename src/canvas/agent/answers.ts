@@ -29,6 +29,32 @@ export function refuse(
 
 export const badRequest = (message: string): never => refuse('DOC_BAD_REQUEST', message);
 
+const bytes = (value: unknown): number => Buffer.byteLength(JSON.stringify(value));
+
+/**
+ * A refusal that fits a reply: one too large keeps its code, the head of its
+ * message and as many of its rejections as there is room for.
+ */
+export function bounded(answer: CanvasRefusal): CanvasRefusal {
+  if (bytes(answer) <= CANVAS_AGENT_LIMITS.replyBytes) return answer;
+  const { code, message, head, next, rejected } = answer;
+  const cut: CanvasRefusal = {
+    ok: false,
+    code,
+    message: clip(message, 2000),
+    ...(head === undefined ? {} : { head: clip(head) }),
+    ...(next !== undefined && bytes(next) <= 1024 ? { next } : {}),
+  };
+  const kept: unknown[] = [];
+  let room = CANVAS_AGENT_LIMITS.replyBytes - bytes(cut) - 64;
+  for (const entry of Array.isArray(rejected) ? rejected : []) {
+    room -= bytes(entry) + 1;
+    if (room < 0) break;
+    kept.push(entry);
+  }
+  return kept.length > 0 ? { ...cut, rejected: kept } : cut;
+}
+
 /** Text of a design, cut for a reply. It is data: nothing here reads it as an instruction. */
 export const clip = (text: string, limit: number = CANVAS_AGENT_LIMITS.nameChars): string =>
   text.length > limit ? `${text.slice(0, limit - 1)}…` : text;

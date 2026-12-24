@@ -13,6 +13,7 @@ import { lockChanges, lockViolations } from '../../design/commands/locks.js';
 import type { Command } from '../../design/commands/types.js';
 import { parseDesign } from '../../design/parse.js';
 import { designHash, serializeDesign } from '../../design/serialize.js';
+import { parentIndex } from '../../design/tree.js';
 import type { DesignDocument, DesignNode } from '../../design/types.js';
 import { DiagnosticBag } from '../../diagnostics.js';
 import { canonicalStringify, type JsonValue } from '../../json.js';
@@ -26,7 +27,16 @@ import {
   searchDesignFiles,
 } from '../studio/studio-files.js';
 import { saveDesignFile } from '../studio/studio-save.js';
-import { badRequest, brief, type CanvasAnswer, clip, page, Refused, refuse } from './answers.js';
+import {
+  badRequest,
+  bounded,
+  brief,
+  type CanvasAnswer,
+  clip,
+  page,
+  Refused,
+  refuse,
+} from './answers.js';
 import { auditDesign, introduced } from './audit.js';
 import { copyBase } from './copy-locks.js';
 import { checkCovers, lockedIn } from './covering.js';
@@ -218,7 +228,9 @@ export function createCanvasService(options: CanvasServiceOptions): CanvasServic
 
   /**
    * Grants do not combine and none can be added to, so a layer to be covered
-   * takes a new grant of all that this one holds and that layer.
+   * takes a new grant of all that this one holds and that layer. A layer of a
+   * component is held by naming the component as shared. The command is printed
+   * only while `canvas grant` would take it and it is short enough to read.
    */
   function coversRefusal(
     current: DesignDocument,
@@ -226,16 +238,44 @@ export function createCanvasService(options: CanvasServiceOptions): CanvasServic
     under: readonly string[],
     locked: (id: string) => boolean,
   ): string {
-    const held = grant.objectIds.filter((id) => Object.hasOwn(current.nodes, id));
+    const exists = (id: string) => Object.hasOwn(current.nodes, id);
+    const parents = parentIndex(current);
+    const ids = new Set(grant.objectIds.filter(exists));
+    const shared = new Set(
+      grant.sharedDefinitions.filter((entry) =>
+        entry.startsWith('token:')
+          ? Object.hasOwn(current.tokens ?? {}, entry.slice(6))
+          : current.nodes[entry]?.type === 'component',
+      ),
+    );
+    for (const id of under) {
+      let component = false;
+      for (let at: string | null = id; at !== null; at = parents.get(at) ?? null)
+        if (current.nodes[at]?.type === 'component') {
+          shared.add(at);
+          component = true;
+        }
+      if (!component) ids.add(id);
+    }
     const command = [
       'ak-render canvas grant <file>',
-      `--ids ${[...new Set([...held, ...under])].sort().join(',')}`,
+      ...(ids.size ? [`--ids ${[...ids].sort().join(',')}`] : []),
       `--allow ${grant.classes.join(',')}`,
-      ...(grant.sharedDefinitions.length ? [`--shared ${grant.sharedDefinitions.join(',')}`] : []),
+      ...(shared.size ? [`--shared ${[...shared].sort().join(',')}`] : []),
       ...(grant.expiresRevision === undefined ? [] : ['--once']),
     ].join(' ');
     const lock = under.some(locked) ? '; a lock still protects its own fields' : '';
-    return `this change would cover layers outside the grant; nothing was written. Where it can lie clear of them, move or resize what you add or change. Where it lies on one already, as on a background, ask the person to run: ${command} and use the id of that grant${lock}`;
+    if (
+      ids.size + shared.size <= CANVAS_AGENT_LIMITS.grantEntries &&
+      Buffer.byteLength(command) <= CANVAS_AGENT_LIMITS.grantCommandBytes
+    )
+      return `this change would cover layers outside the grant; nothing was written. Where it can lie clear of them, move or resize what you add or change. Where it lies on one already, as on a background, ask the person to run: ${command} and use the id of that grant${lock}`;
+    const few = [...under]
+      .sort((a, b) => a.localeCompare(b, 'en', { numeric: true }))
+      .slice(0, 5)
+      .map((id) => clip(id))
+      .join(', ');
+    return `this change would cover ${under.length} layers outside the grant, such as ${few}; nothing was written. That is more than one grant command here can name. Move or resize what you add or change so that it lies clear of them, or ask the person to grant a frame or group that holds them${lock}`;
   }
 
   /** Everything a change must pass, against the file as it is now. */
@@ -787,7 +827,7 @@ export function createCanvasService(options: CanvasServiceOptions): CanvasServic
           badRequest('the answer is too large; ask for fewer layers or a smaller page');
         return result;
       } catch (error) {
-        if (error instanceof Refused) return error.answer;
+        if (error instanceof Refused) return bounded(error.answer);
         if (error instanceof StudioFileError)
           return { ok: false, code: FILE_CODES[error.code], message: clip(error.message, 400) };
         // A design this version cannot draw or a hostile value must not end the caller.
