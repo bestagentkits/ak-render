@@ -1,4 +1,5 @@
 /** A design frame pinned in pages: what a reader gets, and reopening it in the Studio. */
+import { createHash } from 'node:crypto';
 import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -141,4 +142,40 @@ test('opens in an editable copy with the drawing in place', async ({ page, studi
   await page.goto(pathToFileURL(file).href);
   await expect(page.getByRole('img', { name: /^A release goes/ }).first()).toBeVisible();
   expect(errors).toEqual([]);
+});
+
+test('loads a font the pinned copy stores uncompressed', async ({ page, studio }) => {
+  const bytes = readFileSync(
+    fileURLToPath(new URL('../../assets/fonts/geist/latin.woff2', import.meta.url)),
+  );
+  const design = JSON.parse(fixture('assets/release-path.akdesign'));
+  design.nodes.title.textStyle = { ...design.nodes.title.textStyle, fontFamily: 'Brand Sans' };
+  design.assets = {
+    ...design.assets,
+    brand: {
+      mime: 'font/woff2',
+      sha256: createHash('sha256').update(bytes).digest('hex'),
+      size: bytes.length,
+      data: bytes.toString('base64'),
+      family: 'Brand Sans',
+      weight: [100, 900],
+      fontStyle: 'normal',
+    },
+  };
+  const source = join(studio.folder, 'brand.akdesign');
+  writeFileSync(source, JSON.stringify(design));
+  const host = join(studio.folder, 'brand.yaml');
+  writeFileSync(host, HOST);
+  embedFrame(host, { design: source, frame: 'board', alt: 'The release path' });
+  const file = join(studio.folder, 'brand.html');
+  writeFileSync(file, compile(readFileSync(host, 'utf8')).html);
+  await page.goto(pathToFileURL(file).href);
+
+  // The browser's own font checks accept the rewritten file.
+  const loaded = await page.evaluate(async () => {
+    const faces = [...document.fonts].filter((face) => face.family.includes('AKC '));
+    await Promise.all(faces.map((face) => face.load().catch(() => undefined)));
+    return faces.map((face) => face.status);
+  });
+  expect(loaded).toEqual(['loaded']);
 });
