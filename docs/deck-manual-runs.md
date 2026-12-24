@@ -71,8 +71,8 @@ show Vietnam only. Both languages use the same values.
 | Row | Checks |
 | --- | --- |
 | `manual.powerpoint-windows`, `manual.powerpoint-macos` | Opens with no repair prompt. Double-click and edit a text box, a table cell and a chart. "Edit data" opens the chart workbook with the values above. Start Slide Show (F5 on Windows) and Presenter View, and go through all slides. The `-notes` file shows notes in the notes pane; the other has none. Note substituted fonts. Save and reopen. |
-| `manual.keynote-macos` | Opens without errors. Edit text, table and chart data. Play the slideshow with the presenter display and check notes and fonts. Export to PDF and count 28 pages. |
-| `manual.safari-macos` | Turn the network off and play the HTML with the arrow keys to the last slide and back. Print to PDF and count 28 pages. |
+| `manual.keynote-macos` | Opens without errors. Edit text, table and chart data. Play the slideshow with the presenter display and check notes and fonts. Export to PDF and count 37 pages. |
+| `manual.safari-macos` | Turn the network off and play the HTML with the arrow keys to the last slide and back. Print to PDF and count 37 pages. |
 | `manual.ios`, `manual.android` | Play offline by touch in portrait and landscape; read every slide without zooming. |
 | `manual.display-4k` | Present full screen on a real 4K display or projector; nothing is clipped or blurred. |
 | `manual.presenter-hardware` | Drive the deck with a clicker forwards and back, with the deck on a second screen. |

@@ -267,6 +267,14 @@ export function main(argv, { root = repository, run = runSpecs, log = console } 
     const failed = rows.filter((row) => row.status === 'fail').map(rowKey);
     if (failed.length > 0) log.error(`failed rows: ${failed.join(', ')}`);
     let code = failed.length > 0 ? 1 : 0;
+    // A check that recorded nothing is not a pass. Only the baseline may wait.
+    const unproven = rows
+      .filter((row) => row.status === 'blocked' && row.id !== 'perf.baseline')
+      .map(rowKey);
+    if (unproven.length > 0) {
+      log.error(`blocked rows: ${unproven.join(', ')}`);
+      code = 1;
+    }
     if (options.require && !status[options.require].ready) code = 1;
     if (options.require && measured.id === 'unknown') {
       log.error('--require needs a committed tree: no commit can be read here');

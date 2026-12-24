@@ -38,6 +38,7 @@ import {
   updateObject,
   validateDeck,
 } from '../../src/deck/index.js';
+import { type ChartSpec, chartData, damageChart, type Finding } from './deck-matrix-charts.js';
 import {
   heightProblems,
   htmlLinkProblems,
@@ -230,7 +231,7 @@ export async function checkEditing(): Promise<void> {
 
 // ---------------------------------------------------------------- player
 
-type Compiled = { html: string; bytes: number };
+type Compiled = { html: string; bytes: number; diagnostics: Finding[] };
 
 export async function compile(text: string): Promise<Compiled> {
   // Not a literal, so the tree typechecks before the player lands.
@@ -424,49 +425,36 @@ async function provePictureSwapFails(page: Page, deck: DeckDocument): Promise<vo
   );
 }
 
-/**
- * The numbers each chart gives a reader, against the deck: the data table for
- * screen readers cell by cell, and every value, share and total that is drawn.
- */
-function chartData(page: Page, objects: DeckObject[]): Promise<string[]> {
-  const charts = objects.flatMap((o) =>
-    o.type === 'chart' ? [{ id: o.id as string, series: o.series, categories: o.categories }] : [],
+const chartsOf = (objects: DeckObject[]): ChartSpec[] =>
+  objects.flatMap((o) =>
+    o.type === 'chart'
+      ? [{ id: o.id as string, chart: o.chart, categories: o.categories, series: o.series }]
+      : [],
   );
-  return page.evaluate((list) => {
-    const problems: string[] = [];
-    const number = (text: string) => Number(text.replace(/[,%\s]/g, ''));
-    for (const { id, series, categories } of list) {
-      const root = document.getElementById(`ak-o-${id}`);
-      const rows = [...(root?.querySelectorAll('.ak-sr tr') ?? [])].map((row) =>
-        [...row.children].map((cell) => cell.textContent?.trim() ?? ''),
-      );
-      const head = rows[0]?.slice(1).join('|');
-      if (head !== categories.map(String).join('|')) problems.push(`${id}: table categories`);
-      const body = rows.slice(1).map(([name, ...cells]) => [name, ...cells.map(number)]);
-      const wanted = series.map((s) => [s.name, ...s.values]);
-      if (JSON.stringify(body) !== JSON.stringify(wanted)) {
-        problems.push(`${id}: table holds ${JSON.stringify(body)}`);
-      }
-      const values = series.flatMap((s) => s.values);
-      const total = values.reduce((sum, v) => sum + v, 0);
-      const share = (v: number) => Math.round((v / total) * 1000) / 10;
-      for (const plot of root?.querySelectorAll('svg') ?? []) {
-        const drawn = (name: string) =>
-          [...plot.querySelectorAll(name)].map((node) => number(node.textContent ?? ''));
-        if (drawn('.ak-chart-value').some((v) => !values.includes(v))) {
-          problems.push(`${id}: a drawn value label is not in the deck`);
-        }
-        const shares = drawn('.ak-chart-share');
-        if (shares.length > 0 && shares.join() !== values.map(share).join()) {
-          problems.push(`${id}: drawn shares ${shares.join()}`);
-        }
-        if (drawn('.ak-chart-total').some((v) => v !== total)) {
-          problems.push(`${id}: drawn total is not ${total}`);
-        }
-      }
-    }
-    return problems;
-  }, charts);
+
+/** Each way of spoiling a drawn figure must be reported. */
+async function proveChartFails(
+  page: Page,
+  deck: DeckDocument,
+  findings: Compiled['diagnostics'],
+): Promise<void> {
+  const cases = [
+    ['column', 'column-chart', 'values'],
+    ['column', 'column-chart', 'ticks'],
+    ['pie', 'pie-chart', 'shares'],
+  ] as const;
+  for (const [slideId, id, damage] of cases) {
+    await page.reload();
+    await show(page, slideId);
+    await settle(page);
+    const charts = chartsOf(objectsOf(deck).filter((o) => o.id === id));
+    expect(await chartData(page, deck, charts, findings), `${id} undamaged`).toEqual([]);
+    await damageChart(page, id, damage);
+    expect(
+      await chartData(page, deck, charts, findings),
+      `${damage} of ${id} goes unnoticed`,
+    ).not.toEqual([]);
+  }
 }
 
 type DeckWindow = Window & {
@@ -556,6 +544,7 @@ export async function checkPlayback(
   const deck = shown(source(lang));
   const ids = deck.slides.map((slide) => slide.id as string);
   let opened: Opened | undefined;
+  let compiled: Compiled | undefined;
   const findings: string[] = [];
   const missing: string[] = [];
   const measured = new Set<string>();
@@ -565,7 +554,8 @@ export async function checkPlayback(
     'playback.offline',
     viewport,
     async () => {
-      opened = await open(page, (await compile(source(lang))).html, info);
+      compiled = await compile(source(lang));
+      opened = await open(page, compiled.html, info);
       await page.evaluate(() => (window as unknown as DeckWindow).akDeck.ready.then(() => null));
       expect((await current(page)).count).toBe(deck.slides.length);
       let dropped = 0;
@@ -589,7 +579,9 @@ export async function checkPlayback(
           ),
         );
         missing.push(
-          ...(await chartData(page, slide.objects ?? [])).map((problem) => `${id}: ${problem}`),
+          ...(await chartData(page, deck, chartsOf(slide.objects ?? []), compiled.diagnostics)).map(
+            (problem) => `${id}: ${problem}`,
+          ),
         );
         missing.push(
           ...(await htmlLinkProblems(
@@ -679,8 +671,13 @@ export async function checkPlayback(
         const cell = document.querySelector('#ak-o-column-chart .ak-sr td') as HTMLElement;
         cell.textContent = String(Number(cell.textContent) * 7 + 1);
       });
-      const column = objectsOf(deck).filter((o) => o.id === 'column-chart');
-      expect(await chartData(page, column), 'a wrong value goes unnoticed').not.toEqual([]);
+      const column = chartsOf(objectsOf(deck).filter((o) => o.id === 'column-chart'));
+      const report = (compiled as Compiled).diagnostics;
+      expect(
+        await chartData(page, deck, column, report),
+        'a wrong value goes unnoticed',
+      ).not.toEqual([]);
+      await proveChartFails(page, deck, report);
       return `${lang}: no object or label overflows on any of ${measured.size} slides, ${images.length} pictures decoded`;
     },
     lang,
@@ -698,6 +695,24 @@ export async function checkKeyboard(page: Page, lang: Lang, info: TestInfo): Pro
     async () => {
       const deck = shown(source(lang));
       const opened = await open(page, (await compile(source(lang))).html, info);
+      // Objects built on a click, and whether each was seen waiting and then shown.
+      const builds = new Map<string, Set<'waiting' | 'shown'>>(
+        objectsOf(deck)
+          .filter((o) => (o.step ?? 0) > 0)
+          .map((o) => [o.id as string, new Set()]),
+      );
+      const reveals = async (slideId: string, step: number) => {
+        await settle(page);
+        const objects = deck.slides.find((s) => s.id === slideId)?.objects ?? [];
+        for (const { id, step: at = 0 } of objects) {
+          if (at === 0) continue;
+          const seen = await page
+            .locator(`#ak-o-${id}`)
+            .evaluate((node) => node.checkVisibility({ visibilityProperty: true }));
+          expect(seen, `${id} at click ${step} of ${slideId}`).toBe(at <= step);
+          builds.get(id as string)?.add(seen ? 'shown' : 'waiting');
+        }
+      };
       /** Press one key until nothing changes, noting every position. */
       const walk = async (key: string) => {
         const positions: string[] = [];
@@ -706,6 +721,7 @@ export async function checkKeyboard(page: Page, lang: Lang, info: TestInfo): Pro
           const at = `${slideId}/${step}`;
           if (at === positions.at(-1)) return positions;
           positions.push(at);
+          await reveals(slideId, step);
           await page.keyboard.press(key);
         }
         throw new Error(`${key} never reached an end`);
@@ -714,6 +730,11 @@ export async function checkKeyboard(page: Page, lang: Lang, info: TestInfo): Pro
       const forward = await walk('ArrowRight');
       const slides = (positions: string[]) => [...new Set(positions.map((p) => p.split('/')[0]))];
       expect(slides(forward)).toEqual(deck.slides.map((s) => s.id));
+      expect(builds.size, 'objects built on a click').toBeGreaterThan(0);
+      expect(
+        [...builds].filter(([, states]) => states.size < 2).map(([id]) => id),
+        'never hidden and then shown',
+      ).toEqual([]);
       const back = await walk('ArrowLeft');
       expect(back.reverse(), 'ArrowLeft retraces ArrowRight').toEqual(forward);
       await page.keyboard.press('End');
@@ -721,7 +742,7 @@ export async function checkKeyboard(page: Page, lang: Lang, info: TestInfo): Pro
       await page.keyboard.press('Home');
       expect((await current(page)).index).toBe(0);
       expect(opened.problems()).toEqual([]);
-      return `${lang}: ${forward.length} positions on ${deck.slides.length} slides by ArrowRight and back by ArrowLeft, plus Home and End`;
+      return `${lang}: ${forward.length} positions on ${deck.slides.length} slides by ArrowRight and back by ArrowLeft, plus Home and End; ${builds.size} objects hidden until their click`;
     },
     lang,
   );
@@ -735,8 +756,10 @@ export async function checkStatic(page: Page, lang: Lang, info: TestInfo): Promi
     try {
       const still = await context.newPage();
       const deck = shown(source(lang));
-      const opened = await open(still, (await compile(source(lang))).html, info);
+      const { html, diagnostics } = await compile(source(lang));
+      const opened = await open(still, html, info);
       expect(await unshown(still, wantedOf(objectsOf(deck)))).toEqual([]);
+      expect(await chartData(still, deck, chartsOf(objectsOf(deck)), diagnostics)).toEqual([]);
       expect(opened.problems()).toEqual([]);
       await proveUnshownFails(still, deck, false);
       return `${lang}: all ${objectsOf(deck).length} objects and their text visible without script`;
@@ -860,6 +883,13 @@ export async function checkPageCount(page: Page, lang: Lang, info: TestInfo): Pr
     const deck = shown(source(lang));
     const pdf = await printed(page, source(lang), info);
     expect(pdfPages(pdf)).toBe(deck.slides.length);
+    const { diagnostics } = await compile(source(lang));
+    await page.emulateMedia({ media: 'print' });
+    expect(
+      await chartData(page, deck, chartsOf(objectsOf(deck)), diagnostics),
+      'chart figures on paper',
+    ).toEqual([]);
+    await page.emulateMedia({ media: null });
     expect(await printProblems(page, deck, info), 'missing from the paper').toEqual([]);
     await proveUnprintedFails(page, deck, info);
     return `${lang}: ${deck.slides.length} pages, each with its slide's text, cells and chart names, and its charts and pictures drawn`;

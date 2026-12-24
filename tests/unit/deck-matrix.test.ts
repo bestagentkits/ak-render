@@ -341,6 +341,17 @@ describe('baseline', () => {
   });
 });
 
+it('asks the manual runs for as many pages as the fixture prints', () => {
+  const doc = readFileSync(new URL('../../docs/deck-manual-runs.md', import.meta.url), 'utf8');
+  const { deck } = validateDeck(readFileSync(fixtureUrl('en'), 'utf8'));
+  const printed = (deck?.slides ?? []).filter(
+    (slide: { hidden?: boolean }) => !slide.hidden,
+  ).length;
+  const counts = [...doc.matchAll(/(\d+) pages/g)].map((match) => Number(match[1]));
+  expect(counts.length).toBeGreaterThan(1);
+  expect(new Set(counts)).toEqual(new Set([printed]));
+});
+
 describe('command line', () => {
   let root = '';
   afterEach(() => {
@@ -356,12 +367,24 @@ describe('command line', () => {
     return root;
   };
 
+  /** What a suite that ran everything records; the script measures the baseline itself. */
+  const measuredRows = () =>
+    allPassing().filter((record: { id: string }) => record.id !== 'perf.baseline');
+
   /** Run the script against an empty tree with a suite that only writes records. */
-  function matrix(argv: string[], metrics: object = METRIC_VALUES, status = 0) {
+  function matrix(
+    argv: string[],
+    metrics: object = METRIC_VALUES,
+    status = 0,
+    records: object[] = measuredRows(),
+  ) {
     tree();
     let ran = false;
     const run = ({ rowsDir }: { rowsDir: string }) => {
       ran = true;
+      for (const record of records) {
+        appendFileSync(join(rowsDir, 'rows.jsonl'), `${JSON.stringify(record)}\n`);
+      }
       for (const [name, value] of Object.entries(metrics)) {
         appendFileSync(join(rowsDir, 'metrics.jsonl'), `${JSON.stringify({ name, value })}\n`);
       }
@@ -371,6 +394,14 @@ describe('command line', () => {
     const code = main(['--out', 'out', ...argv], { root: tree(), run, log });
     return { code, ran };
   }
+
+  it('fails a run in which an automated row recorded nothing, naming it', () => {
+    expect(matrix([], METRIC_VALUES, 0, []).code).toBe(1);
+    expect(messages.join('\n')).toMatch(/blocked rows: .*playback\.keyboard/);
+    expect(matrix([], METRIC_VALUES, 0, measuredRows().slice(1)).code).toBe(1);
+    // With every other row proved, the missing baseline alone does not fail.
+    expect(matrix([]).code).toBe(0);
+  });
 
   const baselineFile = () => join(root, 'docs/artifacts/deck-matrix.baseline.json');
   const git = (...args: string[]) =>
