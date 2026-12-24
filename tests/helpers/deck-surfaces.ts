@@ -89,6 +89,13 @@ export function slidesOfObjects(background: string): Slide[] {
   ];
 }
 
+/** A deck is one page, so reference ids repeated on each background would clash. */
+function ownAnchors(block: unknown, background: string): unknown {
+  const one = block as { type?: string; items?: { id: string }[] };
+  if (one.type !== 'references') return block;
+  return { ...one, items: one.items?.map((item) => ({ ...item, id: `${item.id}-${background}` })) };
+}
+
 /** Two block types a slide; `share` keeps every twelfth type, from that one. */
 export function slidesOfBlocks(background: string, share?: number): Slide[] {
   const types = CORPUS_TYPES.filter(
@@ -109,7 +116,7 @@ export function slidesOfBlocks(background: string, share?: number): Slide[] {
       objects: blocks.slice(i, i + 2).map(({ block }, at) => ({
         type: 'block',
         frame: { x: 40 + at * 620, y: 60, w: 580, h: 600 },
-        block,
+        block: ownAnchors(block, background),
       })),
     });
   }
