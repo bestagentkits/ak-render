@@ -7,6 +7,9 @@
  * otherwise.
  */
 
+import { INLINE_MARKS, type InlineSpan, isInlineSpans } from '../inline-text.js';
+import type { JsonValue } from '../json.js';
+
 const TEXT_REPLACEMENTS: ReadonlyArray<readonly [RegExp, string]> = [
   [/&/gu, '&amp;'],
   [/</gu, '&lt;'],
@@ -200,4 +203,68 @@ export function renderAttributes(attributes: AttributeValue): string {
     parts.push(` ${name}="${escapeAttribute(String(value))}"`);
   }
   return parts.join('');
+}
+
+/**
+ * Render one prose value: a string through `escapeInlineText`, byte for byte
+ * as before, or typed spans with their marks and links. Span text is escaped
+ * literally, so a backtick or `**` inside a span stays as written. Marks nest
+ * in a fixed order (strong, em, code) and a link wraps them, so the bytes never
+ * depend on the order the author listed the marks in. With `links: false` (a
+ * value rendered inside another link) a span keeps its marks and drops its
+ * link, since links cannot nest.
+ */
+export function inlineHtml(
+  value: JsonValue | undefined,
+  options: { fallback?: string; links?: boolean } = {},
+): string {
+  if (typeof value === 'string') return escapeInlineText(value);
+  if (!isInlineSpans(value)) return escapeInlineText(options.fallback ?? '');
+  return value
+    .map((span) => {
+      const marks = new Set(span.marks ?? []);
+      let html = escapeText(span.text);
+      for (const mark of [...INLINE_MARKS].reverse()) {
+        if (marks.has(mark)) html = `<${mark}>${html}</${mark}>`;
+      }
+      if (span.href !== undefined && options.links !== false) {
+        html = `<a href="${escapeAttribute(escapeUrl(span.href))}" rel="noreferrer noopener">${html}</a>`;
+      }
+      return html;
+    })
+    .join('');
+}
+
+/**
+ * A prose value split into paragraph HTML at blank lines, as `rich-text` and
+ * story bodies render it. A string keeps its exact old path; spans split at a
+ * blank line inside any span's text, keeping each piece's marks and link. Line
+ * breaks inside a paragraph become spaces and empty paragraphs are dropped.
+ */
+export function inlineParagraphs(value: JsonValue | undefined): string[] {
+  if (typeof value === 'string') {
+    return value
+      .split(/\n{2,}/u)
+      .map((part) => part.trim())
+      .filter((part) => part !== '')
+      .map((part) => escapeInlineText(part.replace(/\n/gu, ' ')));
+  }
+  if (!isInlineSpans(value)) return [];
+  const paragraphs: InlineSpan[][] = [[]];
+  for (const span of value as InlineSpan[]) {
+    span.text.split(/\n{2,}/u).forEach((piece, index) => {
+      if (index > 0) paragraphs.push([]);
+      if (piece !== '') paragraphs.at(-1)?.push({ ...span, text: piece.replace(/\n/gu, ' ') });
+    });
+  }
+  return paragraphs
+    .map((spans) => {
+      const first = spans[0];
+      const last = spans.at(-1);
+      if (first !== undefined) spans[0] = { ...first, text: first.text.trimStart() };
+      if (last !== undefined) spans[spans.length - 1] = { ...last, text: last.text.trimEnd() };
+      return spans.filter((span) => span.text !== '');
+    })
+    .filter((spans) => spans.length > 0)
+    .map((spans) => inlineHtml(spans as unknown as JsonValue));
 }

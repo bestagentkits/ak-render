@@ -25,6 +25,8 @@ import { readQgpProjectPolicy } from '../quality/qgp-project-file.js';
 import { compile } from '../render/render.js';
 import { patchSpecFile } from '../spec/patch-file.js';
 import { buildThemeCatalog, type ThemeCatalog } from '../theme/theme-catalog.js';
+import { type McpAppsSurface, withRenderView } from './apps/mcp-app-view.js';
+import type { McpDocuments } from './mcp-document-tool.js';
 import { LOCAL_LIVE_TOOL, type LocalLiveHost } from './mcp-live-local.js';
 import { LIVE_INSTRUCTIONS } from './mcp-live-tool.js';
 import { failure, ToolArgumentError, type ToolResult, text } from './mcp-protocol.js';
@@ -49,6 +51,7 @@ import {
   optionalTheme,
   PATCH_PROPERTIES,
   PATCH_TOOL,
+  patchOptions,
   RECIPE_TOOL,
   RECIPES_TOOL,
   REPAIR_TOOL,
@@ -70,8 +73,14 @@ export interface McpContext {
   profile?: (report: StageProfileReport) => void;
   /** The current call's profiler, set by the transport when `profile` is on. */
   profiler?: StageProfiler;
+  /** Present only with `AK_RENDER_DOCUMENTS_DIR`: the `document` tool's directory. */
+  documents?: McpDocuments;
   /** Present only when the server was started for live preview (`mcp --live`). */
   live?: LocalLiveHost;
+  /** The experimental MCP App view's state; present only with `AK_RENDER_MCP_APPS=1`. */
+  apps?: McpAppsSurface;
+  /** Set by the transport for one call whose client gets the view's data. */
+  view?: McpAppsSurface;
 }
 
 function staged<T>(context: McpContext, stage: ProfileStage, work: () => T): T {
@@ -94,7 +103,7 @@ function themeCatalogFor(context: McpContext): ThemeCatalog {
   return buildThemeCatalog({ cwd: context.cwd, home: context.home, discovery: true });
 }
 
-const LOCAL_RENDER_TOOL: McpTool<McpContext> = {
+const LOCAL_RENDER_TOOL: McpTool<McpContext, ToolResult | Promise<ToolResult>> = {
   ...LOCAL_RENDER_DEFINITION,
   run: (args, context) => {
     const out = resolve(context.cwd, requireString(args, 'out'));
@@ -118,7 +127,9 @@ const LOCAL_RENDER_TOOL: McpTool<McpContext> = {
       mkdirSync(dirname(out), { recursive: true });
       writeFileSync(out, result.html, 'utf8');
     });
-    return text({ out, ...renderSummary(result) });
+    const summary = text({ out, ...renderSummary(result) });
+    // `content` stays the summary; the view gets a handle, never the HTML.
+    return context.view === undefined ? summary : withRenderView(summary, result, context.view);
   },
 };
 
@@ -235,11 +246,10 @@ const LOCAL_PATCH_TOOL: McpTool<McpContext> = {
     }
     if (args.spec !== undefined) throw new ToolArgumentError('pass "spec" or "file", not both');
     const file = specFileInside(context.cwd, requireString(args, 'file'));
-    const baseHash =
-      typeof args.baseHash === 'string' && args.baseHash !== '' ? args.baseHash : undefined;
+    const { source: _source, ...options } = patchOptions(args);
     let patched: ReturnType<typeof patchSpecFile>;
     try {
-      patched = patchSpecFile(file, args.ops, baseHash === undefined ? {} : { baseHash });
+      patched = patchSpecFile(file, args.ops, options);
     } catch (error) {
       if (error instanceof TypeError) throw new ToolArgumentError(error.message);
       throw error;

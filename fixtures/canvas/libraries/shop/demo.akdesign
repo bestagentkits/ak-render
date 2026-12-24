@@ -1,0 +1,156 @@
+{
+  "children": [
+    "board",
+    "shop:button",
+    "shop:card"
+  ],
+  "format": "akdesign",
+  "id": "doc",
+  "libraries": [
+    {
+      "assets": [],
+      "components": [
+        {
+          "hash": "a657cdd6d9704b40cb101fc12ac9e8018ec32904e97e7a3ef8de24f0f695b0e8",
+          "id": "shop:button"
+        },
+        {
+          "hash": "d1844b7ab36f890cb711163e494e1c6abaff51b74e019bade62cd9a849fa1d67",
+          "id": "shop:card"
+        }
+      ],
+      "id": "shop",
+      "license": {
+        "holder": "Example Shop",
+        "spdx": "MIT"
+      },
+      "name": "Shop kit",
+      "release": 1,
+      "sha256": "6c738f9f25374666316384fd73b755cafa9a68f662985b81663a0a43d5b3c0d6",
+      "tokens": [
+        {
+          "hash": "97ccdc7847138e8b965d6d80e7c4ebfc6bcd7ffc6862f41da67812a34bfc0f84",
+          "name": "brand"
+        }
+      ]
+    }
+  ],
+  "nodes": {
+    "board": {
+      "children": [
+        "family"
+      ],
+      "height": 600,
+      "id": "board",
+      "name": "Board",
+      "type": "artboard",
+      "width": 800,
+      "x": 0,
+      "y": 0
+    },
+    "family": {
+      "component": "shop:card",
+      "height": 120,
+      "id": "family",
+      "name": "Family plan",
+      "overrides": {
+        "shop:title": {
+          "text": "Gói gia đình"
+        }
+      },
+      "type": "instance",
+      "width": 200,
+      "x": 0,
+      "y": 0
+    },
+    "shop:button": {
+      "children": [
+        "shop:face",
+        "shop:label"
+      ],
+      "height": 40,
+      "hidden": true,
+      "id": "shop:button",
+      "name": "Buy button",
+      "part": "button",
+      "type": "component",
+      "width": 160,
+      "x": 0,
+      "y": 0
+    },
+    "shop:card": {
+      "children": [
+        "shop:title",
+        "shop:cta"
+      ],
+      "height": 160,
+      "hidden": true,
+      "id": "shop:card",
+      "name": "Price card",
+      "part": "card",
+      "type": "component",
+      "width": 240,
+      "x": 0,
+      "y": 80
+    },
+    "shop:cta": {
+      "component": "shop:button",
+      "height": 40,
+      "id": "shop:cta",
+      "name": "Action",
+      "part": "cta",
+      "type": "instance",
+      "width": 160,
+      "x": 0,
+      "y": 100
+    },
+    "shop:face": {
+      "fills": [
+        {
+          "color": {
+            "token": "brand"
+          },
+          "kind": "solid"
+        }
+      ],
+      "height": 40,
+      "id": "shop:face",
+      "name": "Face",
+      "part": "face",
+      "shape": "rectangle",
+      "type": "shape",
+      "width": 160,
+      "x": 0,
+      "y": 0
+    },
+    "shop:label": {
+      "height": 40,
+      "id": "shop:label",
+      "name": "Label",
+      "part": "label",
+      "text": "Mua ngay",
+      "type": "text",
+      "width": 160,
+      "x": 0,
+      "y": 0
+    },
+    "shop:title": {
+      "height": 40,
+      "id": "shop:title",
+      "name": "Title",
+      "part": "title",
+      "text": "Gói cơ bản",
+      "type": "text",
+      "width": 240,
+      "x": 0,
+      "y": 0
+    }
+  },
+  "tokens": {
+    "brand": {
+      "type": "color",
+      "value": "#0a58ca"
+    }
+  },
+  "version": 1
+}

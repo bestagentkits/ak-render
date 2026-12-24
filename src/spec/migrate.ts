@@ -9,7 +9,9 @@
 
 import type { DiagnosticBag } from '../diagnostics.js';
 import { isPlainObject } from '../json.js';
+import { renameFixHints } from '../registry/fix-hints.js';
 import { SPEC_SCHEMA_VERSION } from '../registry/registry.js';
+import { META_FIELDS } from './shape-hints.js';
 
 export const CURRENT_SPEC_VERSION = SPEC_SCHEMA_VERSION;
 
@@ -30,6 +32,18 @@ function v0Defaults(): Record<string, unknown> {
   };
 }
 
+/** Whether a key of `meta` looks like `title` misspelled. */
+export function misspellsTitle(meta: Record<string, unknown>): boolean {
+  const keys = Object.keys(meta);
+  return keys.some(
+    (key) =>
+      !META_FIELDS.includes(key) &&
+      renameFixHints(key, META_FIELDS, keys).some(
+        (hint) => 'renameTo' in hint && hint.renameTo === 'title',
+      ),
+  );
+}
+
 /**
  * Version 0 is the pre-versioning authoring shape: a bare `blocks` array (or a
  * document whose only meaningful key is `blocks`). The migration adds the
@@ -44,13 +58,21 @@ const VERSION_0_TO_1: Migration = {
     if (Array.isArray(document)) {
       return { ...v0Defaults(), blocks: document };
     }
-    // Every other root key is kept, never dropped: a `meta` or `theme` the
-    // author wrote wins over the default, and a key v1 does not have (a root
-    // `title`, a `metadata`) reaches validation, which warns about it instead
-    // of letting it vanish.
+    // Every other root key is kept, never dropped: what the author wrote wins
+    // over the default, and a key v1 does not have (a root `title`, a
+    // `metadata`) reaches validation, which warns about it instead of letting
+    // it vanish. `meta` is merged field by field, so setting one does not cost
+    // the page the default title; a `meta` that is not an object is left to be
+    // refused. So is a misspelled title, which a default would hide from the
+    // message that offers the rename.
+    const defaults = v0Defaults();
+    const { meta } = document;
     return {
-      ...v0Defaults(),
+      ...defaults,
       ...document,
+      ...(isPlainObject(meta) && !misspellsTitle(meta)
+        ? { meta: { ...(defaults.meta as object), ...meta } }
+        : {}),
       version: 1,
       blocks: document.blocks ?? [],
     };
@@ -74,6 +96,27 @@ export function detectSpecVersion(document: unknown): number | undefined {
   return undefined;
 }
 
+/**
+ * The migrations a caller upgrades through. The compiler uses its own; a
+ * document store may pass another list, for example to test a future version.
+ */
+export interface MigrationPlan {
+  migrations: readonly Migration[];
+  currentVersion: number;
+}
+
+const COMPILER_PLAN: MigrationPlan = {
+  migrations: MIGRATIONS,
+  currentVersion: CURRENT_SPEC_VERSION,
+};
+
+function planVersions(plan: MigrationPlan): number[] {
+  if (plan === COMPILER_PLAN) return supportedVersions();
+  return [...new Set([0, ...plan.migrations.map((migration) => migration.to), plan.currentVersion])]
+    .filter((version) => version <= plan.currentVersion)
+    .sort((a, b) => a - b);
+}
+
 export interface MigrationResult {
   document: Record<string, unknown>;
   /** Version the document was written in, before any migration. */
@@ -86,7 +129,12 @@ export interface MigrationResult {
  * schema version. Reports diagnostics instead of throwing so `validate()` can
  * surface every problem at once.
  */
-export function migrateSpec(document: unknown, bag: DiagnosticBag): MigrationResult | undefined {
+export function migrateSpec(
+  document: unknown,
+  bag: DiagnosticBag,
+  plan: MigrationPlan = COMPILER_PLAN,
+): MigrationResult | undefined {
+  const supported = planVersions(plan);
   if (!Array.isArray(document) && !isPlainObject(document)) {
     bag.add({
       code: 'SPEC_VALIDATION_ERROR',
@@ -101,8 +149,8 @@ export function migrateSpec(document: unknown, bag: DiagnosticBag): MigrationRes
     bag.add({
       code: 'SPEC_VALIDATION_ERROR',
       path: '$.version',
-      message: `"version" must be a number; supported versions are ${supportedVersions().join(', ')}`,
-      details: { supported: supportedVersions() },
+      message: `"version" must be a number; supported versions are ${supported.join(', ')}`,
+      details: { supported },
     });
     return undefined;
   }
@@ -112,17 +160,17 @@ export function migrateSpec(document: unknown, bag: DiagnosticBag): MigrationRes
       code: 'SPEC_VALIDATION_ERROR',
       path: '$.version',
       message: `"${String(detected)}" is not a supported schema version`,
-      details: { supported: supportedVersions() },
+      details: { supported },
     });
     return undefined;
   }
 
-  if (detected > CURRENT_SPEC_VERSION) {
+  if (detected > plan.currentVersion) {
     bag.add({
       code: 'SPEC_VALIDATION_ERROR',
       path: '$.version',
-      message: `schema version ${detected} is newer than this compiler supports (${CURRENT_SPEC_VERSION})`,
-      details: { supported: supportedVersions(), documentVersion: detected },
+      message: `schema version ${detected} is newer than this compiler supports (${plan.currentVersion})`,
+      details: { supported, documentVersion: detected },
     });
     return undefined;
   }
@@ -131,14 +179,14 @@ export function migrateSpec(document: unknown, bag: DiagnosticBag): MigrationRes
   const applied: string[] = [];
   let version = detected;
 
-  while (version < CURRENT_SPEC_VERSION) {
-    const migration = MIGRATIONS.find((candidate) => candidate.from === version);
+  while (version < plan.currentVersion) {
+    const migration = plan.migrations.find((candidate) => candidate.from === version);
     if (migration === undefined) {
       bag.add({
         code: 'SPEC_VALIDATION_ERROR',
         path: '$.version',
         message: `no migration path from schema version ${version}`,
-        details: { supported: supportedVersions() },
+        details: { supported },
       });
       return undefined;
     }

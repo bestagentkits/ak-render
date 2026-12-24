@@ -41,6 +41,18 @@ export interface Principal {
    * `free` rate limit.
    */
   readonly tier?: 'free';
+  /**
+   * The AgentKit user behind the bearer, when there is one. A license-only
+   * principal (subject `license:<id>`) has none. Documents check this field,
+   * never a parse of `subject` (ADR 0006); render, share and destinations keep
+   * using `subject` as before.
+   */
+  readonly userId?: string;
+  /**
+   * An OAuth access token: a client app acting for the user. Document
+   * management actions are refused to it (ADR 0006).
+   */
+  readonly delegated?: true;
 }
 
 export type AuthFailure = {
@@ -50,6 +62,11 @@ export type AuthFailure = {
   message: string;
   /** The scope `authorize` found missing, so a caller can tell which grant to ask for. */
   missingScope?: Scope;
+  /**
+   * The principal is on the free tier, so re-authorizing can never add the
+   * missing scope: only an AgentKit kit can.
+   */
+  freeTier?: true;
 };
 
 export type AuthOutcome = { ok: true; principal: Principal } | AuthFailure;
@@ -175,7 +192,8 @@ export function principalFromEntitlements(body: unknown): AuthOutcome {
     .map(([kit]) => kit)
     .sort();
   const scopes = scopesFor({ agentkitApp: app === true, activeKits });
-  return { ok: true, principal: { subject, scopes } };
+  const user = typeof userId === 'string' && userId !== '' ? { userId } : {};
+  return { ok: true, principal: { subject, scopes, ...user } };
 }
 
 /**
@@ -281,6 +299,16 @@ async function lookUpEntitlements(token: string, env: Env): Promise<AuthOutcome>
  */
 export function authorize(principal: Principal, scope: Scope): AuthOutcome {
   if (principal.scopes.includes(scope)) return { ok: true, principal };
+  if (principal.tier === 'free' && scope === 'share') {
+    return {
+      ok: false,
+      status: 403,
+      code: 'FORBIDDEN',
+      message: `the free tier does not include the ${scope} scope`,
+      missingScope: scope,
+      freeTier: true,
+    };
+  }
   return {
     ok: false,
     status: 403,

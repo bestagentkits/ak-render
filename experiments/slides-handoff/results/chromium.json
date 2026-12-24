@@ -1,0 +1,27 @@
+{
+ "networkRequests": 0,
+ "paragraphsCompared": 12,
+ "paragraphsWithSameLineBreaks": 11,
+ "differences": [
+  {
+   "id": "cover-title",
+   "predicted": [
+    "Chiến lược tăng trưởng bền vững",
+    "cho thị trường Việt Nam trong",
+    "giai đoạn chuyển đổi số"
+   ],
+   "rendered": [
+    "Chiến lược tăng trưởng bền vững",
+    "cho thị trường Việt Nam trong giai",
+    "đoạn chuyển đổi số"
+   ],
+   "same": false
+  }
+ ],
+ "widthErrorPercent": {
+  "min": 1.9,
+  "max": 4.9,
+  "samples": 36,
+  "narrowest": []
+ }
+}

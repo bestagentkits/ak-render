@@ -27,6 +27,7 @@ export {
 } from './audit/ui-audit-rules.js';
 export type { PosterSvgOptions } from './blocks/three/poster-export.js';
 export { export3dPosterSvg } from './blocks/three/poster-export.js';
+export * from './canvas/index.js';
 export type {
   ComposeInput,
   ComposeIntent,
@@ -51,6 +52,7 @@ export { PUBLICATION_LIMITS } from './compose/publication-slots.js';
 export type { DataRow, DataScalar, MaterializedData } from './data/dataset-types.js';
 export type { ValueFormat } from './data/format-value.js';
 export { VALUE_FORMATS } from './data/format-value.js';
+export * as deck from './deck/index.js';
 export type {
   Diagnostic,
   DiagnosticFix,
@@ -81,12 +83,34 @@ export type {
 export { DIAGRAM_CAPABILITIES } from './diagram/adapter-manifest.js';
 export type { DiagramSvgOptions } from './diagram/diagram-export.js';
 export { exportDiagramSvg } from './diagram/diagram-export.js';
+export { assignBlockIds } from './document/block-ids.js';
+export type {
+  CreateDocumentRequest,
+  FileDocumentInfo,
+  FileDocumentStore,
+  FileDocumentStoreOptions,
+  FileSaveRequest,
+  FileSaveResult,
+  FileStatus,
+  FileStoreErrorCode,
+  IdempotencyMark,
+  IdempotentRevision,
+  RecoverHistoryRequest,
+} from './document/file-store.js';
+export { createFileDocumentStore, FileStoreError } from './document/file-store.js';
+export * from './document/index.js';
+export type { CompileEditableOptions } from './editor/editable-compiler.js';
+export { compileEditable, editorCompilerBundle } from './editor/editable-compiler.js';
+export type { ControlSpec, EditorManifest, ManifestEntry } from './editor/editor-manifest.js';
+export { editorManifest } from './editor/editor-manifest.js';
 export type { RenderErrorCode, RenderErrorOptions } from './errors.js';
 export { isRenderError, RenderError } from './errors.js';
 export type { IconDescription, IconHit, IconPackSummary } from './icons/icon-catalog.js';
 export { describeIcon, iconPackSummaries, searchIcons } from './icons/icon-catalog.js';
 export type { IconPackId, IconProfileName, IconSize } from './icons/icon-packs.js';
 export { ICON_PACK_IDS, ICON_PROFILE_NAMES, ICON_SIZES } from './icons/icon-packs.js';
+export type { InlineMark, InlineSpan } from './inline-text.js';
+export { INLINE_MARKS, inlinePlainText } from './inline-text.js';
 export type { IrDocument, IrNode, IrTheme, NetworkPolicy } from './ir.js';
 export type { JsonValue } from './json.js';
 export type {
@@ -289,8 +313,15 @@ export type { PageRecipe, PageRecipeSummary } from './recipes/index.js';
 export { recipe, recipes } from './recipes/index.js';
 export type { ActionDefinition, ActionType } from './registry/actions.js';
 export { ACTION_DEFINITIONS, ALLOWED_EVENTS, listActionTypes } from './registry/actions.js';
-export type { BlockCategory } from './registry/block-module.js';
-export { BLOCK_CATEGORIES } from './registry/block-module.js';
+export type { ResolvedAuthoring } from './registry/authoring.js';
+export { authoringCatalog, authoringOf } from './registry/authoring.js';
+export type {
+  AuthoringCategory,
+  BlockAuthoring,
+  BlockCategory,
+  EditingMode,
+} from './registry/block-module.js';
+export { AUTHORING_CATEGORIES, BLOCK_CATEGORIES } from './registry/block-module.js';
 export type { CatalogSearchHit } from './registry/catalog-search.js';
 export { searchCatalog } from './registry/catalog-search.js';
 export type {
@@ -313,8 +344,20 @@ export { buildContentSecurityPolicy } from './render/document.js';
 export { escapeAttribute, escapeText, escapeUrl, serializeJsonForScript } from './render/escape.js';
 export type { CompileResult, ModelResolver, RenderOptions } from './render/render.js';
 export { compile, render } from './render/render.js';
+export type {
+  CopyWithFreshIdsResult,
+  MaterializeIdsOptions,
+  MaterializeIdsResult,
+} from './spec/block-identity.js';
+export { brokenReferences, copyWithFreshIds, materializeIds } from './spec/block-identity.js';
 export type { BoundsReport } from './spec/bounds.js';
 export { LIMITS } from './spec/bounds.js';
+export type { EmbeddedAsset, EmbeddedAssetKind } from './spec/embedded-assets.js';
+export {
+  EMBEDDED_ASSET_LIMITS,
+  EMBEDDED_ASSET_TYPES,
+  pruneAssets,
+} from './spec/embedded-assets.js';
 export type { LocalAssetCheck, LocalAssetStatus } from './spec/local-asset-references.js';
 export { CURRENT_SPEC_VERSION, supportedVersions } from './spec/migrate.js';
 export type { NormalizeResult } from './spec/normalize.js';

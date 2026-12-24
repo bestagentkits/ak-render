@@ -1,0 +1,10 @@
+{
+  "measured": "2026-12-22",
+  "how": "CANVAS_TIMINGS=1 playwright test canvas-studio-timing: 30 pointer moves per gesture, time from each move to the frame after it",
+  "environment": "Chromium 159 headless, software rendering, shared 4-core Linux container, 1440x900",
+  "runs": [
+    { "layers": 100, "openMs": 637, "panFrameMs": { "median": 5.4, "p95": 16.7 }, "dragFrameMs": { "median": 8.6, "p95": 13.2 } },
+    { "layers": 1000, "openMs": 1299, "panFrameMs": { "median": 24.2, "p95": 32.4 }, "dragFrameMs": { "median": 22.8, "p95": 33.1 } },
+    { "layers": 5000, "openMs": 3464, "panFrameMs": { "median": 51.3, "p95": 99.6 }, "dragFrameMs": { "median": 49.8, "p95": 72.5 } }
+  ]
+}

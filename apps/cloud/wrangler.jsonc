@@ -17,6 +17,13 @@
  *                  LIVE_UNAVAILABLE, until LIVE_SIGNING_KEY is also set.
  *   LIVE_OWNERS    Durable Object namespace, one LiveOwnerObject per owner
  *                  (src/live-owner-object.ts): the per-owner open-session cap.
+ *   DOCUMENTS, DOCUMENT_OWNERS, DOCUMENT_BODIES
+ *                  Persistent documents (ADR 0006, experimental): one DocumentObject
+ *                  per document, one DocumentOwnerObject per owner, and a private
+ *                  bucket of spec bodies. Bound ONLY in env.staging, together with
+ *                  DOCUMENTS_ENABLED=1; the top level (production) has none of them,
+ *                  so production answers 404 on /v1/documents and lists no tool.
+ *                  Turning them on in production is an owner decision (#297).
  *   LIVE_MEDIA     Optional R2 bucket, private, NOT bound here: hosted media for live
  *                  previews (src/live-media-store.ts). Bind it only in an environment that
  *                  should take uploads, with its own bucket and the lifecycle rules in
@@ -115,5 +122,62 @@
     // Hourly sweep so an expired share or render artifact stops resolving even
     // before its read path is exercised.
     "crons": ["0 * * * *"]
+    },
+  // Staging (docs/live-staging-verification.md): workers.dev only, no routes,
+  // its own buckets and Durable Objects. ratelimits, browser and vars are not
+  // inherited, so they are copied here with namespace ids of their own.
+  "env": {
+    "staging": {
+      "name": "ak-render-cloud-staging",
+      "workers_dev": true,
+      "routes": [],
+      "vars": {
+        "ENTITLEMENTS_URL": "https://agentkit.best",
+        "OAUTH_ISSUER": "https://agentkit.best",
+        "OAUTH_RESOURCE": "https://render.agentkit.best/mcp",
+        "SHARE_RETENTION_DAYS": "30",
+        // Persistent documents (experimental, staging only).
+        "DOCUMENTS_ENABLED": "1",
+        // Workspace membership; needs the WORKSPACE_MEMBERSHIP_SECRET secret.
+        "WORKSPACE_MEMBERSHIP_URL": "https://staging.agentkit.best/api/agentkit/workspaces"
+      },
+      "r2_buckets": [
+        { "binding": "RENDER_SHARES", "bucket_name": "ak-render-shares-staging" },
+        { "binding": "LIVE_MEDIA", "bucket_name": "ak-render-live-media-staging" },
+        { "binding": "DOCUMENT_BODIES", "bucket_name": "ak-render-documents-staging" }
+      ],
+      "ratelimits": [
+        { "name": "RATE_LIMIT_RENDER", "namespace_id": "4201", "simple": { "limit": 60, "period": 60 } },
+        { "name": "RATE_LIMIT_SHARE", "namespace_id": "4202", "simple": { "limit": 20, "period": 60 } },
+        { "name": "RATE_LIMIT_EXPORT", "namespace_id": "4203", "simple": { "limit": 10, "period": 60 } },
+        { "name": "RATE_LIMIT_VALIDATE", "namespace_id": "4204", "simple": { "limit": 120, "period": 60 } },
+        { "name": "RATE_LIMIT_ANON_IP", "namespace_id": "4205", "simple": { "limit": 120, "period": 60 } },
+        { "name": "RATE_LIMIT_AUTH_IP", "namespace_id": "4206", "simple": { "limit": 30, "period": 60 } },
+        { "name": "RATE_LIMIT_AUDIT", "namespace_id": "4207", "simple": { "limit": 6, "period": 60 } },
+        { "name": "RATE_LIMIT_FREE", "namespace_id": "4208", "simple": { "limit": 10, "period": 60 } }
+      ],
+      "browser": { "binding": "BROWSER" },
+      "durable_objects": {
+        "bindings": [
+          { "name": "LIVE_SESSIONS", "class_name": "LiveSessionObject" },
+          { "name": "LIVE_OWNERS", "class_name": "LiveOwnerObject" },
+          { "name": "DOCUMENTS", "class_name": "DocumentObject" },
+          { "name": "DOCUMENT_OWNERS", "class_name": "DocumentOwnerObject" }
+        ]
+      },
+      // An environment's migrations replace the top level's, so the live tags
+      // are repeated unchanged and v3 adds the document classes here only.
+      // Rollback: unset DOCUMENTS_ENABLED and redeploy (data kept). Once v3 has
+      // run, every later build must still export DocumentObject and
+      // DocumentOwnerObject (real or stub classes); a build without them is
+      // refused unless it adds a deleted_classes migration, which destroys
+      // their storage and needs the owner's decision
+      // (docs/documents.md#migrations-backup-and-rollback).
+      "migrations": [
+        { "tag": "v1-live-sessions", "new_sqlite_classes": ["LiveSessionObject"] },
+        { "tag": "v2-live-owners", "new_sqlite_classes": ["LiveOwnerObject"] },
+        { "tag": "v3-documents", "new_sqlite_classes": ["DocumentObject", "DocumentOwnerObject"] }
+      ]
+    }
   }
 }

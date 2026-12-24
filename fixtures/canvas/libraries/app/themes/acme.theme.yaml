@@ -1,0 +1,7 @@
+name: acme
+tokens:
+  color-accent: "#7c3aed"
+  font-heading: "Inter, sans-serif"
+  radius-medium: "12px"
+dark:
+  color-accent: "#c4b5fd"

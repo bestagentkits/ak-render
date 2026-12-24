@@ -1,0 +1,24 @@
+/* Without script every slide reads in document order; the controller only
+   adds layout once it runs. */
+.js body{overflow:hidden;background:#111}
+.js main{position:fixed;inset:0}
+.js section{position:absolute;left:50%;top:50%;margin:0;transform:translate(-50%,-50%) scale(var(--fit));visibility:hidden}
+.js section.is-current{visibility:visible}
+.js section [data-step]:not([data-step="0"]){visibility:hidden}
+.js section [data-step].is-shown{visibility:inherit}
+.js section.is-current [data-step]:not(.is-shown):not([data-step="0"]){visibility:hidden}
+.blackout section{visibility:hidden!important}
+nav{position:fixed;left:50%;bottom:12px;transform:translateX(-50%);display:flex;gap:4px;padding:4px;background:#000c;border-radius:8px;z-index:2}
+html:not(.js) nav{display:none}
+nav button{min-width:44px;min-height:44px;background:none;border:0;color:#fff;font:16px system-ui;cursor:pointer}
+aside{position:fixed;right:0;top:0;bottom:0;width:min(360px,80vw);padding:16px;background:#1b1b1b;color:#eee;font:16px/1.5 system-ui;overflow:auto;z-index:3}
+aside[hidden]{display:none}
+.presenting section{--fit:var(--fit)}
+@media print{
+  .js body{overflow:visible;background:none}
+  .js main{position:static}
+  .js section{position:relative;left:auto;top:auto;transform:none;visibility:visible;break-after:page}
+  .js section [data-step],.js section.is-current [data-step]:not(.is-shown):not([data-step="0"]){visibility:inherit}
+  .js section[data-hidden]{display:none}
+  nav,aside{display:none!important}
+}

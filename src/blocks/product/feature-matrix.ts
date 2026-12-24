@@ -22,7 +22,7 @@ import {
   str,
   titleHeader,
 } from '../../render/block-helpers.js';
-import { escapeInlineText, escapeText } from '../../render/escape.js';
+import { escapeInlineText, escapeText, inlineHtml } from '../../render/escape.js';
 import { reportAt } from './product-helpers.js';
 
 /** A boolean cell: an icon for the eye, the words for everyone else. */
@@ -78,7 +78,7 @@ export const featureMatrixBlock: BlockModule = {
     const body = objectListProp(node, 'rows')
       .map((row) => {
         const values = Array.isArray(row.values) ? row.values : [];
-        return `<tr><th scope="row">${escapeInlineText(str(row.feature))}</th>${plans
+        return `<tr><th scope="row">${inlineHtml(row.feature)}</th>${plans
           .map((_, index) => cell(values[index]))
           .join('')}</tr>`;
       })

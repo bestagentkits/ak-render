@@ -13,6 +13,7 @@ import { EDITORIAL_GROUP } from './editorial/index.js';
 import { ENGINEERING_GROUP } from './engineering/index.js';
 import { EVIDENCE_GROUP } from './evidence/index.js';
 import { LAYOUT_GROUP } from './layout/index.js';
+import { MEDIA_GROUP } from './media/index.js';
 import { PRODUCT_GROUP } from './product/index.js';
 import { REVIEW_GROUP } from './review/index.js';
 import { SOCIAL_GROUP } from './social/index.js';
@@ -31,4 +32,5 @@ export const BLOCK_GROUPS: readonly BlockGroup[] = [
   EDITORIAL_GROUP,
   SOCIAL_GROUP,
   THREE_GROUP,
+  MEDIA_GROUP,
 ];

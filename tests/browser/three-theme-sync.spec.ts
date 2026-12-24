@@ -16,6 +16,9 @@ import {
 // fresh in the new scheme, not like the scheme it mounted in.
 const workspace = browserWorkspace('three-theme-sync');
 const VIEWPORT = { width: 1024, height: 900 };
+// WebGL on CI runners is software-rendered, so one widget rebuild can take
+// longer than expect.poll's 5 s default when the runner is busy.
+const GL_WAIT_MS = 30_000;
 
 test.describe('3d theme toggle', { tag: '@gl' }, () => {
   for (const name of THREE_FIXTURES) {
@@ -88,7 +91,7 @@ test.describe('3d theme watch', { tag: '@gl' }, () => {
     await expect(page.locator('html')).not.toHaveAttribute('data-theme', /./);
     await tagCanvases(page);
     await page.emulateMedia({ colorScheme: 'dark' });
-    await expect.poll(() => remounted(page)).toBe(live);
+    await expect.poll(() => remounted(page), { timeout: GL_WAIT_MS }).toBe(live);
     await settle(page);
     expect(await mounts(page)).toBe(live);
     const dark = await tones(page);
@@ -101,6 +104,14 @@ test.describe('3d theme watch', { tag: '@gl' }, () => {
     await tagCanvases(page);
     await page.emulateMedia({ colorScheme: 'light' });
     await page.emulateMedia({ colorScheme: 'dark' });
+    // matchMedia `change` fires on a rendering frame; let two frames pass so a
+    // regression that rebuilds on it would show up before the check.
+    await page.evaluate(
+      () =>
+        new Promise<void>((done) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => done())),
+        ),
+    );
     await page.waitForTimeout(600);
     expect(await remounted(page)).toBe(0);
     expect(await mounts(page)).toBe(live);
@@ -192,7 +203,7 @@ test.describe('3d theme watch', { tag: '@gl' }, () => {
     expect(await mounts(page)).toBe(live);
     await tagCanvases(page);
     await page.locator('[data-ak-theme-toggle]').first().click();
-    await expect.poll(() => remounted(page)).toBe(live);
+    await expect.poll(() => remounted(page), { timeout: GL_WAIT_MS }).toBe(live);
     await settle(page);
     expect(await mounts(page)).toBe(live);
     expect(await page.locator('canvas.ak-3d-canvas').count()).toBe(live);

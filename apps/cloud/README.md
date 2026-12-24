@@ -44,6 +44,7 @@ adds authorization, rate limits and storage in
 | `publish` | yes | `render` | `render` | Compose or validate, safe repair, compile, quick audit, store a one-hour artifact, read it back; returns a receipt. |
 | `publish` with `visibility: share` | yes | `render` + `share` | `share` | The same, storing a share for the retention period. |
 | `artifact-export` | yes | `render` | `export` (png, pdf) or `validate` | Remote only. Signed download URLs for a page you own. |
+| `document` (**experimental, staging only**) | yes | `render`, a user account | `validate` (reads), `render` (writes) | Listed only where `DOCUMENTS_ENABLED=1`. Persistent documents and immutable revisions: create, list, get, patch at `baseRevision`, history, diff, restore, undo, export, import, each checked against the caller's role on the document. Appends only (`destructiveHint: false`). See [docs/documents.md](../../docs/documents.md). |
 
 Every tool in `tools/list` states `readOnlyHint`, `destructiveHint` and
 `openWorldHint` as booleans. Remote `render`, `compose` and `publish` are the only writes:
@@ -119,7 +120,7 @@ HTML:
   "bytes": 106964, "hash": "…", "title": "…", "theme": "editorial",
   "features": ["theme"], "nodes": 2, "warnings": [],
   "artifactUrl": "https://render.agentkit.best/v1/artifact/<uuid>",
-  "expiresAt": "…", "shared": false, "version": "0.5.0"
+  "expiresAt": "…", "shared": false, "version": "0.6.0"
 }
 ```
 
@@ -323,7 +324,9 @@ Client configuration. Pick one:
 | `GET /v1/capabilities` | none | No. The remote tool contract that hash covers (see [Release readiness](#release-readiness)). |
 | `POST /v1/live` and `/v1/live/:id/*` | `render` (writer) or a per-session viewer token | One live-preview session per Durable Object; the final page as a private one-hour artifact. Off unless `LIVE_SESSIONS`, `LIVE_OWNERS` and `LIVE_SIGNING_KEY` are set. See [docs/live-preview.md](../../docs/live-preview.md#hosted-surface). |
 | `PUT /v1/live/:id/media/<path>`, `GET /v1/live/:id/m/<assetKey>/<path>` | `render`, session owner (upload); the per-session asset key (read) | Opt-in hosted media: only with the `LIVE_MEDIA` R2 binding. Private per-session objects, deleted when viewer access ends. See [docs/live-preview.md](../../docs/live-preview.md#hosted-media). |
+| `POST /v1/live/:id/jobs`, `GET /v1/live/:id/jobs[/<jobId>]`, `POST /v1/live/:id/jobs/<jobId>/cancel` | `render`, session owner | Opt-in hosted media jobs (`probe`, `thumbnail`, `transcode`), only with `LIVE_MEDIA`: per-kind byte, duration, step, wall and CPU budgets, per-session and per-owner concurrency, cancellation, typed failures, `media.status` stages. This Worker runs no encoder, so thumbnail and transcode answer a typed `unsupported` failure unless a media adapter is plugged in. See [docs/live-preview.md](../../docs/live-preview.md#hosted-media-jobs). |
 | `GET`/`PUT /v1/live/preferences` | `render` | Yes: the caller's two saved live opt-outs, in private R2 under a digest of the subject. |
+| `/v1/documents` and `/v1/documents/:id/*` (**experimental, staging only**) | `render`, a user account, a role on the document (`share` to manage access) | Yes: persistent documents with immutable revisions, Personal or Workspace ownership, grants, Admin appointment of managers (off unless the Workspace policy allows it), transfer and link shares (one `DocumentObject` each, spec bodies in the private `DOCUMENT_BODIES` bucket). A 404 unless `DOCUMENTS_ENABLED=1` and the document bindings are set, which only `env.staging` does. See [docs/documents.md](../../docs/documents.md). |
 
 ```bash
 curl -sS https://render.agentkit.best/v1/render \
@@ -367,7 +370,9 @@ subject is `sub`, the AgentKit user id the entitlements endpoint also reports,
 so a share keeps the same owner whichever credential made it. The issuer
 grants this resource to any AgentKit account and lists the account's kits in
 the `ak_kits` claim, re-read on every refresh. An empty list is the **free
-tier**: `render` only (never `share`, even if the token carries the scope), and
+tier**: `render` only (never `share`, even if the token carries the scope; the
+`SHARE_SCOPE_MISSING` refusal then says a kit is needed rather than a new
+grant), and
 every account call also counts against `RATE_LIMIT_FREE` (10 a minute per
 subject, `429 RATE_LIMITED`). A kit holder keeps both scopes and no extra
 limit; a token without the claim predates it and is treated as a kit holder's.
@@ -467,7 +472,7 @@ downgraded to a one-hour artifact.
 | --- | --- | --- | --- | --- |
 | `UNAUTHENTICATED` | 401 | `UNAUTHENTICATED` | auth | no: send a valid bearer |
 | `FORBIDDEN` | 403 | `FORBIDDEN`, `ENTITLEMENT_INACTIVE` | auth | no |
-| `SHARE_SCOPE_MISSING` | 403 | `FORBIDDEN` | auth | no: re-authorize with `ak-render:share`, or render without share |
+| `SHARE_SCOPE_MISSING` | 403 | `FORBIDDEN` | auth | no: re-authorize with `ak-render:share`, or render without share; a free-tier account is told instead that sharing needs an AgentKit kit, since a new grant cannot add it |
 | `AUTH_UNAVAILABLE` | 502 | `ENTITLEMENTS_UNREACHABLE`, `ENTITLEMENTS_ERROR`, `ENTITLEMENTS_MALFORMED`, `JWKS_UNREACHABLE` | auth | yes, shortly |
 | `RATE_LIMITED` | 429 | `RATE_LIMITED` | rate-limit | yes, after `retryAfterMs` (60000), once |
 | `RATE_LIMITER_UNAVAILABLE` | 503 | `RATE_LIMITER_UNAVAILABLE` | rate-limit | thrown call: yes, later; missing binding: no (`retryable: false`, and its remediation names a configuration fault instead of a retry) |
@@ -624,10 +629,23 @@ the other.
 
 It does not bind `LIVE_MEDIA`, the optional private R2 bucket of hosted live
 media ([docs/live-preview.md](../../docs/live-preview.md#hosted-media)), so
-production takes no uploads. An owner who wants it provisions a bucket of its
+production takes no uploads and runs no media jobs. An owner who wants it provisions a bucket of its
 own (never `ak-render-shares`), applies
 [`r2-live-media-lifecycle.json`](./r2-live-media-lifecycle.json) to it, and
 binds it as `LIVE_MEDIA` in the environment that should take uploads.
+
+Persistent documents ([docs/documents.md](../../docs/documents.md),
+experimental) are bound only in `env.staging`: `DOCUMENTS_ENABLED=1`, the
+`DocumentObject` and `DocumentOwnerObject` classes (`DOCUMENTS`,
+`DOCUMENT_OWNERS`, migration `v3-documents` declared in that environment only)
+and the R2 bucket `ak-render-documents-staging` (`DOCUMENT_BODIES`).
+Workspace documents also need `WORKSPACE_MEMBERSHIP_URL` and the
+`WORKSPACE_MEMBERSHIP_SECRET` secret
+([contract](../../docs/document-membership-contract.md)). Staging sets
+both; without them, Workspace documents are unavailable. The top
+level, which production deploys, has none of them, so production serves no
+document route or tool. Enabling them in production is an owner decision that
+needs its own bucket, the migration at the top level and the flag.
 
 To verify live preview on a deployment, follow the
 [staging runbook](../../docs/live-staging-verification.md)
@@ -737,7 +755,7 @@ only `GET /v1/version` and `GET /v1/capabilities`, with no credential:
 
 ```bash
 pnpm release:readiness                                   # production vs HEAD
-pnpm release:readiness --base-url https://ak-render-cloud.digitop-vn.workers.dev \
+pnpm release:readiness --base-url https://ak-render-cloud.digitop.workers.dev \
   --expect-build "$(git rev-parse HEAD)"                 # after a deploy
 pnpm release:readiness --fixture live.json --json        # offline, from a saved answer
 ```

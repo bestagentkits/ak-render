@@ -28,6 +28,7 @@ import {
   LABEL,
   LANGUAGE_DESCRIPTION,
   list,
+  mediaSizeProps,
   num,
   OPTIONAL_TITLE,
   obj,
@@ -75,6 +76,7 @@ export const CORE_RUNTIME_FEATURES = [
   'diagram',
   'diagram-viewer',
   'media',
+  'media-size',
   'outline',
   'bento',
   'marquee',
@@ -270,7 +272,12 @@ export const CORE_BLOCK_DEFINITIONS: readonly BlockDefinition[] = [
     props: {
       language: str({ maxLength: 32, default: 'text', description: LANGUAGE_DESCRIPTION }),
       title: OPTIONAL_TITLE,
-      text: txt({ required: true, maxLength: 100_000, description: VERBATIM_DESCRIPTION }),
+      text: txt({
+        required: true,
+        maxLength: 100_000,
+        description: VERBATIM_DESCRIPTION,
+        inline: false,
+      }),
       ...anchorProps,
     },
     assets: ['code'],
@@ -682,7 +689,12 @@ export const CORE_BLOCK_DEFINITIONS: readonly BlockDefinition[] = [
           kind: enumStr(['command', 'output', 'comment', 'success', 'error'], {
             default: 'output',
           }),
-          text: txt({ required: true, maxLength: 2_000, description: VERBATIM_DESCRIPTION }),
+          text: txt({
+            required: true,
+            maxLength: 2_000,
+            description: VERBATIM_DESCRIPTION,
+            inline: false,
+          }),
         },
         { minItems: 1, maxItems: 60 },
       ),
@@ -863,11 +875,12 @@ export const CORE_BLOCK_DEFINITIONS: readonly BlockDefinition[] = [
     tags: ['picture', 'figure'],
     useCases: ['screenshot', 'illustration'],
     purpose: 'Single image or picture.',
-    summary: 'Image: local asset or allowlisted URL with required alt text.',
+    summary: 'Image: local, embedded or allowlisted file with required alt text.',
     props: {
       src: urlProp({ required: true, asset: 'images' }),
       alt: str({ required: true, maxLength: 300 }),
       caption: txt(),
+      ...mediaSizeProps,
       ...anchorProps,
     },
     network: 'optional',
@@ -880,8 +893,7 @@ export const CORE_BLOCK_DEFINITIONS: readonly BlockDefinition[] = [
     tags: ['player', 'poster'],
     useCases: ['product demo', 'recorded talk'],
     purpose: 'Local video or a network-denied fallback.',
-    summary:
-      'Video: plays local sources; a provider or network source degrades to a poster plus link.',
+    summary: 'Video: plays a local or embedded file; a remote source degrades to poster and link.',
     props: {
       title: LABEL,
       src: urlProp({ required: true, asset: 'media' }),
@@ -896,6 +908,7 @@ export const CORE_BLOCK_DEFINITIONS: readonly BlockDefinition[] = [
         linkText: str({ maxLength: 120 }),
         url: urlProp(),
       }),
+      ...mediaSizeProps,
       ...anchorProps,
     },
     runtimeFeatures: ['media'],
@@ -909,8 +922,7 @@ export const CORE_BLOCK_DEFINITIONS: readonly BlockDefinition[] = [
     tags: ['player', 'sound'],
     useCases: ['podcast clip', 'voice note'],
     purpose: 'Local audio or a network-denied fallback.',
-    summary:
-      'Audio: plays local sources; a provider or network source degrades to metadata plus link.',
+    summary: 'Audio: plays a local or embedded file; a remote source degrades to a link.',
     props: {
       title: LABEL,
       src: urlProp({ required: true, asset: 'media' }),

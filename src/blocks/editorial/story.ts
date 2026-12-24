@@ -23,7 +23,7 @@ import {
   stringProp,
 } from '../../render/block-helpers.js';
 import { citationLinks, citeIds, citesProp } from '../../render/citations.js';
-import { escapeAttribute, escapeInlineText, escapeText } from '../../render/escape.js';
+import { escapeAttribute, escapeText, inlineHtml, inlineParagraphs } from '../../render/escape.js';
 import type { RenderContext } from '../../render/render-context.js';
 import { anchor, keepTokensWhole } from './editorial-helpers.js';
 
@@ -44,7 +44,7 @@ function photo(node: IrNode, context: RenderContext): string {
     ? `<img src="${escapeAttribute(resolved.src)}" alt="${escapeAttribute(alt)}" loading="lazy" decoding="async" />`
     : `<p class="ak-story-photo-fallback"><strong>${escapeText(alt)}</strong> <span>Remote image not loaded: ${blockedReason(context.ir.policy.network, 'images')}.</span></p>`;
   const text = [
-    caption === '' ? '' : escapeInlineText(caption),
+    caption === '' ? '' : inlineHtml(node.props.caption),
     credit === '' ? '' : `<span class="ak-story-credit">${escapeText(credit)}</span>`,
   ]
     .filter((part) => part !== '')
@@ -116,10 +116,7 @@ export const storyBlock: BlockModule = {
     const byline = stringProp(node, 'byline');
     const meta = stringProp(node, 'meta');
     const summary = stringProp(node, 'summary');
-    const paragraphs = stringProp(node, 'body')
-      .split(/\n{2,}/u)
-      .map((part) => part.trim())
-      .filter((part) => part !== '');
+    const paragraphs = inlineParagraphs(node.props.body);
     // Each " · " part of the supplied meta is its own item, so a wrap falls
     // between items and the separator stays with the item it follows.
     const byLine = [source, byline, ...meta.split(/\s+\u00b7\s+/u)].filter((part) => part !== '');
@@ -137,12 +134,12 @@ export const storyBlock: BlockModule = {
         byLine.length === 0
           ? ''
           : `<p class="ak-story-meta">${byLine.map((part) => `<span>${keepTokensWhole(escapeText(part))}</span>`).join(' ')}</p>`,
-        summary === '' ? '' : `<p class="ak-story-summary">${escapeInlineText(summary)}</p>`,
+        summary === '' ? '' : `<p class="ak-story-summary">${inlineHtml(node.props.summary)}</p>`,
         photo(node, context),
         paragraphs.length === 0
           ? ''
           : `<div class="ak-story-body">${paragraphs
-              .map((part) => `<p>${escapeInlineText(part.replace(/\n/gu, ' '))}</p>`)
+              .map((part) => `<p>${part}</p>`)
               .join('')}</div>`,
         citations(node, context),
       ].join(''),

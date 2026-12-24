@@ -16,11 +16,12 @@
 
 import { type Diagnostic, pathIndex } from '../diagnostics.js';
 import { isRenderError } from '../errors.js';
-import { stableHash } from '../hash.js';
 import { canonicalStringify, isJsonValue, isPlainObject, type JsonValue } from '../json.js';
 import { getBlockDefinition } from '../registry/registry.js';
+import { brokenReferences, copyWithFreshIds, materializeIds } from './block-identity.js';
 import { collectSlotLists } from './normalize.js';
 import { type ParseOptions, parseSpec } from './parse.js';
+import { specHash } from './spec-hash.js';
 import { validate } from './validate.js';
 
 /**
@@ -35,6 +36,15 @@ export type JsonPatchOperation =
 export interface PatchOptions extends ParseOptions {
   /** Hash the caller last saw; a different current hash refuses the patch. */
   baseHash?: string;
+  /**
+   * Keep block ids stable across structural edits: every block without an
+   * `id` first gets the id the compiler derives today (`materializeIds`, as
+   * leading `add` operations in `changes`, so the page does not change), a
+   * `copy` of a block gives the copy and its nested blocks fresh ids
+   * (`copyWithFreshIds`), and an action `target` left naming no block is an
+   * error (`brokenReferences`).
+   */
+  stableIds?: boolean;
 }
 
 /** One applied operation, with block-id pointers resolved to plain ones. */
@@ -78,13 +88,7 @@ const FORBIDDEN_SEGMENTS = new Set(['__proto__', 'prototype', 'constructor']);
 const ARRAY_INDEX = /^(?:0|[1-9][0-9]*)$/u;
 const BLOCK_REF = /^@(.+)$/u;
 
-/**
- * Hash of a spec's content, independent of key order and of YAML or JSON
- * formatting and comments. Prefixed so it never reads as a render hash.
- */
-export function specHash(spec: JsonValue): string {
-  return `s-${stableHash(canonicalStringify(spec))}`;
-}
+export { specHash };
 
 class PatchFailure extends Error {
   constructor(
@@ -101,6 +105,22 @@ class PatchFailure extends Error {
  * for spec or patch problems; they are diagnostics.
  */
 export function patch(input: unknown, ops: unknown, options: PatchOptions = {}): PatchResult {
+  return patchWithIdWrites(input, undefined, ops, options);
+}
+
+/**
+ * `patch()` with the `stableIds` id writes already computed (`patchSpecText`
+ * derives them from the source text). Only the caller's `ops` count against
+ * `MAX_PATCH_OPERATIONS`; the generated `idWrites` never do, and a caller
+ * cannot pass ops that are counted as generated. Internal: not exported from
+ * the package entry.
+ */
+export function patchWithIdWrites(
+  input: unknown,
+  idWrites: readonly JsonPatchOperation[] | undefined,
+  ops: unknown,
+  options: PatchOptions = {},
+): PatchResult {
   let parsed: unknown;
   try {
     parsed = parseSpec(input, options);
@@ -140,7 +160,15 @@ export function patch(input: unknown, ops: unknown, options: PatchOptions = {}):
 
   let applied: { spec: JsonValue; changes: PatchChange[] };
   try {
-    applied = applyOperations(structuredClone(base), checkOperations(ops));
+    const checked = checkOperations(ops);
+    applied =
+      options.stableIds === true
+        ? applyOperations(
+            structuredClone(base),
+            [...(idWrites ?? idOperations(base)), ...checked],
+            true,
+          )
+        : applyOperations(structuredClone(base), checked);
   } catch (error) {
     if (!(error instanceof PatchFailure)) throw error;
     const diagnostic: Diagnostic = {
@@ -154,6 +182,7 @@ export function patch(input: unknown, ops: unknown, options: PatchOptions = {}):
   }
 
   const diagnostics = validate(applied.spec).diagnostics;
+  if (options.stableIds === true) diagnostics.push(...brokenReferences(applied.spec));
   const errors = errorCount(diagnostics);
   return {
     ok: errors === 0,
@@ -220,9 +249,45 @@ function checkOperations(ops: unknown): JsonPatchOperation[] {
   });
 }
 
+/**
+ * The `add` operations that write each block's derived id into the spec, so
+ * the ids stay put while later operations move blocks around. Exported for
+ * `patchSpecText`, which replays every operation on the YAML source.
+ */
+export function idOperations(spec: JsonValue): JsonPatchOperation[] {
+  const materialized = materializeIds(spec);
+  if (!materialized.ok) return [];
+  const missing = materialized.ids.filter(({ pointer }) => {
+    const block = readPointer(spec, pointer);
+    return isPlainObject(block) && block.id === undefined;
+  });
+  return missing.map(({ pointer, id }) => ({ op: 'add', path: `${pointer}/id`, value: id }));
+}
+
+function readPointer(spec: JsonValue, pointer: string): JsonValue | undefined {
+  let current: JsonValue | undefined = spec;
+  for (const raw of pointer.slice(1).split('/')) {
+    const segment = raw.replace(/~1/gu, '/').replace(/~0/gu, '~');
+    if (Array.isArray(current)) current = current[Number(segment)];
+    else if (isPlainObject(current)) current = current[segment] as JsonValue | undefined;
+    else return undefined;
+  }
+  return current;
+}
+
+/** A value shaped like a registered block, which a `copy` must give fresh ids. */
+function isBlock(value: JsonValue): boolean {
+  return (
+    isPlainObject(value) &&
+    typeof value.type === 'string' &&
+    getBlockDefinition(value.type) !== undefined
+  );
+}
+
 function applyOperations(
   initial: JsonValue,
   ops: readonly JsonPatchOperation[],
+  freshCopies = false,
 ): { spec: JsonValue; changes: PatchChange[] } {
   let doc = initial;
   let size = JSON.stringify(initial).length;
@@ -277,7 +342,11 @@ function applyOperations(
       case 'move':
       case 'copy': {
         change.from = format(from);
-        const target = add(doc, path, structuredClone(value as JsonValue), `${at}.path`);
+        const copied =
+          op.op === 'copy' && freshCopies && isBlock(value as JsonValue)
+            ? copyWithFreshIds(doc, value as JsonValue).block
+            : structuredClone(value as JsonValue);
+        const target = add(doc, path, copied, `${at}.path`);
         doc = target.doc;
         change.path = format(target.path);
         break;

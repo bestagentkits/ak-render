@@ -13,10 +13,17 @@ import type { ModelAssetResult, ResolvedModelAsset } from '../assets/model-asset
 import type { PointCloudColumns, PointCloudResolver } from '../assets/point-cloud-assets.js';
 import { type Diagnostic, DiagnosticBag, pathKey } from '../diagnostics.js';
 import type { DiagramAdapter } from '../diagram/adapter.js';
+import { documentIdFrom, isDocumentId } from '../document/document-identity.js';
+import { editorManifest } from '../editor/editor-manifest.js';
+import { EDITOR_RUNTIME } from '../editor/editor-runtime.generated.js';
+import { EDITOR_CSS } from '../editor/editor-styles.js';
+import { EDITOR_WIDGET_CSS } from '../editor/editor-widget-styles.js';
+import { HISTORY_CSS } from '../editor/history-styles.js';
 import { RenderError } from '../errors.js';
 import { stableHash } from '../hash.js';
 import { ICON_CSS, type IconCollector, renderIconSprite } from '../icons/icon-render.js';
 import type { IrDocument, IrNode, NetworkPolicy } from '../ir.js';
+import { isJsonValue, type JsonValue } from '../json.js';
 import { DIAGRAM_CANVAS_V2, DIAGRAM_MOTION_RECIPES } from '../motion/diagram-motion.js';
 import {
   LIVE_MOTION_CSS,
@@ -31,18 +38,21 @@ import type { BlockRegistry, FeatureModule } from '../registry/block-module.js';
 import { DEFAULT_REGISTRY } from '../registry/registry.js';
 import type { RuntimeFeature } from '../registry/roster.js';
 import { assetOrigins, assetReferences } from '../spec/asset-references.js';
+import { materializeIds } from '../spec/block-identity.js';
 import { evaluateCondition } from '../spec/conditions.js';
 import { type LocalAssetCheck, missingLocalAssets } from '../spec/local-asset-references.js';
 import { CONNECT_CAPABILITIES, isRemote, type MediaCapability } from '../spec/network-policy.js';
 import { type NormalizeResult, normalizeSpec } from '../spec/normalize.js';
 import { parseSpec } from '../spec/parse.js';
+import { specHash } from '../spec/spec-hash.js';
 import { loadTheme, type ResolvedTheme, resolveTheme } from '../theme/load-theme.js';
+import type { PresetEntry } from '../theme/presets.js';
 import { builtinThemeCatalog, type ThemeCatalog } from '../theme/theme-catalog.js';
 import { type RenderContext, renderNode } from './blocks.js';
 import { CITE_MARKUP } from './citations.js';
 import { DIAGRAM_VIEWER_MARKUP } from './diagram-viewer.js';
 import { assembleDocument } from './document.js';
-import { renderAttributes } from './escape.js';
+import { renderAttributes, serializeJsonForScript } from './escape.js';
 import { embeddedFontCss } from './font-faces.js';
 import {
   blockHash,
@@ -123,6 +133,35 @@ export interface RenderOptions {
    * unchanged by its existence.
    */
   livePreview?: LivePreviewMarks;
+  /**
+   * Emit an editable page: the compiled page plus the spec (with every block
+   * id materialized) and the bundled block editor (`src/editor/`). Off by
+   * default, and a page compiled without it carries no editor byte.
+   */
+  editable?: boolean;
+  /**
+   * The document id an editable page carries for its drafts and history
+   * (`[a-z0-9][a-z0-9-]{0,63}`). Defaults to an id derived from the spec's
+   * content, so the same spec always yields the same page; pass the stored id
+   * when re-emitting a saved document so its drafts and history follow it.
+   */
+  documentId?: string;
+  /**
+   * The browser bundle of this compiler (`compileEditable` passes it), carried
+   * inert by an editable page so Save and both exports recompile offline from
+   * the current spec. Without it an editable page can only download its spec.
+   */
+  editorCompiler?: string;
+  /**
+   * Internal: the editor runtime to emit instead of the bundled one. The
+   * in-page compiler has no copy of itself and passes the page's own.
+   */
+  editorRuntime?: string;
+  /**
+   * History an editable export opted into (`ak-history/1`), carried as inert
+   * JSON and imported into the browser's history when the copy opens.
+   */
+  editableHistory?: JsonValue;
 }
 
 /** Resolve one model reference at a JSON path; see `createModelResolver`. */
@@ -165,6 +204,7 @@ const FEATURE_ORDER: readonly RuntimeFeature[] = [
   'diagram',
   'diagram-viewer',
   'media',
+  'media-size',
   'outline',
   'frame',
   'bento',
@@ -564,6 +604,87 @@ function resolvePointClouds(
   return clouds;
 }
 
+/** True when a block plays audio or video embedded in the spec. */
+function usesEmbeddedMedia(ir: IrDocument): boolean {
+  const assets = Object.values(ir.assets ?? {});
+  if (!assets.some((asset) => asset.kind === 'audio' || asset.kind === 'video')) return false;
+  return ir.nodes.some((node) => /"data:(?:audio|video)\//u.test(JSON.stringify(node.props)));
+}
+
+/**
+ * The spec an editable page embeds: the source spec with every block id
+ * written in, so the editor's structural edits keep ids that do not move.
+ */
+function editableSource(
+  parsed: unknown,
+  options: RenderOptions,
+  theme: ResolvedTheme,
+): { source: string; document: string; compiler?: string; history?: string } {
+  const documentId = options.documentId;
+  const materialized = materializeIds(parsed);
+  if (!materialized.ok) throwFirstError(materialized.diagnostics);
+  if (documentId !== undefined && !isDocumentId(documentId)) {
+    throw new RenderError(
+      'SPEC_VALIDATION_ERROR',
+      'documentId is 1 to 64 lowercase letters, digits or dashes',
+      { path: '$', details: { option: 'documentId' } },
+    );
+  }
+  const id = documentId ?? documentIdFrom(specHash(materialized.spec as JsonValue));
+  if (options.editorCompiler !== undefined && /<\/script/iu.test(options.editorCompiler)) {
+    throw new RenderError('INTERNAL_ERROR', 'the editor compiler bundle must not contain </script');
+  }
+  return {
+    source: serializeJsonForScript(materialized.spec),
+    // A theme given as an option is not in the spec: the page needs it to
+    // recompile itself the same way.
+    document: serializeJsonForScript({
+      id,
+      ...(options.theme !== undefined && isJsonValue(options.theme)
+        ? { theme: options.theme }
+        : {}),
+      // Presets outside the built-in catalog (a theme file, a user or project
+      // preset) travel as typed theme data, so the in-page compiler resolves
+      // the same theme; their file paths stay out of the page.
+      ...embeddedPresets(theme, options.themeCatalog),
+    }),
+    ...(options.editorCompiler === undefined ? {} : { compiler: options.editorCompiler }),
+    ...(options.editableHistory === undefined
+      ? {}
+      : { history: serializeJsonForScript(options.editableHistory) }),
+  };
+}
+
+/** A preset as typed data: what a preset file holds, without its path or origin. */
+type EmbeddedPreset = Omit<PresetEntry, 'origin' | 'file'>;
+
+/**
+ * The presets of the resolved theme's chain that the built-in catalog does
+ * not hold as they are, as typed data an editable page carries (`themes`).
+ */
+function embeddedPresets(
+  theme: ResolvedTheme,
+  catalog: ThemeCatalog | undefined,
+): { themes?: EmbeddedPreset[] } {
+  if (catalog === undefined) return {};
+  const themes: EmbeddedPreset[] = [];
+  for (const name of theme.chain) {
+    const entry = catalog.entries[name];
+    if (entry === undefined || entry.origin === 'built-in') continue;
+    themes.push({
+      name: entry.name,
+      version: entry.version,
+      description: entry.description,
+      ...(entry.extends === undefined ? {} : { extends: entry.extends }),
+      tokens: { ...entry.tokens },
+      dark: { ...entry.dark },
+      ...(entry.recipes === undefined ? {} : { recipes: { ...entry.recipes } }),
+      ...(entry.icons === undefined ? {} : { icons: entry.icons }),
+    });
+  }
+  return themes.length === 0 ? {} : { themes };
+}
+
 /** Run the full pipeline and return everything it produced. */
 export function compile(spec: unknown, options: RenderOptions = {}): CompileResult {
   const profiler = options.profiler;
@@ -657,13 +778,31 @@ export function compile(spec: unknown, options: RenderOptions = {}): CompileResu
   const fonts = stage('compile.fonts', () =>
     embeddedFontCss(resolved, `${ir.meta.title}\n${body}`),
   );
+  const editable = options.editable === true && !live;
+  if (options.editable === true && live) {
+    // A live preview frame is replaced as the agent writes, so it never
+    // carries the editor; say so rather than drop the option silently.
+    renderWarnings.push({
+      code: 'SPEC_VALIDATION_ERROR',
+      severity: 'warning',
+      path: '$',
+      message:
+        'editable is ignored in a live preview; compile the finished spec with editable: true to get the editor',
+      details: { option: 'editable', reason: 'live-preview' },
+    });
+  }
+  const edit = editable ? editableSource(parsed, options, resolved) : undefined;
   const css = stage('compile.css', () =>
-    [fonts, buildCss(features, moduleFeatures, resolved, ir, usesIcons, motionUsed, live)]
+    [
+      fonts,
+      buildCss(features, moduleFeatures, resolved, ir, usesIcons, motionUsed, live),
+      editable ? `${EDITOR_CSS}\n${EDITOR_WIDGET_CSS}\n${HISTORY_CSS}` : '',
+    ]
       .filter((sheet) => sheet !== '')
       .join('\n'),
   );
   const runtimeNeeded = features.size > 0 || bodyNeedsRuntime(body) || live;
-  const js = stage('compile.runtime', () =>
+  const pageJs = stage('compile.runtime', () =>
     runtimeNeeded
       ? buildRuntime({
           features,
@@ -676,6 +815,9 @@ export function compile(spec: unknown, options: RenderOptions = {}): CompileResu
         })
       : '',
   );
+  const js = editable
+    ? [pageJs, options.editorRuntime ?? EDITOR_RUNTIME].filter((part) => part !== '').join('\n')
+    : pageJs;
 
   const assembled = stage('compile.assemble', () =>
     assembleDocument({
@@ -690,6 +832,7 @@ export function compile(spec: unknown, options: RenderOptions = {}): CompileResu
         ...[...models.values()].flatMap((model) => model.connectOrigins),
       ],
       modelLoader: models.size > 0,
+      ...(editable || usesEmbeddedMedia(ir) ? { embeddedMedia: true } : {}),
       themeToggle: includeThemeToggle,
       density: resolved.density,
       motion: motionPolicyOf(resolved.motionPolicy),
@@ -700,6 +843,15 @@ export function compile(spec: unknown, options: RenderOptions = {}): CompileResu
         new Set(ir.nodes.flatMap((node) => node.runtimeFeatures)),
         moduleFeatures,
       ),
+      ...(edit === undefined
+        ? {}
+        : {
+            editSource: edit.source,
+            editDocument: edit.document,
+            editManifest: serializeJsonForScript(editorManifest(registry)),
+            ...(edit.compiler === undefined ? {} : { editCompiler: edit.compiler }),
+            ...(edit.history === undefined ? {} : { editHistory: edit.history }),
+          }),
     }),
   );
 

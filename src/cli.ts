@@ -28,10 +28,15 @@ import {
   type UiAuditPreset,
   type UiAuditRubric,
 } from './audit/ui-audit-rules.js';
+import { CANVAS_USAGE, canvasCommand } from './canvas/cli/index.js';
 import { DESTINATION_USAGE, runDestinationCommand } from './cli-destination.js';
+import { DOCS_USAGE, runDocsCommand } from './cli-docs.js';
+import { DOCUMENT_SUMMARY, DOCUMENT_USAGE, runDocumentCommand } from './cli-document.js';
 import { PUBLISH_USAGE, runPublishCommand } from './cli-publish.js';
 import { COMPOSE_INTENTS, compose, composeIntents } from './compose/compose.js';
+import { describeDeck, formatDeckDescription } from './deck/describe.js';
 import type { Diagnostic } from './diagnostics.js';
+import { compileEditable } from './editor/editable-compiler.js';
 import { isRenderError, type RenderError } from './errors.js';
 import {
   DEFAULT_EXPORT_TIMEOUT_MS,
@@ -118,6 +123,8 @@ interface Flags {
   json: boolean;
   compact: boolean;
   dryRun: boolean;
+  stableIds?: boolean;
+  editable?: boolean;
   specOut?: string;
   suggest: boolean;
   category?: string;
@@ -145,6 +152,7 @@ interface Flags {
   baseUrl?: string;
   store?: string;
   format?: string;
+  frame?: string;
   scheme?: string;
   width?: string;
   scale?: string;
@@ -302,7 +310,7 @@ function compileCommand(args: string[], io: CliIo, flags: Flags): number {
 
   try {
     const result = staged(flags, 'compile', () =>
-      compile(text, {
+      (flags.editable === true ? compileEditable : compile)(text, {
         ...profilerOption(flags),
         source: sourceLabel(file),
         modelResolver: createModelResolver(specDir(file)),
@@ -940,7 +948,7 @@ async function exportCommand(args: string[], io: CliIo, flags: Flags): Promise<n
   let html: string;
   try {
     const result = staged(flags, 'compile', () =>
-      compile(text, {
+      (flags.editable === true ? compileEditable : compile)(text, {
         ...profilerOption(flags),
         source: sourceLabel(file),
         modelResolver: createModelResolver(specDir(file)),
@@ -1197,6 +1205,7 @@ function patchCommand(args: string[], io: CliIo, flags: Flags): number {
     result = staged(flags, 'patch', () =>
       patchSpecFile(file, ops, {
         dryRun: flags.dryRun,
+        ...(flags.stableIds === true ? { stableIds: true } : {}),
         ...(flags.baseHash === undefined ? {} : { baseHash: flags.baseHash }),
       }),
     );
@@ -1276,7 +1285,8 @@ async function resolvePostCommand(args: string[], io: CliIo, flags: Flags): Prom
 const COMMANDS: Record<string, Command> = {
   compile: {
     summary: 'Compile a Page Spec to a standalone HTML artifact.',
-    usage: 'ak-render <spec.yaml|spec.json|-> [--out <file.html>] [--theme <preset>] [--json]',
+    usage:
+      'ak-render <spec.yaml|spec.json|-> [--out <file.html>] [--theme <preset>] [--editable] [--json]',
     run: compileCommand,
   },
   compose: {
@@ -1297,6 +1307,17 @@ const COMMANDS: Record<string, Command> = {
       'Manage reports in a local destination folder: list versions, roll back, make public or private, revoke.',
     usage: DESTINATION_USAGE,
     run: (args, io, flags) => runDestinationCommand(args, flags, io),
+  },
+  document: {
+    summary: DOCUMENT_SUMMARY,
+    usage: DOCUMENT_USAGE,
+    run: (args, io) => runDocumentCommand(args, io),
+  },
+  docs: {
+    summary:
+      'Local documents with history: list, create, restore, export, or edit them in Docs Studio.',
+    usage: DOCS_USAGE,
+    run: (args, io) => runDocsCommand(args, io),
   },
   validate: {
     summary: 'Validate a Page Spec without rendering it.',
@@ -1347,7 +1368,7 @@ const COMMANDS: Record<string, Command> = {
     summary:
       'Edit a spec file in place with a JSON Patch; /blocks/@<id> addresses a block by its id.',
     usage:
-      "ak-render patch <spec.yaml|spec.json> <ops.json|-|'[...]'> [--base-hash <hash>] [--dry-run] [--json]",
+      "ak-render patch <spec.yaml|spec.json> <ops.json|-|'[...]'> [--base-hash <hash>] [--stable-ids] [--dry-run] [--json]",
     run: patchCommand,
   },
   catalog: {
@@ -1385,12 +1406,17 @@ const COMMANDS: Record<string, Command> = {
     run: (args, io, flags) => iconsCommand(args, io, flags),
   },
   describe: {
-    summary: 'Show the machine-readable contract for one or more block types.',
-    usage: 'ak-render describe <type...> [--compact] [--json]',
+    summary: 'Show the contract for block types, or for the deck document.',
+    usage: 'ak-render describe <type...> [--compact] [--json]\n  ak-render describe deck [--json]',
     run: (args, io, flags) => {
       if (args.length === 0) {
-        io.stderr('ak-render: describe requires a block type\n');
+        io.stderr('ak-render: describe requires a block type, or deck\n');
         return 2;
+      }
+      if (args.length === 1 && args[0] === 'deck') {
+        const deck = describeDeck();
+        io.stdout(`${flags.json ? JSON.stringify(deck, null, 2) : formatDeckDescription(deck)}\n`);
+        return 0;
       }
       let contracts: (BlockDefinition | CompactBlockDescription)[];
       try {
@@ -1473,6 +1499,11 @@ const COMMANDS: Record<string, Command> = {
     usage:
       'ak-render audit-ui <spec|page.html|-> [--preset <quick|publication>] [--rubric editorial] [--fail-on <error|warning|info|none>] [--evidence-dir <dir>] [--timeout <ms>] [--chromium <path>] [--theme <preset>] [--qgp <mode|profile|json>] [--qgp-config <file>] [--qgp-previous <report.json>] [--qgp-override-by <actor> --qgp-override-reason <text>] [--json]',
     run: auditUiCommand,
+  },
+  canvas: {
+    summary: 'Edit design files in a local studio, import or export them, and share libraries.',
+    usage: CANVAS_USAGE,
+    run: canvasCommand,
   },
   export: {
     summary:
@@ -1597,6 +1628,7 @@ const VALUE_FLAGS = [
   '--base-url',
   '--store',
   '--format',
+  '--frame',
   '--scheme',
   '--width',
   '--scale',
@@ -1647,6 +1679,14 @@ function parseArgs(args: string[]): ParsedArgs | { error: string } {
       flags.dryRun = true;
       continue;
     }
+    if (arg === '--stable-ids') {
+      flags.stableIds = true;
+      continue;
+    }
+    if (arg === '--editable') {
+      flags.editable = true;
+      continue;
+    }
     if (arg === '--suggest') {
       flags.suggest = true;
       continue;
@@ -1690,6 +1730,7 @@ function parseArgs(args: string[]): ParsedArgs | { error: string } {
       else if (valueFlag === '--base-url') flags.baseUrl = value;
       else if (valueFlag === '--store') flags.store = value;
       else if (valueFlag === '--format') flags.format = value;
+      else if (valueFlag === '--frame') flags.frame = value;
       else if (valueFlag === '--scheme') flags.scheme = value;
       else if (valueFlag === '--width') flags.width = value;
       else if (valueFlag === '--scale') flags.scale = value;
@@ -1735,6 +1776,11 @@ export function run(argv: readonly string[], io: CliIo = defaultIo): number | Pr
     io.stdout(`${named.summary}\n\nUsage:\n  ${named.usage}\n`);
     return 0;
   }
+
+  // `document` owns its options, so they reach it unparsed.
+  if (first === 'document') return runDocumentCommand(args.slice(1), io);
+  // `docs` owns its own options.
+  if (first === 'docs') return runDocsCommand(args.slice(1), io);
 
   const parsed = parseArgs(args.slice(1));
   if ('error' in parsed) {

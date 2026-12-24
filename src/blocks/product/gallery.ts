@@ -32,18 +32,18 @@ import {
   stringProp,
   titleHeader,
 } from '../../render/block-helpers.js';
-import { escapeAttribute, escapeInlineText, escapeText } from '../../render/escape.js';
+import { escapeAttribute, escapeText, inlineHtml } from '../../render/escape.js';
 
 interface Shown {
   src: string;
   alt: string;
-  caption: string;
+  caption: JsonValue | undefined;
   /** `ak-lb-<node id>-<1-based position among shown images>`. */
   anchor: string;
 }
 
-function caption(text: string): string {
-  return text === '' ? '' : `<figcaption>${escapeInlineText(text)}</figcaption>`;
+function caption(value: JsonValue | undefined): string {
+  return str(value) === '' ? '' : `<figcaption>${inlineHtml(value)}</figcaption>`;
 }
 
 function image(entry: Shown, loading = 'lazy'): string {
@@ -105,7 +105,7 @@ export const galleryBlock: BlockModule = {
     const shown: Shown[] = [];
     const cells = items.map((item: Record<string, JsonValue>) => {
       const resolved = resolveMedia(str(item.src), context.ir.policy.network, 'images');
-      const captionText = str(item.caption);
+      const captionText = item.caption;
       if (!resolved.allowed) {
         return `<li><figure><a href="${escapeAttribute(resolved.src)}" rel="noreferrer noopener">${escapeText(
           str(item.alt),

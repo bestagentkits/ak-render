@@ -27,6 +27,7 @@ import {
   composeSpec,
   composeToolInputSchema,
 } from '../compose/compose.js';
+import { describeDeck } from '../deck/describe.js';
 import {
   describeIcon,
   iconPackSummaries,
@@ -324,7 +325,7 @@ export const DESCRIBE_TOOL: McpTool<unknown> = {
         enum: [...COMPOSE_INTENTS],
         description: 'A compose intent: its summary, default theme and content JSON Schema.',
       },
-      type: { type: 'string', description: 'Block type from catalog, e.g. "hero".' },
+      type: { type: 'string', description: 'Block type from catalog, e.g. "hero", or "deck".' },
       types: {
         type: 'array',
         items: { type: 'string' },
@@ -362,6 +363,7 @@ export const DESCRIBE_TOOL: McpTool<unknown> = {
       return text(describeMany(requireTypes(args), { compact }));
     }
     const type = requireString(args, 'type');
+    if (type === 'deck') return text(describeDeck());
     // The single-type reply keeps its original shape: one contract object.
     return text(compact ? describeMany([type], { compact: true })[0] : describe(type));
   },
@@ -483,11 +485,27 @@ export const PATCH_PROPERTIES = {
     description:
       'The hash a previous patch returned. If the spec changed since, nothing is applied and the reply carries the current hash.',
   },
+  stableIds: {
+    type: 'boolean',
+    description:
+      'For insert, move, copy or delete: first write each block its current id, give a copied block fresh ids, and refuse a target left naming no block.',
+  },
 };
 
-function patchOptions(args: Record<string, unknown>): { baseHash?: string; source: string } {
+export function patchOptions(args: Record<string, unknown>): {
+  baseHash?: string;
+  stableIds?: boolean;
+  source: string;
+} {
   const baseHash = optionalString(args, 'baseHash');
-  return { source: '<spec>', ...(baseHash === undefined ? {} : { baseHash }) };
+  if (args.stableIds !== undefined && typeof args.stableIds !== 'boolean') {
+    throw new ToolArgumentError('"stableIds" must be a boolean');
+  }
+  return {
+    source: '<spec>',
+    ...(baseHash === undefined ? {} : { baseHash }),
+    ...(args.stableIds === true ? { stableIds: true } : {}),
+  };
 }
 
 export const PATCH_TOOL: McpTool<unknown> = {

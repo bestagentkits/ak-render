@@ -72,6 +72,15 @@ with the bearer and a `content-length`, report it `ready`, and confirm the
 browser preview shows it; then `disable` and confirm the file URL answers 404
 and the bucket prefix `live-media/<id>/` is empty.
 
+Media jobs (#334), by hand on the same session: commit a video block at
+`assets/clip.webm` (with an id, say `clip`), `PUT` a WebM there, then
+`POST /v1/live/<id>/jobs` with `{ "kind": "probe", "input": "assets/clip.webm",
+"key": "clip", "wait": true }` and confirm the record says `succeeded` with the
+file's `durationMs` and the block's media state is `ready`. A `transcode` or
+`thumbnail` job must answer `failed` with `failure.code: "unsupported"` (this
+Worker runs no encoder), and the block `failed` with reason `unsupported`.
+Another bearer gets 404 on every jobs route of the session.
+
 Without `LIVE_SIGNING_KEY` every live route answers `LIVE_UNAVAILABLE` and the
 smoke script fails its first start. That is the expected result for a deploy
 that has not been turned on.
@@ -81,7 +90,9 @@ that has not been turned on.
 You need an AgentKit bearer with an active entitlement (`TOKEN`). For the
 tenant checks you also need a second account's bearer (`TOKEN_B`). Run the
 script with no live sessions open for that account, because the cap check
-counts from zero:
+counts from zero. `<account>` is the account's current `workers.dev`
+subdomain. `wrangler deploy` prints the full address; do not copy it from an
+older record, because a subdomain that was given up can belong to someone else:
 
 ```bash
 pnpm build

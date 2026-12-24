@@ -9,9 +9,27 @@
  * the patched data and `preserved` is false.
  */
 
-import { isNode, isScalar, isSeq, parseDocument, stringify } from 'yaml';
-import { canonicalStringify, type JsonValue } from '../json.js';
-import { type PatchChange, type PatchOptions, type PatchResult, patch } from './patch.js';
+import { isNode, isScalar, isSeq, parseDocument, stringify, type ToStringOptions } from 'yaml';
+import { canonicalStringify, isJsonValue, type JsonValue } from '../json.js';
+import { parseSpec } from './parse.js';
+import {
+  idOperations,
+  type JsonPatchOperation,
+  type PatchChange,
+  type PatchOptions,
+  type PatchResult,
+  patchWithIdWrites,
+} from './patch.js';
+
+/** The id writes `stableIds` needs, or none when the text does not parse. */
+function stableIdOperations(text: string, format: 'json' | 'yaml'): JsonPatchOperation[] {
+  try {
+    const parsed = parseSpec(text, { format });
+    return isJsonValue(parsed) ? idOperations(JSON.parse(JSON.stringify(parsed)) as JsonValue) : [];
+  } catch {
+    return [];
+  }
+}
 
 export interface PatchTextResult extends PatchResult {
   /** The patched source text; the input text when nothing applied. */
@@ -27,7 +45,13 @@ export function patchSpecText(
   options: PatchOptions = {},
 ): PatchTextResult {
   const format = options.format ?? (/^\s*[[{]/u.test(text) ? 'json' : 'yaml');
-  const result = patch(text, ops, { ...options, format });
+  // With stable ids, the id writes become leading operations, so the YAML
+  // replay below sees every change the patch made. They are passed apart from
+  // the caller's ops, so only the caller's ops count against the cap.
+  const idWrites =
+    options.stableIds === true && Array.isArray(ops) ? stableIdOperations(text, format) : undefined;
+  const edits = idWrites === undefined ? ops : [...idWrites, ...(ops as unknown[])];
+  const result = patchWithIdWrites(text, idWrites, ops, { ...options, format });
   if (!result.applied || result.changes.length === 0) {
     return { ...result, text, format, preserved: true };
   }
@@ -44,16 +68,20 @@ export function patchSpecText(
       preserved: true,
     };
   }
-  const edited = editYaml(text, ops as { op: string; value?: unknown }[], result);
+  const edited = editYaml(text, edits as { op: string; value?: unknown }[], result);
   if (edited !== undefined) return { ...result, text: lines(edited), format, preserved: true };
   return { ...result, text: lines(stringify(result.spec)), format, preserved: false };
 }
 
-/** Replay the resolved changes on the YAML document; undefined when it diverges. */
-function editYaml(
+/**
+ * Replay the resolved changes on the YAML document; undefined when it diverges.
+ * The file document store replays its own diffs through it too.
+ */
+export function editYaml(
   text: string,
   ops: readonly { op: string; value?: unknown }[],
-  result: PatchResult,
+  result: Pick<PatchResult, 'changes' | 'spec'>,
+  writer?: ToStringOptions,
 ): string | undefined {
   try {
     const document = parseDocument(text, { uniqueKeys: true });
@@ -95,7 +123,7 @@ function editYaml(
       }
     });
     if (document.errors.length > 0) return undefined;
-    const edited = document.toString();
+    const edited = document.toString(writer);
     const reparsed = parseDocument(edited).toJS() as JsonValue;
     return canonicalStringify(reparsed) === canonicalStringify(result.spec) ? edited : undefined;
   } catch {

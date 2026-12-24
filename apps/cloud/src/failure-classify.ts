@@ -40,6 +40,8 @@ export interface CodedOutcome {
   details?: unknown;
   /** A scope `authorize` found missing. */
   missingScope?: string;
+  /** The missing scope is outside the free tier, so re-authorizing cannot add it. */
+  freeTier?: true;
   /** The spec declares an integer schema version newer than the deployed compiler. */
   contractMismatch?: boolean;
 }
@@ -77,7 +79,10 @@ const ROUTE_PATTERNS: readonly [RegExp, string][] = [
   [/^\/v1\/download\/[^/]+\/[^/]+\/[^/]+$/u, '/v1/download/:kind/:id/:format'],
   [/^\/v1\/live\/[^/]+\/media\/.+$/u, '/v1/live/:id/media/:path'],
   [/^\/v1\/live\/[^/]+\/m\/.+$/u, '/v1/live/:id/m/:asset'],
+  [/^\/v1\/live\/[^/]+\/jobs(?:\/[^/]+(?:\/cancel)?)?$/u, '/v1/live/:id/jobs'],
   [/^\/v1\/live\/(?!preferences$)[^/]+(?:\/(events|snapshot|frame|patch|update|finish|cancel|disable))?$/u, '/v1/live/:id'],
+  [/^\/v1\/documents\/(?!import$)[^/]+(?:\/(?:revisions|diff|restore|export|undelete|transfer|visibility|audit|managers|grants(?:\/[^/]+)?|shares(?:\/[^/]+(?:\/confirm)?)?))?$/u, '/v1/documents/:id'],
+  [/^\/v1\/documents(?:\/import)?$/u, ''],
   [/^\/(?:mcp|v1\/(?:render|share|screenshot|pdf|version|live|live\/preferences))$/u, ''],
 ];
 
@@ -93,6 +98,10 @@ export function routeOperation(method: string, pathname: string): string {
   }
   return `${verb} other`;
 }
+
+/** Advice for a free-tier share refusal: a new grant can never add the scope. */
+export const FREE_TIER_SHARE_REMEDIATION =
+  'Sharing needs an active AgentKit kit; re-authorizing will not add it. Render without share for a private link.';
 
 export function classify(outcome: CodedOutcome): Failure {
   let failure: FailureCode;
@@ -110,6 +119,9 @@ export function classify(outcome: CodedOutcome): Failure {
     code: outcome.code,
     message: outcome.message,
     failure,
+    ...(failure === 'SHARE_SCOPE_MISSING' && outcome.freeTier === true
+      ? { remediation: FREE_TIER_SHARE_REMEDIATION }
+      : {}),
     ...(failure === 'RATE_LIMITED' ? { retryAfterMs: RATE_LIMIT_RETRY_AFTER_MS } : {}),
     ...(outcome.details === undefined ? {} : { extra: { details: outcome.details } }),
   };

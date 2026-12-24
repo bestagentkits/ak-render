@@ -358,8 +358,12 @@ export const LIVE_MEDIA_CSS = [
   // A waiting element keeps its box, hidden under the panel; audio gives way to it.
   `${hidden('img')},${hidden('video')}{visibility:hidden}`,
   `${hidden('audio')}{display:none!important}`,
-  `${hidden('video')}{width:100%;aspect-ratio:var(--ak-live-ar,16 / 9);height:auto}`,
-  `${hidden('.ak-media img:not([data-ak-live-sized])')},.ak-media img[data-ak-live-media="loading"]:not([data-ak-live-sized]){width:100%;aspect-ratio:3 / 2}`,
+  // A placeholder ratio stands in only when nothing declared one: `width` and
+  // `height` attributes already give the box its ratio, and `:where()` keeps
+  // the specificity, so a size the runtime reports still wins below.
+  `${hidden('video')}{width:100%;height:auto}`,
+  `${hidden('video:where(:not([width][height]))')}{aspect-ratio:var(--ak-live-ar,16 / 9)}`,
+  `${hidden('.ak-media img:not([data-ak-live-sized]):where(:not([width][height]))')},.ak-media img[data-ak-live-media="loading"]:not([data-ak-live-sized]):where(:not([width][height])){width:100%;aspect-ratio:3 / 2}`,
   'img[data-ak-live-sized],video[data-ak-live-sized]{width:min(100%,var(--ak-live-w));aspect-ratio:var(--ak-live-ar);height:auto}',
   'img[data-ak-live-media="loading"]{background-color:color-mix(in srgb,var(--ak-color-text) 6%,var(--ak-color-surface))}',
   '.ak-live-media{position:relative;box-sizing:border-box;align-self:stretch;justify-self:stretch;min-height:0;display:flex;flex-direction:column;justify-content:flex-end;align-items:flex-start;gap:.4em;padding:calc(var(--ak-space-unit) * 2.5);overflow:hidden;border:var(--ak-border-width) solid var(--ak-color-border);border-radius:var(--ak-radius-medium);color:var(--ak-color-text);background-color:color-mix(in srgb,var(--ak-color-text) 4%,var(--ak-color-surface));background-image:repeating-linear-gradient(135deg,transparent 0 14px,color-mix(in srgb,var(--ak-color-text) 4%,transparent) 14px 15px)}',

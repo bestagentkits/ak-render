@@ -4,5 +4,7 @@
     "rootDir": "src",
     "outDir": "dist"
   },
-  "include": ["src/**/*.ts"]
+  "include": ["src/**/*.ts"],
+  // The Studio client runs in the browser only: it ships as the generated runtime string.
+  "exclude": ["src/canvas/studio/client"]
 }

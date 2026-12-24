@@ -548,13 +548,18 @@ export async function capturePng(
   } catch (error) {
     throw new ExportError('write-failed', `could not write ${capture.out}: ${firstLine(error)}`);
   }
-  const shoot = (y: number): Promise<Buffer> =>
-    page.screenshot({
+  const shoot = (y: number): Promise<Buffer> => {
+    const shot = page.screenshot({
       type: 'png',
       fullPage: true,
       timeout: capture.remaining(),
       clip: { x: 0, y, width: size.width, height: Math.min(band, size.height - y) },
     });
+    // It can fail while the band before it is stitched, when nothing awaits it yet:
+    // unhandled, that would end the process. The loop still gets the error.
+    shot.catch(() => undefined);
+    return shot;
+  };
   let stitcher: PngStitcher | undefined;
   let tiles = 0;
   // The browser captures the next band while this one is stitched: two bands at most in flight.
@@ -574,7 +579,6 @@ export async function capturePng(
     renameSync(partial, capture.out);
     return { bytes: statSync(capture.out).size, tiles };
   } catch (error) {
-    next?.catch(() => undefined);
     stitcher?.abort();
     rmSync(partial, { force: true });
     if ((error as NodeJS.ErrnoException).syscall !== undefined) {

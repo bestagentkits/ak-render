@@ -16,8 +16,11 @@ import {
 } from '../diagnostics.js';
 import { checkIconRequest, parseIconValue } from '../icons/icon-catalog.js';
 import { ICON_PACK_IDS, ICON_SIZES } from '../icons/icon-packs.js';
+import { INLINE_MARKS, INLINE_SPAN_KEYS, MAX_INLINE_SPANS } from '../inline-text.js';
 import { isPlainObject, type JsonValue } from '../json.js';
+import { isAssetReference } from '../spec/embedded-assets.js';
 import type { MediaCapability } from '../spec/network-policy.js';
+import { CONTROL_CHARACTER, DEFAULT_URL_SCHEMES, isRelativeReference } from '../spec/url-policy.js';
 import { enumFixHints, renameFixHints, wrapBlockFixHints } from './fix-hints.js';
 
 export type PropSchema =
@@ -59,6 +62,11 @@ export interface TextPropSchema extends PropSchemaBase {
   kind: 'text';
   default?: string;
   maxLength?: number;
+  /**
+   * Also accept typed inline spans (`[{text, marks?, href?}]`). Prose sets it;
+   * verbatim text (code, terminal and log lines) and parsed text do not.
+   */
+  inline?: boolean;
 }
 
 export interface NumberPropSchema extends PropSchemaBase {
@@ -94,6 +102,11 @@ export interface UrlPropSchema extends PropSchemaBase {
    * as a video poster.
    */
   rejectBlocked?: boolean;
+  /**
+   * Accept an `asset:<id>` reference to a file in the spec's root `assets`
+   * map. Image and media asset props accept one without this flag.
+   */
+  embedded?: boolean;
 }
 
 export interface ListPropSchema extends PropSchemaBase {
@@ -162,7 +175,7 @@ export interface IconPropSchema extends PropSchemaBase {
 
 export const BLOCKS_PROP_DEFAULTS = { minItems: 1, maxItems: 40 } as const;
 
-export const DEFAULT_URL_SCHEMES = ['https', 'http', 'mailto'] as const;
+export { DEFAULT_URL_SCHEMES };
 export const NODE_ID_PATTERN = /^[a-z0-9][a-z0-9-]{0,63}$/;
 
 export type PropValues = Record<string, JsonValue>;
@@ -174,19 +187,37 @@ export interface PropValidationResult {
   authorIds: { id: string; path: string }[];
 }
 
-function isRelativeReference(value: string): boolean {
-  if (value === '') return false;
-  if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(value)) return false;
-  return !value.startsWith('//');
+/** Whether a URL prop may name a file embedded in the spec. */
+export function acceptsEmbedded(schema: UrlPropSchema): boolean {
+  return schema.embedded === true || schema.asset === 'images' || schema.asset === 'media';
 }
 
-function validateUrl(
+/** The URL policy of every link and asset reference in a spec or a deck. */
+export function validateUrl(
   schema: UrlPropSchema,
   value: string,
   path: string,
   bag: DiagnosticBag,
 ): boolean {
+  // URL parsers strip leading and trailing C0 controls and drop tabs and
+  // newlines inside, so "\u0001javascript:" reads as a relative path here
+  // yet as a script link to a tool that follows browser parsing. A valid
+  // link needs no raw control character anywhere.
+  const control = CONTROL_CHARACTER.exec(value);
+  if (control !== null) {
+    const codePoint = `U+${(control[0].codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, '0')}`;
+    bag.add({
+      code: 'SPEC_VALIDATION_ERROR',
+      path,
+      message: `URL contains the control character ${codePoint} at position ${control.index}; remove it, or percent-encode it if the target really needs it`,
+      details: { codePoint, index: control.index },
+    });
+    return false;
+  }
   if (isRelativeReference(value)) return true;
+  // An embedded file is checked against the root `assets` map once every
+  // block is built (`resolveEmbeddedAssets`), where the map is known.
+  if (isAssetReference(value) && acceptsEmbedded(schema)) return true;
   const schemes = schema.schemes ?? DEFAULT_URL_SCHEMES;
   let parsed: URL;
   try {
@@ -211,6 +242,142 @@ function validateUrl(
   }
   return true;
 }
+
+/**
+ * A typed span list for a prose prop. Every span is checked so one pass
+ * reports every problem at its own path; the value is kept only when all of
+ * them pass. The text of all spans together shares the prop's length limit.
+ */
+function validateInlineSpans(
+  schema: TextPropSchema,
+  value: unknown[],
+  path: string,
+  bag: DiagnosticBag,
+): JsonValue | undefined {
+  if (value.length === 0) {
+    bag.add({
+      code: 'SPEC_VALIDATION_ERROR',
+      path,
+      message: 'span list is empty; use a string or at least one {text} span',
+    });
+    return undefined;
+  }
+  if (value.length > MAX_INLINE_SPANS) {
+    bag.add({
+      code: 'SPEC_BOUNDS_ERROR',
+      path,
+      message: `text has ${value.length} spans, limit is ${MAX_INLINE_SPANS}`,
+    });
+    return undefined;
+  }
+  let ok = true;
+  let length = 0;
+  const spans: JsonValue[] = [];
+  value.forEach((span, index) => {
+    const spanPath = pathIndex(path, index);
+    if (!isPlainObject(span)) {
+      bag.add({
+        code: 'SPEC_VALIDATION_ERROR',
+        path: spanPath,
+        message: 'expected a span object {text, marks?, href?}',
+      });
+      ok = false;
+      return;
+    }
+    for (const key of Object.keys(span)) {
+      if ((INLINE_SPAN_KEYS as readonly string[]).includes(key)) continue;
+      bag.add({
+        code: 'SPEC_VALIDATION_ERROR',
+        path: pathKey(spanPath, key),
+        message: `unknown span property "${key}"`,
+        details: { allowed: [...INLINE_SPAN_KEYS] },
+        fixes: renameFixHints(key, INLINE_SPAN_KEYS, Object.keys(span)),
+      });
+      ok = false;
+    }
+    const out: Record<string, JsonValue> = {};
+    if (typeof span.text !== 'string' || span.text === '') {
+      bag.add({
+        code: 'SPEC_VALIDATION_ERROR',
+        path: pathKey(spanPath, 'text'),
+        message:
+          span.text === undefined ? 'required value is missing' : 'expected non-empty span text',
+      });
+      ok = false;
+    } else {
+      length += span.text.length;
+      out.text = span.text;
+    }
+    if (span.marks !== undefined) {
+      const marksPath = pathKey(spanPath, 'marks');
+      if (!Array.isArray(span.marks)) {
+        bag.add({
+          code: 'SPEC_VALIDATION_ERROR',
+          path: marksPath,
+          message: `expected a list of marks: ${INLINE_MARKS.join(', ')}`,
+          fixes:
+            typeof span.marks === 'string'
+              ? [{ rule: 'list/wrap-scalar', classification: 'safe', replaceWith: [span.marks] }]
+              : [],
+        });
+        ok = false;
+      } else {
+        const seen = new Set<string>();
+        span.marks.forEach((mark, markIndex) => {
+          const markPath = pathIndex(marksPath, markIndex);
+          if (typeof mark !== 'string' || !(INLINE_MARKS as readonly string[]).includes(mark)) {
+            bag.add({
+              code: 'SPEC_VALIDATION_ERROR',
+              path: markPath,
+              message: `${JSON.stringify(mark)} is not one of: ${INLINE_MARKS.join(', ')}`,
+              details: { allowed: [...INLINE_MARKS] },
+              fixes: typeof mark === 'string' ? enumFixHints(mark, INLINE_MARKS, 'mark') : [],
+            });
+            ok = false;
+          } else if (seen.has(mark)) {
+            bag.add({
+              code: 'SPEC_VALIDATION_ERROR',
+              path: markPath,
+              message: `repeats mark "${mark}"; each mark must be unique`,
+            });
+            ok = false;
+          }
+          if (typeof mark === 'string') seen.add(mark);
+        });
+        out.marks = span.marks as JsonValue;
+      }
+    }
+    if (span.href !== undefined) {
+      const hrefPath = pathKey(spanPath, 'href');
+      if (typeof span.href !== 'string' || span.href === '') {
+        bag.add({
+          code: 'SPEC_VALIDATION_ERROR',
+          path: hrefPath,
+          message: 'expected a URL or relative path',
+        });
+        ok = false;
+      } else if (!validateUrl(SPAN_LINK, span.href, hrefPath, bag)) {
+        ok = false;
+      } else {
+        out.href = span.href;
+      }
+    }
+    spans.push(out);
+  });
+  const maxLength = schema.maxLength ?? 50_000;
+  if (length > maxLength) {
+    bag.add({
+      code: 'SPEC_BOUNDS_ERROR',
+      path,
+      message: `text is ${length} characters, limit is ${maxLength}`,
+    });
+    return undefined;
+  }
+  return ok ? spans : undefined;
+}
+
+/** A span link follows the same scheme allowlist as every other link prop. */
+const SPAN_LINK: UrlPropSchema = { kind: 'url' };
 
 function defaultFor(schema: PropSchema): JsonValue | undefined {
   switch (schema.kind) {
@@ -245,9 +412,10 @@ function valueShape(value: unknown): JsonShape | undefined {
 function schemaShapes(schema: PropSchema): readonly JsonShape[] | undefined {
   switch (schema.kind) {
     case 'string':
-    case 'text':
     case 'url':
       return ['string'];
+    case 'text':
+      return schema.inline === true ? ['string', 'array'] : ['string'];
     case 'number':
       return ['number'];
     case 'boolean':
@@ -396,8 +564,18 @@ export function validateProp(
       return value;
     }
     case 'text': {
+      if (schema.inline === true && Array.isArray(value)) {
+        return validateInlineSpans(schema, value, path, bag);
+      }
       if (typeof value !== 'string') {
-        bag.add({ code: 'SPEC_VALIDATION_ERROR', path, message: 'expected multiline text' });
+        bag.add({
+          code: 'SPEC_VALIDATION_ERROR',
+          path,
+          message:
+            schema.inline === true
+              ? 'expected text: a string, or a list of spans {text, marks?, href?}'
+              : 'expected multiline text',
+        });
         return undefined;
       }
       const maxLength = schema.maxLength ?? 50_000;
@@ -703,10 +881,17 @@ export function propSchemaToJsonSchema(schema: PropSchema): Record<string, unkno
       return out;
     }
     case 'text': {
-      const out: Record<string, unknown> = {
-        type: 'string',
-        maxLength: schema.maxLength ?? 50_000,
-      };
+      const out: Record<string, unknown> =
+        schema.inline === true
+          ? // `maxLength` binds the string form and `items` the span form.
+            {
+              type: ['string', 'array'],
+              maxLength: schema.maxLength ?? 50_000,
+              minItems: 1,
+              maxItems: MAX_INLINE_SPANS,
+              items: { $ref: '#/$defs/inlineSpan' },
+            }
+          : { type: 'string', maxLength: schema.maxLength ?? 50_000 };
       // Text kinds document how they render (inline code or verbatim).
       if (schema.description !== undefined) out.description = schema.description;
       return out;
@@ -715,6 +900,7 @@ export function propSchemaToJsonSchema(schema: PropSchema): Record<string, unkno
       const out: Record<string, unknown> = { type: schema.integer === true ? 'integer' : 'number' };
       if (schema.min !== undefined) out.minimum = schema.min;
       if (schema.max !== undefined) out.maximum = schema.max;
+      if (schema.description !== undefined) out.description = schema.description;
       return out;
     }
     case 'boolean':

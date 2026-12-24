@@ -299,8 +299,8 @@ export async function verifyOAuthAccessToken(
   if (Array.isArray(kits) && kits.length === 0) {
     return {
       ok: true,
-      principal: { subject: sub, scopes: scopes.filter((name) => name === 'render'), tier: 'free' },
+      principal: { subject: sub, scopes: scopes.filter((name) => name === 'render'), tier: 'free', userId: sub, delegated: true },
     };
   }
-  return { ok: true, principal: { subject: sub, scopes } };
+  return { ok: true, principal: { subject: sub, scopes, userId: sub, delegated: true } };
 }

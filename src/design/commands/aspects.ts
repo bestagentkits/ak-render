@@ -1,0 +1,48 @@
+/** Which lock protects which field. */
+import type { LockAspect } from '../types.js';
+
+export const ASPECT_FIELDS: Readonly<Record<LockAspect, readonly string[]>> = {
+  content: [
+    'name',
+    'text',
+    'asset',
+    'alt',
+    'subpaths',
+    'fillRule',
+    'shape',
+    'sides',
+    'ratio',
+    'component',
+    'ref',
+    'preview',
+    'links',
+  ],
+  style: [
+    'fills',
+    'strokes',
+    'radius',
+    'shadows',
+    'opacity',
+    'hidden',
+    'textStyle',
+    'runs',
+    'align',
+    'verticalAlign',
+    'clip',
+    'fit',
+    'crop',
+  ],
+  geometry: [
+    'x',
+    'y',
+    'width',
+    'height',
+    'rotation',
+    'flipX',
+    'flipY',
+    'constraints',
+    'layoutItem',
+    'layout',
+  ],
+  motion: ['motion'],
+};

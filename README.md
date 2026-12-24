@@ -67,7 +67,7 @@ Requires Node.js >= 20.11.
 
 ### Find the blocks you need
 
-There are 92 block types in eight categories (layout, content, data,
+There are 107 block types in eight categories (layout, content, data,
 interaction, media, showcase, engineering, product), from primitives (`section`,
 `grid`, `split`, `text`) to semantic blocks that carry the design for you
 (`hero`, `steps`, `timeline`, `kpi`, `data-table`, `chart`, `kanban`,
@@ -112,6 +112,25 @@ titles, step, timeline and card titles, table cells, comparison items and
 key-value values render the same spans. Nothing else is parsed as markup, an
 unpaired marker stays literal, and the document title, code blocks and
 terminal lines are never changed. `describe` marks each prose prop.
+
+When a prose value needs emphasis or a link, write it as a list of typed spans
+instead of a string. A span is `{ text, marks?, href? }`; `marks` takes
+`strong`, `em` and `code`, and `href` follows the same link rules as every
+other URL (relative paths, `#anchors`, `https`, `http`, `mailto`). Span text is
+always literal, so there is no raw HTML and no Markdown to escape:
+
+```yaml
+- type: text
+  text:
+    - text: "Read the "
+    - text: release notes
+      href: docs/release-notes.html
+      marks: [strong]
+    - text: " before upgrading."
+```
+
+A string keeps rendering exactly as before. Verbatim text (code, terminal and
+log lines, social posts, 3D and chart summaries) takes only strings.
 
 ### Compose a page from an intent
 
@@ -168,6 +187,11 @@ served folder with its hash and never writes, overwrites or deletes any other,
 so a publish that meets another store's pages (another user or environment) or
 a hand-written page fails with `STORE_MISMATCH` instead of deleting published
 version permalinks. See [docs/publish-destinations.md](./docs/publish-destinations.md).
+
+**Local documents.** `ak-render docs studio <folder>` edits a folder of Page
+Specs with history, offline; see [docs/docs-studio.md](./docs/docs-studio.md).
+`ak-render docs cloud` does the same for documents in AK Cloud; see
+[docs/cloud-docs-editing.md](./docs/cloud-docs-editing.md).
 
 ### Start from a page recipe
 
@@ -298,6 +322,18 @@ policy:
     allow: [images, media]
 ```
 
+An `image` or `video` with a known size can declare `width` and `height`
+(whole pixels, set together). The page then reserves the box before the file
+loads, so the content below it does not shift:
+
+```yaml
+- type: image
+  src: assets/shot.png
+  alt: The release dashboard
+  width: 1600
+  height: 900
+```
+
 The page's Content Security Policy is derived from that policy. See
 [docs/media-policy.md](./docs/media-policy.md).
 
@@ -376,6 +412,15 @@ and returns only a summary, so the page never enters the agent's context.
   }
 }
 ```
+
+**MCP App view (experimental, off by default).** Started with
+`AK_RENDER_MCP_APPS=1`, `ak-render mcp` also serves an MCP App view,
+`ui://ak-render/view/1`, to a client that declares the
+`io.modelcontextprotocol/ui` extension: `render` then shows the compiled page
+inline with its outline, while the agent still reads only the summary. Other
+clients, and every client without the flag, see the same tools and results as
+before. The view has no real-host evidence yet, so the flag may change or go
+away. See [docs/mcp-apps.md](./docs/mcp-apps.md).
 
 **Live preview (opt-in workflow, opt-out inside it).** `ak-render mcp --live`
 adds one `live` tool: `live start` returns a preview URL at once, before any
@@ -545,7 +590,9 @@ import {
 | `publish(input, { store, quality, visibility, idempotencyKey, retainSpec })`, `createFileStore({ out })` | Bounded compose/validate → safe repair → compile → quick audit → store → readback, returning a receipt | Available |
 | `validate(spec, { suggest: true })` | Diagnostics with suggested JSON Patch `fixes` | Available |
 | `repair(spec, { mode: 'safe' })` | Apply only semantics-preserving fixes, revalidate, log changes | Available |
-| `patch(spec, ops, { baseHash })`, `patchSpecText(text, ops)`, `specHash(spec)` | JSON Patch a spec, blocks addressed as `/blocks/@<id>`, with a content hash for optimistic concurrency | Available |
+| `patch(spec, ops, { baseHash, stableIds })`, `patchSpecText(text, ops)`, `specHash(spec)` | JSON Patch a spec, blocks addressed as `/blocks/@<id>`, with a content hash for optimistic concurrency; `stableIds` keeps block ids through structural edits | Available |
+| `createMemoryDocumentStore()`, `projectSpec(spec)`, `applyProjection(base, blocks)` | Documents with stable ids and revisions behind one `DocumentStore` contract, and the editor projection that keeps unknown blocks locked ([document model](docs/document-model.md)) | Available |
+| `compileEditable(spec)`, `ak-render spec.yaml --editable` (`compile(spec, { editable: true })` without Save) | One offline page with a Tiptap block editor: Read, Edit and Review modes, a registry-driven insert menu, an inspector for KPIs, charts and media, local images, audio, video and files embedded in the spec, undo, browser drafts with recovery, named snapshots with a block diff and safe restore, Save and Save As to a file, and separate editable and published exports compiled offline in the page; ordinary pages carry none of it ([editable pages](docs/document-model.md#editable-pages), [user guide and support matrix](docs/editable-html.md)) | Available |
 | `normalize(spec)` | Produce the flat internal IR | Available |
 | `catalog(options)` | Compact list of blocks and actions, optionally one `category` | Available |
 | `searchCatalog(query)` | Block types ranked by intent words | Available |
@@ -556,6 +603,7 @@ import {
 | `auditMotionSpec(spec)`, `auditMotionHtml(html)` | Deterministic motion findings for a spec or a compiled page | Available |
 | `loadTheme(input)` | Validate and resolve a theme preset | Available |
 | `buildThemeCatalog(options)` | Discover built-in, user, project, and explicit presets | Available |
+| `parseDesign`, `resolveLayout`, `resolveScene`, `sceneToSvg` and related canvas exports | Read, lay out and draw `.akdesign` design files ([design files](docs/design-files.md), [Canvas Studio](docs/canvas-studio.md), [import and export](docs/canvas-export.md), [libraries](docs/canvas-libraries.md)) | Available |
 
 ## CLI reference
 
@@ -568,6 +616,7 @@ ak-render compose intents
 ak-render publish <input|spec|-> --out <file.html> [--quality <draft|standard|strict>] [--idempotency-key <key>] [--spec-out <spec.yaml>]
 ak-render repair page.yaml --out page.yaml   # apply safe fixes only
 ak-render patch page.yaml '[{"op":"replace","path":"/blocks/@intro/text","value":"..."}]' [--base-hash <hash>] [--dry-run]
+ak-render document <outline|read|patch|diff|history|...>  # revision-checked edits (docs/document-editing.md)
 ak-render catalog [--category <c>]
 ak-render search-catalog <terms...>
 ak-render icons <search <terms...>|describe <icon>|packs>
@@ -582,6 +631,10 @@ ak-render recipe <name>                   # YAML by default
 ak-render resolve-post <post-url>         # authoring time: post URL -> social-post block
 ak-render themes
 ak-render mcp [--live]                    # MCP server over stdio; --live adds the live-preview tool
+ak-render canvas studio <file.akdesign|folder> [--port <n>]  # local design editor
+ak-render canvas export <file.akdesign> [--format <package|yaml|json>] [--out <file>]  # portable copy
+ak-render canvas export <file.akdesign> --format <svg|png|jpeg|pdf|html> [--frame <id|name>] [--out <file>]  # one frame
+ak-render canvas import <package.zip|design.yaml|design.json> [--out <file.akdesign>]
 
 ak-render <command> --help
 ak-render --version

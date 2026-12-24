@@ -45,8 +45,49 @@ export interface CheckContext {
   registry: BlockRegistry;
 }
 
+/**
+ * How the block editor treats a block type.
+ *
+ * - `direct`: edited in place as text (prose, lists, tables, code).
+ * - `inspector`: shown as a preview and configured through property controls
+ *   generated from the block's prop schema (KPIs, charts, timelines, media).
+ * - `opaque`: kept as one locked unit the editor can move or remove but never
+ *   opens (advanced layouts, diagrams, 3D, interactive widgets).
+ */
+export type EditingMode = 'direct' | 'inspector' | 'opaque';
+
+/** Insert-menu groups, in menu order. */
+export const AUTHORING_CATEGORIES = ['text', 'data', 'media', 'structure', 'advanced'] as const;
+export type AuthoringCategory = (typeof AUTHORING_CATEGORIES)[number];
+
+/**
+ * Optional authoring metadata for the block editor. A module may declare it
+ * next to its definition; core blocks are classified in
+ * `src/registry/authoring.ts`, which also holds the fallback for a module that
+ * declares none. It never changes what the compiler emits.
+ */
+export interface BlockAuthoring {
+  editing: EditingMode;
+  /** Insert-menu group; defaults from the block's catalog category. */
+  category?: AuthoringCategory;
+  /**
+   * Offered in the insert menu. Needs `defaults` that validate on their own,
+   * unless the editor builds the block itself (direct blocks, media files).
+   */
+  insertable?: boolean;
+  /** Props a freshly inserted block starts with; must validate as a block. */
+  defaults?: Record<string, JsonValue>;
+  /**
+   * Prop names the inspector shows, in order. Absent: every prop the inspector
+   * can edit, in schema order. Props it does not show are kept as written.
+   */
+  inspect?: readonly string[];
+}
+
 export interface BlockModule {
   definition: BlockDefinition;
+  /** Authoring metadata for the block editor; see `BlockAuthoring`. */
+  authoring?: BlockAuthoring;
   render(node: IrNode, context: RenderContext): string;
   /** Cross-field checks; runs after normalization, in IR order. */
   check?(node: IrNode, context: CheckContext): void;

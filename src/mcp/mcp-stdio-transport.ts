@@ -18,6 +18,12 @@ import type { Interface } from 'node:readline';
 import { createInterface } from 'node:readline';
 import { nodeMemorySampler } from '../profile/node-memory.js';
 import { createStageProfiler, type ProfileStage } from '../profile/stage-profile.js';
+import { appsSurfaceFromEnv } from './apps/mcp-app-view.js';
+import {
+  DOCUMENT_INSTRUCTIONS,
+  documentsFromEnv,
+  LOCAL_DOCUMENT_TOOL,
+} from './mcp-document-tool.js';
 import { routeMcpMessage, toolCallResponse } from './mcp-json-rpc-dispatch.js';
 import {
   LOCAL_INSTRUCTIONS,
@@ -54,17 +60,17 @@ export async function handleMcpMessage(
   message: unknown,
   context: McpContext,
 ): Promise<JsonRpcResponse | undefined> {
-  // `live` is listed only by a server started with --live.
-  const route =
-    context.live === undefined
-      ? routeMcpMessage(message, LOCAL_TOOLS, {
-          instructions: LOCAL_INSTRUCTIONS,
-          skills: SERVED_SKILLS,
-        })
-      : routeMcpMessage(message, LOCAL_LIVE_TOOLS, {
-          instructions: LOCAL_LIVE_INSTRUCTIONS,
-          skills: SERVED_SKILLS,
-        });
+  // `live` is listed only by a server started with --live, and `document`
+  // only when a documents directory was approved.
+  const live = context.live !== undefined;
+  const base = live ? LOCAL_LIVE_TOOLS : LOCAL_TOOLS;
+  const guide = live ? LOCAL_LIVE_INSTRUCTIONS : LOCAL_INSTRUCTIONS;
+  const documents = context.documents !== undefined;
+  const route = routeMcpMessage(message, documents ? [...base, LOCAL_DOCUMENT_TOOL] : base, {
+    instructions: documents ? `${guide}\n${DOCUMENT_INSTRUCTIONS}` : guide,
+    skills: SERVED_SKILLS,
+    ...(context.apps === undefined ? {} : { apps: context.apps }),
+  });
   if (route.kind === 'silent') return undefined;
   if (route.kind === 'reply') return route.response;
   // A profile covers one call: batch members run concurrently, so each gets
@@ -73,7 +79,12 @@ export async function handleMcpMessage(
     context.profile === undefined
       ? undefined
       : createStageProfiler({ operation: route.tool.name, memory: nodeMemorySampler() });
-  const callContext = profiler === undefined ? context : { ...context, profiler };
+  // The view's data rides on a result only for a client that declared the view.
+  const callContext: McpContext = {
+    ...context,
+    ...(profiler === undefined ? {} : { profiler }),
+    ...(route.view === true && context.apps !== undefined ? { view: context.apps } : {}),
+  };
   // A tool that is one pipeline stage is timed as that stage; the others time
   // their own stages through the context's profiler.
   const toolStage = TOOL_STAGES[route.tool.name];
@@ -130,12 +141,22 @@ export async function handleMcpLine(
  * reply is written when its call finishes; every reply carries its request id.
  */
 export function serveMcp(
-  context: McpContext = {
+  given: McpContext = {
     cwd: process.cwd(),
     home: homedir(),
     ...profileSinkFor(false, (line) => process.stderr.write(line)),
   },
 ): Interface {
+  // The experimental MCP App view is served only with AK_RENDER_MCP_APPS=1.
+  const apps = given.apps ?? appsSurfaceFromEnv(process.env);
+  const documents =
+    given.documents ??
+    documentsFromEnv(process.env, given.cwd, given.home, (line) => process.stderr.write(line));
+  const context: McpContext = {
+    ...given,
+    ...(apps === undefined ? {} : { apps }),
+    ...(documents === undefined ? {} : { documents }),
+  };
   const lines = createInterface({ input: process.stdin, crlfDelay: Number.POSITIVE_INFINITY });
   lines.on('line', (line) => {
     handleMcpLine(line, context).then(

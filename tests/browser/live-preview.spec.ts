@@ -628,7 +628,9 @@ test('a stream reopened after a refusal resumes after the last event, without ol
   await dropStream(page);
   await expect.poll(() => probes.length).toBe(1);
   expect(probes[0]?.method).toBe('HEAD');
-  expect(probes[0]?.after).toBe(probes[0]?.before);
+  // The dropped stream may finish closing on the server while the probe is in
+  // flight, so the count can fall; the probe itself must never raise it.
+  expect(probes[0]?.after ?? 0).toBeLessThanOrEqual(probes[0]?.before ?? 0);
   await expect
     .poll(() =>
       page.evaluate(() => (window as unknown as { __sources: EventSource[] }).__sources.length),

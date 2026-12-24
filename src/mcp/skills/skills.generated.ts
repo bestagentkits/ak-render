@@ -18,8 +18,8 @@ export const BUNDLED_SKILLS: readonly BundledSkill[] = [
       {
         path: 'SKILL.md',
         mimeType: 'text/markdown',
-        digest: 'sha256:f6de9d0a2268a8fb5ade09f233988b74e6e1744849b4e25b3d1d7548d29c5d71',
-        size: 13115,
+        digest: 'sha256:2642f289027a6fb9564daf0a9ed0469c17863a98725e5280cd10505f4874af7c',
+        size: 14935,
         text: `---
 name: ak-render
 description: Show a plan, report, recap, diff review, dashboard, explainer, or comparison as one polished offline HTML page. Write a short YAML Page Spec and compile it with the ak-render CLI (npm package @bestagentkits/render) instead of hand-writing HTML, CSS, or JavaScript. Use when the user asks for an HTML report, a visual or shareable page, a status update, a code-review summary, a KPI dashboard, a timeline, a checklist, or a risk review, or when a long result reads better as a page than as terminal text.
@@ -36,20 +36,21 @@ typography, motion, accessibility, and security.
 
 Use \`ak-render\` if it is on \`PATH\`. Otherwise prefix every command with
 \`npx -y @bestagentkits/render\`. Node.js 20.11 or later is required. This guide
-teaches 0.5.0; older releases lack \`mcp --live\`, and releases before 0.4.0
-also lack \`compose\`, \`repair\`, \`patch\`, \`publish\`, \`audit-ui\` and the motion
+teaches 0.6.0; older releases lack \`document\`, span lists in prose and
+declared media size, embedded files, releases before 0.5.0 also lack \`mcp --live\`, and releases
+before 0.4.0 also lack \`compose\`, \`repair\`, \`patch\`, \`publish\`, \`audit-ui\` and the motion
 commands, so check
 \`npx -y @bestagentkits/render --version\` first. Every command except \`mcp\`
 accepts \`--json\`, and none prompts.
 
-Everything above [Newer than 0.5.0](#newer-than-050) works with 0.5.0, the
+Everything above [Newer than 0.6.0](#newer-than-060) works with 0.6.0, the
 version the plugins pin and npm serves as \`latest\`. Use a command from that
 section only when \`--version\` reports a newer release.
 
 ## The loop
 
 1. **Find the blocks.** Search by intent, or list one category. The full
-   catalog of block types (92 in 0.5.0) and every action is about 8 kB:
+   catalog of block types (107 in 0.6.0) and every action is about 8 kB:
 
    \`\`\`bash
    npx -y @bestagentkits/render search-catalog sortable table
@@ -171,7 +172,7 @@ the compile command:
 npx -y @bestagentkits/render themes
 \`\`\`
 
-The twelve built-in presets in 0.5.0 are \`blueprint\`, \`crimson-press\`,
+The twelve built-in presets in 0.6.0 are \`blueprint\`, \`crimson-press\`,
 \`data-console\`, \`editorial\`, \`executive-report\`, \`newspaper\`, \`paper-ink\`,
 \`product-studio\`, \`research-notebook\`, \`swiss-clean\`, \`terminal-mono\`, and
 \`warm-signal\`, and
@@ -181,7 +182,7 @@ lists. Don't try to restyle the page.
 ## Rules
 
 - **The outer shape is fixed.** Root fields are \`version\`, \`meta\`, \`theme\`,
-  \`policy\`, \`state\`, \`datasets\`, \`blocks\`; \`meta\` takes only \`title\`,
+  \`policy\`, \`state\`, \`datasets\`, \`assets\`, \`blocks\`; \`meta\` takes only \`title\`,
   \`description\`, \`locale\`, \`slug\`; \`theme\` is an object
   (\`theme: { preset: editorial }\`); every block names its type with
   \`type\`, never \`name\`. Dates and bylines go in blocks, not \`meta\`.
@@ -194,6 +195,21 @@ lists. Don't try to restyle the page.
   renders as inline code, so write \`\` \`ak-render validate\` \`\` for a command,
   path or URL. Titles, table cells, \`meta.title\`, \`code\` blocks, and
   \`terminal\` lines stay literal.
+- **Links and emphasis in prose.** Only a prose prop, a \`text\` prop whose
+  \`describe --json\` description is not "Emitted verbatim" (a text block's
+  \`text\`, a \`caption\`, a \`list\` item's \`text\`), also takes a list of spans,
+  each \`{text, marks?, href?}\` with marks \`strong\`, \`em\`, \`code\`:
+  \`text: [{text: "Read the "}, {text: "guide", href: "#guide", marks: [strong]}]\`.
+  Span text is literal; a plain string renders as before. Verbatim text
+  (\`code\`, a \`checklist\` item) takes only a string.
+- **Declared media size.** \`image\` and \`video\` take optional \`width\` and
+  \`height\` (whole pixels, 1 to 16384), set together. The page then reserves
+  the box before the file loads, so nothing below it jumps. Give them only
+  when the real size is known; one without the other fails validation at its
+  path.
+- **No slide decks.** A \`kind: deck\` file is not a page spec: no command or
+  tool renders or exports one, and only the library's \`deck.validateDeck\`
+  checks it (\`validate\` reports its findings and still fails).
 - **Never invent data.** Every number, date, name, path, and finding must come
   from the conversation, the repository, or tool output. If a value is
   unknown, leave the block out or ask. Don't fill it with a plausible guess.
@@ -285,7 +301,7 @@ These go beyond the core loop above. Reach for one when it saves a round trip.
   the page is done.
 - **More MCP tools.** \`search-icons\` (\`query\`), \`describe-icon\`, \`icon-packs\`,
   \`motions\` (optional \`query\`, or \`id\` with \`compact\`), \`repair\` (\`spec\`),
-  \`patch\` (\`ops\` with \`file\` or \`spec\`, optional \`baseHash\`), \`audit-motion\`
+  \`patch\` (\`ops\` with \`file\` or \`spec\`, optional \`baseHash\`, and \`stableIds: true\` for any insert, move, copy or delete), \`audit-motion\`
   (\`spec\` or \`html\`), \`audit-ui\` (\`spec\` or \`html\`, optional \`preset\`),
   \`compose\` (\`intent\`, \`content\`, optional \`theme\`, \`out\`, \`dryRun\`,
   \`returnSpec\`; get the content schema first with \`describe\` and \`intent\`),
@@ -299,10 +315,19 @@ These go beyond the core loop above. Reach for one when it saves a round trip.
   \`action: "finish"\` and \`out\`. \`live: false\` or \`motion: false\` opts out.
   Without \`--live\` nothing changes and nothing listens. See
   [live preview](https://github.com/bestagentkits/ak-render/blob/main/docs/live-preview.md).
+- **Saved documents.** For a report a person also edits, use
+  \`ak-render document\` (\`outline\`, \`read --block <ids>\`, \`patch --base <revision>\`)
+  instead of rewriting the spec. On \`DOC_CONFLICT\`, make the call it names and
+  reapply only your change. Pass \`--confirm\` (restore, undo, overwrite, HTML
+  copy) only after the person agrees; a refusal's \`next\` never carries it. On
+  \`DOC_FILE_INVALID\` or \`DOC_FILE_MISSING\`, the file was edited or removed
+  outside: tell the person, restore only with their yes, and export an older
+  revision only if they choose it. The MCP \`document\` tool needs
+  \`AK_RENDER_DOCUMENTS_DIR\`.
 
-## Newer than 0.5.0
+## Newer than 0.6.0
 
-Nothing yet: every command in this guide works with 0.5.0.
+Nothing yet: every command in this guide works with 0.6.0.
 `,
       },
     ],

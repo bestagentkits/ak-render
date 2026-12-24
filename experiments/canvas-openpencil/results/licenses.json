@@ -1,0 +1,1322 @@
+{
+  "loadedAssets": [
+    {
+      "file": "taffy.wasm",
+      "packages": [
+        {
+          "id": "@open-pencil/taffy@0.18.0",
+          "license": "MIT"
+        }
+      ]
+    },
+    {
+      "file": "canvaskit-MCHYZNY2.wasm",
+      "packages": [
+        {
+          "id": "@open-pencil/canvaskit@0.18.0",
+          "license": "BSD-3-Clause"
+        }
+      ]
+    },
+    {
+      "file": "Inter-SemiBold-VRBSYECP.ttf",
+      "packages": [
+        {
+          "id": "@open-pencil/core@0.18.0",
+          "license": "MIT"
+        }
+      ],
+      "font": {
+        "copyright": "Copyright 2016 The Inter Project Authors (https://github.com/rsms/inter)",
+        "licenceUrl": "https://openfontlicense.org"
+      }
+    },
+    {
+      "file": "InterVariable-KMTH7ZDP.ttf",
+      "packages": [
+        {
+          "id": "@open-pencil/core@0.18.0",
+          "license": "MIT"
+        }
+      ],
+      "font": {
+        "copyright": "Copyright 2016 The Inter Project Authors",
+        "licence": "This Font Software is licensed under the SIL Open Font License, Version 1.1. This license is available with a FAQ at: http://scripts.sil.org/OFL",
+        "licenceUrl": "http://scripts.sil.org/OFL"
+      }
+    },
+    {
+      "file": "OpenPencilEmojiMetrics-Regular-7GUDGLCQ.ttf",
+      "packages": [
+        {
+          "id": "@open-pencil/core@0.18.0",
+          "license": "MIT"
+        }
+      ],
+      "font": {
+        "copyright": "Copyright 2021 Google Inc. All Rights Reserved. Derived from Noto Color Emoji: metrics only."
+      }
+    },
+    {
+      "file": "harfbuzz.wasm",
+      "packages": [
+        {
+          "id": "harfbuzzjs@1.6.4",
+          "license": "MIT"
+        }
+      ]
+    }
+  ],
+  "installed": {
+    "packages": 235,
+    "byLicense": {
+      "MIT": 201,
+      "Apache-2.0": 11,
+      "MIT License": 1,
+      "BSD-3-Clause": 6,
+      "Apache-2.0 OR MIT": 1,
+      "PSF-2.0": 1,
+      "EPL-2.0 OR GPL-3.0-or-later": 1,
+      "BSD-2-Clause": 2,
+      "ISC": 6,
+      "(MIT OR GPL-3.0-or-later)": 1,
+      "CC0-1.0": 1,
+      "MIT AND Apache-2.0": 1,
+      "(MIT AND Zlib)": 1,
+      "0BSD": 1
+    }
+  },
+  "bundled": {
+    "packages": 96,
+    "byLicense": {
+      "MIT": 81,
+      "Apache-2.0": 2,
+      "BSD-3-Clause": 5,
+      "EPL-2.0 OR GPL-3.0-or-later": 1,
+      "BSD-2-Clause": 1,
+      "(MIT OR GPL-3.0-or-later)": 1,
+      "CC0-1.0": 1,
+      "MIT AND Apache-2.0": 1,
+      "ISC": 3
+    }
+  },
+  "review": [
+    {
+      "id": "@figma/plugin-typings@1.143.0",
+      "license": "MIT License",
+      "bundled": false
+    },
+    {
+      "id": "@tauri-apps/api@2.13.0",
+      "license": "Apache-2.0 OR MIT",
+      "bundled": false
+    },
+    {
+      "id": "argparse@3.0.5",
+      "license": "PSF-2.0",
+      "bundled": false
+    },
+    {
+      "id": "elkjs@0.12.2",
+      "license": "EPL-2.0 OR GPL-3.0-or-later",
+      "bundled": true
+    },
+    {
+      "id": "jszip@3.10.2",
+      "license": "(MIT OR GPL-3.0-or-later)",
+      "bundled": true
+    },
+    {
+      "id": "mdn-data@2.27.1",
+      "license": "CC0-1.0",
+      "bundled": true
+    },
+    {
+      "id": "opencc-js@1.4.2",
+      "license": "MIT AND Apache-2.0",
+      "bundled": true
+    },
+    {
+      "id": "pako@1.0.11",
+      "license": "(MIT AND Zlib)",
+      "bundled": false
+    }
+  ],
+  "packages": [
+    {
+      "id": "@acemir/cssom@0.10.1",
+      "license": "MIT",
+      "bundled": true
+    },
+    {
+      "id": "@antfu/install-pkg@2.1.0",
+      "license": "MIT",
+      "bundled": false
+    },
+    {
+      "id": "@atlaskit/pragmatic-drag-and-drop-hitbox@3.0.1",
+      "license": "Apache-2.0",
+      "bundled": false
+    },
+    {
+      "id": "@atlaskit/pragmatic-drag-and-drop@4.0.2",
+      "license": "Apache-2.0",
+      "bundled": false
+    },
+    {
+      "id": "@babel/helper-string-parser@7.29.20",
+      "license": "MIT",
+      "bundled": false
+    },
+    {
+      "id": "@babel/helper-validator-identifier@7.29.20",
+      "license": "MIT",
+      "bundled": false
+    },
+    {
+      "id": "@babel/parser@7.29.21",
+      "license": "MIT",
+      "bundled": false
+    },
+    {
+      "id": "@babel/runtime@7.29.20",
+      "license": "MIT",
+      "bundled": false
+    },
+    {
+      "id": "@babel/types@7.29.20",
+      "license": "MIT",
+      "bundled": false
+    },
+    {
+      "id": "@borewit/text-codec@0.2.3",
+      "license": "MIT",
+      "bundled": true
+    },
+    {
+      "id": "@comark/vue@0.9.2",
+      "license": "MIT",
+      "bundled": false
+    },
+    {
+      "id": "@dmsnell/diff-match-patch@1.1.0",
+      "license": "Apache-2.0",
+      "bundled": false
+    },
+    {
+      "id": "@esbuild/aix-ppc64@0.24.0",
+      "license": "MIT",
+      "bundled": false
+    },
+    {
+      "id": "@esbuild/android-arm64@0.24.0",
+      "license": "MIT",
+      "bundled": false
+    },
+    {
+      "id": "@esbuild/android-arm@0.24.0",
+      "license": "MIT",
+      "bundled": false
+    },
+    {
+      "id": "@esbuild/android-x64@0.24.0",
+      "license": "MIT",
+      "bundled": false
+    },
+    {
+      "id": "@esbuild/darwin-arm64@0.24.0",
+      "license": "MIT",
+      "bundled": false
+    },
+    {
+      "id": "@esbuild/darwin-x64@0.24.0",
+      "license": "MIT",
+      "bundled": false
+    },
+    {
+      "id": "@esbuild/freebsd-arm64@0.24.0",
+      "license": "MIT",
+      "bundled": false
+    },
+    {
+      "id": "@esbuild/freebsd-x64@0.24.0",
+      "license": "MIT",
+      "bundled": false
+    },
+    {
+      "id": "@esbuild/linux-arm64@0.24.0",
+      "license": "MIT",
+      "bundled": false
+    },
+    {
+      "id": "@esbuild/linux-arm@0.24.0",
+      "license": "MIT",
+      "bundled": false
+    },
+    {
+      "id": "@esbuild/linux-ia32@0.24.0",
+      "license": "MIT",
+      "bundled": false
+    },
+    {
+      "id": "@esbuild/linux-loong64@0.24.0",
+      "license": "MIT",
+      "bundled": false
+    },
+    {
+      "id": "@esbuild/linux-mips64el@0.24.0",
+      "license": "MIT",
+      "bundled": false
+    },
+    {
+      "id": "@esbuild/linux-ppc64@0.24.0",
+      "license": "MIT",
+      "bundled": false
+    },
+    {
+      "id": "@esbuild/linux-riscv64@0.24.0",
+      "license": "MIT",
+      "bundled": false
+    },
+    {
+      "id": "@esbuild/linux-s390x@0.24.0",
+      "license": "MIT",
+      "bundled": false
+    },
+    {
+      "id": "@esbuild/linux-x64@0.24.0",
+      "license": "MIT",
+      "bundled": false
+    },
+    {
+      "id": "@esbuild/netbsd-x64@0.24.0",
+      "license": "MIT",
+      "bundled": false
+    },
+    {
+      "id": "@esbuild/openbsd-arm64@0.24.0",
+      "license": "MIT",
+      "bundled": false
+    },
+    {
+      "id": "@esbuild/openbsd-x64@0.24.0",
+      "license": "MIT",
+      "bundled": false
+    },
+    {
+      "id": "@esbuild/sunos-x64@0.24.0",
+      "license": "MIT",
+      "bundled": false
+    },
+    {
+      "id": "@esbuild/win32-arm64@0.24.0",
+      "license": "MIT",
+      "bundled": false
+    },
+    {
+      "id": "@esbuild/win32-ia32@0.24.0",
+      "license": "MIT",
+      "bundled": false
+    },
+    {
+      "id": "@esbuild/win32-x64@0.24.0",
+      "license": "MIT",
+      "bundled": false
+    },
+    {
+      "id": "@figma/plugin-typings@1.143.0",
+      "license": "MIT License",
+      "bundled": false
+    },
+    {
+      "id": "@floating-ui/core@1.8.1",
+      "license": "MIT",
+      "bundled": false
+    },
+    {
+      "id": "@floating-ui/dom@1.8.1",
+      "license": "MIT",
+      "bundled": false
+    },
+    {
+      "id": "@floating-ui/utils@0.2.13",
+      "license": "MIT",
+      "bundled": false
+    },
+    {
+      "id": "@floating-ui/vue@2.0.2",
+      "license": "MIT",
+      "bundled": false
+    },
+    {
+      "id": "@hpcc-js/wasm-zstd@1.19.1",
+      "license": "Apache-2.0",
+      "bundled": true
+    },
+    {
+      "id": "@iconify/types@2.0.0",
+      "license": "MIT",
+      "bundled": false
+    },
+    {
+      "id": "@iconify/utils@3.1.8",
+      "license": "MIT",
+      "bundled": true
+    },
+    {
+      "id": "@internationalized/date@3.12.4",
+      "license": "Apache-2.0",
+      "bundled": false
+    },
+    {
+      "id": "@internationalized/number@3.6.10",
+      "license": "Apache-2.0",
+      "bundled": false
+    },
+    {
+      "id": "@jridgewell/gen-mapping@0.3.13",
+      "license": "MIT",
+      "bundled": true
+    },
+    {
+      "id": "@jridgewell/resolve-uri@3.1.3",
+      "license": "MIT",
+      "bundled": true
+    },
+    {
+      "id": "@jridgewell/sourcemap-codec@1.6.0",
+      "license": "MIT",
+      "bundled": true
+    },
+    {
+      "id": "@jridgewell/trace-mapping@0.3.31",
+      "license": "MIT",
+      "bundled": true
+    },
+    {
+      "id": "@lezer/common@1.5.7",
+      "license": "MIT",
+      "bundled": true
+    },
+    {
+      "id": "@lezer/highlight@1.2.5",
+      "license": "MIT",
+      "bundled": true
+    },
+    {
+      "id": "@lezer/javascript@1.5.8",
+      "license": "MIT",
+      "bundled": true
+    },
+    {
+      "id": "@lezer/lr@1.4.14",
+      "license": "MIT",
+      "bundled": true
+    },
+    {
+      "id": "@nanostores/i18n@1.3.4",
+      "license": "MIT",
+      "bundled": false
+    },
+    {
+      "id": "@nanostores/vue@1.1.0",
+      "license": "MIT",
+      "bundled": false
+    },
+    {
+      "id": "@noble/hashes@2.5.1",
+      "license": "MIT",
+      "bundled": true
+    },
+    {
+      "id": "@open-pencil/canvaskit@0.18.0",
+      "license": "BSD-3-Clause",
+      "bundled": true
+    },
+    {
+      "id": "@open-pencil/comark@0.18.0",
+      "license": "MIT",
+      "bundled": true
+    },
+    {
+      "id": "@open-pencil/core@0.18.0",
+      "license": "MIT",
+      "bundled": true
+    },
+    {
+      "id": "@open-pencil/design-jsx@0.18.0",
+      "license": "MIT",
+      "bundled": true
+    },
+    {
+      "id": "@open-pencil/dom-css@0.18.0",
+      "license": "MIT",
+      "bundled": true
+    },
+    {
+      "id": "@open-pencil/drawio@0.18.0",
+      "license": "MIT",
+      "bundled": true
+    },
+    {
+      "id": "@open-pencil/emit@0.18.0",
+      "license": "MIT",
+      "bundled": true
+    },
+    {
+      "id": "@open-pencil/fig@0.18.0",
+      "license": "MIT",
+      "bundled": true
+    },
+    {
+      "id": "@open-pencil/html-engine@0.18.0",
+      "license": "MIT",
+      "bundled": true
+    },
+    {
+      "id": "@open-pencil/kiwi@0.18.0",
+      "license": "MIT",
+      "bundled": true
+    },
+    {
+      "id": "@open-pencil/mermaid@0.18.0",
+      "license": "MIT",
+      "bundled": true
+    },
+    {
+      "id": "@open-pencil/pen@0.18.0",
+      "license": "MIT",
+      "bundled": true
+    },
+    {
+      "id": "@open-pencil/scene-graph@0.18.0",
+      "license": "MIT",
+      "bundled": true
+    },
+    {
+      "id": "@open-pencil/sketch@0.18.0",
+      "license": "MIT",
+      "bundled": true
+    },
+    {
+      "id": "@open-pencil/std@0.18.0",
+      "license": "MIT",
+      "bundled": true
+    },
+    {
+      "id": "@open-pencil/taffy@0.18.0",
+      "license": "MIT",
+      "bundled": true
+    },
+    {
+      "id": "@open-pencil/vue@0.18.0",
+      "license": "MIT",
+      "bundled": false
+    },
+    {
+      "id": "@sketch-hq/sketch-file-format-ts@6.5.0",
+      "license": "MIT",
+      "bundled": false
+    },
+    {
+      "id": "@sveltejs/acorn-typescript@1.0.13",
+      "license": "MIT",
+      "bundled": true
+    },
+    {
+      "id": "@swc/helpers@0.5.24",
+      "license": "Apache-2.0",
+      "bundled": false
+    },
+    {
+      "id": "@tanstack/hotkeys@0.24.0",
+      "license": "MIT",
+      "bundled": false
+    },
+    {
+      "id": "@tanstack/virtual-core@3.22.2",
+      "license": "MIT",
+      "bundled": false
+    },
+    {
+      "id": "@tanstack/vue-virtual@3.14.4",
+      "license": "MIT",
+      "bundled": false
+    },
+    {
+      "id": "@tauri-apps/api@2.13.0",
+      "license": "Apache-2.0 OR MIT",
+      "bundled": false
+    },
+    {
+      "id": "@tokenizer/inflate@0.6.1",
+      "license": "MIT",
+      "bundled": true
+    },
+    {
+      "id": "@tokenizer/token@1.0.0",
+      "license": "MIT",
+      "bundled": false
+    },
+    {
+      "id": "@types/node@22.20.8",
+      "license": "MIT",
+      "bundled": false
+    },
+    {
+      "id": "@types/web-bluetooth@0.0.21",
+      "license": "MIT",
+      "bundled": false
+    },
+    {
+      "id": "@valibot/to-json-schema@1.8.1",
+      "license": "MIT",
+      "bundled": true
+    },
+    {
+      "id": "@vue/compiler-core@3.5.41",
+      "license": "MIT",
+      "bundled": false
+    },
+    {
+      "id": "@vue/compiler-dom@3.5.41",
+      "license": "MIT",
+      "bundled": false
+    },
+    {
+      "id": "@vue/compiler-sfc@3.5.41",
+      "license": "MIT",
+      "bundled": false
+    },
+    {
+      "id": "@vue/compiler-ssr@3.5.41",
+      "license": "MIT",
+      "bundled": false
+    },
+    {
+      "id": "@vue/reactivity@3.5.41",
+      "license": "MIT",
+      "bundled": false
+    },
+    {
+      "id": "@vue/runtime-core@3.5.41",
+      "license": "MIT",
+      "bundled": false
+    },
+    {
+      "id": "@vue/runtime-dom@3.5.41",
+      "license": "MIT",
+      "bundled": false
+    },
+    {
+      "id": "@vue/server-renderer@3.5.41",
+      "license": "MIT",
+      "bundled": false
+    },
+    {
+      "id": "@vue/shared@3.5.41",
+      "license": "MIT",
+      "bundled": false
+    },
+    {
+      "id": "@vueuse/core@14.4.0",
+      "license": "MIT",
+      "bundled": false
+    },
+    {
+      "id": "@vueuse/metadata@14.4.0",
+      "license": "MIT",
+      "bundled": false
+    },
+    {
+      "id": "@vueuse/shared@14.4.0",
+      "license": "MIT",
+      "bundled": false
+    },
+    {
+      "id": "@webgpu/types@0.1.21",
+      "license": "BSD-3-Clause",
+      "bundled": false
+    },
+    {
+      "id": "@xmldom/xmldom@0.9.12",
+      "license": "MIT",
+      "bundled": true
+    },
+    {
+      "id": "acorn@8.19.2",
+      "license": "MIT",
+      "bundled": true
+    },
+    {
+      "id": "any-promise@1.3.0",
+      "license": "MIT",
+      "bundled": false
+    },
+    {
+      "id": "argparse@3.0.5",
+      "license": "PSF-2.0",
+      "bundled": false
+    },
+    {
+      "id": "aria-hidden@1.2.6",
+      "license": "MIT",
+      "bundled": false
+    },
+    {
+      "id": "bidi-js@1.1.0",
+      "license": "MIT",
+      "bundled": true
+    },
+    {
+      "id": "bind-event-listener@3.0.0",
+      "license": "MIT",
+      "bundled": false
+    },
+    {
+      "id": "character-entities-legacy@3.0.0",
+      "license": "MIT",
+      "bundled": true
+    },
+    {
+      "id": "character-entities@2.0.2",
+      "license": "MIT",
+      "bundled": true
+    },
+    {
+      "id": "citty@0.2.2",
+      "license": "MIT",
+      "bundled": false
+    },
+    {
+      "id": "comark@0.9.2",
+      "license": "MIT",
+      "bundled": true
+    },
+    {
+      "id": "commander@4.1.1",
+      "license": "MIT",
+      "bundled": false
+    },
+    {
+      "id": "core-util-is@1.0.3",
+      "license": "MIT",
+      "bundled": false
+    },
+    {
+      "id": "css-tree@3.2.1",
+      "license": "MIT",
+      "bundled": true
+    },
+    {
+      "id": "cssesc@3.0.0",
+      "license": "MIT",
+      "bundled": true
+    },
+    {
+      "id": "csstype@3.2.4",
+      "license": "MIT",
+      "bundled": false
+    },
+    {
+      "id": "culori@4.0.2",
+      "license": "MIT",
+      "bundled": true
+    },
+    {
+      "id": "debug@4.4.3",
+      "license": "MIT",
+      "bundled": true
+    },
+    {
+      "id": "dedent@1.7.2",
+      "license": "MIT",
+      "bundled": true
+    },
+    {
+      "id": "defu@6.1.7",
+      "license": "MIT",
+      "bundled": false
+    },
+    {
+      "id": "destr@2.0.5",
+      "license": "MIT",
+      "bundled": true
+    },
+    {
+      "id": "diff@9.0.0",
+      "license": "BSD-3-Clause",
+      "bundled": true
+    },
+    {
+      "id": "elkjs@0.12.2",
+      "license": "EPL-2.0 OR GPL-3.0-or-later",
+      "bundled": true
+    },
+    {
+      "id": "entities@7.0.1",
+      "license": "BSD-2-Clause",
+      "bundled": false
+    },
+    {
+      "id": "entities@9.0.0",
+      "license": "BSD-2-Clause",
+      "bundled": true
+    },
+    {
+      "id": "es-toolkit@1.54.0",
+      "license": "MIT",
+      "bundled": true
+    },
+    {
+      "id": "esbuild@0.24.0",
+      "license": "MIT",
+      "bundled": false
+    },
+    {
+      "id": "esrap@2.4.2",
+      "license": "MIT",
+      "bundled": true
+    },
+    {
+      "id": "estree-walker@2.0.2",
+      "license": "MIT",
+      "bundled": false
+    },
+    {
+      "id": "fdir@6.5.0",
+      "license": "MIT",
+      "bundled": false
+    },
+    {
+      "id": "fflate@0.8.4",
+      "license": "MIT",
+      "bundled": true
+    },
+    {
+      "id": "file-type@22.4.0",
+      "license": "MIT",
+      "bundled": true
+    },
+    {
+      "id": "fnv1a-64@0.1.2",
+      "license": "MIT",
+      "bundled": true
+    },
+    {
+      "id": "fontoxpath@3.34.0",
+      "license": "MIT",
+      "bundled": false
+    },
+    {
+      "id": "framer-motion@15.0.3",
+      "license": "MIT",
+      "bundled": false
+    },
+    {
+      "id": "fuse.js@7.5.0",
+      "license": "Apache-2.0",
+      "bundled": false
+    },
+    {
+      "id": "harfbuzzjs@1.6.4",
+      "license": "MIT",
+      "bundled": true
+    },
+    {
+      "id": "hey-listen@1.0.8",
+      "license": "MIT",
+      "bundled": false
+    },
+    {
+      "id": "html-void-elements@3.0.0",
+      "license": "MIT",
+      "bundled": true
+    },
+    {
+      "id": "https@1.0.0",
+      "license": "ISC",
+      "bundled": false
+    },
+    {
+      "id": "ieee754@1.2.1",
+      "license": "BSD-3-Clause",
+      "bundled": true
+    },
+    {
+      "id": "image-size@1.2.1",
+      "license": "MIT",
+      "bundled": false
+    },
+    {
+      "id": "image-size@2.4.0",
+      "license": "MIT",
+      "bundled": true
+    },
+    {
+      "id": "immediate@3.0.6",
+      "license": "MIT",
+      "bundled": false
+    },
+    {
+      "id": "import-meta-resolve@4.2.0",
+      "license": "MIT",
+      "bundled": false
+    },
+    {
+      "id": "inherits@2.0.4",
+      "license": "ISC",
+      "bundled": false
+    },
+    {
+      "id": "isarray@1.0.0",
+      "license": "MIT",
+      "bundled": false
+    },
+    {
+      "id": "js-base64@3.9.11",
+      "license": "BSD-3-Clause",
+      "bundled": true
+    },
+    {
+      "id": "js-yaml@5.6.1",
+      "license": "MIT",
+      "bundled": true
+    },
+    {
+      "id": "jsep@1.6.0",
+      "license": "MIT",
+      "bundled": false
+    },
+    {
+      "id": "jsondiffpatch@0.7.7",
+      "license": "MIT",
+      "bundled": false
+    },
+    {
+      "id": "jszip@3.10.2",
+      "license": "(MIT OR GPL-3.0-or-later)",
+      "bundled": true
+    },
+    {
+      "id": "lie@3.3.0",
+      "license": "MIT",
+      "bundled": false
+    },
+    {
+      "id": "lines-and-columns@1.2.4",
+      "license": "MIT",
+      "bundled": true
+    },
+    {
+      "id": "linkify-it@6.1.2",
+      "license": "MIT",
+      "bundled": true
+    },
+    {
+      "id": "magic-string@0.30.21",
+      "license": "MIT",
+      "bundled": false
+    },
+    {
+      "id": "markdown-exit@2.1.3",
+      "license": "MIT",
+      "bundled": true
+    },
+    {
+      "id": "mdn-data@2.27.1",
+      "license": "CC0-1.0",
+      "bundled": true
+    },
+    {
+      "id": "mdurl@2.1.0",
+      "license": "MIT",
+      "bundled": true
+    },
+    {
+      "id": "motion-dom@13.5.1",
+      "license": "MIT",
+      "bundled": false
+    },
+    {
+      "id": "motion-dom@15.0.3",
+      "license": "MIT",
+      "bundled": false
+    },
+    {
+      "id": "motion-utils@13.5.0",
+      "license": "MIT",
+      "bundled": false
+    },
+    {
+      "id": "motion-utils@15.0.0",
+      "license": "MIT",
+      "bundled": false
+    },
+    {
+      "id": "motion-v@2.15.0",
+      "license": "MIT",
+      "bundled": false
+    },
+    {
+      "id": "ms@2.1.3",
+      "license": "MIT",
+      "bundled": true
+    },
+    {
+      "id": "mz@2.7.0",
+      "license": "MIT",
+      "bundled": false
+    },
+    {
+      "id": "nanoevents@10.0.0",
+      "license": "MIT",
+      "bundled": true
+    },
+    {
+      "id": "nanoid@3.3.20",
+      "license": "MIT",
+      "bundled": false
+    },
+    {
+      "id": "nanostores@1.5.5",
+      "license": "MIT",
+      "bundled": false
+    },
+    {
+      "id": "node-fetch-native@1.6.7",
+      "license": "MIT",
+      "bundled": false
+    },
+    {
+      "id": "object-assign@4.1.1",
+      "license": "MIT",
+      "bundled": false
+    },
+    {
+      "id": "ofetch@1.5.1",
+      "license": "MIT",
+      "bundled": true
+    },
+    {
+      "id": "ohash@2.0.12",
+      "license": "MIT",
+      "bundled": false
+    },
+    {
+      "id": "opencc-js@1.4.2",
+      "license": "MIT AND Apache-2.0",
+      "bundled": true
+    },
+    {
+      "id": "package-manager-detector@1.10.0",
+      "license": "MIT",
+      "bundled": false
+    },
+    {
+      "id": "pako@1.0.11",
+      "license": "(MIT AND Zlib)",
+      "bundled": false
+    },
+    {
+      "id": "parse5@8.1.1",
+      "license": "MIT",
+      "bundled": true
+    },
+    {
+      "id": "pathe@2.0.3",
+      "license": "MIT",
+      "bundled": true
+    },
+    {
+      "id": "picocolors@1.1.1",
+      "license": "ISC",
+      "bundled": false
+    },
+    {
+      "id": "picomatch@4.0.7",
+      "license": "MIT",
+      "bundled": false
+    },
+    {
+      "id": "pirates@4.0.7",
+      "license": "MIT",
+      "bundled": false
+    },
+    {
+      "id": "pixelmatch@7.2.0",
+      "license": "ISC",
+      "bundled": true
+    },
+    {
+      "id": "playwright-core@1.63.0",
+      "license": "Apache-2.0",
+      "bundled": false
+    },
+    {
+      "id": "pngjs@7.0.0",
+      "license": "MIT",
+      "bundled": false
+    },
+    {
+      "id": "postcss-value-parser@4.2.0",
+      "license": "MIT",
+      "bundled": true
+    },
+    {
+      "id": "postcss@8.5.35",
+      "license": "MIT",
+      "bundled": false
+    },
+    {
+      "id": "pptxgenjs@4.0.1",
+      "license": "MIT",
+      "bundled": true
+    },
+    {
+      "id": "process-nextick-args@2.0.1",
+      "license": "MIT",
+      "bundled": false
+    },
+    {
+      "id": "property-information@7.2.0",
+      "license": "MIT",
+      "bundled": true
+    },
+    {
+      "id": "prsc@4.0.0",
+      "license": "MIT",
+      "bundled": false
+    },
+    {
+      "id": "punycode.js@2.3.1",
+      "license": "MIT",
+      "bundled": true
+    },
+    {
+      "id": "queue@6.0.2",
+      "license": "MIT",
+      "bundled": false
+    },
+    {
+      "id": "quickselect@3.0.0",
+      "license": "ISC",
+      "bundled": true
+    },
+    {
+      "id": "raf-schd@4.0.3",
+      "license": "MIT",
+      "bundled": false
+    },
+    {
+      "id": "rbush@4.0.1",
+      "license": "MIT",
+      "bundled": true
+    },
+    {
+      "id": "readable-stream@2.3.8",
+      "license": "MIT",
+      "bundled": false
+    },
+    {
+      "id": "reka-ui@2.12.0",
+      "license": "MIT",
+      "bundled": false
+    },
+    {
+      "id": "require-from-string@2.0.2",
+      "license": "MIT",
+      "bundled": false
+    },
+    {
+      "id": "safe-buffer@5.1.2",
+      "license": "MIT",
+      "bundled": false
+    },
+    {
+      "id": "setimmediate@1.0.5",
+      "license": "MIT",
+      "bundled": false
+    },
+    {
+      "id": "shaders@5.0.0",
+      "license": "MIT",
+      "bundled": true
+    },
+    {
+      "id": "source-map-js@1.3.0",
+      "license": "BSD-3-Clause",
+      "bundled": true
+    },
+    {
+      "id": "std-env@4.3.0",
+      "license": "MIT",
+      "bundled": true
+    },
+    {
+      "id": "string_decoder@1.1.1",
+      "license": "MIT",
+      "bundled": false
+    },
+    {
+      "id": "strtok3@10.10.1",
+      "license": "MIT",
+      "bundled": true
+    },
+    {
+      "id": "sucrase@3.35.1",
+      "license": "MIT",
+      "bundled": true
+    },
+    {
+      "id": "svgpath@2.7.3",
+      "license": "MIT",
+      "bundled": true
+    },
+    {
+      "id": "tailwind-variants@4.1.0",
+      "license": "MIT",
+      "bundled": true
+    },
+    {
+      "id": "tailwindcss@4.3.5",
+      "license": "MIT",
+      "bundled": true
+    },
+    {
+      "id": "thenify-all@1.6.0",
+      "license": "MIT",
+      "bundled": false
+    },
+    {
+      "id": "thenify@3.3.1",
+      "license": "MIT",
+      "bundled": false
+    },
+    {
+      "id": "tinyest@0.3.4",
+      "license": "MIT",
+      "bundled": false
+    },
+    {
+      "id": "tinyexec@1.6.0",
+      "license": "MIT",
+      "bundled": false
+    },
+    {
+      "id": "tinyglobby@0.2.17",
+      "license": "MIT",
+      "bundled": false
+    },
+    {
+      "id": "token-types@6.2.1",
+      "license": "MIT",
+      "bundled": true
+    },
+    {
+      "id": "ts-interface-checker@0.1.13",
+      "license": "Apache-2.0",
+      "bundled": true
+    },
+    {
+      "id": "tslib@2.9.1",
+      "license": "0BSD",
+      "bundled": false
+    },
+    {
+      "id": "tsover-runtime@0.0.7",
+      "license": "Apache-2.0",
+      "bundled": false
+    },
+    {
+      "id": "twirlwind@0.4.2",
+      "license": "MIT",
+      "bundled": true
+    },
+    {
+      "id": "typed-binary@4.3.5",
+      "license": "MIT",
+      "bundled": false
+    },
+    {
+      "id": "typegpu@0.12.11",
+      "license": "MIT",
+      "bundled": false
+    },
+    {
+      "id": "uc.micro@3.0.0",
+      "license": "MIT",
+      "bundled": true
+    },
+    {
+      "id": "ufo@1.6.4",
+      "license": "MIT",
+      "bundled": true
+    },
+    {
+      "id": "uint8array-extras@1.6.0",
+      "license": "MIT",
+      "bundled": true
+    },
+    {
+      "id": "undici-types@6.21.0",
+      "license": "MIT",
+      "bundled": false
+    },
+    {
+      "id": "undici@8.14.1",
+      "license": "MIT",
+      "bundled": true
+    },
+    {
+      "id": "unifont@1.0.3",
+      "license": "MIT",
+      "bundled": true
+    },
+    {
+      "id": "util-deprecate@1.0.2",
+      "license": "MIT",
+      "bundled": false
+    },
+    {
+      "id": "valibot@1.6.0",
+      "license": "MIT",
+      "bundled": true
+    },
+    {
+      "id": "vue@3.5.41",
+      "license": "MIT",
+      "bundled": false
+    },
+    {
+      "id": "whaticon@0.4.0",
+      "license": "MIT",
+      "bundled": false
+    },
+    {
+      "id": "whatwg-mimetype@5.0.0",
+      "license": "MIT",
+      "bundled": false
+    },
+    {
+      "id": "whynot@5.0.0",
+      "license": "MIT",
+      "bundled": false
+    },
+    {
+      "id": "woff2-encoder@2.0.0",
+      "license": "MIT",
+      "bundled": true
+    },
+    {
+      "id": "xspattern@3.1.0",
+      "license": "MIT",
+      "bundled": false
+    },
+    {
+      "id": "yaml@2.9.1",
+      "license": "ISC",
+      "bundled": true
+    }
+  ]
+}

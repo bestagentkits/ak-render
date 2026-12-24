@@ -30,7 +30,7 @@ import {
   str,
   stringProp,
 } from '../../render/block-helpers.js';
-import { escapeInlineText, escapeText, renderAttributes } from '../../render/escape.js';
+import { escapeText, inlineHtml, renderAttributes } from '../../render/escape.js';
 import { codePanel, copyButton, partId } from './engineering-helpers.js';
 
 export const HTTP_METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'] as const;
@@ -74,9 +74,7 @@ function paramsTable(node: IrNode): string {
         param.required === true ? ' <span class="ak-api-required">required</span>' : '';
       return `<tr><th scope="row"><code>${escapeText(str(param.name))}</code>${required}</th><td>${escapeText(
         str(param.in),
-      )}</td><td><code>${escapeText(str(param.type))}</code></td><td>${escapeInlineText(
-        str(param.description),
-      )}</td></tr>`;
+      )}</td><td><code>${escapeText(str(param.type))}</code></td><td>${inlineHtml(param.description)}</td></tr>`;
     })
     .join('');
   return `<h3 class="ak-api-heading">Parameters</h3><div class="ak-table-wrap"><table><caption class="ak-sr">Parameters</caption><thead><tr><th scope="col">Name</th><th scope="col">In</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>${rows}</tbody></table></div>`;
@@ -106,7 +104,7 @@ function responsesMarkup(node: IrNode): string {
           : '';
       return `<li class="ak-api-response"><p class="ak-api-response-head"><span class="ak-badge" data-tone="${statusTone(
         status,
-      )}">${status}</span><span>${escapeInlineText(str(response.description))}</span></p>${code}</li>`;
+      )}">${status}</span><span>${inlineHtml(response.description)}</span></p>${code}</li>`;
     })
     .join('');
   return `<h3 class="ak-api-heading">Responses</h3><ul class="ak-api-responses">${items}</ul>`;
@@ -129,7 +127,7 @@ function renderApiEndpoint(node: IrNode): string {
     nodeAttributes(node, { class: 'ak-block ak-api' }),
     [
       head,
-      summary === '' ? '' : `<p class="ak-api-summary">${escapeInlineText(summary)}</p>`,
+      summary === '' ? '' : `<p class="ak-api-summary">${inlineHtml(node.props.summary)}</p>`,
       paramsTable(node),
       requestMarkup(node),
       responsesMarkup(node),
@@ -166,7 +164,7 @@ function checkPathParams(node: IrNode, bag: DiagnosticBag): void {
   }
 }
 
-const CODE = txt({ maxLength: 8_000, description: 'Emitted verbatim.' });
+const CODE = txt({ maxLength: 8_000, description: 'Emitted verbatim.', inline: false });
 const LANGUAGE = strProp({ maxLength: 20, default: 'json', description: LANGUAGE_DESCRIPTION });
 
 export const apiEndpointBlock: BlockModule = {

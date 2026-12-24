@@ -27,6 +27,20 @@ shared 3D runtime, which bundles [three.js](https://threejs.org) 0.170.0 (MIT,
 license line. A page without a 3D block ships none of it. License:
 https://github.com/mrdoob/three.js/blob/dev/LICENSE
 
+## Tiptap and ProseMirror
+
+A page compiled with `editable: true` (`ak-render --editable`) inlines the
+block editor runtime, which bundles [Tiptap](https://tiptap.dev) 3.35.2
+(`@tiptap/core`, `@tiptap/pm`, `@tiptap/starter-kit`; MIT, © 2025 Tiptap GmbH)
+and the ProseMirror packages it pins (MIT, © Marijn Haverbeke and others),
+with `linkifyjs` (MIT, © Hypercontext), `orderedmap`, `rope-sequence` and
+`w3c-keyname` (MIT, © Marijn Haverbeke). `scripts/generate-editor-runtime.mjs`
+(`pnpm editor:generate`) builds it from the pinned devDependencies into
+`src/editor/editor-runtime.generated.ts`; each editable page keeps the license
+line. A page compiled without `editable` ships none of it. Licenses:
+https://github.com/ueberdosis/tiptap/blob/main/LICENSE.md and
+https://github.com/ProseMirror/prosemirror/blob/master/LICENSE
+
 ## Fonts for 3D text
 
 The `text-3d` block draws glyph outlines from static instances of Bricolage
@@ -46,6 +60,56 @@ Copyright 2026 Model Context Protocol a Series of LF Projects, LLC, licensed
 under the Apache License 2.0. The licence text is in
 `fixtures/mcp/LICENSE-ext-skills`; upstream:
 https://github.com/modelcontextprotocol/ext-skills/blob/c040fe23ec084fbb540390f994a50c8c75e72f7b/LICENSE
+
+## Unicode line breaking data
+
+The canvas text engine decides where a line may break beside wide characters
+from a table of code point ranges in `src/canvas/text/line-break-classes.ts`,
+listed from the `Line_Break` and `General_Category` properties of the Unicode
+15.0 Character Database. `tests/unit/canvas-text-line-breaks.test.ts` compares
+the table with that data. The data is used under the Unicode License v3:
+
+```text
+UNICODE LICENSE V3
+
+COPYRIGHT AND PERMISSION NOTICE
+
+Copyright © 1991-2022 Unicode, Inc.
+
+NOTICE TO USER: Carefully read the following legal agreement. BY
+DOWNLOADING, INSTALLING, COPYING OR OTHERWISE USING DATA FILES, AND/OR
+SOFTWARE, YOU UNEQUIVOCALLY ACCEPT, AND AGREE TO BE BOUND BY, ALL OF THE
+TERMS AND CONDITIONS OF THIS AGREEMENT. IF YOU DO NOT AGREE, DO NOT
+DOWNLOAD, INSTALL, COPY, DISTRIBUTE OR USE THE DATA FILES OR SOFTWARE.
+
+Permission is hereby granted, free of charge, to any person obtaining a
+copy of data files and any associated documentation (the "Data Files") or
+software and any associated documentation (the "Software") to deal in the
+Data Files or Software without restriction, including without limitation
+the rights to use, copy, modify, merge, publish, distribute, and/or sell
+copies of the Data Files or Software, and to permit persons to whom the
+Data Files or Software are furnished to do so, provided that either (a)
+this copyright and permission notice appear with all copies of the Data
+Files or Software, or (b) this copyright and permission notice appear in
+associated Documentation.
+
+THE DATA FILES AND SOFTWARE ARE PROVIDED "AS IS", WITHOUT WARRANTY OF ANY
+KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT OF
+THIRD PARTY RIGHTS.
+
+IN NO EVENT SHALL THE COPYRIGHT HOLDER OR HOLDERS INCLUDED IN THIS NOTICE
+BE LIABLE FOR ANY CLAIM, OR ANY SPECIAL INDIRECT OR CONSEQUENTIAL DAMAGES,
+OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS,
+WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION,
+ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THE DATA
+FILES OR SOFTWARE.
+
+Except as contained in this notice, the name of a copyright holder shall
+not be used in advertising or otherwise to promote the sale, use or other
+dealings in these Data Files or Software without prior written
+authorization of the copyright holder.
+```
 
 ## Attribution
 

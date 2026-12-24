@@ -14,6 +14,7 @@ import {
 } from '../data/data-json-schema.js';
 import { RenderError } from '../errors.js';
 import { ICON_PROFILE_NAMES } from '../icons/icon-packs.js';
+import { INLINE_SPAN_JSON_SCHEMA } from '../inline-text.js';
 import {
   motionJsonSchema,
   motionPresetsFor,
@@ -22,6 +23,7 @@ import {
 } from '../motion/recipes.js';
 import { LIMITS } from '../spec/bounds.js';
 import { CONDITION_JSON_SCHEMA } from '../spec/conditions.js';
+import { EMBEDDED_ASSET_LIMITS, EMBEDDED_ASSET_TYPES } from '../spec/embedded-assets.js';
 import { THEME_RECIPES_JSON_SCHEMA } from '../theme/recipes.js';
 import { ACTION_DEFINITIONS, type ActionType, ALLOWED_EVENTS, actionsCatalog } from './actions.js';
 import { BLOCK_CATEGORIES, type BlockCategory, type BlockRegistry } from './block-module.js';
@@ -287,6 +289,7 @@ export function buildPageSpecJsonSchema(): Record<string, unknown> {
     actionMap: actionMapSchema(),
     action: actionSchema(),
     condition: CONDITION_JSON_SCHEMA,
+    inlineSpan: INLINE_SPAN_JSON_SCHEMA,
     motion: motionJsonSchema(UNIVERSAL_MOTION_PRESETS),
     ...DATA_JSON_SCHEMA_DEFS,
   };
@@ -368,6 +371,29 @@ export function buildPageSpecJsonSchema(): Record<string, unknown> {
         },
       },
       datasets: { $ref: '#/$defs/datasets' },
+      assets: {
+        type: 'object',
+        description:
+          'Files embedded in the spec, by id; a block refers to one as "asset:<id>". Allowlisted types only, checked by their bytes.',
+        maxProperties: EMBEDDED_ASSET_LIMITS.maxAssets,
+        propertyNames: { pattern: '^[a-z0-9][a-z0-9-]{0,63}$' },
+        additionalProperties: {
+          type: 'object',
+          additionalProperties: false,
+          required: ['type', 'data'],
+          properties: {
+            type: { enum: Object.keys(EMBEDDED_ASSET_TYPES) },
+            data: { type: 'string', description: 'Standard base64, without a data: prefix.' },
+            name: { type: 'string', minLength: 1, maxLength: EMBEDDED_ASSET_LIMITS.maxNameLength },
+            sha256: {
+              type: 'string',
+              pattern: '^[0-9a-f]{64}$',
+              description:
+                'SHA-256 of the decoded file, lowercase hex; checked when present. Stores may key the file by it.',
+            },
+          },
+        },
+      },
       blocks: blockListSchema(),
     },
     $defs: defs,

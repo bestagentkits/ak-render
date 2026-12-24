@@ -6,10 +6,18 @@ name: Release
 # and the GitHub release in the same run (a tag created with GITHUB_TOKEN does
 # not trigger other workflows, so nothing waits on a tag push). Pushing a
 # `vX.Y.Z` (or `vX.Y.Z-next.N`) tag by hand still releases that commit.
+#
+# Every push to `dev` publishes a beta instead (the `beta` job): version
+# `X.Y.Z-beta.N` planned by scripts/beta-release.mjs from the conventional
+# commits since the latest stable tag, npm dist-tag `beta`, a GitHub
+# prerelease with notes generated from those commits. The version changes only
+# in the job's checkout; nothing is pushed back to `dev`. The beta lives in this
+# file because npm's trusted publisher is bound to this workflow's file name.
 on:
   push:
     branches:
       - main
+      - dev
     tags:
       - 'v*'
 
@@ -23,6 +31,7 @@ env:
 jobs:
   resolve:
     name: Resolve the release version
+    if: github.ref != 'refs/heads/dev'
     runs-on: ubuntu-latest
     outputs:
       tag: ${{ steps.version.outputs.tag }}
@@ -105,6 +114,8 @@ jobs:
       - run: pnpm build
       - run: pnpm test
       - run: pnpm fonts:check
+      - run: pnpm canvas-fonts:check
+      - run: pnpm canvas-runtime:check
       - run: pnpm schema:check
       - run: pnpm snapshots:check
       - run: pnpm gallery:check
@@ -187,3 +198,89 @@ jobs:
             --notes-file /tmp/release-notes.md \
             --target "$GITHUB_SHA" \
             "${PRERELEASE[@]}"
+
+  beta:
+    name: Publish a beta from dev
+    if: github.ref == 'refs/heads/dev'
+    runs-on: ubuntu-latest
+    # Betas number themselves from existing tags, so they run one at a time; a
+    # newer dev push waiting here supersedes an older one that has not started.
+    concurrency:
+      group: release-beta
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: ${{ env.PNPM_VERSION }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.x
+          registry-url: https://registry.npmjs.org
+
+      - name: Use an npm that supports trusted publishing
+        run: npm install -g npm@^11.5.1 && npm --version
+
+      - run: pnpm install --frozen-lockfile
+
+      # The fast gates only: the full suite (browser, cross-platform) runs for a
+      # stable release on main. These run on the committed version, before the
+      # beta version is applied, so the version-pin tests still hold.
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - run: pnpm build
+      - run: pnpm test
+
+      - name: Plan the beta and apply its version to this checkout
+        id: plan
+        run: node scripts/beta-release.mjs --apply --registry --notes /tmp/release-notes.md --github-output
+
+      - name: Rebuild and smoke-test the package as a consumer
+        run: pnpm build && pnpm test:package
+
+      # Planning reuses a beta already cut from this commit (re-runs) and skips
+      # every other version on npm, so this only guards a reused beta and a
+      # race with a publish that landed after planning.
+      - name: Check whether the version is already published
+        id: registry
+        env:
+          VERSION: ${{ steps.plan.outputs.version }}
+        run: |
+          set -euo pipefail
+          NAME="$(node -p "require('./package.json').name")"
+          if npm view "${NAME}@${VERSION}" version >/dev/null 2>&1; then
+            echo "published=true" >> "$GITHUB_OUTPUT"
+            echo "::warning::${NAME}@${VERSION} is already on the registry; the publish step is skipped"
+          else
+            echo "published=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      # OIDC trusted publishing, as in the stable job; no NODE_AUTH_TOKEN.
+      - name: Publish to npm under the beta dist-tag
+        if: steps.registry.outputs.published == 'false'
+        env:
+          VERSION: ${{ steps.plan.outputs.version }}
+        run: |
+          set -euo pipefail
+          echo "publishing $VERSION under the beta dist-tag"
+          npm publish --provenance --access public --tag beta
+
+      - name: Create the tag and the GitHub prerelease
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ steps.plan.outputs.tag }}
+        run: |
+          set -euo pipefail
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            echo "::warning::release $RELEASE_TAG already exists; skipped"
+            exit 0
+          fi
+          gh release create "$RELEASE_TAG" \
+            --title "$RELEASE_TAG" \
+            --notes-file /tmp/release-notes.md \
+            --target "$GITHUB_SHA" \
+            --prerelease

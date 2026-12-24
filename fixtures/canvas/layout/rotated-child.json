@@ -1,0 +1,73 @@
+{
+  "about": "A quarter-turned 40 by 10 bar takes a 10 by 40 slot; x and y are those of the unrotated box.",
+  "design": {
+    "format": "akdesign",
+    "version": 1,
+    "id": "d",
+    "children": [
+      "row"
+    ],
+    "nodes": {
+      "turned": {
+        "x": 0,
+        "y": 0,
+        "width": 40,
+        "height": 10,
+        "shape": "rectangle",
+        "id": "turned",
+        "rotation": 90,
+        "type": "shape"
+      },
+      "square": {
+        "x": 0,
+        "y": 0,
+        "width": 20,
+        "height": 20,
+        "shape": "rectangle",
+        "id": "square",
+        "type": "shape"
+      },
+      "row": {
+        "x": 0,
+        "y": 0,
+        "width": 10,
+        "height": 10,
+        "id": "row",
+        "layout": {
+          "mode": "row",
+          "gap": 5
+        },
+        "layoutItem": {
+          "width": "hug",
+          "height": "hug"
+        },
+        "type": "frame",
+        "children": [
+          "turned",
+          "square"
+        ]
+      }
+    }
+  },
+  "boxes": {
+    "row": [
+      0,
+      0,
+      35,
+      40
+    ],
+    "turned": [
+      -15,
+      15,
+      40,
+      10
+    ],
+    "square": [
+      15,
+      0,
+      20,
+      20
+    ]
+  },
+  "diagnostics": []
+}

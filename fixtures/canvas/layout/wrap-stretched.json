@@ -1,0 +1,205 @@
+{
+  "about": "A wrapping column that hugs, stretched by its row or held by the maximum of a hugging one, breaks at the height it ends up with.",
+  "design": {
+    "format": "akdesign",
+    "version": 1,
+    "id": "d",
+    "children": [
+      "stretching",
+      "capped"
+    ],
+    "nodes": {
+      "sa": {
+        "x": 0,
+        "y": 0,
+        "width": 40,
+        "height": 40,
+        "shape": "rectangle",
+        "id": "sa",
+        "type": "shape"
+      },
+      "sb": {
+        "x": 0,
+        "y": 0,
+        "width": 40,
+        "height": 40,
+        "shape": "rectangle",
+        "id": "sb",
+        "type": "shape"
+      },
+      "sc": {
+        "x": 0,
+        "y": 0,
+        "width": 40,
+        "height": 40,
+        "shape": "rectangle",
+        "id": "sc",
+        "type": "shape"
+      },
+      "s": {
+        "x": 0,
+        "y": 0,
+        "width": 200,
+        "height": 300,
+        "id": "s",
+        "layout": {
+          "mode": "column",
+          "wrap": true
+        },
+        "layoutItem": {
+          "height": "hug"
+        },
+        "type": "frame",
+        "children": [
+          "sa",
+          "sb",
+          "sc"
+        ]
+      },
+      "stretching": {
+        "x": 0,
+        "y": 0,
+        "width": 300,
+        "height": 100,
+        "id": "stretching",
+        "layout": {
+          "mode": "row",
+          "align": "stretch"
+        },
+        "type": "frame",
+        "children": [
+          "s"
+        ]
+      },
+      "ha": {
+        "x": 0,
+        "y": 0,
+        "width": 40,
+        "height": 40,
+        "shape": "rectangle",
+        "id": "ha",
+        "type": "shape"
+      },
+      "hb": {
+        "x": 0,
+        "y": 0,
+        "width": 40,
+        "height": 40,
+        "shape": "rectangle",
+        "id": "hb",
+        "type": "shape"
+      },
+      "hc": {
+        "x": 0,
+        "y": 0,
+        "width": 40,
+        "height": 40,
+        "shape": "rectangle",
+        "id": "hc",
+        "type": "shape"
+      },
+      "h": {
+        "x": 0,
+        "y": 0,
+        "width": 200,
+        "height": 300,
+        "id": "h",
+        "layout": {
+          "mode": "column",
+          "wrap": true
+        },
+        "layoutItem": {
+          "height": "hug"
+        },
+        "type": "frame",
+        "children": [
+          "ha",
+          "hb",
+          "hc"
+        ]
+      },
+      "capped": {
+        "x": 0,
+        "y": 200,
+        "width": 300,
+        "height": 100,
+        "id": "capped",
+        "layout": {
+          "mode": "row",
+          "align": "stretch"
+        },
+        "layoutItem": {
+          "height": "hug",
+          "maxHeight": 90
+        },
+        "type": "frame",
+        "children": [
+          "h"
+        ]
+      }
+    }
+  },
+  "boxes": {
+    "stretching": [
+      0,
+      0,
+      300,
+      100
+    ],
+    "s": [
+      0,
+      0,
+      200,
+      100
+    ],
+    "sa": [
+      0,
+      0,
+      40,
+      40
+    ],
+    "sb": [
+      0,
+      40,
+      40,
+      40
+    ],
+    "sc": [
+      40,
+      0,
+      40,
+      40
+    ],
+    "capped": [
+      0,
+      200,
+      300,
+      90
+    ],
+    "h": [
+      0,
+      0,
+      200,
+      90
+    ],
+    "ha": [
+      0,
+      0,
+      40,
+      40
+    ],
+    "hb": [
+      0,
+      40,
+      40,
+      40
+    ],
+    "hc": [
+      40,
+      0,
+      40,
+      40
+    ]
+  },
+  "diagnostics": []
+}

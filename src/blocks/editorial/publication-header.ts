@@ -18,7 +18,7 @@ import {
   urlProp,
 } from '../../registry/define-helpers.js';
 import { element, nodeAttributes, stringProp } from '../../render/block-helpers.js';
-import { escapeInlineText, escapeText } from '../../render/escape.js';
+import { escapeText, inlineHtml } from '../../render/escape.js';
 import { anchor, timeElement } from './editorial-helpers.js';
 
 function sectionItem(item: JsonValue | undefined): string {
@@ -91,7 +91,9 @@ export const publicationHeaderBlock: BlockModule = {
         meta === '' ? '' : `<p class="ak-masthead-meta">${meta}</p>`,
         `<h1 class="ak-masthead-name">${escapeText(stringProp(node, 'name'))}</h1>`,
         tagline === '' ? '' : `<p class="ak-masthead-tagline">${escapeText(tagline)}</p>`,
-        blurb === '' ? '' : `<p class="ak-masthead-blurb">${escapeInlineText(blurb)}</p>`,
+        blurb === ''
+          ? ''
+          : `<p class="ak-masthead-blurb">${inlineHtml(node.props.description)}</p>`,
         sections.length === 0
           ? ''
           : `<nav class="ak-masthead-nav" aria-label="Sections"><ul>${sections.map(sectionItem).join('')}</ul></nav>`,

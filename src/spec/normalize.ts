@@ -47,6 +47,8 @@ import { assetAllowed, assetReferences } from './asset-references.js';
 import { type BindingMap, validateBindingsDeep } from './bindings.js';
 import { type BoundsReport, checkBounds, LIMITS } from './bounds.js';
 import { validateCondition } from './conditions.js';
+import { resolveEmbeddedAssets } from './embedded-asset-references.js';
+import { type EmbeddedAsset, parseEmbeddedAssets } from './embedded-assets.js';
 import { scanForbiddenKeys } from './forbidden.js';
 import { migrateSpec } from './migrate.js';
 import { blockedReason } from './network-policy.js';
@@ -67,6 +69,8 @@ export interface NormalizeResult {
   ir: IrDocument;
   diagnostics: Diagnostic[];
   bounds: BoundsReport;
+  /** Ids of the embedded files some block prop refers to. */
+  usedAssets: ReadonlySet<string>;
 }
 
 const THEME_PRESET_PATTERN = /^[a-z0-9][a-z0-9-]{0,63}$/;
@@ -82,6 +86,12 @@ interface BuildContext {
   bag: DiagnosticBag;
   nodes: IrNode[];
   usedIds: Set<string>;
+  /**
+   * Every author id written anywhere in the spec. A derived id never takes
+   * one, so a block whose derived id was written into the spec (see
+   * `materializeIds`) keeps it even when a new block lands at its old path.
+   */
+  reservedIds: ReadonlySet<string>;
   registry: BlockRegistry;
   state: Record<string, JsonValue>;
   datasets: Record<string, DataRow[]>;
@@ -405,6 +415,22 @@ interface NodeIdResolution {
   authorSupplied: boolean;
 }
 
+/** The string `id` of every block-shaped object (one with a string `type`) at any depth. */
+function authorIdsOf(blocks: readonly unknown[]): Set<string> {
+  const ids = new Set<string>();
+  const walk = (value: unknown): void => {
+    if (Array.isArray(value)) {
+      for (const item of value) walk(item);
+      return;
+    }
+    if (!isPlainObject(value)) return;
+    if (typeof value.type === 'string' && typeof value.id === 'string') ids.add(value.id);
+    for (const child of Object.values(value)) walk(child);
+  };
+  walk(blocks);
+  return ids;
+}
+
 function resolveNodeId(
   definition: BlockDefinition,
   authorId: unknown,
@@ -433,7 +459,7 @@ function resolveNodeId(
   const base = derivedNodeId(definition.type, path);
   let candidate = base;
   let suffix = 2;
-  while (context.usedIds.has(candidate)) {
+  while (context.usedIds.has(candidate) || context.reservedIds.has(candidate)) {
     candidate = `${base}-${suffix}`;
     suffix += 1;
   }
@@ -775,6 +801,11 @@ function buildNode(
       if (!node.runtimeFeatures.includes('motion')) node.runtimeFeatures.push('motion');
     }
   }
+  if (definition.type === 'image' || definition.type === 'video') {
+    if (checkMediaSize(rawProps, props, path, resolved.id, context.bag)) {
+      node.runtimeFeatures.push('media-size');
+    }
+  }
   if (definition.type === 'kpi') {
     resolveKpiCites(node, rawProps.items, context.datasets, context.bag);
   }
@@ -880,6 +911,35 @@ function checkTableRowWidths(
       nodeId,
     });
   });
+}
+
+/**
+ * A declared media size reserves the box only as a pair: one dimension alone
+ * leaves the aspect ratio unknown, so it is an error at the authored key.
+ * Returns true when both dimensions are valid and the node should emit them.
+ */
+function checkMediaSize(
+  rawProps: Record<string, unknown>,
+  props: Record<string, JsonValue>,
+  path: string,
+  nodeId: string,
+  bag: DiagnosticBag,
+): boolean {
+  const hasWidth = rawProps.width !== undefined;
+  const hasHeight = rawProps.height !== undefined;
+  if (hasWidth !== hasHeight) {
+    const present = hasWidth ? 'width' : 'height';
+    const missing = hasWidth ? 'height' : 'width';
+    bag.add({
+      code: 'SPEC_VALIDATION_ERROR',
+      path: pathKey(path, present),
+      nodeId,
+      message: `${present} needs ${missing}: set both so the page can reserve the box, or remove ${present}`,
+      details: { missing },
+    });
+    return false;
+  }
+  return typeof props.width === 'number' && typeof props.height === 'number';
 }
 
 function numberProp(node: IrNode, key: string): number | undefined {
@@ -1062,6 +1122,14 @@ function postChecks(
 }
 
 /** Build the IR without throwing: diagnostics are returned, not raised. */
+export const DECK_NOTICE =
+  'this is a slide deck (kind: deck), not a page spec: this version has no web player and no PowerPoint export for decks. Check it with deck.validateDeck in the library.';
+
+/** A deck file rather than a page spec. */
+export function isDeckFile(document: unknown): boolean {
+  return isPlainObject(document) && document.kind === 'deck' && !Object.hasOwn(document, 'blocks');
+}
+
 export function normalizeSpec(input: unknown, options: NormalizeOptions = {}): NormalizeResult {
   const bag = new DiagnosticBag();
   const registry = options.registry ?? DEFAULT_REGISTRY;
@@ -1079,17 +1147,30 @@ export function normalizeSpec(input: unknown, options: NormalizeOptions = {}): N
           path: error.path ?? '$',
           message: error.message,
         });
-        return { ir: emptyIr(), diagnostics: bag.list(), bounds: emptyBounds() };
+        return {
+          ir: emptyIr(),
+          diagnostics: bag.list(),
+          bounds: emptyBounds(),
+          usedAssets: new Set(),
+        };
       }
       throw error;
     }
+  }
+
+  // A deck is another document kind: reporting its fields as unknown would
+  // advise turning it into a page.
+  // A page that only carries a stray `kind` still compiles, hence `blocks`.
+  if (isDeckFile(document)) {
+    bag.add({ code: 'SPEC_VALIDATION_ERROR', path: '$.kind', message: DECK_NOTICE });
+    return { ir: emptyIr(), diagnostics: bag.list(), bounds: emptyBounds(), usedAssets: new Set() };
   }
 
   const bounds = checkBounds(document, bag);
   scanForbiddenKeys(document, bag);
   const migrated = migrateSpec(document, bag);
   if (migrated === undefined) {
-    return { ir: emptyIr(), diagnostics: bag.list(), bounds };
+    return { ir: emptyIr(), diagnostics: bag.list(), bounds, usedAssets: new Set() };
   }
 
   const envelope = normalizeEnvelope(migrated.document, bag);
@@ -1097,6 +1178,7 @@ export function normalizeSpec(input: unknown, options: NormalizeOptions = {}): N
     bag,
     nodes: [],
     usedIds: new Set<string>(),
+    reservedIds: authorIdsOf(envelope?.blocks ?? []),
     registry,
     state: envelope?.state ?? {},
     datasets: envelope?.datasets ?? {},
@@ -1143,6 +1225,23 @@ export function normalizeSpec(input: unknown, options: NormalizeOptions = {}): N
     assets: [],
     network: 'none',
   };
+  const embedded = isPlainObject(migrated.document)
+    ? parseEmbeddedAssets(migrated.document.assets)
+    : { assets: new Map<string, EmbeddedAsset>(), diagnostics: [] };
+  for (const { code, severity, path, message, details } of embedded.diagnostics) {
+    bag.add({ code, severity, path, message, ...(details === undefined ? {} : { details }) });
+  }
+  const usedAssets = resolveEmbeddedAssets(context.nodes, registry, embedded.assets, bag);
+  for (const id of embedded.assets.keys()) {
+    if (usedAssets.has(id)) continue;
+    bag.add({
+      code: 'SPEC_VALIDATION_ERROR',
+      severity: 'warning',
+      path: pathKey('$.assets', id),
+      message: `asset "${id}" is not used by any block; remove it so the file does not travel with the page`,
+    });
+  }
+
   const byId = new Map([root, ...context.nodes].map((node) => [node.id, node]));
   postChecks(context.nodes, envelope?.policy.network ?? 'deny', bag, registry, {
     bag,
@@ -1165,8 +1264,9 @@ export function normalizeSpec(input: unknown, options: NormalizeOptions = {}): N
     nodes: [root, ...context.nodes],
     warnings: bag.warnings(),
   };
+  if (embedded.assets.size > 0) ir.assets = Object.fromEntries(embedded.assets);
 
-  return { ir, diagnostics: bag.list(), bounds };
+  return { ir, diagnostics: bag.list(), bounds, usedAssets };
 }
 
 function emptyBounds(): BoundsReport {

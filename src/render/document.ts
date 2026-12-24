@@ -42,6 +42,12 @@ export interface DocumentInput {
    * allowed model origins; a page without a model keeps `connect-src 'none'`.
    */
   modelLoader?: boolean;
+  /**
+   * The page plays audio or video embedded as `data:` URIs (the spec's
+   * `assets`), or is an editable page that can insert them, so `media-src`
+   * names `data:`. Absent, the policy is unchanged.
+   */
+  embeddedMedia?: boolean;
   themeToggle: boolean;
   /** Resolved theme density, emitted as a document-level attribute. */
   density: string;
@@ -60,6 +66,26 @@ export interface DocumentInput {
    * blocks declare; the compiler passes it so registry features count too.
    */
   liveRegion?: boolean;
+  /**
+   * The serialized spec of an editable page (`compile({ editable: true })`),
+   * emitted as inert JSON before the runtime that reads it.
+   */
+  editSource?: string;
+  /** The editor manifest of an editable page (`src/editor/editor-manifest.ts`), as inert JSON. */
+  editManifest?: string;
+  /**
+   * The editable page's document identity as serialized JSON (`{"id":...}`),
+   * read by its drafts and history. Emitted only with `editSource`.
+   */
+  editDocument?: string;
+  /**
+   * The bundled compiler of an editable page, kept inert (`text/plain`) until
+   * the page saves or exports and runs it under the page's script nonce.
+   * Emitted only with `editSource`; never contains `</script`.
+   */
+  editCompiler?: string;
+  /** Serialized history an editable export opted into, as inert JSON. */
+  editHistory?: string;
 }
 
 export interface AssembledDocument {
@@ -92,7 +118,12 @@ function directives(
     ]),
   ];
   const connectSources = loader ? ['data:', 'blob:', ...connects] : connects;
-  const mediaSources = ['file:', "'self'", ...origins];
+  const mediaSources = [
+    ...(input.embeddedMedia === true ? ['data:'] : []),
+    'file:',
+    "'self'",
+    ...origins,
+  ];
   const parts = [
     "default-src 'none'",
     "base-uri 'none'",
@@ -211,6 +242,21 @@ export function assembleDocument(input: DocumentInput): AssembledDocument {
     colophon,
     '</div>',
     liveRegion,
+    input.editSource === undefined
+      ? ''
+      : `<script type="application/json" id="ak-edit-source">${input.editSource}</script>`,
+    input.editManifest === undefined
+      ? ''
+      : `<script type="application/json" id="ak-edit-registry">${input.editManifest}</script>`,
+    input.editSource === undefined || input.editDocument === undefined
+      ? ''
+      : `<script type="application/json" id="ak-edit-document">${input.editDocument}</script>`,
+    input.editSource === undefined || input.editHistory === undefined
+      ? ''
+      : `<script type="application/json" id="ak-edit-history">${input.editHistory}</script>`,
+    input.editSource === undefined || input.editCompiler === undefined
+      ? ''
+      : `<script type="text/plain" id="ak-edit-compiler">${input.editCompiler}</script>`,
     input.js === '' ? '' : `<script nonce="${escapeAttribute(scriptNonce)}">${input.js}</script>`,
     '</body>',
     '</html>',

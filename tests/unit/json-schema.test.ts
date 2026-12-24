@@ -46,6 +46,7 @@ describe('published JSON Schema', () => {
       'policy',
       'state',
       'datasets',
+      'assets',
       'blocks',
     ]);
     expect(schema.required).toEqual(['version', 'meta', 'blocks']);

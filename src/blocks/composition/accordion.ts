@@ -57,7 +57,7 @@ export const accordionBlock: BlockModule = {
               // the behavior; the action only drives it.
               `<details${index === 0 ? ' open' : ''}${renderAttributes({
                 'data-ak-id': `${node.id}-item-${index}`,
-              })}><summary>${escapeText(str(item.title))}</summary>${renderItemBody(node, index, context, str(item.text), true)}</details>`,
+              })}><summary>${escapeText(str(item.title))}</summary>${renderItemBody(node, index, context, item.text, true)}</details>`,
           )
           .join(''),
       ].join(''),

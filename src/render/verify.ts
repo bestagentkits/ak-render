@@ -44,6 +44,7 @@ const FEATURE_MARKERS: Readonly<Partial<Record<RuntimeFeature, string>>> = {
   diagram: '.ak-diagram',
   'diagram-viewer': '.ak-dv-bar',
   media: '.ak-media-fallback',
+  'media-size': '.ak-media :is(img,video)[width][height]',
   outline: '.ak-toc',
   bento: '.ak-bento',
   marquee: '.ak-marquee',
@@ -109,8 +110,8 @@ export function verifyDocument(input: VerifyInput): Diagnostic[] {
     bag.add({ code, message, path: '$' });
   };
 
-  if (countMatches(html, /<h1[\s>]/giu) !== 1) {
-    report(`expected exactly one <h1>, found ${countMatches(html, /<h1[\s>]/giu)}`);
+  if (countMatches(markup, /<h1[\s>]/giu) !== 1) {
+    report(`expected exactly one <h1>, found ${countMatches(markup, /<h1[\s>]/giu)}`);
   }
   if (!/<main[\s>]/iu.test(html)) report('missing a <main> landmark');
   if (!/<html[^>]+lang="/iu.test(html)) report('missing a language attribute on <html>');

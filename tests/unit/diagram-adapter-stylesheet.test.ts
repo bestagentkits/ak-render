@@ -74,11 +74,16 @@ describe('diagram adapter stylesheets: accepted CSS', () => {
         if (entry.isDirectory()) visit(path);
         // Match against the path inside src/, so a checkout directory whose name
         // contains "diagram" does not exclude every file. The live preview shell
-        // (src/live/) is its own document, never part of a compiled page.
+        // (src/live/) and the MCP App view (src/mcp/apps/) are their own
+        // documents, never part of a compiled page. The editor bundle holds
+        // Tiptap's default sheet as a string it never injects
+        // (`injectCSS: false`), so its keyframes never reach a page.
         else if (
           entry.name.endsWith('.ts') &&
           !relative(srcRoot, path).includes('diagram') &&
-          !relative(srcRoot, path).startsWith(`live${sep}`)
+          !relative(srcRoot, path).startsWith(`live${sep}`) &&
+          !relative(srcRoot, path).startsWith(`mcp${sep}apps${sep}`) &&
+          entry.name !== 'editor-runtime.generated.ts'
         ) {
           for (const match of readFileSync(path, 'utf8').matchAll(/@keyframes ([\w-]+)/gu)) {
             names.add(match[1] ?? '');

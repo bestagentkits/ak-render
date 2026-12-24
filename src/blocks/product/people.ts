@@ -20,7 +20,7 @@ import {
   str,
   titleHeader,
 } from '../../render/block-helpers.js';
-import { escapeInlineText, escapeText } from '../../render/escape.js';
+import { escapeText, inlineHtml } from '../../render/escape.js';
 import { authoredLink, avatar } from './product-helpers.js';
 
 export const peopleBlock: BlockModule = {
@@ -70,7 +70,7 @@ export const peopleBlock: BlockModule = {
       return `<li class="ak-person">${avatar(str(person.avatar), name, policy)}<h3>${escapeText(
         name,
       )}</h3>${role === '' ? '' : `<p class="ak-person-role">${escapeText(role)}</p>`}${
-        bio === '' ? '' : `<p class="ak-person-bio">${escapeInlineText(bio)}</p>`
+        bio === '' ? '' : `<p class="ak-person-bio">${inlineHtml(person.bio)}</p>`
       }${
         links.length === 0
           ? ''

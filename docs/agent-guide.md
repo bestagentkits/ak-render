@@ -128,13 +128,40 @@ ak-render patch page.yaml ops.json --base-hash s-0h3k2...   # ops from a file, o
   still exits 1: read `written`. `--dry-run` reports without writing.
 
 The patched spec is validated like any other, so the reply's `diagnostics`
-list what to fix next. Over MCP, `patch` takes `ops`, optional `baseHash`, and
+list what to fix next. Over MCP, `patch` takes `ops`, optional `baseHash` and `stableIds`, and
 either `file` (local server: a spec file under its working directory, edited
 in place, no spec in the reply) or `spec`
 (the reply carries the patched spec, as text when you sent text). The
 library exports `patch(spec, ops, { baseHash })`, `patchSpecText(text, ops)`
 and `specHash(spec)`. A fix from `validate --suggest` is itself a patch, so an
 ambiguous fix you choose applies with `ak-render patch page.yaml '<its patch>'`.
+
+An editor that inserts, moves, copies or deletes blocks uses three library
+helpers beside `patch` so blocks keep their identity:
+
+- `materializeIds(spec, pointers?, { baseHash })` writes each addressed block's
+  compiler-derived id into the spec as its `id` (every block when `pointers` is
+  omitted). The compiled page does not change, and the block keeps that id
+  when blocks before it are inserted or deleted, or when it moves to another
+  slot. It refuses a stale `baseHash` with `SPEC_PATCH_CONFLICT`, like `patch`.
+- `copyWithFreshIds(spec, block)` returns a copy of a block whose explicit ids
+  are renamed (`<id>-copy`, `<id>-copy-2`, ...) and whose action `target`s that
+  pointed inside the copy follow it, ready for an `add` operation. When the
+  block comes from `spec`, a block of the copy that a target inside the copy
+  names by its derived id also gets a fresh id, so the copy drives the copy.
+- `brokenReferences(spec)` lists every action `target` that names no block,
+  at the target's path, after a delete or a rename.
+
+The CLI and MCP `patch` run all three with `--stable-ids` (MCP and library
+`stableIds: true`): the patch first adds each block's derived id as leading
+`add` operations (YAML comments stay), a `copy` of a block gives the copy fresh
+ids, and a target the patch leaves naming no block is an error. Use it for any
+insert, move, copy or delete, so `/blocks/@<derived-id>` keeps naming the same
+block afterwards.
+
+Documents (`src/document/`) build on these: a document is a spec with a stable
+id and a revision history behind a `DocumentStore` (`load`, `save` at a
+`baseRevision`, `revisions`); see [document model](document-model.md).
 
 ## Minimal spec
 
@@ -208,12 +235,13 @@ blocks:
 | `title:` at the root, no `meta` | `$.meta: "meta" is required: …; move "title" into it` | `meta: { title: … }` |
 | `theme: crimson-press` | `$.theme: expected a theme object: theme: { preset: "crimson-press" }` | `theme: { preset: crimson-press }` (a safe fix) |
 | `- name: hero` | `$.blocks[0].name: use "type", not "name": type: "hero"` | `- type: hero` (a safe fix when the value is a block type; otherwise the closest types are listed) |
-| any other root key | a warning: `unknown root field "x"; closest: … (root fields: version, meta, theme, policy, state, datasets, blocks); ignored` | move or drop it |
+| any other root key | a warning: `unknown root field "x"; closest: … (root fields: version, meta, theme, policy, state, datasets, assets, blocks); ignored` | move or drop it |
 
 Every shape mistake is reported in one pass: a wrong `meta` does not hide a
 wrong `theme` or a `name: hero`, so one `repair` applies all three safe fixes.
 A spec without `version` keeps its `meta`, `theme` and other root keys, so a
-root `title` there is warned about too. Messages quote at most 40 characters of
+root `title` there is warned about too; the `meta` fields it does not set,
+`title` included, keep their defaults. Messages quote at most 40 characters of
 what you wrote.
 
 `publication-header` is the one block whose masthead text is called `name`;
@@ -408,14 +436,23 @@ rendering never needs the token or the network.
 - The output is offline. A remote image or video stays a labelled fallback
   unless the spec opts in under `policy.network`; see
   [media-policy.md](./media-policy.md). A remote video `poster` is rejected at
-  its path unless the page allows remote `images`.
+  its path unless the page allows remote `images`. To ship a small file inside
+  the page instead, put it in the root `assets` map as base64 and point the
+  block at `asset:<id>`; see
+  [embedded files](./media-policy.md#embedded-files).
 - Write commands, paths, URLs and identifiers in prose between backticks:
   `` `ak-render catalog` `` renders as inline code. Wrap a key phrase in double
   asterisks for bold: `**AgentKit customers**`. Those two are the only markup
   text props understand. Block titles, table cells and comparison items render
   them too; `meta.title`, `code` and `terminal` text stay literal.
+- For a link or italics inside prose, give the prop a list of spans instead of
+  a string: `text: [{text: "See "}, {text: "the guide", href: "#guide", marks: [em]}]`.
+  Marks are `strong`, `em` and `code`; an unknown mark or key is refused at
+  its own path.
 - URLs accept `https`, `http`, `mailto` and relative paths; `javascript:` and
-  similar schemes are rejected.
+  similar schemes are rejected, and so is a raw control character (U+0000–U+001F,
+  U+007F–U+009F) anywhere in a URL or span `href`; percent-encode one a target
+  really needs.
 - Use semantic blocks (`hero`, `steps`, `timeline`, `comparison`, `kpi`,
   `data-table`, `cta`) before primitives; they carry the design for you.
 - For a plan the user has to approve, put each open question in a `decision`

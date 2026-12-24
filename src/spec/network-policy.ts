@@ -19,6 +19,11 @@ export type MediaCapability = 'images' | 'media' | 'models';
  */
 export const CONNECT_CAPABILITIES: readonly MediaCapability[] = ['models'];
 
+/** A file the compiler embedded from the spec's `assets` map. */
+export function isEmbeddedData(reference: string): boolean {
+  return /^data:/iu.test(reference);
+}
+
 export function isRemote(reference: string): boolean {
   return /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(reference);
 }
@@ -89,6 +94,9 @@ export function networkAllows(
   reference: string,
   provider: string,
 ): boolean {
+  // A `data:` URI is a file embedded in the spec (`assets`), resolved by the
+  // compiler; the spec itself cannot write one, so it loads nothing remote.
+  if (isEmbeddedData(reference)) return true;
   if (!capabilityAllowed(policy, capability)) return false;
   if (policy === 'deny') return false;
   if (isPrivateHost(reference)) return false;

@@ -1,7 +1,7 @@
 {
   "name": "ak-render",
   "displayName": "AK Render",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "Turn a report, dashboard or architecture review brief into one polished, offline, self-contained HTML page from a short YAML Page Spec, without hand-writing HTML.",
   "author": {
     "name": "bestagentkits",
@@ -14,7 +14,7 @@
   "mcpServers": {
     "ak-render": {
       "command": "npx",
-      "args": ["-y", "@bestagentkits/render@0.5.0", "mcp"]
+      "args": ["-y", "@bestagentkits/render@0.6.0", "mcp"]
     }
   }
 }

@@ -53,7 +53,7 @@ export const carouselBlock: BlockModule = {
         (item, index) =>
           `<div class="ak-carousel-slide" data-ak-slide tabindex="-1"><h3>${escapeText(
             str(item.title),
-          )}</h3>${renderItemBody(node, index, context, str(item.text), true)}</div>`,
+          )}</h3>${renderItemBody(node, index, context, item.text, true)}</div>`,
       )
       .join('');
     return element(
