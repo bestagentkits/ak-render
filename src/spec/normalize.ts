@@ -1124,6 +1124,14 @@ function postChecks(
 }
 
 /** Build the IR without throwing: diagnostics are returned, not raised. */
+export const DECK_NOTICE =
+  'this is a slide deck (kind: deck), not a page spec: this version has no web player and no PowerPoint export for decks. Check it with deck.validateDeck in the library.';
+
+/** A deck file rather than a page spec. */
+export function isDeckFile(document: unknown): boolean {
+  return isPlainObject(document) && document.kind === 'deck' && !Object.hasOwn(document, 'blocks');
+}
+
 export function normalizeSpec(input: unknown, options: NormalizeOptions = {}): NormalizeResult {
   const bag = new DiagnosticBag();
   const registry = options.registry ?? DEFAULT_REGISTRY;
@@ -1150,6 +1158,14 @@ export function normalizeSpec(input: unknown, options: NormalizeOptions = {}): N
       }
       throw error;
     }
+  }
+
+  // A deck is another document kind: reporting its fields as unknown would
+  // advise turning it into a page.
+  // A page that only carries a stray `kind` still compiles, hence `blocks`.
+  if (isDeckFile(document)) {
+    bag.add({ code: 'SPEC_VALIDATION_ERROR', path: '$.kind', message: DECK_NOTICE });
+    return { ir: emptyIr(), diagnostics: bag.list(), bounds: emptyBounds(), usedAssets: new Set() };
   }
 
   const bounds = checkBounds(document, bag);

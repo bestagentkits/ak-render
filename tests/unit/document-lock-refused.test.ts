@@ -71,14 +71,15 @@ describe('a refusal to create the lock file', () => {
     expect(tickets).toBeGreaterThan(2);
   });
 
-  it('says the folder cannot be written at once when nothing can be created there', async () => {
+  it('says the folder cannot be written after a few tries when nothing can be created there', async () => {
     let tries = 0;
     faults.refuse = () => {
       tries += 1;
       return 'EPERM';
     };
     await expect(take()).rejects.toMatchObject({ code: 'PERMISSION_DENIED' });
-    expect(tries).toBe(2);
+    // The lock and then the first ticket, five times over.
+    expect(tries).toBe(10);
   });
 
   it('ends as a lock held by another when it never passes', async () => {
@@ -113,6 +114,24 @@ describe('a waiting ticket that cannot be looked at', () => {
     expect(await take()).toBe('ran');
     expect(performance.now() - start).toBeGreaterThan(2_900);
     expect(readdirSync(dir)).toEqual([basename(other)]);
+  });
+
+  it('never costs the one who cannot look at its own its place', async () => {
+    const older = `${lock}.wait-0000000000001-other`;
+    writeFileSync(older, '1');
+    const fresh = setInterval(() => writeFileSync(older, '1'), 200);
+    faults.refuseLook = (path) => (path !== older && path.includes('.wait-') ? 'EPERM' : '');
+    let entered = false;
+    const taken = withLock(lock, { ...options, timeoutMs: 4_500 }, () => {
+      entered = true;
+    }).catch((error: unknown) => error);
+    try {
+      expect(await taken).toMatchObject({ code: 'LOCKED' });
+      expect(entered).toBe(false);
+    } finally {
+      clearInterval(fresh);
+    }
+    expect(readdirSync(dir)).toEqual([basename(older)]);
   });
 
   it('does not turn a save into a folder that cannot be written', async () => {
