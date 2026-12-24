@@ -1,9 +1,14 @@
 /**
- * A change under a grant may not hide more of a layer outside it. Each side of
- * the comparison reads the pieces each layer visibly paints: before the change,
- * only what was certainly painted is exempt; after it, all that may be painted
- * counts. A piece that is as it was, or smaller, is not new, and neither is
- * moving about on a backdrop the layer lay on already.
+ * The rule: a change under a grant may not make noticeably more paint land on a
+ * layer outside it that is painted below. Paint has a strength, its alpha
+ * through every ancestor, on steps of one twentieth. New paint is excused where
+ * the same layer certainly painted before at no less strength, and letters,
+ * which fill only part of their line, excuse only letters. Moving about on a
+ * backdrop the layer lay on already, no stronger than it was, is not new either.
+ * Nor is paint over a part that an opaque layer between the two hides.
+ *
+ * The outermost half unit of an outside layer is its edge, since the boxes here
+ * are estimates. It is measured on that layer, so small steps cannot add up.
  */
 import type { DesignDocument } from '../../design/types.js';
 import { overlap, type Rect, union } from '../render/painted.js';
@@ -12,37 +17,22 @@ import { clip } from './answers.js';
 import { type Grant, type Judged, type Rejection, scopeOf } from './grants.js';
 import { CANVAS_AGENT_LIMITS } from './limits.js';
 import { paintOrder } from './paint-order.js';
-import { type Piece, repeats, visiblePieces } from './pieces.js';
+import { NOISE, noMore, type Piece, repeats, shrunk, uncovered, visiblePieces } from './pieces.js';
 
-/** Overlap this thin, in design units, is rounding and not covering. */
-export const SLACK = 0.5;
-
-const solid = (r: Rect) => r.width > 0 && r.height > 0;
-
-const wide = (r: Rect) => r.width > SLACK && r.height > SLACK;
-
-/** What of `rect` none of `holes` lies over, apart from slivers. */
-export function uncovered(rect: Rect, holes: readonly Rect[]): Rect[] {
-  let left = [rect];
-  for (const hole of holes) {
-    if (left.length === 0) break;
-    left = left.flatMap((part) => {
-      const cut = overlap(part, hole);
-      if (!solid(cut)) return [part];
-      const right = cut.x + cut.width;
-      const bottom = cut.y + cut.height;
-      return [
-        { x: part.x, y: part.y, width: part.width, height: cut.y - part.y },
-        { x: part.x, y: bottom, width: part.width, height: part.y + part.height - bottom },
-        { x: part.x, y: cut.y, width: cut.x - part.x, height: cut.height },
-        { x: right, y: cut.y, width: part.x + part.width - right, height: cut.height },
-      ].filter(wide);
-    });
-  }
-  return left;
-}
-
-const meets = (a: Rect, b: Rect) => wide(overlap(a, b));
+const EDGE = 0.5;
+/** Opaque layers of one parent that are tried as hiding what lies below them. */
+const BODIES = 16;
+/** A layer less its edge; a very thin one keeps at least half of itself. */
+const within = ({ x, y, width, height }: Rect): Rect => {
+  const [across, down] = [Math.min(EDGE, width / 4), Math.min(EDGE, height / 4)];
+  return { x: x + across, y: y + down, width: width - 2 * across, height: height - 2 * down };
+};
+const meets = (a: Rect, b: Rect) => {
+  const { width, height } = overlap(a, b);
+  return width > NOISE && height > NOISE;
+};
+const strongest = (pieces: readonly Piece[]) =>
+  Math.max(0, ...pieces.map((piece) => piece.strength));
 const sizeOf = (rects: readonly Rect[]): number => {
   const all = rects.reduce<Rect | undefined>(union, undefined);
   return all ? all.width * all.height : 0;
@@ -66,7 +56,7 @@ function backdrop(
   return (
     lay.every((rect) => uncovered(rect, then).length === 0) &&
     area.every((rect) => uncovered(rect, surely).length === 0) &&
-    sizeOf(area) <= Math.max(sizeOf(lay), sizeOf(now) / 2) + SLACK
+    sizeOf(area) <= Math.max(sizeOf(lay), sizeOf(now) / 2) + NOISE
   );
 }
 
@@ -94,7 +84,13 @@ export function checkCovers(
   const order = new Map(paintOrder(was).map((item, at) => [item.key, at]));
   const lower = (under: string, over: string) => (order.get(under) ?? 0) < (order.get(over) ?? -1);
   const rejected: Rejection[] = [];
+  // Only layers outside the grant can be covered. The latest of them in the old
+  // order tells, without trying each, whether all of them were lower before.
   const below: string[] = [];
+  let latest = -1;
+  // What opaque layers hide, by the parent they are in, and each one's place.
+  const bodies = new Map<string | null, Array<{ at: number; certain: Rect[] }>>();
+  const place = new Map<string, number>();
   for (const item of paintOrder(now)) {
     const [owner = '', ...rest] = item.key.split('/');
     const edited = judged.made.has(owner) || scope.covers(owner);
@@ -106,21 +102,22 @@ export function checkCovers(
       const source = [judged.sources.get(owner) ?? owner, ...rest].join('/');
       const painted = earlier.get(source) ?? [];
       const lay = boxes(painted);
-      const exemptions = sure(painted);
-      // Worked out once, whatever number of layers lie below.
-      let changed: Piece[] | undefined;
-      const covered = below.find((under) => {
-        if (chain.includes(under) || !outside(under)) return false;
+      const unchanged = area.filter((piece) => repeats(piece, painted));
+      const changed = area.filter((piece) => !unchanged.includes(piece));
+      // Nothing is new and nothing below has come from above: nothing to try.
+      const settled = changed.length === 0 && latest < (order.get(source) ?? -1);
+      const faint = noMore(strongest(area), strongest(painted));
+      const covered = (settled ? [] : below).find((under) => {
+        if (chain.includes(under)) return false;
         const targets = boxes(later.get(under) as Piece[]);
         const wasLower = lower(under, source);
-        if (wasLower) changed ??= area.filter((piece) => !repeats(piece, painted));
-        const fresh = wasLower && changed ? changed : area;
-        const over = boxes(fresh).flatMap((rect) =>
-          targets.filter((target) => meets(rect, target)).map((target) => overlap(rect, target)),
-        );
-        if (over.length === 0) return false;
+        const inner = targets.map(within);
+        const fresh = wasLower ? changed : area;
+        const touching = fresh.filter((piece) => inner.some((target) => meets(piece.box, target)));
+        if (touching.length === 0) return false;
         if (
           wasLower &&
+          faint &&
           backdrop(
             was.items.get(under),
             sure(earlier.get(under) ?? []),
@@ -136,10 +133,29 @@ export function checkCovers(
           const box = was.items.get(key);
           if (!box || box.shown.parent === null || !scope.covers(key.split('/')[0] as string))
             return [];
-          return lower(under, key) ? sure(earlier.get(key) ?? []) : [];
+          return lower(under, key) ? (earlier.get(key) ?? []) : [];
         });
-        const exempt = wasLower ? [...exemptions, ...held] : held;
-        return over.some((part) => uncovered(part, exempt).length > 0);
+        const before = wasLower ? [...painted, ...held] : held;
+        const hidden = [...chain, null].flatMap((key) =>
+          (bodies.get(key) ?? []).flatMap((body) =>
+            body.at > (place.get(under) ?? 0) ? body.certain : [],
+          ),
+        );
+        return touching.some((piece) => {
+          if (before.some((old) => shrunk(piece, old))) return false;
+          const holes = [
+            ...hidden,
+            ...sure(
+              before.filter(
+                (old) => (!old.glyph || piece.glyph) && noMore(piece.strength, old.sure),
+              ),
+            ),
+          ];
+          return inner.some(
+            (target) =>
+              meets(piece.box, target) && uncovered(overlap(piece.box, target), holes).length > 0,
+          );
+        });
       });
       if (covered !== undefined && rejected.length < CANVAS_AGENT_LIMITS.rejections)
         rejected.push({
@@ -148,7 +164,20 @@ export function checkCovers(
           message: `it would newly lie over ${clip(covered)}, which is outside the grant`,
         });
     }
-    if ((later.get(item.key)?.length ?? 0) > 0) below.push(item.key);
+    const pieces = later.get(item.key);
+    if (!pieces?.length) continue;
+    const at = place.size;
+    place.set(item.key, at);
+    const opaque = sure(pieces.filter((piece) => !piece.glyph && piece.sure >= 1 - NOISE));
+    if (opaque.length > 0) {
+      const beside = bodies.get(item.shown.parent) ?? [];
+      if (beside.length < BODIES) beside.push({ at, certain: opaque });
+      bodies.set(item.shown.parent, beside);
+    }
+    if (outside(item.key)) {
+      below.push(item.key);
+      latest = Math.max(latest, order.get(item.key) ?? 0);
+    }
   }
   return rejected;
 }

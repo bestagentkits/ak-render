@@ -2,7 +2,8 @@
  * What each layer of a scene visibly paints, as pieces with two estimates: the
  * upright box that bounds all a piece may paint, and the areas inside it that
  * it certainly paints. Round, turned and hollow shapes certainly paint only
- * what is inscribed in them.
+ * what is inscribed in them. Each piece has a strength, the alpha it paints at
+ * through every ancestor.
  */
 import type { Matrix } from '../../design/geometry.js';
 import type { DesignDocument } from '../../design/types.js';
@@ -21,6 +22,31 @@ export const FAINT = 0.02;
 const HELD_CASTS = 200;
 /** Bands that a round outline is cut into. */
 const BANDS = 12;
+/** Opaque pieces that are tried as the body that hides what lies inside it. */
+const BODIES = 16;
+/** The difference between floating-point results that are the same number. */
+export const NOISE = 1e-6;
+
+/**
+ * Whether paint of strength `now` is no more than paint of strength `was`. Both
+ * fall on fixed steps of one twentieth, so that small rises cannot add up.
+ */
+export const noMore = (now: number, was: number): boolean =>
+  Math.ceil(now * 20 - NOISE) <= Math.ceil(was * 20 - NOISE);
+
+/** A round or pointed shape, which holds every smaller one of the same centre. */
+export interface Scales {
+  /** The kind of shape and how it is turned. */
+  of: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  /** A pointed shape holds only those shrunk alike in both directions. */
+  uniform: boolean;
+  /** Whether all of it is painted, not only its outline. */
+  filled: boolean;
+}
 
 export interface Piece {
   /** All it may paint. */
@@ -30,11 +56,20 @@ export interface Piece {
   /** Pieces of one key differ only in where they are and how large. */
   key: string;
   /**
-   * For an upright rectangle, its corner radius: one inside an earlier one of
-   * its key, with corners no sharper, paints nothing the earlier did not.
-   * Other pieces repeat an earlier one only with the same geometry.
+   * For an upright rectangle, its corner radii: one inside an earlier one of
+   * its key, with no corner sharper, paints nothing the earlier did not.
+   * Without them a piece repeats an earlier one only with the same geometry.
    */
-  radius: number;
+  radii: readonly number[] | null;
+  /** The most it paints anywhere. */
+  strength: number;
+  /** The least it paints where it certainly paints. */
+  sure: number;
+  /** How its alpha is spread over it, for one that is not even. */
+  tone: string;
+  /** Letters and their shadows, which fill only part of their box. */
+  glyph: boolean;
+  scales?: Scales | undefined;
 }
 
 const BOXES = new Set(['artboard', 'frame', 'component', 'instance']);
@@ -43,9 +78,41 @@ const PAINTED_BY_FIELDS = new Set([...BOXES, 'group', 'shape', 'path', 'text']);
 
 const lowest = (paint: ResolvedPaint): number =>
   paint.alpha * (paint.kind === 'solid' ? 1 : Math.min(1, ...paint.stops.map((s) => s.alpha)));
-const seen = (paint: ResolvedPaint): boolean =>
-  paint.alpha * (paint.kind === 'solid' ? 1 : Math.max(0, ...paint.stops.map((s) => s.alpha))) >
-  FAINT;
+const highest = (paint: ResolvedPaint): number =>
+  paint.alpha * (paint.kind === 'solid' ? 1 : Math.max(0, ...paint.stops.map((s) => s.alpha)));
+const seen = (paint: ResolvedPaint): boolean => highest(paint) > FAINT;
+
+/** Alpha of several paints laid over each other. */
+const over = (alphas: readonly number[]): number =>
+  1 - alphas.reduce((rest, alpha) => rest * (1 - alpha), 1);
+/** Where and how strong the paints are, whatever their colours. */
+const toneOf = (paints: readonly ResolvedPaint[]) =>
+  text(
+    paints.map((paint) =>
+      paint.kind === 'solid'
+        ? null
+        : [paint.kind, paint.from, paint.to, paint.stops.map(({ color: _, ...stop }) => stop)],
+    ),
+  );
+
+/** How many standard deviations past its edge a blurred shadow still shows. */
+function reach(strength: number): number {
+  /** The part of a normal distribution further than `z` above its middle. */
+  const tail = (z: number) => {
+    const t = 1 / (1 + 0.2316419 * z);
+    const poly =
+      t *
+      (0.31938153 + t * (-0.356563782 + t * (1.781477937 + t * (-1.821255978 + t * 1.330274429))));
+    return (Math.exp((-z * z) / 2) / Math.sqrt(2 * Math.PI)) * poly;
+  };
+  let [low, high] = [0, 4];
+  for (let step = 0; step < 24; step += 1) {
+    const middle = (low + high) / 2;
+    if (strength * tail(middle) > FAINT) low = middle;
+    else high = middle;
+  }
+  return high;
+}
 
 const solid = (r: Rect) => r.width > 0 && r.height > 0;
 const text = (value: unknown) => canonicalStringify(JSON.parse(JSON.stringify(value)) as JsonValue);
@@ -146,14 +213,37 @@ function ring(width: number, height: number, out: number, inward: number) {
   return found;
 }
 
+const wide = (r: Rect) => r.width > NOISE && r.height > NOISE;
+
+/** What of `rect` none of `holes` lies over. */
+export function uncovered(rect: Rect, holes: readonly Rect[]): Rect[] {
+  let left = [rect];
+  for (const hole of holes) {
+    if (left.length === 0) break;
+    left = left.flatMap((part) => {
+      const cut = overlap(part, hole);
+      if (!solid(cut)) return [part];
+      const right = cut.x + cut.width;
+      const bottom = cut.y + cut.height;
+      return [
+        { x: part.x, y: part.y, width: part.width, height: cut.y - part.y },
+        { x: part.x, y: bottom, width: part.width, height: part.y + part.height - bottom },
+        { x: part.x, y: cut.y, width: cut.x - part.x, height: cut.height },
+        { x: right, y: cut.y, width: part.x + part.width - right, height: cut.height },
+      ].filter(wide);
+    });
+  }
+  return left;
+}
+
 /** A piece in the coordinates of its layer, before it is placed on the canvas. */
 interface Local extends Piece {
   /** What it certainly paints once turned, as a part of the box it was. */
   turns?: boolean;
 }
 
-/** The fills, strokes, picture and glyphs of one layer, in its own box. */
-function inked(document: DesignDocument, item: SceneItem): Local[] {
+/** The fills, strokes, picture and glyphs of one layer at `alpha`, in its own box. */
+function inked(document: DesignDocument, item: SceneItem, alpha: number): Local[] {
   const { node } = item;
   if (node.type === 'group') return [];
   const { width, height } = item.shown;
@@ -167,6 +257,23 @@ function inked(document: DesignDocument, item: SceneItem): Local[] {
   // Only of a rectangle are the sides of its box where its outline is.
   const pointed = node.type === 'path' || (node.type === 'shape' && shape !== 'rectangle');
   const radius = pointed ? 0 : Math.max(0, ...paint.radii);
+  const corners = pointed ? null : paint.radii.map((r) => Math.max(0, r));
+  const { sides, ratio } = node as { sides?: number; ratio?: number };
+  // What makes the outline, apart from how large it is drawn.
+  const form = [shape ?? node.type, sides, ratio, node.type === 'path' ? outline : null];
+  /** The centred shape of this size, for the kinds that hold their smaller selves. */
+  const scales = (grow: number, filled: boolean): Scales | undefined =>
+    ellipse || shape === 'polygon' || shape === 'star'
+      ? {
+          of: text([shape, sides, ratio]),
+          x: width / 2,
+          y: height / 2,
+          width: width + 2 * grow,
+          height: height + 2 * grow,
+          uniform: !ellipse,
+          filled,
+        }
+      : undefined;
   const found: Local[] = [];
 
   const fills = paint.fills.filter(seen);
@@ -180,12 +287,13 @@ function inked(document: DesignDocument, item: SceneItem): Local[] {
       box,
       certain:
         !whole || (pointed && !ellipse) ? [] : ellipse ? [inscribed(box)] : cross(box, radius),
-      key: text([
-        'fill',
-        shape ?? node.type,
-        picture ? [asset, fit, crop, ref, preview] : whole ? null : fills,
-      ]),
-      radius: pointed ? -1 : radius,
+      key: text(['fill', form, picture ? [asset, fit, crop, ref, preview] : whole ? null : fills]),
+      radii: corners,
+      strength: alpha * (picture ? 1 : over(fills.map(highest))),
+      sure: alpha * (picture ? 1 : over(fills.map(lowest))),
+      tone: picture ? '' : toneOf(fills),
+      glyph: false,
+      scales: whole ? scales(0, true) : undefined,
       turns: whole && !pointed,
     });
   }
@@ -196,6 +304,7 @@ function inked(document: DesignDocument, item: SceneItem): Local[] {
   let stroked = false;
   let dashed = false;
   let full = false;
+  const lines = paint.strokes.map((stroke) => stroke.paint).filter(seen);
   for (const { paint: colour, align, width: thick, join, cap, dash } of paint.strokes) {
     if (!seen(colour)) continue;
     stroked = true;
@@ -210,14 +319,19 @@ function inked(document: DesignDocument, item: SceneItem): Local[] {
     inward = Math.max(inward, thick - beyond);
   }
   if (stroked) {
-    const line = text(['line', shape ?? node.type, paint.strokes.map((s) => [s.width, s.dash])]);
+    const line = text(['line', form, paint.strokes.map((s) => [s.width, s.dash])]);
     const outer = grown(box, out);
     const hollow = grown(box, -inward);
-    const piece = (rect: Rect, certain: Rect[], corners = -1): Local => ({
+    const piece = (rect: Rect, certain: Rect[], radii: Local['radii'] = null): Local => ({
       box: rect,
       certain,
       key: line,
-      radius: corners,
+      radii,
+      strength: alpha * over(lines.map(highest)),
+      sure: alpha * Math.min(...lines.map(lowest)),
+      tone: toneOf(lines),
+      glyph: false,
+      scales: scales(out, false),
     });
     if (ellipse)
       for (const { box: rect, certain } of ring(width, height, out, inward))
@@ -242,7 +356,7 @@ function inked(document: DesignDocument, item: SceneItem): Local[] {
           width: side.width - (along && by > 0 ? 2 * (by + out) : 0),
           height: side.height - (along ? 0 : 2 * by),
         };
-        found.push(piece(side, !dashed && full && solid(straight) ? [straight] : [], radius));
+        found.push(piece(side, !dashed && full && solid(straight) ? [straight] : [], corners));
       }
     }
   }
@@ -261,7 +375,9 @@ function inked(document: DesignDocument, item: SceneItem): Local[] {
           width: fragment.width + 2 * lean,
           height: bottom - top,
         };
-        found.push({ box: rect, certain: [rect], key: 'glyphs', radius: 0 });
+        const strength = alpha * (colour?.alpha ?? 1);
+        const even = { strength, sure: strength, tone: '', glyph: true };
+        found.push({ box: rect, certain: [rect], key: 'glyphs', radii: [0, 0, 0, 0], ...even });
       }
   }
   return found.filter((piece) => solid(piece.box));
@@ -305,7 +421,7 @@ export function visiblePieces(scene: ResolvedScene): Map<string, Piece[]> {
       };
     }
     const held = children.flatMap((child) => walk(child, alpha, inside));
-    const own = inked(scene.document, item);
+    const own = inked(scene.document, item, alpha);
     const shadows = paint.shadows.filter((s) => !s.inset && s.alpha * alpha > FAINT);
     const cast: Local[] = [];
     if (shadows.length > 0) {
@@ -315,29 +431,32 @@ export function visiblePieces(scene: ResolvedScene): Map<string, Piece[]> {
         held.length > 0 && BOXES.has(item.node.type) && contained(scene, item)
           ? invert(matrix)
           : undefined;
-      if (back && held.length <= HELD_CASTS)
+      if (back)
         source.push(
-          ...held.map((piece) => ({
+          ...held.map(({ scales: _, ...piece }) => ({
+            ...piece,
             box: mapped(back, piece.box),
             certain: straight ? piece.certain.map((rect) => mapped(back, rect)) : [],
-            key: piece.key,
-            radius: piece.radius,
           })),
         );
-      else if (back) {
-        const all = held.map((piece) => piece.box).reduce<Rect | undefined>(union, undefined);
-        const rect = mapped(back, all as Rect);
-        source.push({ box: rect, certain: [], key: 'held', radius: -1 });
-      }
-      for (const { x, y, blur, spread } of shadows)
-        for (const piece of source)
+      const casting = silhouette(source, alpha);
+      for (const { alpha: dark, x, y, blur, spread } of shadows)
+        for (const piece of casting) {
+          const strength = dark * piece.strength;
+          if (strength <= FAINT) continue;
+          const by = (blur / 2) * reach(strength) + Math.max(0, spread);
           cast.push({
-            box: grown(piece.box, blur * 1.5 + Math.max(0, spread), x, y),
+            box: grown(piece.box, by, x, y),
             certain: piece.certain.map((r) => grown(r, spread - blur / 2, x, y)).filter(solid),
             key: text(['shadow', x, y, blur, spread, piece.key]),
-            radius: piece.radius,
+            radii: piece.radii,
+            strength,
+            sure: dark * piece.sure,
+            tone: piece.tone,
+            glyph: piece.glyph,
             turns: false,
           });
+        }
     }
     const placed = [...own, ...cast].flatMap(({ turns, ...piece }): Piece[] => {
       const on = mapped(matrix, piece.box);
@@ -349,14 +468,22 @@ export function visiblePieces(scene: ResolvedScene): Map<string, Piece[]> {
           ? [middle(matrix, width, height)]
           : [];
       if (within) certain = cut(certain, within.certain);
-      const monotone = straight && piece.radius >= 0;
+      const monotone = straight && piece.radii !== null;
+      const { scales } = piece;
+      const centre = scales && apply(matrix, scales);
       return [
         {
+          ...piece,
           box: shown,
           certain,
           // Where it must repeat its geometry, the geometry is part of the key.
           key: `${piece.key}${within?.key ?? ''}${monotone ? '' : text([matrix, piece.box])}`,
-          radius: monotone ? piece.radius : -1,
+          radii: monotone ? piece.radii : null,
+          scales: scales && {
+            ...scales,
+            ...(centre as { x: number; y: number }),
+            of: `${scales.of}${within?.key ?? ''}${text([matrix.slice(0, 4)])}`,
+          },
         },
       ];
     });
@@ -367,18 +494,77 @@ export function visiblePieces(scene: ResolvedScene): Map<string, Piece[]> {
   return found;
 }
 
-const holds = (outer: Rect, inner: Rect) =>
-  outer.x <= inner.x + 1e-6 &&
-  outer.y <= inner.y + 1e-6 &&
-  outer.x + outer.width >= inner.x + inner.width - 1e-6 &&
-  outer.y + outer.height >= inner.y + inner.height - 1e-6;
+/**
+ * The pieces that can change what a shadow of them all looks like: one that
+ * lies inside an opaque one adds nothing to the silhouette. Past a limit the
+ * rest are taken together as the box around them.
+ */
+function silhouette(source: readonly Local[], alpha: number): Local[] {
+  const area = (piece: Local) => piece.box.width * piece.box.height;
+  const body = (piece: Local) => !piece.glyph && piece.sure >= alpha - NOISE;
+  const bodies: Rect[] = [];
+  let taken = 0;
+  for (const piece of [...source].sort((a, b) => area(b) - area(a))) {
+    if (taken === BODIES) break;
+    if (!body(piece) || piece.certain.length === 0) continue;
+    if (uncovered(piece.box, bodies).length === 0) continue;
+    bodies.push(...piece.certain);
+    taken += 1;
+  }
+  // The first of equal pieces stays: one is inside the other.
+  const found: Local[] = [];
+  for (const piece of source) {
+    const hidden =
+      uncovered(piece.box, bodies).length === 0 &&
+      !(body(piece) && piece.certain.some((rect) => bodies.includes(rect)));
+    if (!hidden) found.push(piece);
+  }
+  if (found.length <= HELD_CASTS) return found;
+  const all = found.map((piece) => piece.box).reduce<Rect | undefined>(union, undefined);
+  const strength = Math.max(...found.map((piece) => piece.strength));
+  return [
+    {
+      box: all as Rect,
+      certain: [],
+      key: 'held',
+      radii: null,
+      strength,
+      sure: 0,
+      tone: '',
+      glyph: false,
+    },
+  ];
+}
 
-/** Whether `now` paints nothing that one of `earlier` did not. */
+const holds = (outer: Rect, inner: Rect) =>
+  outer.x <= inner.x + NOISE &&
+  outer.y <= inner.y + NOISE &&
+  outer.x + outer.width >= inner.x + inner.width - NOISE &&
+  outer.y + outer.height >= inner.y + inner.height - NOISE;
+
+/** Whether `now` paints nothing that one of `earlier` did not, nor more strongly. */
 export function repeats(now: Piece, earlier: readonly Piece[]): boolean {
   return earlier.some(
     (was) =>
       was.key === now.key &&
-      (now.radius < 0 || (was.radius >= 0 && was.radius <= now.radius)) &&
+      was.glyph === now.glyph &&
+      (noMore(now.strength, was.sure) ||
+        (now.tone === was.tone && noMore(now.strength, was.strength))) &&
+      (now.radii === null ||
+        (was.radii !== null && was.radii.every((r, at) => r <= (now.radii?.[at] ?? 0)))) &&
       holds(was.box, now.box),
+  );
+}
+
+/** Whether `now` lies inside the shape that `was` filled, of the same centre. */
+export function shrunk({ scales: now, strength }: Piece, { scales: was, sure }: Piece): boolean {
+  if (!now || !was?.filled || now.of !== was.of || !noMore(strength, sure)) return false;
+  const [across, down] = [now.width / was.width, now.height / was.height];
+  return (
+    Math.abs(now.x - was.x) <= NOISE &&
+    Math.abs(now.y - was.y) <= NOISE &&
+    across <= 1 + NOISE &&
+    down <= 1 + NOISE &&
+    (!now.uniform || Math.abs(across - down) <= NOISE)
   );
 }

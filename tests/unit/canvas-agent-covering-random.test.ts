@@ -98,20 +98,28 @@ function around(set: Set<string>): number {
 
 const within = (part: Set<string>, whole: Set<string>) => [...part].every((c) => whole.has(c));
 
-/** Whether the change hides more of one of `under`, the layers below the granted one. */
+/**
+ * Whether the change makes more paint land on one of `under`, the layers below
+ * the granted one, back to front: more of it covered, or covered more strongly.
+ * What an opaque one of them hides cannot be covered further.
+ */
 function covers(under: Look[], was: Look, is: Look): boolean {
   const lay = painted(was);
   const area = painted(is);
-  return under.some((below) => {
+  // Every paint here is opaque, so a layer's opacity is how strong it is.
+  const stronger = is.opacity > was.opacity;
+  return under.some((below, at) => {
     const target = painted(below);
+    const hidden = new Set(under.slice(at + 1).flatMap((other) => [...painted(other)]));
     const over = [...area].filter((cell) => target.has(cell));
     if (over.length === 0) return false;
     const backdrop =
+      !stronger &&
       lay.size > 0 &&
       within(lay, target) &&
       within(area, target) &&
       around(area) <= Math.max(around(lay), around(target) / 2);
-    return !backdrop && over.some((cell) => !lay.has(cell));
+    return !backdrop && over.some((cell) => !hidden.has(cell) && (stronger || !lay.has(cell)));
   });
 }
 
