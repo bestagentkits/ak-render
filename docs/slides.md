@@ -108,6 +108,9 @@ changes the theme of the presenter's previews:
 | The presenter crashes | Its tab is still open, so its ink and black screen stay until the tab is closed; `B` lifts the black screen, and leaving the slide removes the ink |
 | The browser blocks the window | A warning; allow pop-ups and press `W`, or use one screen |
 
+To share a talk, send the published file, not a copy saved from the audience
+window: that copy holds the presenter file's address, folder names included.
+
 **One screen.** `S` shows only the slides, filling the window, with the same keys
 and position; `S` or Escape brings the console back.
 
