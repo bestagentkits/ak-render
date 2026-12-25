@@ -272,6 +272,13 @@ function deckNotes(
   if (selection.audience.meta.author !== undefined && !includeAuthor) {
     note('author-omitted', 'the author name was left out of the file properties');
   }
+  const moved = slides.flatMap((s) =>
+    s.transition === undefined || s.transition.kind === 'none'
+      ? []
+      : [`"${s.id}" (${s.transition.kind})`],
+  );
+  if (moved.length > 0)
+    note('transitions', `slide transitions are not exported: ${moved.join(', ')}`);
   if (slides.some((s) => s.duration !== undefined)) {
     note('timing-dropped', 'speaking-time targets have no PowerPoint form', 'minor');
   }
@@ -340,6 +347,14 @@ function buildSlide(
     const outcome = objectXml(local, state, object, object === title);
     if (object.step > 0) {
       degrade(outcome.report, 'none', `reveal step ${object.step} dropped; shown at once`);
+    }
+    const tracks = object.source.animation ?? [];
+    if (tracks.length > 0) {
+      degrade(
+        outcome.report,
+        'none',
+        `animation not exported (${tracks.map((t) => `${t.kind} ${t.path !== undefined ? 'path' : t.keyframes !== undefined ? 'keyframes' : (t.preset ?? 'default')}`).join(', ')}); shown at its frame`,
+      );
     }
     if (hrefs(object).some((href) => state.context.link(href) === undefined)) {
       degrade(

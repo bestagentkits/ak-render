@@ -26,6 +26,7 @@ import { createCanvas } from './canvas.js';
 import { el, flushField } from './dom.js';
 import { createFrames } from './frames.js';
 import { createInspector } from './inspector.js';
+import { createMotion } from './motion.js';
 import { createRail } from './rail.js';
 import { deckStringsFor } from './strings.js';
 import { openTextEditor } from './text-editor.js';
@@ -627,6 +628,7 @@ async function boot() {
     moveSlide,
     moveSlideTo,
     canvasResized: () => closeText(),
+    motion: (id) => tools.motion(deck, id),
   };
 
   const shell = el('div', 'ak-de');
@@ -647,6 +649,7 @@ async function boot() {
   const rail = createRail(app);
   const canvas = createCanvas(app);
   canvas.root.tabIndex = -1;
+  app.motionUi = createMotion(app, () => canvas.frame);
   const inspector = createInspector(app);
   const center = el('main', 'ak-de-center');
   const tools2 = el('div', 'ak-de-tools');
@@ -888,6 +891,7 @@ async function boot() {
   }
 
   function draw() {
+    app.motionUi?.stop();
     clearTimeout(drawTimer);
     drawTimer = 0;
     try {
@@ -917,7 +921,13 @@ async function boot() {
     });
     // Redrawing would drop a caret; the field already holds what was typed.
     if (textEditor === null)
-      inspector.render({ slide: current, objects, selection, conflicts: conflicts.list });
+      inspector.render({
+        slide: current,
+        previous: deck.slides[slideIndex() - 1],
+        objects,
+        selection,
+        conflicts: conflicts.list,
+      });
     // The field never keeps the notes of another slide, focused or not.
     if (document.activeElement !== notes || notes.dataset.slide !== current.id) {
       notes.value = current.notes ?? '';

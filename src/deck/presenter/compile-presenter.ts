@@ -12,7 +12,6 @@ import { escapeAttribute, escapeText, serializeJsonForScript } from '../../rende
 import { VERSION } from '../../version.js';
 import { resolveDeckTheme } from '../geometry.js';
 import { type CompileDeckOptions, type CompileDeckResult, compileDeck } from '../html/compile.js';
-import { DECK_RUNTIME } from '../html/runtime.js';
 import { withDeckIds } from '../identity.js';
 import { validateDeck } from '../validate.js';
 import { AUDIENCE_BRIDGE } from './presenter-bridge.js';
@@ -53,7 +52,10 @@ export function compilePresenterDeck(
   // The previews and the audience window inherit this policy, so it must also
   // admit the published deck's own style and script.
   const deckStyle = /<style nonce="([a-z0-9]+)">/u.exec(audience.html)?.[1] ?? '';
-  const deckScript = `ak${stableHash(DECK_RUNTIME).slice(0, 16)}`;
+  // The deck's one script is longer in a deck with motion, so it is read back.
+  const deckScript =
+    [...audience.html.matchAll(/<script nonce="([a-z0-9]+)">/gu)].at(-1)?.[1] ?? '';
+  const end = audience.html.lastIndexOf('</script>');
   const csp = [
     "default-src 'none'",
     "base-uri 'none'",
@@ -92,10 +94,7 @@ export function compilePresenterDeck(
     inert('ak-presenter-deck', {
       preview: audience.html,
       // The same bytes, with the listener inside the deck's own script.
-      audience: audience.html.replace(
-        `${DECK_RUNTIME}</script>`,
-        () => `${DECK_RUNTIME}${AUDIENCE_BRIDGE}</script>`,
-      ),
+      audience: audience.html.slice(0, end) + AUDIENCE_BRIDGE + audience.html.slice(end),
     }),
     `<script nonce="${scriptNonce}">${PRESENTER_RUNTIME}</script>`,
     '</body>',

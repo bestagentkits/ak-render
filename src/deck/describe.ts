@@ -73,7 +73,7 @@ export function describeDeck(): DeckDescription {
 }
 
 const UNPLAYED =
-  'The web deck and the PowerPoint, PDF and PNG exports draw the `brand` palette, fonts and first logo and the deck-local `layouts` a slide names; brand `references` are never compiled. They accept `animation`, `transition`, `narration`, `captions` and `audio` but do not play them, and do not say so.';
+  'The web deck and the PowerPoint, PDF and PNG exports draw the `brand` palette, fonts and first logo and the deck-local `layouts` a slide names; brand `references` are never compiled. The web deck plays `animation` tracks and slide `transition`; reduced motion, phones, print and those exports show every object at its frame, and the export says so. `narration`, `captions` and `audio` are accepted but not played, and nothing says so.';
 
 const DECK_POINTERS =
   '/slides/@<slide id> and /slides/@<slide id>/objects/@<object id>, then the field, e.g. /slides/@revenue/objects/@revenue-chart/series';

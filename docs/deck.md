@@ -85,9 +85,11 @@ workflows](deck-agent.md).
   easing name, keyframes or path points; numbers and enums only) and a slide a
   `transition`. A morph pair that matches nothing is a `deck/unmatched-morph`
   warning. The motion lock covers `step`, `animation` and the slide transition.
-  The web deck and the PowerPoint, PDF and PNG exports accept `animation`,
-  `transition`, `narration`, `captions` and `audio` but do not play them, and do
-  not say so.
+  The web deck and the PowerPoint, PDF and PNG exports draw `brand` and the
+  deck-local `layouts` a slide names. The web deck plays `animation` and
+  `transition` ([how](./slides.md#motion)); the exports do not and say so.
+  `narration`, `captions` and `audio` are accepted but not played, and nothing
+  says so.
 - **Narration and design.** Slide `narration` (embedded audio, cues, captions),
   document `captions` and `audio`, the approved `brand` kit and deck-local
   `layouts` are typed and optional. The `brand` palette, faces and first logo
@@ -108,6 +110,8 @@ workflows](deck-agent.md).
 | `migrateDeck(input)` | Validated, current-version copy with every id written out |
 | `moveSlide`, `duplicateSlide`, `removeSlide` | Slide edits |
 | `moveObject`, `updateObject`, `reorderObject`, `duplicateObject`, `removeObject` | Object edits |
+| `addTrack`, `updateTrack`, `removeTrack`, `moveTrack`, `choreographSlide` | Animation tracks, their running order and story beats; refused by a motion lock |
+| `slideTimeline`, `slideTransition` | The timeline the player and the editor preview run |
 | `setSlideLayout` | Change layout |
 | `addSlide`, `addObject`, `updateSlide` | Insert content and set slide fields |
 | `groupObjects`, `ungroupObjects`, `nudgeObjects`, `alignObjects`, `distributeObjects`, `rotateObjects` | Arrange objects; a group id stands for its members |
