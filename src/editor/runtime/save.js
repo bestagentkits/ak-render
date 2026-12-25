@@ -39,7 +39,7 @@ const DOCUMENT = /<script type="application\/json" id="ak-edit-document">([\s\S]
 let compilerPromise = null;
 
 /** The page's compiler, run once on first use; null when the page carries none. */
-function loadCompiler() {
+export function loadCompiler() {
   if (globalThis.akRenderCompiler !== undefined)
     return Promise.resolve(globalThis.akRenderCompiler);
   const source = document.getElementById('ak-edit-compiler');
@@ -112,6 +112,7 @@ function readEditable(text) {
 
 /**
  * @param {object} host
+ * @param {object} [host.strings] Wording of an editor that is not a page's.
  * @param {string} host.documentId
  * @param {unknown} host.theme Theme the page was compiled with, if not in the spec.
  * @param {unknown} host.themes Presets outside the built-in catalog, as typed data.
@@ -127,7 +128,7 @@ function readEditable(text) {
 export function createSave(host) {
   const adapter = host.adapter ?? null;
   const worded = saveStringsFor(uiLanguage());
-  const t = adapter?.remote ? { ...worded, ...worded.remote } : worded;
+  const t = { ...(adapter?.remote ? { ...worded, ...worded.remote } : worded), ...host.strings };
   const supported = adapter !== null || typeof window.showSaveFilePicker === 'function';
   let handle = null;
   /** Hash of the spec the confirmed file holds, as last read or written here. */

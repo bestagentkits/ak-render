@@ -13,6 +13,7 @@ import { isRenderError } from '../../errors.js';
 import { printable } from '../../printable.js';
 import { parseSpec } from '../../spec/parse.js';
 import { isStandardOutput, writeNamed } from '../../write-whole.js';
+import { deckEditorOptions } from '../editor/editable-deck.js';
 import { isDeckDocument, validateDeck } from '../validate.js';
 import { compileDeck } from './compile.js';
 
@@ -28,6 +29,8 @@ export interface DeckCliContext {
   allowOverflow?: boolean;
   /** Fail on content likely to be cut with the fonts of common systems. */
   strict?: boolean;
+  /** Write the file that carries its own editor. It holds the private source. */
+  editable?: boolean;
   /** A preset named on the command line, used instead of the deck's own theme. */
   theme?: string;
   io: { stdout: (text: string) => void; stderr: (text: string) => void };
@@ -58,7 +61,7 @@ function deckInput(context: DeckCliContext): unknown {
   return { ...(parseSpec(context.text) as object), theme: context.theme };
 }
 
-type CheckOptions = Pick<DeckCliContext, 'dir' | 'allowOverflow' | 'strict'> & {
+type CheckOptions = Pick<DeckCliContext, 'dir' | 'allowOverflow' | 'strict' | 'editable'> & {
   source: string;
   overflowOption?: string;
 };
@@ -70,6 +73,7 @@ function compileInput(input: unknown, context: CheckOptions): ReturnType<typeof 
     pointCloudResolver: createPointCloudResolver(context.dir),
     localAssetCheck: createLocalAssetCheck(context.dir),
     ...(context.allowOverflow === true ? { allowOverflow: true } : {}),
+    ...(context.editable === true ? deckEditorOptions() : {}),
     ...(context.strict === true ? { strict: true } : {}),
     ...(context.overflowOption === undefined ? {} : { overflowOption: context.overflowOption }),
   });

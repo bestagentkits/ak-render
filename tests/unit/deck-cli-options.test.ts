@@ -182,10 +182,10 @@ describe('command line options on a deck', () => {
     expect(validated.code).toBe(2);
   });
 
-  it('refuses --editable and says why', async () => {
-    const result = await cli(deck, '--editable', '--out', join(dir, 'edit.html'));
+  it('refuses --editable when validating, which writes no file', async () => {
+    const result = await cli('validate', deck, '--editable');
     expect(result.code).toBe(2);
-    expect(result.err).toContain('deck');
+    expect(result.err).toContain('editable');
   });
 
   it('refuses --theme-file by name, when compiling and when validating', async () => {

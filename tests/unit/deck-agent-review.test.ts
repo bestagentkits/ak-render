@@ -292,7 +292,7 @@ describe('options that a deck cannot use', () => {
     expect(bad.text).toContain('themes');
   });
 
-  it.each([[['--editable']], [['--theme-file', 'x.yaml']], [['--spec-out', 'x.yaml']]])(
+  it.each([[['--theme-file', 'x.yaml']], [['--spec-out', 'x.yaml']]])(
     'refuses %j on render',
     async (extra) => {
       const done = await cli([deckFile().file, ...extra]);

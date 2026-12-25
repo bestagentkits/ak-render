@@ -62,7 +62,7 @@ An agent does the same through the MCP `document` tool, which the local server l
 
 ## Options
 
-A deck takes `--theme` (a built-in preset) on render, validate, `audit-ui`, compose and PowerPoint export, and `--strict` and `--allow-overflow` on render and validate. Options that cannot apply to a deck, such as `--editable` or `audit-ui --preset publication`, are refused. `audit-ui` on a deck is a static check: no browser runs.
+A deck takes `--theme` (a built-in preset) on render, validate, `audit-ui`, compose and PowerPoint export, and `--strict` and `--allow-overflow` on render and validate. `--editable` on render writes the [deck editor](./slides.md#editing-a-deck-in-the-file). Options that cannot apply to a deck, such as `--editable` on validate or `audit-ui --preset publication`, are refused. `audit-ui` on a deck is a static check: no browser runs.
 
 ## What an edit costs
 

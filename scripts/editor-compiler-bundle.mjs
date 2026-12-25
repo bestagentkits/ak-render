@@ -134,3 +134,15 @@ ${canvas.code}`;
   if (/<\/script/iu.test(code)) throw new Error('editor compiler must not contain </script');
   return code;
 }
+
+/** The compiler an editable deck carries (`src/deck/editor/compiler-entry.ts`). */
+export async function buildDeckEditorCompiler() {
+  const version = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version;
+  const { code: compiler } = await bundle('src/deck/editor/compiler-entry.ts', []);
+  const code = `/*! @bestagentkits/render ${version} deck compiler | MIT License | see THIRD_PARTY_NOTICES.md */
+${compiler}`;
+  if (/\beval\(|new Function\(/u.test(code))
+    throw new Error('deck compiler must not evaluate code');
+  if (/<\/script/iu.test(code)) throw new Error('deck compiler must not contain </script');
+  return code;
+}

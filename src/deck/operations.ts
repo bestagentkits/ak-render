@@ -9,8 +9,9 @@
  */
 
 import { derivedNodeId } from '../hash.js';
-import type { JsonValue } from '../json.js';
+import { canonicalStringify, type JsonValue } from '../json.js';
 import { blockIdsIn, copyBlockFresh, freshId } from '../spec/block-references.js';
+import { assetReferenceId } from '../spec/embedded-assets.js';
 import { type Layer, repaintMessage, repaints } from './agent/paint-order.js';
 import type { Draft } from './edit-core.js';
 import {
@@ -196,7 +197,8 @@ export function duplicateObject(deck: DeckDocument, objectId: string): DeckEditR
 export function removeObject(deck: DeckDocument, objectId: string): DeckEditResult {
   return edit(deck, ({ deck: next }) => {
     const { slide, object, path } = findObject(next, objectId);
-    guard(object, 'content', path);
+    // Deleting discards whatever any of the locks protects.
+    for (const lock of LOCK_KINDS) guard(object, lock, path);
     keepingLockedFrames(slide, () => detach(slide, object));
   });
 }
@@ -263,6 +265,131 @@ export function setSlideLayout(
         if (slot === undefined || !slot.accepts.includes(object.type)) delete object.slot;
       }
     });
+  });
+}
+
+/**
+ * Bring the files pasted objects show into the deck. A name the deck already
+ * uses for other bytes gets a new one, so nothing the deck holds is replaced.
+ */
+function adoptAssets(
+  deck: DeckDocument,
+  objects: DeckObject[],
+  assets: Record<string, unknown>,
+): void {
+  const held: Record<string, unknown> = { ...deck.assets };
+  const renamed = new Map<string, string>();
+  const taken = new Set(Object.keys(held));
+  const visit = (value: unknown): unknown => {
+    if (typeof value === 'string') {
+      const id = assetReferenceId(value);
+      if (id === undefined || !Object.hasOwn(assets, id)) return value;
+      let name = renamed.get(id);
+      if (name === undefined) {
+        const entry = assets[id] as JsonValue;
+        const clash =
+          Object.hasOwn(held, id) &&
+          canonicalStringify(held[id] as JsonValue) !== canonicalStringify(entry);
+        name = clash ? freshId(id, taken) : id;
+        taken.add(name);
+        held[name] = structuredClone(entry);
+        renamed.set(id, name);
+      }
+      return `asset:${name}`;
+    }
+    if (Array.isArray(value)) return value.map(visit);
+    if (typeof value !== 'object' || value === null) return value;
+    return Object.fromEntries(Object.entries(value).map(([key, child]) => [key, visit(child)]));
+  };
+  for (const object of objects) {
+    if (object.type === 'image' && object.src !== undefined) {
+      object.src = visit(object.src) as string;
+    } else if (object.type === 'block') {
+      object.block = visit(object.block) as Record<string, unknown>;
+    }
+  }
+  if (renamed.size > 0) deck.assets = held;
+}
+
+/** How far a pasted object with its own frame moves off the one it copies. */
+const PASTE_OFFSET = 24;
+
+/**
+ * Put copies of objects, from this deck or another, in front of a slide. They
+ * take fresh ids and keep their locks; `assets` are the files they show.
+ */
+export function pasteObjects(
+  deck: DeckDocument,
+  slideId: string,
+  objects: readonly DeckObject[],
+  assets: Record<string, unknown> = {},
+): DeckEditResult {
+  return edit(deck, (draft) => {
+    const { slide, index } = findSlide(draft.deck, slideId);
+    const copies = objects.map((object) => structuredClone(object));
+    adoptAssets(draft.deck, copies, assets);
+    keepingLockedFrames(slide, () => {
+      for (const copy of copies) {
+        const list = [...(slide.objects ?? [])];
+        const path = `slides[${index}].objects[${list.length}]`;
+        // A frame that would hide the original exactly moves clear of it.
+        const { x, y } = copy.frame ?? {};
+        if (
+          x !== undefined &&
+          y !== undefined &&
+          list.some((o) => o.frame?.x === x && o.frame.y === y)
+        ) {
+          copy.frame = { ...copy.frame, x: x + PASTE_OFFSET, y: y + PASTE_OFFSET };
+        }
+        const slot = getLayout(slide.layout)?.slots.find((entry) => entry.name === copy.slot);
+        if (slot === undefined || !slot.accepts.includes(copy.type)) delete copy.slot;
+        if (copy.id !== undefined && draft.taken.has(copy.id)) {
+          copy.id = takeFresh(draft, copy.id);
+        } else copy.id = newId(draft, copy.id, copy.type, path);
+        renameBlocks(draft, copy);
+        renameAnimations(slide, copy);
+        list.push(copy);
+        slide.objects = list;
+      }
+    });
+  });
+}
+
+/** Insert copies of whole slides, from this deck or another, at a position. */
+export function pasteSlides(
+  deck: DeckDocument,
+  slides: readonly Slide[],
+  toIndex: number,
+  assets: Record<string, unknown> = {},
+): DeckEditResult {
+  return edit(deck, (draft) => {
+    let at = clamp(toIndex, draft.deck.slides.length);
+    for (const slide of slides) {
+      const copy = structuredClone(slide);
+      adoptAssets(draft.deck, copy.objects ?? [], assets);
+      const rename = (id: string | undefined, type: string, path: string): string =>
+        id !== undefined && draft.taken.has(id)
+          ? takeFresh(draft, id)
+          : newId(draft, id, type, path);
+      copy.id = rename(copy.id, 'slide', `slides[${at}]`);
+      const remap = new Map<string, string>();
+      copy.objects?.forEach((object, j) => {
+        const next = rename(object.id, object.type, `slides[${at}].objects[${j}]`);
+        remap.set(object.id as string, next);
+        object.id = next;
+        renameBlocks(draft, object);
+      });
+      if (copy.readingOrder !== undefined) {
+        copy.readingOrder = copy.readingOrder.map((id) => remap.get(id) ?? id);
+      }
+      for (const group of copy.groups ?? []) {
+        group.id = rename(group.id, 'group', `slides[${at}].groups`);
+        group.members = group.members.map((id) => remap.get(id) ?? id);
+      }
+      delete copy.transition?.map;
+      draft.deck.slides.splice(at, 0, copy);
+      at += 1;
+    }
   });
 }
 

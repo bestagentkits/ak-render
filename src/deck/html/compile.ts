@@ -6,7 +6,7 @@
 
 import type { Diagnostic } from '../../diagnostics.js';
 import { DiagnosticBag } from '../../diagnostics.js';
-import { RenderError } from '../../errors.js';
+import { isRenderError, RenderError } from '../../errors.js';
 import { stableHash } from '../../hash.js';
 import { inlinePlainText } from '../../inline-text.js';
 import type { IrDocument } from '../../ir.js';
@@ -24,10 +24,12 @@ import { verifyDocument } from '../../render/verify.js';
 import { parseEmbeddedAssets } from '../../spec/embedded-assets.js';
 import { VERSION } from '../../version.js';
 import { audienceDeck } from '../audience.js';
+import { type EditableDeckOptions, editableParts } from '../editor/editable-page.js';
 import { likelyCutText, type ResolvedDeck, resolveDeck, resolveDeckTheme } from '../geometry.js';
 import { seriesCss } from '../series-colors.js';
 import { STAGE } from '../stage.js';
 import { fontFromStack } from '../text-metrics.js';
+import type { DeckDocument } from '../types.js';
 import { type ValidateDeckOptions, validateDeck } from '../validate.js';
 import { accentCss, type ShapeText, shapeInkCss } from './accent-css.js';
 import { type AudienceSlide, audienceSlides } from './audience.js';
@@ -54,11 +56,21 @@ import { LABEL_FLOOR } from './type-floor.js';
 
 export interface CompileDeckOptions
   extends ValidateDeckOptions,
+    EditableDeckOptions,
     Pick<RenderOptions, 'modelResolver' | 'pointCloudResolver' | 'localAssetCheck'> {
   /** Write the deck although content will be clipped; the findings become warnings. */
   allowOverflow?: boolean;
   /** How the caller spells `allowOverflow`, to suggest it; unset, none is named. */
   overflowOption?: string;
+  /** Also return the stylesheet and each slide's markup, for the editor's canvas. */
+  parts?: boolean;
+}
+
+export interface DeckParts {
+  css: string;
+  sprite: string;
+  /** Markup of each slide in the file, by slide id. */
+  sections: Record<string, string>;
 }
 
 export interface CompileDeckResult {
@@ -70,6 +82,7 @@ export interface CompileDeckResult {
   /** Slides in the output; hidden ones are not counted. */
   slides: number;
   diagnostics: Diagnostic[];
+  parts?: DeckParts;
 }
 
 /** Findings that mean the audience will not see all of the content. */
@@ -299,6 +312,32 @@ function resolveLinks(
   return { body: kept, findings };
 }
 
+/** The deck with its hidden slides shown, as the editor draws it. */
+export function everySlide(deck: DeckDocument): DeckDocument {
+  return { ...deck, slides: deck.slides.map(({ hidden: _hidden, ...slide }) => slide) };
+}
+
+/**
+ * The editor draws every slide from the file alone, without the files beside
+ * the source. A deck it could not draw that way is refused when it is built,
+ * not found out when it is opened.
+ */
+function assertRebuildable(deck: DeckDocument): void {
+  try {
+    compileDeck(everySlide(deck), { allowOverflow: true, parts: true });
+  } catch (error) {
+    if (!isRenderError(error)) throw error;
+    throw new RenderError(
+      error.code,
+      `an editable deck must rebuild every slide from the file alone, and cannot here: ${error.message}`,
+      {
+        ...(error.path === undefined ? {} : { path: error.path }),
+        ...(error.details === undefined ? {} : { details: error.details }),
+      },
+    );
+  }
+}
+
 export function compileDeck(input: unknown, options: CompileDeckOptions = {}): CompileDeckResult {
   // Strictness is applied to the finished verdicts below, not to the geometry's.
   const validated = validateDeck(input, { ...options, strict: false });
@@ -314,6 +353,7 @@ export function compileDeck(input: unknown, options: CompileDeckOptions = {}): C
       },
     );
   }
+  if (options.editable === true) assertRebuildable(deck);
   const resolved = resolveDeck(deck);
   const theme = resolveDeckTheme(deck, new DiagnosticBag());
   useFaces(
@@ -349,7 +389,14 @@ export function compileDeck(input: unknown, options: CompileDeckOptions = {}): C
   refuseBlocks(slides, validated.diagnostics);
   // Bytes come from the audience copy only, never from the source deck's assets.
   const shared = audienceDeck(deck);
-  const rendered = renderSlideBlocks(shared, widgets, options);
+  // A widget is compiled as part of a finished page: `editable` and the editor
+  // bundles must never reach it.
+  const { modelResolver, pointCloudResolver, localAssetCheck } = options;
+  const rendered = renderSlideBlocks(shared, widgets, {
+    ...(modelResolver === undefined ? {} : { modelResolver }),
+    ...(pointCloudResolver === undefined ? {} : { pointCloudResolver }),
+    ...(localAssetCheck === undefined ? {} : { localAssetCheck }),
+  });
   const context: ObjectContext = {
     assets: parseEmbeddedAssets(shared.assets).assets,
     widgets: new Map(
@@ -554,6 +601,8 @@ export function compileDeck(input: unknown, options: CompileDeckOptions = {}): C
     );
   }
   const themed = new Set(embeddedFamilies(theme).map((font) => font.family));
+  const editor = options.editable === true ? editableParts(deck, options) : undefined;
+  const script = editor?.runtime ?? DECK_RUNTIME;
   const css = [
     embeddedFontCss(theme, markup),
     ...[...faces.keys()]
@@ -562,11 +611,12 @@ export function compileDeck(input: unknown, options: CompileDeckOptions = {}): C
       .map((family) => faces.get(family) as string),
     rendered.css === '' ? theme.css : rendered.css,
     sheet,
+    editor?.css ?? '',
   ]
     .filter((part) => part !== '')
     .join('\n');
   const styleNonce = `ak${stableHash(css).slice(0, 16)}`;
-  const scriptNonce = `ak${stableHash(DECK_RUNTIME).slice(0, 16)}`;
+  const scriptNonce = `ak${stableHash(script).slice(0, 16)}`;
   const csp = [
     "default-src 'none'",
     "base-uri 'none'",
@@ -601,9 +651,8 @@ export function compileDeck(input: unknown, options: CompileDeckOptions = {}): C
     '<body>',
     `<main class="ak-doc">${markup}</main>`,
     rendered.sprite,
-    CONTROLS,
-    OVERLAYS,
-    `<script nonce="${scriptNonce}">${DECK_RUNTIME}</script>`,
+    ...(editor === undefined ? [CONTROLS, OVERLAYS] : [editor.data]),
+    `<script nonce="${scriptNonce}">${script}</script>`,
     '</body>',
     '</html>',
     '',
@@ -659,17 +708,21 @@ export function compileDeck(input: unknown, options: CompileDeckOptions = {}): C
     );
   }
 
-  const [broken] = verifyDocument({
-    html,
-    ir: { policy: { network: 'deny' } as IrDocument['policy'] },
-    csp,
-    styleNonce,
-    scriptNonce,
-    features: new Set(),
-    css,
-    js: DECK_RUNTIME,
-    deck: true,
-  });
+  // The verifier reads an audience file; an editable one carries its source.
+  const [broken] =
+    editor !== undefined
+      ? []
+      : verifyDocument({
+          html,
+          ir: { policy: { network: 'deny' } as IrDocument['policy'] },
+          csp,
+          styleNonce,
+          scriptNonce,
+          features: new Set(),
+          css,
+          js: DECK_RUNTIME,
+          deck: true,
+        });
   if (broken !== undefined) {
     throw new RenderError(broken.code, `emitted deck failed verification: ${broken.message}`, {
       path: '$',
@@ -684,5 +737,16 @@ export function compileDeck(input: unknown, options: CompileDeckOptions = {}): C
     theme: theme.name,
     slides: slides.length,
     diagnostics,
+    ...(options.parts === true
+      ? {
+          parts: {
+            css,
+            sprite: rendered.sprite,
+            sections: Object.fromEntries(
+              slides.map((slide, i) => [slide.id, linked.body[i] as string]),
+            ),
+          },
+        }
+      : {}),
   };
 }

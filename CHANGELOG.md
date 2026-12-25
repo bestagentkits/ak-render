@@ -11,6 +11,10 @@ Release mechanics and the compatibility contract live in
 
 ### Added
 
+- A standalone deck editor: `ak-render deck.yaml --editable` writes one offline
+  HTML file with a slide list, canvas, inspector, speaker notes, undo, drafts,
+  snapshots, Save, Save As and clean published export. See
+  [docs/slides.md](./docs/slides.md#editing-a-deck-in-the-file). (#232)
 - Scoped agent edits and a design audit for `.akdesign` files. The local MCP
   `canvas` tool (with `AK_RENDER_DESIGNS_DIR`) and `ak-render canvas`
   `list`, `create`, `inspect`, `selection`, `query`, `preview`, `variants`,

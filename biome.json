@@ -19,6 +19,7 @@
       "!src/blocks/three/world-land.generated.ts",
       "!src/blocks/three/outline-fonts.generated.ts",
       "!src/editor/editor-runtime.generated.ts",
+      "!src/deck/editor/deck-runtime.generated.ts",
       "!src/deck/font-metrics.generated.ts",
       "!src/canvas/studio/canvas-studio-runtime.generated.ts"
     ]

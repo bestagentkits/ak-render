@@ -115,6 +115,10 @@ function channelFor(documentId) {
  * @param {string} host.documentId
  * @param {object} host.origin The file's spec.
  * @param {() => object} host.current The spec open in the editor now.
+ * @param {(before: unknown, after: unknown) => object} [host.diff] How two versions differ.
+ * @param {object} [host.strings] Wording of an editor that is not a page's.
+ * @param {(spec: object, how?: { ownFile: boolean }) => string} [host.refusal] Why `spec` must not replace what
+ *   is open (a lock would be overridden); empty when it may.
  * @param {() => boolean} host.valid
  * @param {(spec: object) => void} host.load Replace the editor content.
  * @param {() => void} host.onStatus
@@ -129,7 +133,12 @@ function channelFor(documentId) {
 export function createHistory(host) {
   const lang = uiLanguage();
   const worded = historyStringsFor(lang);
-  const t = host.remote === true ? { ...worded, ...worded.remote } : worded;
+  const t = {
+    ...(host.remote === true ? { ...worded, ...worded.remote } : worded),
+    ...host.strings,
+  };
+  // A deck is compared by slide and object, a page by block.
+  const diffOf = host.diff ?? diffSpecs;
   // A service's drafts are one account's: their own database and journal.
   const database = host.remote === true ? `ak-render-cloud-${host.scope ?? ''}` : undefined;
   let origin = host.origin;
@@ -386,7 +395,7 @@ export function createHistory(host) {
   function diffView(from, name) {
     const box = el('div', 'ak-ed-diff');
     box.append(el('p', 'ak-ed-diff-title', t.diffHeading(name)));
-    const diff = diffSpecs(from, host.current());
+    const diff = diffOf(from, host.current());
     if (diff.same) {
       box.append(el('p', 'ak-ed-panel-help', t.diffSame));
       return box;
@@ -536,7 +545,7 @@ export function createHistory(host) {
         }
         const box = el('div', 'ak-ed-diff');
         box.append(el('p', 'ak-ed-diff-title', t.branchDiff(other.name, newest.name)));
-        const diff = diffSpecs(from.spec, to.spec);
+        const diff = diffOf(from.spec, to.spec);
         if (diff.same) box.append(el('p', 'ak-ed-panel-help', t.diffSame));
         else box.append(...diffBox(diff).childNodes);
         extra.append(box);
@@ -647,6 +656,14 @@ export function createHistory(host) {
     await restorer.run(async () => {
       await drafts?.flush();
       const kept = host.current();
+      if (host.refusal !== undefined) {
+        const loaded = await loadSnapshot(backend, host.documentId, meta.id);
+        const why = loaded.ok ? host.refusal(loaded.spec) : '';
+        if (why !== '') {
+          say(why);
+          return;
+        }
+      }
       const result = await restoreSnapshot(backend, {
         documentId: host.documentId,
         revision: meta.id,
@@ -675,6 +692,11 @@ export function createHistory(host) {
   const restoreFile = () => restorer.run(restoreFileNow);
 
   async function restoreFileNow() {
+    const why = host.refusal?.(origin) ?? '';
+    if (why !== '') {
+      say(why);
+      return;
+    }
     // The file's content as a revision: keep what is open, then record it.
     const at = new Date().toISOString();
     const kept = host.current();
@@ -747,11 +769,14 @@ export function createHistory(host) {
 
   /**
    * Put a draft in the editor. False when what is open cannot be kept first,
-   * null when another restore is already running.
+   * a sentence when the host refuses it, null when another restore is running.
    */
   async function restoreDraft(shown) {
     const done = await restorer.run(async () => {
       const draft = await latestDraft(shown);
+      // A draft must not undo a lock: the refusal says which one.
+      const why = host.refusal?.(draft.spec, { ownFile: draft.baseHash === baseHash }) ?? '';
+      if (why !== '') return why;
       const keep = (content) => keepContent(content, t.draftEntry, [draft.hash]);
       const kept = host.current();
       if (!(await keep(kept))) return false;
@@ -867,8 +892,11 @@ export function createHistory(host) {
           onCompare: async () => diffView((await latestDraft(found.draft)).spec, t.draftEntry),
           onRestore: async () => {
             const done = await restoreDraft(found.draft);
-            if (done === false) say(t.restoreRefused);
-            if (done !== true) return;
+            if (done === null) return;
+            if (done !== true) {
+              say(done || t.restoreRefused);
+              return;
+            }
             banner.hidden = true;
             say(t.restoredDraft);
             await renderPanel();
@@ -892,7 +920,7 @@ export function createHistory(host) {
         return;
       }
       const { draft, relation } = found;
-      const diff = diffSpecs(origin, draft.spec);
+      const diff = diffOf(origin, draft.spec);
       const titleNode = el('h2', 'ak-ed-recover-title', t.recoverTitle);
       titleNode.id = 'ak-ed-recover-title';
       const text = el('p', 'ak-ed-recover-text', describeDraft(found));
@@ -917,9 +945,9 @@ export function createHistory(host) {
             // Storage failed part-way: nothing was replaced.
           }
           if (done === null) return;
-          if (!done) {
+          if (done !== true) {
             restore.disabled = false;
-            const why = el('p', 'ak-ed-recover-text', t.restoreRefused);
+            const why = el('p', 'ak-ed-recover-text', done || t.restoreRefused);
             why.setAttribute('role', 'alert');
             extra.replaceChildren(why);
             return;
