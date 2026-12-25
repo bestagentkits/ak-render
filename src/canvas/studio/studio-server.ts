@@ -9,6 +9,7 @@ import { randomBytes } from 'node:crypto';
 import { realpathSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { homedir } from 'node:os';
 import { basename, join } from 'node:path';
 import { runCommands } from '../../design/commands/apply.js';
 import { DESIGN_LIMITS } from '../../design/limits.js';
@@ -16,6 +17,8 @@ import { parseDesign } from '../../design/parse.js';
 import { designHash, serializeDesign } from '../../design/serialize.js';
 import type { DesignDocument } from '../../design/types.js';
 import { stableHash } from '../../hash.js';
+import { quote, shellField } from '../../shell-quote.js';
+import { type AgentState, createAgentState, inTurn } from '../agent/state.js';
 import type { FontDecompressors } from '../text/font-container.js';
 import { canvasFontFaceCss } from '../text/font-face.js';
 import { BUNDLED_FACES, documentFonts } from '../text/fonts.js';
@@ -24,10 +27,8 @@ import { CANVAS_STUDIO_RUNTIME } from './canvas-studio-runtime.generated.js';
 import { type FileList, fontTableKey, type LoadedFile, type SaveError } from './model/protocol.js';
 import { STUDIO_CSS } from './studio-css.js';
 import {
-  assertWritable,
   confine,
   nodeIo,
-  readDesignBytes,
   readDesignFile,
   reason,
   StudioFileError,
@@ -35,6 +36,7 @@ import {
   searchDesignFiles,
 } from './studio-files.js';
 import { STUDIO_HTML } from './studio-page.js';
+import { saveDesignFile } from './studio-save.js';
 
 export interface CanvasStudioOptions {
   /** The folder whose design files may be read and written. */
@@ -44,6 +46,8 @@ export interface CanvasStudioOptions {
   /** Port on 127.0.0.1; 0 picks a free one. */
   port?: number;
   io?: StudioIo;
+  /** Where the locks that a save shares with the agent commands are kept. */
+  home?: string;
 }
 
 export interface CanvasStudio {
@@ -168,50 +172,39 @@ function load(root: string, name: unknown): LoadedFile {
   };
 }
 
-/** The revision of what another writer left, or `''` when it cannot be read. */
-function revisionOf(bytes: Buffer): string {
+/**
+ * Save over an existing file, only if it still holds what the editor started
+ * from, and not while an agent is writing it.
+ */
+async function save(root: string, io: StudioIo, state: AgentState, body: Record<string, unknown>) {
+  const path = confine(root, body.file);
   try {
-    return designHash(parsed(bytes.toString('utf8')));
-  } catch {
-    return '';
+    return await inTurn(state, path, () => saveOver(io, path, body));
+  } catch (error) {
+    if ((error as { code?: unknown }).code !== 'LOCKED') throw error;
+    throw new HttpError(503, 'BUSY', 'another write of this file is in progress; save again');
   }
 }
 
-/** Save over an existing file, only if it still holds what the editor started from. */
-function save(root: string, io: StudioIo, body: Record<string, unknown>) {
-  const path = confine(root, body.file);
-  const start = readDesignBytes(path);
-  const current = parsed(start.toString('utf8'));
-  const revision = designHash(current);
-  if (body.baseRevision !== revision) return { conflict: { head: revision } };
-  let next: DesignDocument;
-  if (typeof body.document === 'string' && body.commands === undefined) {
-    next = parsed(body.document);
-    if (next.id !== current.id)
-      throw new HttpError(422, 'INVALID_DOCUMENT', 'a save keeps the id of the design');
-  } else if (Array.isArray(body.commands) && body.document === undefined) {
-    const applied = runCommands(current, body.commands as never, {}, current);
-    if (!applied.ok) throw new HttpError(422, applied.code, applied.message);
-    next = applied.document;
-  } else throw new HttpError(400, 'BAD_REQUEST', 'send either document or commands');
-  const saved = designHash(next);
-  if (saved === revision) return { saved: { revision } };
-  assertWritable(path);
-  let moved: Buffer | undefined;
-  try {
-    // Bytes only, so that nothing slow stands between this look and the rename.
-    io.replace(path, serializeDesign(next), () => {
-      const now = readDesignBytes(path);
-      if (!now.equals(start)) {
-        moved = now;
-        throw new Error('the file changed while saving');
+function saveOver(io: StudioIo, path: string, body: Record<string, unknown>) {
+  return saveDesignFile(io, {
+    path,
+    baseRevision: body.baseRevision,
+    parse: parsed,
+    next: (current) => {
+      if (typeof body.document === 'string' && body.commands === undefined) {
+        const next = parsed(body.document);
+        if (next.id !== current.id)
+          throw new HttpError(422, 'INVALID_DOCUMENT', 'a save keeps the id of the design');
+        return next;
       }
-    });
-  } catch (error) {
-    if (moved !== undefined) return { conflict: { head: revisionOf(moved) } };
-    throw new StudioFileError('IO', `the file was not written: ${reason(error)}`);
-  }
-  return { saved: { revision: saved } };
+      if (!Array.isArray(body.commands) || body.document !== undefined)
+        throw new HttpError(400, 'BAD_REQUEST', 'send either document or commands');
+      const applied = runCommands(current, body.commands as never, {}, current);
+      if (!applied.ok) throw new HttpError(422, applied.code, applied.message);
+      return applied.document;
+    },
+  });
 }
 
 /** Write a new file with a new document id. An existing file is never replaced. */
@@ -238,20 +231,15 @@ function saveAs(root: string, io: StudioIo, body: Record<string, unknown>) {
   return { saved: load(root, body.file) };
 }
 
-/** A word as the person's shell reads it. */
-function quoted(word: string): string {
-  if (/^[\w@%+=:,./\\-]+$/u.test(word)) return word;
-  return process.platform === 'win32' ? `"${word}"` : `'${word.replaceAll("'", "'\\''")}'`;
-}
-
 /** The port is named, since the browser keeps drafts for one address only. */
 const restartCommand = (target: string, port: number) =>
-  `ak-render canvas studio ${quoted(target)} --port ${port}`;
+  `ak-render canvas studio ${quote(target)} --port ${port}`;
 
 /** Start the Studio. Resolves once it listens. */
 export async function startCanvasStudio(options: CanvasStudioOptions): Promise<CanvasStudio> {
   const root = realpathSync(options.root);
   const io = options.io ?? nodeIo;
+  const state = createAgentState(options.home ?? homedir());
   const open = options.file;
   // The file that was asked for opens, or the Studio says why and does not start.
   if (open !== undefined) {
@@ -295,11 +283,13 @@ export async function startCanvasStudio(options: CanvasStudioOptions): Promise<C
         return send(response, 200, 'text/css', fontCss);
       }
       if (path === 'api/files') {
+        const restart = restartCommand(open === undefined ? root : join(root, open), port);
         const list: FileList = {
           root: basename(root),
           folder: stableHash(root),
           ...listed(),
-          restart: restartCommand(open === undefined ? root : join(root, open), port),
+          restart,
+          ...shellField(restart),
         };
         if (open !== undefined) list.open = open;
         return json(response, 200, list);
@@ -310,7 +300,7 @@ export async function startCanvasStudio(options: CanvasStudioOptions): Promise<C
       if (request.headers['x-ak-studio'] !== session)
         throw new HttpError(403, 'BAD_TOKEN', 'missing or wrong session header');
       if (path === 'api/save') {
-        const reply = save(root, io, await readBody(request));
+        const reply = await save(root, io, state, await readBody(request));
         return json(response, 'conflict' in reply ? 409 : 200, reply);
       }
       if (path === 'api/save-as')

@@ -116,3 +116,29 @@ function walk(roots: Roots, segments: string[]): LocalAssetStatus {
   // The reference named the root itself, which is a directory.
   return 'missing';
 }
+
+export type ConfinedFile =
+  | { status: 'found'; path: string }
+  | { status: 'missing' }
+  | { status: 'outside' };
+
+/**
+ * A file named beside `baseDir`, for a caller that reads it: the name is taken
+ * as written, and the path returned is the real one, inside the real folder.
+ */
+export function confinedFile(baseDir: string, reference: string): ConfinedFile {
+  if (rooted(reference) || hasParentSegment(reference) || reference.includes('\0')) {
+    return { status: 'outside' };
+  }
+  let root: string;
+  try {
+    root = realpathSync(resolve(baseDir));
+  } catch {
+    return { status: 'missing' };
+  }
+  const segments = reference.replaceAll('\\', '/').split('/');
+  const status = walk({ root, named: resolve(baseDir) }, segments);
+  if (status !== 'found') return status === 'outside' ? { status } : { status: 'missing' };
+  const path = realpathSync(join(root, ...segments));
+  return inside(root, path) ? { status, path } : { status: 'outside' };
+}

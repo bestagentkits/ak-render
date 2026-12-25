@@ -191,6 +191,7 @@ export function mergeProjection(base: JsonValue, blocks: readonly ProjectedBlock
             refusal(
               `"${entry.source}" is not in the base spec, so it cannot be copied`,
               `${at}.source`,
+              'missing-block',
             ),
           );
           return {};
@@ -206,6 +207,7 @@ export function mergeProjection(base: JsonValue, blocks: readonly ProjectedBlock
             refusal(
               `locked block "${entry.id}" is not in the base spec; a locked block can only be kept, moved or removed`,
               `${at}.id`,
+              'missing-block',
             ),
           );
           return {};
@@ -331,8 +333,18 @@ function writeProse(next: JsonValue, previous: JsonValue | undefined): JsonValue
   return proseValue(spansOf(next), previous);
 }
 
-function refusal(message: string, path: string): Diagnostic {
-  return { code: 'SPEC_PATCH_ERROR', severity: 'error', message, path };
+/**
+ * `missing-block` marks a locked block whose content the base does not hold,
+ * so an editor can say so in its own words.
+ */
+function refusal(message: string, path: string, reason?: 'missing-block'): Diagnostic {
+  return {
+    code: 'SPEC_PATCH_ERROR',
+    severity: 'error',
+    message,
+    path,
+    ...(reason === undefined ? {} : { details: { reason } }),
+  };
 }
 
 /** Every block with an id, at any depth of top-level and nested slots. */

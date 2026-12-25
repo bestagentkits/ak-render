@@ -11,8 +11,8 @@
  */
 
 import { readFileSync } from 'node:fs';
+import { isDocumentShape } from '../document/document-kind.js';
 import { replaceFile } from '../internal/replace-file.js';
-import { isPlainObject } from '../json.js';
 import { parseSpec } from './parse.js';
 import type { PatchOptions } from './patch.js';
 import { type PatchTextResult, patchSpecText } from './patch-text.js';
@@ -20,6 +20,8 @@ import { type PatchTextResult, patchSpecText } from './patch-text.js';
 export interface PatchFileOptions extends PatchOptions {
   /** Report what the patch would do without writing. */
   dryRun?: boolean;
+  /** The text the ops were written against; any other is refused as a conflict. */
+  expect?: string;
 }
 
 export interface PatchFileResult extends Omit<PatchTextResult, 'spec' | 'text'> {
@@ -29,10 +31,10 @@ export interface PatchFileResult extends Omit<PatchTextResult, 'spec' | 'text'> 
 const SPEC_FILE = /\.(?:ya?ml|json)$/iu;
 
 /**
- * A Page Spec's shape: `version` and a `blocks` list. Unknown keys still pass,
- * so a patch can fix a misspelt one.
+ * A Page Spec's or deck's shape. Unknown keys still pass, so a patch can fix a
+ * misspelt one.
  */
-function isPageSpec(text: string, file: string): boolean {
+function isSpecText(text: string, file: string): boolean {
   let parsed: unknown;
   try {
     parsed = parseSpec(text, { source: file });
@@ -40,7 +42,7 @@ function isPageSpec(text: string, file: string): boolean {
     // Unparsable text is reported by the patch itself and never written.
     return true;
   }
-  return isPlainObject(parsed) && 'version' in parsed && Array.isArray(parsed.blocks);
+  return isDocumentShape(parsed);
 }
 
 export function patchSpecFile(
@@ -50,8 +52,8 @@ export function patchSpecFile(
 ): PatchFileResult {
   if (!SPEC_FILE.test(file)) throw new TypeError('the spec file must end in .yaml, .yml or .json');
   const before = readFileSync(file, 'utf8');
-  if (!isPageSpec(before, file)) throw new TypeError(`${file} is not a Page Spec`);
-  const { dryRun = false, ...patchOptions } = options;
+  if (!isSpecText(before, file)) throw new TypeError(`${file} is not a Page Spec or a deck`);
+  const { dryRun = false, expect, ...patchOptions } = options;
   const {
     spec: _spec,
     text,
@@ -60,6 +62,21 @@ export function patchSpecFile(
     source: file,
     ...patchOptions,
   });
+  const conflict: PatchFileResult = {
+    ...result,
+    ok: false,
+    written: false,
+    diagnostics: [
+      {
+        code: 'SPEC_PATCH_CONFLICT',
+        severity: 'error',
+        message: `${file} changed while it was being patched; patch again`,
+        path: '$',
+      },
+      ...result.diagnostics,
+    ],
+  };
+  if (expect !== undefined && expect !== before) return conflict;
   const write =
     !dryRun && result.applied && result.changes.length > 0 && result.errors <= result.baseErrors;
   if (!write) return { ...result, written: false };
@@ -71,20 +88,7 @@ export function patchSpecFile(
     });
   } catch (error) {
     if (error !== changed) throw error;
-    return {
-      ...result,
-      ok: false,
-      written: false,
-      diagnostics: [
-        {
-          code: 'SPEC_PATCH_CONFLICT',
-          severity: 'error',
-          message: `${file} changed while it was being patched; patch again`,
-          path: '$',
-        },
-        ...result.diagnostics,
-      ],
-    };
+    return conflict;
   }
   return { ...result, written: true };
 }

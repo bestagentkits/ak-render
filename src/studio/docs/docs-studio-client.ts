@@ -18,13 +18,17 @@ var cloud = document.body.classList.contains('cloud');
 function t(name, value, second) {
   return ((cloud && STRINGS[lang]['cloud_' + name]) || STRINGS[lang][name]).replace('{0}', function () { return value; }).replace('{1}', function () { return second; });
 }
-var ERRORS = { REVISION_CONFLICT: 'errorConflict', PERMISSION_DENIED: 'errorDenied', READ_DENIED: 'errorUnreadable', ALREADY_EXISTS: 'errorExists', NAME_HELD: 'errorHeld', LOCKED: 'errorLocked', PATH_NOT_ALLOWED: 'errorPath', WRONG_DOCUMENT: 'errorWrong', TOO_DEEP: 'errorDeep', FILE_BLOCKED: 'errorBlocked', INVALID_DOCUMENT: 'errorInvalid', SPEC_VALIDATION_ERROR: 'errorInvalid', DOCUMENT_NOT_FOUND: 'errorGone', IO_ERROR: 'errorIo', TOO_LARGE: 'problemLarge', TOO_MANY_COPIES: 'errorCopies', NETWORK: 'errorOffline', REDIRECT: 'errorOffline', DOC_UNAVAILABLE: 'errorUnavailable', RATE_LIMITED: 'errorBusy', UNAUTHENTICATED: 'errorSignIn', DOC_FORBIDDEN: 'errorNotAllowed', DOC_QUOTA: 'errorQuota', BAD_RESPONSE: 'errorAnswer', DOC_NOT_FOUND: 'errorGone', DOC_REJECTED: 'errorInvalid', DOC_CONFLICT: 'errorConflict' };
+var ERRORS = { REVISION_CONFLICT: 'errorConflict', PERMISSION_DENIED: 'errorDenied', READ_DENIED: 'errorUnreadable', ALREADY_EXISTS: 'errorExists', NAME_HELD: 'errorHeld', LOCKED: 'errorLocked', PATH_NOT_ALLOWED: 'errorPath', WRONG_DOCUMENT: 'errorWrong', TOO_DEEP: 'errorDeep', FILE_BLOCKED: 'errorBlocked', INVALID_DOCUMENT: 'errorInvalid', SPEC_VALIDATION_ERROR: 'errorInvalid', DOCUMENT_NOT_FOUND: 'errorGone', IO_ERROR: 'errorIo', TOO_LARGE: 'problemLarge', TOO_MANY_COPIES: 'errorCopies', DECK_DOCUMENT: 'deckOnly', NETWORK: 'errorOffline', REDIRECT: 'errorOffline', DOC_UNAVAILABLE: 'errorUnavailable', RATE_LIMITED: 'errorBusy', UNAUTHENTICATED: 'errorSignIn', DOC_FORBIDDEN: 'errorNotAllowed', DOC_QUOTA: 'errorQuota', BAD_RESPONSE: 'errorAnswer', DOC_NOT_FOUND: 'errorGone', DOC_REJECTED: 'errorInvalid', DOC_CONFLICT: 'errorConflict' };
 // Cloud did not answer usefully; asking again later may work.
 var AWAY = { NETWORK: true, REDIRECT: true, DOC_UNAVAILABLE: true, BAD_RESPONSE: true };
 // A refusal in the person's language. The server's own English is never part of
 // the sentence; it travels as the technical detail.
 function reason(value) {
-  return t({ lost: 'errorBlockedLost', sealed: 'errorBlockedSealed' }[value.file] || ERRORS[value.code] || 'requestFailed', value.held);
+  // Deleting a block a drawing links to is the one invalid document that a
+  // person can make by editing, so it is named.
+  if (String(value.message).indexOf('or delete this drawing') >= 0) return t('errorDrawingLink');
+  var file = { lost: 'errorBlockedLost', sealed: 'errorBlockedSealed' }[value.file];
+  return t((value.heldDeck && 'errorHeldDeck') || file || ERRORS[value.code] || 'requestFailed', value.held);
 }
 function refusal(value) {
   var error = new Error(reason(value));
@@ -385,7 +389,7 @@ function retry() {
 }
 
 function openable(info) {
-  return !info.unopened && info.status !== 'unreadable' && info.status !== 'damaged';
+  return !info.deck && !info.unopened && info.status !== 'unreadable' && info.status !== 'damaged';
 }
 function setHead(info) {
   if (current && current.id === info.id) current.info = info;
@@ -793,10 +797,38 @@ function showPanel(path, text, next, detail) {
   // Someone typing or reading elsewhere is not pulled to the panel.
   if (!shown && (!at || at === document.body || at.classList.contains('doc') || at.id === 'problem-reload')) $('problem-title').focus();
 }
+// A deck does not open here. What is wrong with it, if anything, and the
+// commands that run as written.
+function showDeck(info) {
+  var commands = (info.commands || []).join('\\n\\n');
+  var first = (info.problems || [])[0];
+  var sound = info.status === 'clean' || info.status === 'untracked' || info.status === 'changed';
+  if (sound && !first && !info.blocked) {
+    var about = info.unwritable ? 'nextDeckSealed' : info.undrawable ? 'nextDeckCheck' : 'nextDeck';
+    return showPanel(info.path, t('deckOnly'), t(about) + '\\n\\n' + commands, '');
+  }
+  var found = info.problems || info.reason ? explain(info) : null;
+  var text = info.blocked ? t('bannerBlocked', info.path, standing(info.blocked))
+    : first && first.code !== 'SPEC_PARSE_ERROR' ? t('deckProblem', first.path + ': ' + first.message)
+    : found ? found.text
+    : t(info.status === 'missing' ? 'deckMissing' : info.status === 'damaged' ? 'bannerDamaged' : 'deckInvalid', info.path);
+  var how = info.status === 'missing' || info.status === 'damaged' ? 'nextDeckRun' : 'nextDeckFix';
+  // A damaged history waits for the file to be there and to validate.
+  if (info.status === 'damaged' && info.file) how = info.file === 'missing' ? 'nextDeckRecreate' : 'nextDeckFixFirst';
+  var next = info.blocked ? t('nextFix') : t(how, info.path) + '\\n\\n' + commands;
+  // Recovering and restoring write, so a sealed folder comes before them.
+  if (info.unwritable && (info.status === 'missing' || info.status === 'damaged')) {
+    // A deck has no editor here, so no text of the person's to download.
+    text = t(info.status === 'missing' ? 'deckMissingSealed' : 'bannerDamagedSealed', info.path);
+    next = commands;
+  }
+  showPanel(info.path, text, next, found ? found.detail : '');
+}
 // What is wrong with the open file, if anything: a panel when there is no page
 // to show, a banner above the page otherwise.
 function report(info) {
-  if (info.unopened || info.status === 'unreadable') showProblem(info);
+  if (info.deck) showDeck(info);
+  else if (info.unopened || info.status === 'unreadable') showProblem(info);
   else if (info.status !== 'clean' || current.renamed || info.unwritable) showBanner(info);
 }
 // Why the store did not take the likely file for this document, in the person's words.
@@ -1254,6 +1286,15 @@ function changesList(diff) {
   if (diff.document.length) list.append(el('li', '', t('pageSettings')));
   return list;
 }
+// Which locks, by the object that holds them; the first ten, then a count.
+function lockNames(locks) {
+  var named = locks.slice(0, 10).map(function (item) {
+    return '\\u201c' + item.object + '\\u201d (' + item.locks.map(function (lock) {
+      return t('lock' + lock.charAt(0).toUpperCase() + lock.slice(1));
+    }).join(', ') + ')';
+  }).join(', ');
+  return locks.length > 10 ? named + ' ' + t('andMore', locks.length - 10) : named;
+}
 function restore(h, revision) {
   var overwrite = h.status === 'invalid' || h.status === 'missing';
   var text = t('restoreText', when(revision.at));
@@ -1265,8 +1306,18 @@ function restore(h, revision) {
   }).then(function (yes) {
     if (!yes || !onScreen(h)) return null;
     var agreed = dirty() ? words() : '';
-    return api('api/restore', { id: h.id, opened: h.path, revision: revision.id, base: h.base, overwrite: overwrite })
+    var send = function (locks) {
+      return api('api/restore', { id: h.id, opened: h.path, revision: revision.id, base: h.base, overwrite: overwrite, locks: locks });
+    };
+    return send(false)
       .then(function (reply) {
+        if (reply.status !== 'locked') return reply;
+        // A deck lock is overridden only once the person has read which ones.
+        return ask(t('restoreTitle'), t('restoreLocks', lockNames(reply.locks)), t('restoreLocksYes'), null, h.id)
+          .then(function (yes) { return yes && onScreen(h) ? send(true) : null; });
+      })
+      .then(function (reply) {
+        if (!reply) return null;
         if (reply.status === 'conflict') {
           // Said even when the newer revision was already announced; the banner
           // that follows a look at it offers Reload.

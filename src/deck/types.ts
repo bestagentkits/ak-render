@@ -6,8 +6,12 @@
  * picture is an embedded `asset:<id>`.
  */
 
+import type { NumberMarks } from '../data/number-marks.js';
 import type { InlineSpan } from '../inline-text.js';
+import type { BrandKit, DeckLayout } from './design/design-schema.js';
+import type { Animation, Transition } from './motion/motion-schema.js';
 import type { Frame } from './stage.js';
+import type { CaptionSettings, Narration, Soundtrack } from './video/narration-schema.js';
 
 export const DECK_VERSION = 1;
 
@@ -60,6 +64,7 @@ interface ObjectBase {
   /** 0 or omitted: visible at once. N: appears on the Nth click. */
   step?: number;
   hidden?: boolean;
+  animation?: Animation[];
   locks?: LockKind[];
 }
 
@@ -114,6 +119,11 @@ export interface ChartObject extends ObjectBase {
   series: ChartSeries[];
   title?: string;
   alt?: string;
+  /**
+   * The marks of the deck's language, added when the deck is resolved. Not part
+   * of the schema, so a deck cannot write it.
+   */
+  marks?: NumberMarks;
 }
 
 /** A Page Spec block (a widget), validated by the page registry. */
@@ -131,6 +141,23 @@ export type DeckObject =
   | ChartObject
   | BlockObject;
 
+/** A flat group of objects of one slide, moved and aligned as one unit. */
+export interface SlideGroup {
+  /** Unique among all slide, object and group ids of the deck. */
+  id: string;
+  /** Object ids on the same slide; an object belongs to at most one group. */
+  members: string[];
+  /** Private label for the author. */
+  name?: string;
+}
+
+/** Where a slide's content came from. Private; never published. */
+export interface SourceReference {
+  /** A relative path, optionally with `#` and a block id or heading. */
+  ref: string;
+  label?: string;
+}
+
 export interface Slide {
   id?: string;
   layout: string;
@@ -144,6 +171,15 @@ export interface Slide {
   background?: ColorRole;
   /** Object ids in the order assistive technology reads them. */
   readingOrder?: string[];
+  groups?: SlideGroup[];
+  /** Private: the material this slide summarises. */
+  sources?: SourceReference[];
+  /** Private: the section of the talk; section time is the sum of `duration`. */
+  section?: string;
+  /** How this slide is entered. */
+  transition?: Transition;
+  /** Private. */
+  narration?: Narration;
 }
 
 export interface DeckDocument {
@@ -153,5 +189,10 @@ export interface DeckDocument {
   /** A theme preset name, or typed token overrides, as in a Page Spec. */
   theme?: string | Record<string, unknown>;
   assets?: Record<string, unknown>;
+  /** Private: the approved brand kit the deck was composed with. */
+  brand?: BrandKit;
+  layouts?: DeckLayout[];
+  captions?: CaptionSettings;
+  audio?: Soundtrack;
   slides: Slide[];
 }

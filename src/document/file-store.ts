@@ -31,8 +31,8 @@ import type { Diagnostic } from '../diagnostics.js';
 import { isPlainObject, type JsonValue } from '../json.js';
 import { parseSpec } from '../spec/parse.js';
 import { specHash } from '../spec/spec-hash.js';
-import { assignBlockIds, blockIdsOf } from './block-ids.js';
 import { documentIdFrom, isDocumentId, revisionIdOf } from './document-identity.js';
+import { documentIdsOf, isDeckSpec, isDocumentShape, nameDocumentIds } from './document-kind.js';
 import {
   DEFAULT_MIGRATION_HOOK,
   type MigrationHook,
@@ -72,6 +72,7 @@ import {
   withLock,
 } from './file-store-fs.js';
 import { fileText } from './file-text.js';
+import { heldMessage } from './held-message.js';
 import { clearMarks, copyReleased, marked, RETIRED_DIR, retire, setMark } from './history-marks.js';
 import { createMemo, fileStamp } from './parse-memo.js';
 import {
@@ -114,6 +115,8 @@ const unmarked = (bytes: Buffer) => bytes.toString('utf8').replace(BOM, '');
 export interface FileDocumentStoreOptions {
   /** The approved folder. Nothing outside it is read or written. */
   root: string;
+  /** For a caller at this machine's shell: commands it is told name the folder. */
+  namesRoot?: boolean;
   /** Limit the store to these paths under the root (documents opened by name). */
   only?: readonly string[];
   clock?: () => string;
@@ -135,10 +138,6 @@ export interface FileDocumentStoreOptions {
 
 /** The message of a revision an export made. */
 const EXPORTED = 'exported copy';
-
-/** What to say of a path only a deleted document's history still holds. */
-export const heldMessage = (path: string) =>
-  `${path} is not there, but the history of the deleted file still holds the name. Choose another file name, or bring that file back: ak-render docs history ${path}, then ak-render docs restore ${path} <revision> --overwrite`;
 
 /** Said of a file that is shown but could not be recorded. */
 export const UNRECORDED = 'not recorded yet: the folder cannot be written';
@@ -186,6 +185,8 @@ export interface FileDocumentInfo {
   file?: 'missing' | 'invalid';
   /** With `missing` or `damaged`: what stands where the file was, such as `a folder`. */
   blocked?: string;
+  /** A slide deck: what only edits pages says so and names what does. */
+  deck?: true;
   /** The file was too large to parse here; `status` is not yet judged. */
   unparsed?: true;
   /** The file names no `version`; it is read as a bare list of blocks. */
@@ -200,7 +201,7 @@ export interface FileDocumentInfo {
 type Verdict =
   | { is: 'other' | 'invalid' | 'clean' }
   | { is: 'broken'; reason: string }
-  | { is: 'untracked'; title: string | undefined; records: boolean }
+  | { is: 'untracked'; title: string | undefined; records: boolean; deck: boolean }
   | { is: 'changed'; title: string | undefined };
 
 export interface FileSaveRequest extends SaveRequest {
@@ -285,6 +286,8 @@ export interface FileDocumentStore extends DocumentStore {
   snapshot(reference: string): Promise<HistorySnapshot>;
   /** The histories set aside under `.ak-docs/retired/`. Nothing is moved. */
   retired(): Promise<RetiredDocument[]>;
+  /** What to say of `path`, a name the history of a deleted file holds. */
+  sayHeld(path: string): string;
   /**
    * Write a copy of a document as a document of its own, with its history
    * started first, so it is never taken for a renamed file. False when `path`
@@ -303,7 +306,7 @@ export interface FileDocumentStore extends DocumentStore {
    * changed nothing made no revision, so its key is not found.
    */
   findIdempotent(reference: string, key: string): Promise<IdempotentRevision | undefined>;
-  /** Every block id of every readable revision, removed blocks included. */
+  /** Every block, slide and object id of every readable revision, removed ones included. */
   usedIds(reference: string): Promise<ReadonlySet<string>>;
   /**
    * For a `damaged` document only, and only when asked: record the file as a
@@ -475,7 +478,7 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
         stale = true;
         summary = {
           meta: read.meta,
-          blocks: blockIdsOf(read.spec),
+          blocks: documentIdsOf(read.spec),
           ...(read.idempotency === undefined ? {} : { idempotency: read.idempotency }),
           ...(read.layout === undefined ? {} : { layout: read.layout }),
         };
@@ -507,17 +510,40 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
    */
   function against(head: RevisionRecord, spec: JsonValue, hash: string, used?: Set<string>) {
     if (hash === head.meta.hash) return undefined;
-    const before = assignBlockIds(head.spec);
-    const carried = assignBlockIds(spec, before, used);
+    const before = nameDocumentIds(head.spec);
+    const carried = nameDocumentIds(spec, before, used === undefined ? {} : { used });
     return specHash(carried) === specHash(before) ? undefined : carried;
   }
 
+  /** Ids each history ever held, so only a record not seen yet is looked at. */
+  const spent = new Map<string, { names: Set<string>; ids: Set<string> }>();
+  // A history is told apart by its first record, should its folder be used again.
+  const historyKey = ({ folder, names }: Entry) => `${folder}/${names[0] ?? ''}`;
+
   function idsEverUsed(entry: Entry, writable: boolean): Set<string> {
-    const used = new Set<string>();
-    for (const { blocks } of summaries(entry, writable).values()) {
-      for (const id of blocks) used.add(id);
+    const key = historyKey(entry);
+    let known = spent.get(key);
+    if (known === undefined || !entry.names.every((name) => known?.names.has(name))) {
+      known ??= { names: new Set(), ids: new Set() };
+      for (const [name, { blocks }] of summaries(entry, writable)) {
+        known.names.add(name);
+        for (const id of blocks) known.ids.add(id);
+      }
+      spent.set(key, known);
     }
-    return used;
+    return new Set(known.ids);
+  }
+
+  /** Add the revision just saved, so the next edit need not read it back. */
+  function spend(entry: Entry, spec: JsonValue): void {
+    const key = historyKey(entry);
+    const first = entry.names.length === 1;
+    const known = spent.get(key) ?? (first ? { names: new Set(), ids: new Set() } : undefined);
+    const name = entry.names.at(-1);
+    if (known === undefined || name === undefined) return;
+    known.names.add(name);
+    for (const id of documentIdsOf(spec)) known.ids.add(id);
+    spent.set(key, known);
   }
 
   const tooLarge = (bytes: Buffer) => large !== undefined && bytes.length > large.bytes;
@@ -853,9 +879,15 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
     );
   }
 
+  function sayHeld(path: string): string {
+    const newest = revisionNames(folderOf(path)).at(-1) ?? '';
+    const revision = REVISION_FILE.exec(newest)?.[2];
+    return heldMessage(path, revision, options.namesRoot === true ? root : undefined);
+  }
+
   /** Why a new document cannot take the name of a deleted one, and what can. */
   function heldByHistory(path: string): FileStoreError {
-    const error = new FileStoreError('ALREADY_EXISTS', heldMessage(path));
+    const error = new FileStoreError('ALREADY_EXISTS', sayHeld(path));
     error.held = path;
     return error;
   }
@@ -1261,6 +1293,7 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
     });
     if (held !== undefined) {
       writeRevision(entry, record(held));
+      spend(entry, spec);
       clearMarks(entry.folder, 'ambiguous', 'gone');
       return { preserved: true };
     }
@@ -1272,7 +1305,7 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
     const { text, preserved } =
       current === undefined && source !== undefined && holds(source, spec, hook)
         ? { text: source, preserved: true }
-        : fileText(entry.path, spec, current?.toString('utf8'));
+        : fileText(entry.path, spec, current?.toString('utf8'), entry.head?.spec);
     // Bytes the history cannot rebuild (another program's, or a layout this
     // save could not keep) are kept aside.
     let kept: string | undefined;
@@ -1311,6 +1344,7 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
       return undefined;
     }
     // Only now is the file back, or written anew, under this history.
+    spend(entry, spec);
     clearMarks(entry.folder, 'ambiguous', 'gone');
     // The save is made. A note left behind is cleared by the next reader.
     try {
@@ -1403,7 +1437,7 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
     }
     const spec =
       head === undefined
-        ? assignBlockIds(found.spec)
+        ? nameDocumentIds(found.spec)
         : against(head, found.spec, found.hash, idsEverUsed(entry, writable));
     if (spec === undefined) return { ok: true };
     const hash = specHash(spec);
@@ -1593,17 +1627,22 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
         ? { is: 'broken', reason: (error as Error).message }
         : { is: 'other' };
     }
-    // Only files that look like a Page Spec are documents.
-    if (!isPlainObject(value) || !Array.isArray(value.blocks)) return { is: 'other' };
-    // With no `version`, only blocks that name their type tell a page apart.
-    const typed = value.blocks.every(
-      (block) => isPlainObject(block) && typeof block.type === 'string',
-    );
-    if (value.version === undefined && (value.blocks.length === 0 || !typed)) {
-      return { is: 'other' };
+    // Only files that look like a Page Spec or a deck are documents.
+    if (isDeckSpec(value)) {
+      if (!isDocumentShape(value)) return { is: 'other' };
+    } else {
+      if (!isPlainObject(value) || !Array.isArray(value.blocks)) return { is: 'other' };
+      // With no `version`, only blocks that name their type tell a page apart.
+      const typed = value.blocks.every(
+        (block) => isPlainObject(block) && typeof block.type === 'string',
+      );
+      if (value.version === undefined && (value.blocks.length === 0 || !typed)) {
+        return { is: 'other' };
+      }
     }
     const spec = value as JsonValue;
-    return { is: 'untracked', title: titleIn(spec), records: parsed(bytes).ok };
+    const records = parsed(bytes).ok;
+    return { is: 'untracked', title: titleIn(spec), records, deck: isDeckSpec(value) };
   }
 
   /** What a file that no longer has the head's bytes is to a listing. */
@@ -1628,6 +1667,7 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
     let status: FileStatus = 'clean';
     let title = head === undefined ? undefined : titleIn(head.spec);
     let records = false;
+    let deck = isDeckSpec(head?.spec);
     // A large file is not parsed to be listed, however new it is.
     let unparsed = false;
     let unfit: 'missing' | 'invalid' | undefined;
@@ -1645,16 +1685,20 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
       if (!looksLikeSpec(content) && !namesAtTop(content, 'blocks')) return undefined;
       status = 'untracked';
       unparsed = true;
+      deck = saysDeck(content);
     } else if (head === undefined) {
       if (bytes === undefined) return undefined;
       const found = judged(() => judgeUntracked(bytes));
       if (found.is === 'broken') {
-        return { info: unreadableInfo(entry, found.reason), records: false };
+        const info = unreadableInfo(entry, found.reason);
+        if (saysDeck(unmarked(bytes))) info.deck = true;
+        return { info, records: false };
       }
       if (found.is !== 'untracked') return undefined;
       status = 'untracked';
       title = found.title;
       records = found.records;
+      deck = found.deck;
     } else if (bytes === undefined) status = 'missing';
     else if (fileSha(bytes) !== head.fileSha256 && tooLarge(bytes)) {
       status = 'changed';
@@ -1678,6 +1722,7 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
       headRevision: headNumber(entry, status === 'damaged'),
       ...(entry.note === undefined ? {} : { note: entry.note, noteFiles: entry.noteFiles ?? [] }),
       ...(unparsed ? { unparsed: true as const } : {}),
+      ...(deck ? { deck: true as const } : {}),
       ...(status === 'missing' && attempt(() => onlyExported(entry.folder, entry.names, false))
         ? { spentCopy: true as const }
         : {}),
@@ -2114,6 +2159,8 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
       return locked(() => walk().aside.flatMap((name) => attempt(() => retiredCopy(name)) ?? []));
     },
 
+    sayHeld,
+
     async sequences(reference) {
       return locked((writable) => {
         const entry = lookup(scan(writable), reference);
@@ -2175,9 +2222,9 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
         const head = entry.head;
         const spec =
           head === undefined
-            ? assignBlockIds(found.spec)
+            ? nameDocumentIds(found.spec)
             : (against(head, found.spec, found.hash as string, idsEverUsed(entry, writable)) ??
-              assignBlockIds(head.spec));
+              nameDocumentIds(head.spec));
         const meta = metaFor(entry, spec, specHash(spec), request.actor, at);
         meta.message = (request.message ?? 'history recovered from the file').slice(0, 200);
         // The new record first: a stop in between leaves the document readable.
@@ -2401,8 +2448,15 @@ function ownTitle(title: string | undefined, bytes: Buffer | undefined): string 
   return title === UNNAMED_TITLE && bytes?.includes(UNNAMED_TITLE) !== true ? undefined : title;
 }
 
+/** For a file that is not parsed: whether a top-level key says it is a deck. */
+function saysDeck(text: string): boolean {
+  return /^(?:kind\s*:\s*["']?deck\b|\{?\s{0,4}"kind"\s*:\s*"deck")/mu.test(text);
+}
+
 function looksLikeSpec(text: string): boolean {
-  return /(^|[{,])\s*"?version"?\s*:/mu.test(text) && /"?blocks"?\s*:/u.test(text);
+  if (!/(^|[{,])\s*"?version"?\s*:/mu.test(text)) return false;
+  if (/"?blocks"?\s*:/u.test(text)) return true;
+  return /"?kind"?\s*:\s*["']?deck\b/u.test(text) && /"?slides"?\s*:/u.test(text);
 }
 
 /** The prose of a spec for search; embedded files are left out. */

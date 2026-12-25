@@ -8,10 +8,12 @@
  */
 
 import type { DataRow } from '../data/dataset-types.js';
+import type { NumberMarks } from '../data/number-marks.js';
 import type { DiagnosticBag } from '../diagnostics.js';
 import type { IrNode } from '../ir.js';
 import type { JsonValue } from '../json.js';
 import type { RenderContext } from '../render/render-context.js';
+import type { EmbeddedAsset } from '../spec/embedded-assets.js';
 import type { BlockDefinition } from './roster.js';
 
 /** Catalog grouping for discovery. Every block has exactly one category. */
@@ -43,6 +45,8 @@ export interface CheckContext {
   state: Record<string, JsonValue>;
   datasets: Record<string, DataRow[]>;
   registry: BlockRegistry;
+  /** The spec's embedded files, for a block whose file must be valid to build. */
+  assets: ReadonlyMap<string, EmbeddedAsset>;
 }
 
 /**
@@ -104,7 +108,12 @@ export interface FeatureModule {
    */
   css: string;
   /** ES5-style runtime code, like `runtime.ts`, and the call that wires it, e.g. `wireTables();`. */
-  script?: { code: string; boot?: string };
+  script?: {
+    code: string;
+    boot?: string;
+    /** The same script for a page whose language writes figures with other marks. */
+    localize?: (code: string, marks: NumberMarks) => string;
+  };
   /** True when the feature announces changes and so needs the live region. */
   announces?: boolean;
 }

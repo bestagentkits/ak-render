@@ -38,6 +38,11 @@ export interface RenderContext {
    */
   renderSlot(node: IrNode, key: string): string;
   byId(id: string): IrNode | undefined;
+  /**
+   * Font faces a drawing needs beyond those the theme names, as `@font-face`
+   * rules by family. A family the theme embeds is not added twice.
+   */
+  fontFaces?: Map<string, string>;
   /** Resolved model sources by node id, for model blocks; set by `compile`. */
   models?: ReadonlyMap<string, ResolvedModelAsset>;
   /** Point clouds read from a block's `src` file, by node id; set by `compile`. */

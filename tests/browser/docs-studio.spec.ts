@@ -902,6 +902,124 @@ test('a file fixed outside the Studio opens by itself', async ({ page }) => {
   );
 });
 
+test('a deck says what to run for it, and a broken one says what is wrong', async ({ page }) => {
+  const root = join(workspace.dir(), 'decks');
+  rmSync(root, { recursive: true, force: true });
+  mkdirSync(root, { recursive: true });
+  const file = join(root, 'talk.yaml');
+  const deck = (slides: string) =>
+    `kind: deck\nversion: 1\nmeta: { title: Talk }\nslides:${slides}\n`;
+  writeFileSync(
+    file,
+    deck('\n  - layout: title-content\n    objects: [{ type: text, slot: title, text: One }]'),
+  );
+  const studio = await startDocsStudio({ root, editorCompiler: bundle });
+  try {
+    await page.setViewportSize({ width: 390, height: 800 });
+    await page.goto(studio.url);
+    const next = page.locator('#problem-next');
+    await expect(next).toContainText('ak-render document patch');
+    await expect(next).toContainText(`ak-render ${file} --out ${join(root, 'talk.html')}`);
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+    ).toBe(true);
+
+    // It validates, but no page can be made of it: the words do not fit.
+    writeFileSync(
+      file,
+      deck(
+        `\n  - layout: title-content\n    objects: [{ type: text, slot: title, text: ${'Too much '.repeat(400)}}]`,
+      ),
+    );
+    await page.locator('#problem-reload').click();
+    await expect(next).toContainText('No page can be made of this deck');
+    await expect(next).toContainText(`ak-render validate ${file}`);
+    await expect(next).not.toContainText('--out');
+
+    writeFileSync(file, deck(' none'));
+    await page.locator('#problem-reload').click();
+    await expect(page.locator('#problem-text')).toContainText('slides');
+    await expect(next).toContainText(`ak-render validate ${file}`);
+    await expect(next).not.toContainText('document patch');
+  } finally {
+    await studio.close();
+  }
+});
+
+test('a deleted deck names the command that brings it back and no button', async ({ page }) => {
+  await withStudio(
+    'deleted-deck',
+    async ({ root }) => {
+      const file = join(root, 'talk.yaml');
+      writeFileSync(
+        file,
+        'kind: deck\nversion: 1\nmeta: { title: Talk }\nslides:\n  - { id: one, layout: title-content, objects: [] }\n',
+      );
+      await page.reload();
+      const panel = page.locator('#problem');
+      await expect(panel).toContainText('slide deck');
+      rmSync(file);
+      for (const [language, gone] of [
+        ['en', 'is no longer there'],
+        ['vi', 'Không còn thấy'],
+      ] as const) {
+        await page.evaluate((value) => localStorage.setItem('ak-docs-lang', value), language);
+        await page.reload();
+        await expect(panel).toContainText(gone);
+        await expect(panel).toContainText('ak-render document restore');
+        await expect(panel).not.toContainText(/Replace file|Ghi đè tệp|--confirm/u);
+      }
+      // Its name stays held, and a deck has no button that replaces its file.
+      for (const [language, says] of [
+        ['en', 'run the command shown there'],
+        ['vi', 'chạy lệnh hiện ở đó'],
+      ] as const) {
+        await page.evaluate((value) => localStorage.setItem('ak-docs-lang', value), language);
+        await page.reload();
+        await page.locator('#new').click();
+        await page.locator('#name-form input[name="path"]').fill('talk.yaml');
+        await page.locator('#name-submit').click();
+        await expect(page.locator('#name-error')).toContainText(says);
+        await expect(page.locator('#name-error')).not.toContainText(/Replace file|Ghi đè tệp/u);
+      }
+    },
+    page,
+  );
+});
+
+test('a damaged deck whose file is gone says to bring a file back first', async ({ page }) => {
+  await withStudio(
+    'damaged-deck',
+    async ({ root }) => {
+      const file = join(root, 'talk.yaml');
+      const deck = (title: string) =>
+        `kind: deck\nversion: 1\nmeta: { title: ${title} }\nslides:\n  - { id: one, layout: title-content, objects: [] }\n`;
+      const panel = page.locator('#problem');
+      for (const title of ['One', 'Two']) {
+        writeFileSync(file, deck(title));
+        await page.reload();
+        await expect(panel).toContainText('slide deck');
+      }
+      const [history] = readdirSync(join(root, '.ak-docs'));
+      const revisions = join(root, '.ak-docs', history as string, 'revisions');
+      const newest = readdirSync(revisions).sort().at(-1) as string;
+      writeFileSync(join(revisions, newest), '{broken');
+      rmSync(file);
+      for (const [language, first] of [
+        ['en', 'copy that file to talk.yaml'],
+        ['vi', 'chép tệp đó thành talk.yaml'],
+      ] as const) {
+        await page.evaluate((value) => localStorage.setItem('ak-docs-lang', value), language);
+        await page.reload();
+        await expect(panel).toContainText(first);
+        await expect(panel).toContainText('ak-render document export');
+        await expect(panel).toContainText('ak-render document recover');
+      }
+    },
+    page,
+  );
+});
+
 test('an export says when damaged versions were left out', async ({ page }) => {
   await withStudio(
     'damaged-export',
@@ -2329,3 +2447,154 @@ for (const lang of ['en', 'vi'] as const) {
     }
   });
 }
+
+const DRAWING_LINK = {
+  en: 'A drawing still points to a block you deleted. Undo, or delete the drawing, then save again.',
+  vi: 'Một hình vẽ vẫn trỏ đến khối bạn đã xoá. Hãy hoàn tác hoặc xoá hình vẽ đó, rồi lưu lại.',
+} as const;
+
+for (const lang of ['en', 'vi'] as const) {
+  test(`deleting a block a drawing points at is explained plainly (${lang})`, async ({ page }) => {
+    await withStudio(
+      `drawing-link-${lang}`,
+      async ({ root }) => {
+        const file = join(root, 'a.yaml');
+        const spec = readFileSync(
+          new URL('../../fixtures/pages/canvas-frame.yaml', import.meta.url),
+          'utf8',
+        ).replace('blocks:\n', 'blocks:\n  - { type: text, id: intro, text: Kept. }\n');
+        writeFileSync(file, spec);
+        if (lang === 'vi') await vietnamese(page);
+        else await page.reload();
+        const frame = editor(page);
+        await frame.locator('.ak-ed-doc [data-block-id="revenue"] h2').first().click();
+        await frame
+          .getByRole('button', { name: lang === 'vi' ? 'Xoá khối' : 'Delete block' })
+          .click();
+        await expect(frame.locator('.ak-ed-doc [data-block-id="revenue"]')).toHaveCount(0);
+        await frame
+          .getByRole('button', { name: lang === 'vi' ? 'Lưu' : 'Save', exact: true })
+          .click();
+        await expect(frame.locator('.ak-ed-status')).toContainText(DRAWING_LINK[lang]);
+        expect(readFileSync(file, 'utf8')).toBe(spec);
+
+        // Both ways out that it names lead to a save.
+        await frame.locator('.ak-ed-doc [data-block-id="intro"]').click();
+        await page.keyboard.press('ControlOrMeta+z');
+        await expect(frame.locator('.ak-ed-doc [data-block-id="revenue"]')).toHaveCount(1);
+        await page.keyboard.press('ControlOrMeta+Shift+z');
+        await expect(frame.locator('.ak-ed-doc [data-block-id="revenue"]')).toHaveCount(0);
+        await frame.locator('.ak-ed-doc [data-block-id="design-board"]').click();
+        await frame
+          .getByRole('button', { name: lang === 'vi' ? 'Xoá khối' : 'Delete block' })
+          .click();
+        await frame
+          .getByRole('button', { name: lang === 'vi' ? 'Lưu' : 'Save', exact: true })
+          .click();
+        await expect.poll(() => readFileSync(file, 'utf8')).not.toContain('type: canvas-frame');
+      },
+      page,
+    );
+  });
+}
+
+const PASTED_BLOCK_LOST = {
+  en: 'The pasted block cannot be saved, because the document no longer holds the block it was copied from. Delete the pasted block.',
+  vi: 'Không lưu được khối vừa dán, vì tài liệu không còn khối đã được sao chép. Hãy xoá khối vừa dán.',
+} as const;
+
+for (const lang of ['en', 'vi'] as const) {
+  test(`pasting a frame that was deleted and saved says to delete the paste (${lang})`, async ({
+    page,
+  }) => {
+    await withStudio(
+      `pasted-frame-${lang}`,
+      async ({ root }) => {
+        const file = join(root, 'a.yaml');
+        writeFileSync(
+          file,
+          readFileSync(
+            new URL('../../fixtures/pages/canvas-frame.yaml', import.meta.url),
+            'utf8',
+          ).replace('blocks:\n', 'blocks:\n  - { type: text, id: intro, text: Kept. }\n'),
+        );
+        if (lang === 'vi') await vietnamese(page);
+        else await page.reload();
+        const frame = editor(page);
+        const board = frame.locator('.ak-ed-doc [data-block-id="design-board"]');
+        const save = frame.getByRole('button', {
+          name: lang === 'vi' ? 'Lưu' : 'Save',
+          exact: true,
+        });
+        const remove = frame.getByRole('button', {
+          name: lang === 'vi' ? 'Xoá khối' : 'Delete block',
+        });
+        await board.click();
+        await page.keyboard.press('ControlOrMeta+c');
+        await remove.click();
+        await expect(board).toHaveCount(0);
+        await save.click();
+        await expect.poll(() => readFileSync(file, 'utf8')).not.toContain('type: canvas-frame');
+        const saved = readFileSync(file, 'utf8');
+
+        await page.reload();
+        await frame.locator('.ak-ed-doc [data-block-id="intro"]').click();
+        await page.keyboard.press('End');
+        await page.keyboard.press('ControlOrMeta+v');
+        const status = frame.locator('.ak-ed-status');
+        await expect(status).toContainText(PASTED_BLOCK_LOST[lang]);
+        await expect(status).not.toContainText('base spec');
+        await expect(save).toBeDisabled();
+        expect(readFileSync(file, 'utf8')).toBe(saved);
+
+        // Doing what it says leaves a document with nothing to fix.
+        // The paste landed straight after the paragraph the caret was in.
+        await frame.locator('.ak-ed-doc [data-block-id="intro"] + [data-block-id]').click();
+        await remove.click();
+        await expect(status).not.toContainText(PASTED_BLOCK_LOST[lang]);
+      },
+      page,
+    );
+  });
+}
+
+// Studio offers no history for a deck, so the server's refusal is played to the app.
+test('a restore that would override deck locks asks about them by name', async ({ page }) => {
+  const root = join(workspace.dir(), 'lock-ask');
+  rmSync(root, { recursive: true, force: true });
+  mkdirSync(root, { recursive: true });
+  const file = join(root, 'notes.yaml');
+  writeFileSync(file, PLAIN);
+  const studio = await startDocsStudio({ root, editorCompiler: bundle });
+  const sent: boolean[] = [];
+  try {
+    await page.route('**/api/restore', async (route) => {
+      const { locks } = route.request().postDataJSON() as { locks: boolean };
+      sent.push(locks);
+      if (locks) return route.continue();
+      return route.fulfill({
+        json: { status: 'locked', locks: [{ object: 'a-title', locks: ['content', 'geometry'] }] },
+      });
+    });
+    await page.goto(studio.url);
+    await expect(editor(page).locator('.ak-ed-doc')).toBeVisible();
+    writeFileSync(file, PLAIN.replace('Words.', 'Other words.'));
+    await page.reload();
+    await expect(editor(page).locator('.ak-ed-doc')).toBeVisible();
+    await page.locator('#history-toggle').click();
+    for (const [lang, words] of [
+      ['en', 'overrides locks on “a-title” (content, geometry)'],
+      ['vi', 'ghi đè khóa của “a-title” (nội dung, vị trí và kích thước)'],
+    ] as const) {
+      if (lang === 'vi') await page.locator('#language').click();
+      await page.locator('#revisions .rev:not(.head) button').last().click();
+      await page.locator('#confirm-yes').click();
+      await expect(page.locator('#confirm-dialog')).toContainText(words);
+      await page.locator('#confirm-dialog button[value="no"]').click();
+      await expect(page.locator('#confirm-dialog')).toBeHidden();
+    }
+    expect(sent).toEqual([false, false]);
+  } finally {
+    await studio.close();
+  }
+});

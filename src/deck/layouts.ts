@@ -20,6 +20,8 @@ export interface TextStyle {
   align: TextAlign;
   valign: 'top' | 'middle' | 'bottom';
   color: ColorRole;
+  /** How paragraphs after the first are set, where they are captions under it. */
+  detail?: { size: (first: number) => number; lineHeight: number };
 }
 
 export interface Slot {
@@ -35,6 +37,14 @@ export interface Layout {
   summary: string;
   slots: readonly Slot[];
 }
+
+/**
+ * The words under a key figure: a share of the figure's size, never under 24 px
+ * at 1920x1080. The stylesheet and the PowerPoint export draw the same size.
+ */
+export const CAPTION = { scale: 0.36, min: 16, lineHeight: 1.35 } as const;
+export const captionSize = (figure: number): number =>
+  Math.max(CAPTION.min, figure * CAPTION.scale);
 
 export const BODY_STYLE: TextStyle = {
   font: 'body',
@@ -84,19 +94,28 @@ const muted = (
   ...extra,
 });
 
+/** The line above a cover or section title. */
+const kicker = (): Partial<TextStyle> => ({
+  size: 20,
+  minSize: 16,
+  weight: 700,
+  color: 'accent',
+  valign: 'bottom',
+});
+
 const TITLE = slot('title', [80, 56, 1120, 112], TEXT, heading(40, 28, { valign: 'bottom' }));
 
 const layout = (name: string, summary: string, slots: Slot[]): Layout => ({ name, summary, slots });
 
 export const LAYOUTS: readonly Layout[] = [
   layout('cover', 'Opening title with kicker, subtitle and footer', [
-    slot('kicker', [80, 144, 1120, 40], TEXT, muted(20, 16, { valign: 'bottom' })),
+    slot('kicker', [80, 144, 1120, 40], TEXT, kicker()),
     slot('title', [80, 200, 1120, 232], TEXT, heading(64, 40, { valign: 'bottom' })),
     slot('subtitle', [80, 456, 1120, 96], TEXT, muted(26, 20)),
     slot('footer', [80, 632, 1120, 32], TEXT, muted(16, 14)),
   ]),
   layout('section', 'Section divider', [
-    slot('kicker', [80, 176, 1120, 40], TEXT, muted(20, 16, { valign: 'bottom' })),
+    slot('kicker', [80, 176, 1120, 40], TEXT, kicker()),
     slot('title', [80, 232, 1120, 200], TEXT, heading(56, 36, { valign: 'bottom' })),
     slot('subtitle', [80, 456, 1120, 96], TEXT, muted(24, 18)),
   ]),
@@ -133,7 +152,11 @@ export const LAYOUTS: readonly Layout[] = [
       'metrics',
       [80, 232, 1120, 224],
       ['text', 'block', 'shape'],
-      heading(56, 32, { align: 'center', valign: 'middle' }),
+      heading(56, 32, {
+        align: 'center',
+        valign: 'middle',
+        detail: { size: captionSize, lineHeight: CAPTION.lineHeight },
+      }),
       'row',
     ),
     slot('body', [80, 496, 1120, 160], ANY, muted(22, 18, { align: 'center' })),

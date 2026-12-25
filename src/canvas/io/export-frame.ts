@@ -4,6 +4,7 @@
  * that cannot show, and with the fonts and facts every format needs.
  */
 import type { DesignDocument, ImageNode } from '../../design/types.js';
+import { runtimeDecompressors } from '../bridge/decompress.js';
 import { resolveImage } from '../image/asset.js';
 import { cropLayout, DEFAULT_FIT } from '../image/crop.js';
 import {
@@ -16,9 +17,9 @@ import {
 } from '../render/painted.js';
 import { type ResolvedScene, resolveScene, type SceneItem } from '../render/resolved.js';
 import { contained, itemMatrix } from '../render/scene-svg.js';
+import type { FontDecompressors } from '../text/font-container.js';
 import { canvasFontFaceCss } from '../text/font-face.js';
 import { createFontRegistry, documentFonts } from '../text/fonts.js';
-import { nodeDecompressors } from '../text/node-fonts.js';
 import type { FontMetrics } from '../text/types.js';
 import { layerPaint } from '../vector/paint.js';
 import { unsupportedFeatures } from '../vector/report.js';
@@ -176,7 +177,9 @@ function fontRules(document: DesignDocument, used: ReadonlySet<FontMetrics>): st
     const [min, max] = typeof weight === 'number' ? [weight, weight] : weight;
     const id = `asset:${sha256}:${fontStyle}:${min}-${max}:${family}`;
     if (!wanted.delete(id)) continue;
-    const bytes = Buffer.from(data, 'base64').toString('base64');
+    // Rewritten where Node is there; a browser keeps the validated base64 as it is.
+    const bytes =
+      typeof Buffer === 'undefined' ? data : Buffer.from(data, 'base64').toString('base64');
     rules.push(
       `@font-face{font-family:${cssString(family)};font-style:${fontStyle};font-weight:${min === max ? min : `${min} ${max}`};font-display:block;src:url(data:${mime};base64,${bytes})}`,
     );
@@ -203,8 +206,10 @@ export function prepareFrame(
   document: DesignDocument,
   frameId: string,
   format: VisualFormat,
+  /** The Node export passes its own; the default needs no import, for browsers. */
+  decompress: FontDecompressors = runtimeDecompressors,
 ): PreparedFrame {
-  const fonts = documentFonts(document, nodeDecompressors);
+  const fonts = documentFonts(document, decompress);
   const registry = createFontRegistry(fonts.faces);
   const resolved = resolveScene(document, registry);
   const root = resolved.items.get(frameId);

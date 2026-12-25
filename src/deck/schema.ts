@@ -6,7 +6,9 @@
 
 import { INLINE_SPAN_JSON_SCHEMA, MAX_INLINE_SPANS } from '../inline-text.js';
 import { LIMITS } from '../spec/bounds.js';
+import { BRAND_SCHEMA, LAYOUT_SCHEMA } from './design/design-schema.js';
 import { LAYOUT_NAMES } from './layouts.js';
+import { ANIMATION_SCHEMA, MAX_ANIMATIONS, TRANSITION_SCHEMA } from './motion/motion-schema.js';
 import {
   CHART_KINDS,
   COLOR_ROLES,
@@ -16,6 +18,11 @@ import {
   SHAPE_KINDS,
   TEXT_ALIGNS,
 } from './types.js';
+import {
+  CAPTION_SETTINGS_SCHEMA,
+  NARRATION_SCHEMA,
+  SOUNDTRACK_SCHEMA,
+} from './video/narration-schema.js';
 
 export interface Schema {
   type?: 'object' | 'array' | 'string' | 'number' | 'integer' | 'boolean';
@@ -33,7 +40,7 @@ export interface Schema {
   maxLength?: number;
   pattern?: string;
   enum?: readonly (string | number)[];
-  const?: string | number;
+  const?: string | number | boolean;
   anyOf?: readonly Schema[];
   oneOf?: readonly Schema[];
   $ref?: string;
@@ -54,6 +61,10 @@ export const DECK_LIMITS = {
   /** Smallest width or height, in stage units, a layout may give an object. */
   minSlotSide: 24,
   maxStep: 50,
+  maxGroups: 20,
+  maxSources: 20,
+  maxSourceRef: 500,
+  maxLabel: 200,
   /** Smallest font size a deck may ask for, in stage units. */
   minFontSize: 12,
   maxFontSize: 200,
@@ -97,6 +108,7 @@ const COMMON: Record<string, Schema> = {
     description: 'Reveal on the Nth click; 0 is visible at once.',
   },
   hidden: { type: 'boolean' },
+  animation: { type: 'array', maxItems: MAX_ANIMATIONS, items: ANIMATION_SCHEMA },
   locks: { type: 'array', uniqueItems: true, items: oneOfStrings(LOCK_KINDS) },
 };
 
@@ -228,6 +240,40 @@ export const DECK_OBJECT_SCHEMAS: Readonly<Record<(typeof OBJECT_TYPES)[number],
   ),
 };
 
+const LABEL: Schema = { type: 'string', maxLength: DECK_LIMITS.maxLabel };
+
+export const DECK_GROUP_SCHEMA: Schema = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['id', 'members'],
+  properties: {
+    id: ID,
+    members: {
+      type: 'array',
+      minItems: 2,
+      maxItems: DECK_LIMITS.maxObjects,
+      uniqueItems: true,
+      items: ID,
+    },
+    name: { ...LABEL, description: 'Private label.' },
+  },
+};
+
+export const DECK_SOURCE_SCHEMA: Schema = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['ref'],
+  properties: {
+    ref: {
+      type: 'string',
+      minLength: 1,
+      maxLength: DECK_LIMITS.maxSourceRef,
+      description: 'Relative path, optionally #block-id or #heading.',
+    },
+    label: LABEL,
+  },
+};
+
 const SLIDE: Schema = {
   type: 'object',
   additionalProperties: false,
@@ -250,6 +296,16 @@ const SLIDE: Schema = {
     hidden: { type: 'boolean' },
     background: oneOfStrings(COLOR_ROLES),
     readingOrder: { type: 'array', uniqueItems: true, items: ID },
+    groups: { type: 'array', maxItems: DECK_LIMITS.maxGroups, items: DECK_GROUP_SCHEMA },
+    sources: {
+      type: 'array',
+      maxItems: DECK_LIMITS.maxSources,
+      description: 'Private source references.',
+      items: DECK_SOURCE_SCHEMA,
+    },
+    section: { ...LABEL, description: 'Private talk section; its time is the sum of duration.' },
+    transition: TRANSITION_SCHEMA,
+    narration: { ...NARRATION_SCHEMA, description: 'Private recorded voice, cues and captions.' },
   },
 };
 
@@ -278,6 +334,10 @@ export const DECK_JSON_SCHEMA: Schema = {
       description: 'Theme preset name or typed tokens, as in a Page Spec.',
     },
     assets: { type: 'object', additionalProperties: true, description: 'As in a Page Spec.' },
+    brand: { ...BRAND_SCHEMA, description: 'Private approved brand kit.' },
+    layouts: { type: 'array', maxItems: 20, items: LAYOUT_SCHEMA },
+    captions: CAPTION_SETTINGS_SCHEMA,
+    audio: SOUNDTRACK_SCHEMA,
     slides: { type: 'array', minItems: 1, maxItems: DECK_LIMITS.maxSlides, items: SLIDE },
   },
   $defs: {

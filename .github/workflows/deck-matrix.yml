@@ -1,0 +1,45 @@
+name: Deck matrix
+
+# Weekly and by hand only: CI minutes are budgeted, and pull requests run the
+# fast subset with the other browser tests. See docs/deck-support.md.
+on:
+  schedule:
+    - cron: '23 4 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deck-matrix
+  cancel-in-progress: true
+
+jobs:
+  matrix:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright install --with-deps chromium
+      - name: Install PDF and office tools
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends poppler-utils libreoffice-impress
+      - run: pnpm deck:matrix --out deck-matrix-out
+      - name: Summarise
+        if: always()
+        run: test ! -f deck-matrix-out/deck-matrix.md || cat deck-matrix-out/deck-matrix.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: deck-matrix
+          path: deck-matrix-out/
+          if-no-files-found: ignore

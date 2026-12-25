@@ -12,6 +12,7 @@
  * screenshot, or with script disabled.
  */
 
+import { isRightToLeft } from '../deck/direction.js';
 import type { IrNode, NetworkPolicy } from '../ir.js';
 import { isPlainObject, type JsonValue } from '../json.js';
 import {
@@ -198,19 +199,37 @@ function byName<T extends { name: string }>(left: T, right: T): number {
   return left.name < right.name ? -1 : left.name > right.name ? 1 : 0;
 }
 
+/** The folder rows of a file tree, as drawn: chains of single folders share one. */
+export function fileTreeFolders(items: Record<string, JsonValue>[]): string[] {
+  const below = (dir: TreeDir): string[] =>
+    [...dir.dirs.values()].map(compact).flatMap((child) => [child.name, ...below(child)]);
+  return below(buildFileTree(items));
+}
+
+/**
+ * A name in a right-to-left script keeps its own direction inside a path, which
+ * reads left to right, so the slash of a folder still follows its name.
+ */
+const treeName = (name: string, slash = ''): string => {
+  const text = `${escapeText(name)}${slash}`;
+  // One element with its slash: a row of the tree lays each part out apart.
+  return isRightToLeft(name) ? `<bdi>${text}</bdi>` : text;
+};
+
 function treeEntries(dir: TreeDir): string {
   const dirs = [...dir.dirs.values()].map(compact).sort(byName);
   const files = [...dir.files].sort(byName);
   return [
     ...dirs.map(
       (child) =>
-        `<li><details open><summary><span class="ak-tree-name" data-kind="folder">${escapeText(
+        `<li><details open><summary><span class="ak-tree-name" data-kind="folder">${treeName(
           child.name,
-        )}/</span></summary><ul>${treeEntries(child)}</ul></details></li>`,
+          '/',
+        )}</span></summary><ul>${treeEntries(child)}</ul></details></li>`,
     ),
     ...files.map(
       (file) =>
-        `<li data-status="${file.status}"><span class="ak-tree-name" data-kind="file">${escapeText(
+        `<li data-status="${file.status}"><span class="ak-tree-name" data-kind="file">${treeName(
           file.name,
         )}</span>${file.status === 'unchanged' ? '' : `<span class="ak-tree-status">${file.status}</span>`}${
           file.note === '' ? '' : `<span class="ak-tree-note">${escapeText(file.note)}</span>`

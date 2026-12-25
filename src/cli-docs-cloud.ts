@@ -20,11 +20,13 @@ import type { StoreError } from './document/document-types.js';
 import { isRenderError } from './errors.js';
 import type { JsonValue } from './json.js';
 import { DEFAULT_REGISTRY } from './registry/registry.js';
+import { quote, shellField, shellNote } from './shell-quote.js';
 import { assetReferences } from './spec/asset-references.js';
 import { isLocalAssetReference } from './spec/local-asset-references.js';
 import { normalizeSpec } from './spec/normalize.js';
 import { cloudPages, createCloudBackend } from './studio/docs/docs-cloud-backend.js';
 import { startDocsStudio } from './studio/docs/docs-studio-server.js';
+import { isPipeOrDevice, isStandardOutput, takesStandardError, writeNamed } from './write-whole.js';
 
 const VALUES = ['workspace', 'port', 'out', 'history', 'to', 'base'] as const;
 const SWITCHES = ['json', 'overwrite', 'editable', 'new'] as const;
@@ -51,16 +53,10 @@ const jsonLine = (value: unknown) =>
     (found) => `\\u${found.charCodeAt(0).toString(16).padStart(4, '0')}`,
   )}\n`;
 
-/** One argument of a printed command, as a shell reads it back. */
-function word(value: string): string {
-  if (/^[\w@%+=:,./-]+$/u.test(value)) return value;
-  return process.platform === 'win32' ? `"${value}"` : `'${value.replaceAll("'", `'\\''`)}'`;
-}
-
 /** A following command, in the same Workspace as this one. */
 function following(command: string, workspace: string | undefined): string {
   if (workspace === undefined || !command.startsWith('ak-render docs cloud ')) return command;
-  return `${command} --workspace ${word(workspace)}`;
+  return `${command} --workspace ${quote(workspace)}`;
 }
 
 interface Args {
@@ -133,20 +129,32 @@ function print(
   return 0;
 }
 
-function write(path: string, content: string, overwrite: boolean): void {
+/**
+ * Write the output, and say where the receipt then goes: after content on
+ * standard output it goes to standard error, or nowhere when that is the same
+ * stream.
+ */
+function write(path: string, content: string, overwrite: boolean, io: CliIo): CliIo {
+  // Asked before writing, which may replace the file standard output is.
+  const streamed = isStandardOutput(path);
+  const merged = takesStandardError(path);
   try {
-    writeFileSync(path, content, { encoding: 'utf8', flag: overwrite ? 'w' : 'wx' });
+    // A pipe or device is written into: there is nothing in it to overwrite.
+    if (isPipeOrDevice(path)) writeNamed(path, content);
+    else writeFileSync(path, content, { encoding: 'utf8', flag: overwrite ? 'w' : 'wx' });
   } catch (error) {
     const exists = (error as NodeJS.ErrnoException).code === 'EEXIST';
     throw new Refusal(
       'IO_ERROR',
       exists
-        ? `${path} already exists; pass --overwrite or choose another file`
+        ? `${path} already exists; choose another file, or ask the person before replacing it with --overwrite`
         : `cannot write ${path}: ${(error as Error).message}`,
       undefined,
       2,
     );
   }
+  if (!streamed) return io;
+  return { ...io, stdout: merged ? () => {} : io.stderr };
 }
 
 /** The local files a spec loads from beside itself; Cloud has nowhere to put them. */
@@ -183,7 +191,7 @@ async function push(args: Args, io: CliIo, context: Context): Promise<number> {
     throw new Refusal('IO_ERROR', `cannot read ${file}`, undefined, 2);
   }
   const prepared = prepareDocumentSpec(source);
-  const check = `ak-render validate ${word(file)}`;
+  const check = `ak-render validate ${quote(file)}`;
   if (!prepared.ok || prepared.spec === undefined) {
     const first = prepared.diagnostics.find((item) => item.severity === 'error');
     throw new Refusal(
@@ -239,7 +247,7 @@ async function push(args: Args, io: CliIo, context: Context): Promise<number> {
   }
   if (!result.ok) {
     if (result.replayGone) {
-      const again = `ak-render docs cloud push ${word(file)} --new`;
+      const again = `ak-render docs cloud push ${quote(file)} --new`;
       throw new Refusal(result.code, result.message, again);
     }
     throw refusal(result, check);
@@ -251,12 +259,13 @@ async function push(args: Args, io: CliIo, context: Context): Promise<number> {
       throw movedOn(file, id, revision.id, newest);
     }
   }
+  const again = following(`ak-render docs cloud push ${quote(file)} --new`, workspace);
   return print(
     io,
     args,
     { id, revision: revision.id, created: result.replayed !== true },
     result.replayed
-      ? `${file} was already pushed as ${id}; nothing new was created. To make a second document: ${following(`ak-render docs cloud push ${word(file)} --new`, workspace)}`
+      ? `${file} was already pushed as ${id}; nothing new was created. To make a second document${shellNote(again)}: ${again}`
       : `pushed ${file} to Cloud as a new document ${id}, revision ${revision.id}`,
   );
 }
@@ -266,7 +275,7 @@ const besides = (file: string, revision: number | string) =>
   `${file.replace(/\.(ya?ml|json)$/iu, '')}.revision-${revision}.json`;
 
 const pullCommand = (id: string, out: string) =>
-  `ak-render docs cloud pull ${word(id)} --out ${word(out)}`;
+  `ak-render docs cloud pull ${quote(id)} --out ${quote(out)}`;
 
 /** A push that was answered from an earlier run, the document having changed since. */
 const movedOn = (file: string, id: string, revision: string, newest: number) =>
@@ -279,7 +288,7 @@ const movedOn = (file: string, id: string, revision: string, newest: number) =>
 /** How an edited copy of `id` at `revision` is sent back. */
 const updateCommand = (file: string, id: string, revision: string, workspace?: string) =>
   following(
-    `ak-render docs cloud push ${word(file)} --to ${word(id)} --base ${word(revision)}`,
+    `ak-render docs cloud push ${quote(file)} --to ${quote(id)} --base ${quote(revision)}`,
     workspace,
   );
 
@@ -321,13 +330,14 @@ async function update(
     const stored = await store.load(id, { revision: revision.id });
     onlyIds = stored.ok && prepareDocumentSpec(stored.document.spec).hash !== hash;
   }
+  const later = updateCommand(file, id, revision.id, workspace);
   return print(io, args, { id, revision: revision.id, unchanged: result.unchanged }, [
     result.unchanged
       ? onlyIds
         ? `only block ids differ from revision ${revision.id} of ${id}; they were not stored and nothing was written`
         : `revision ${revision.id} of ${id} already holds that content; nothing was written`
       : `saved ${file} to ${id} as revision ${revision.id}`,
-    `to save later edits: ${updateCommand(file, id, revision.id, workspace)}`,
+    `to save later edits${shellNote(later)}: ${later}`,
   ]);
 }
 
@@ -355,11 +365,11 @@ async function pull(args: Args, io: CliIo, context: Context): Promise<number> {
   const loaded = await context.store().load(id);
   if (!loaded.ok) throw refusal(loaded, LIST);
   const { spec, revision } = loaded.document;
-  write(out, `${JSON.stringify(spec, null, 2)}\n`, args.on.has('overwrite'));
+  const say = write(out, `${JSON.stringify(spec, null, 2)}\n`, args.on.has('overwrite'), io);
   const next = updateCommand(out, id, revision.id, args.values.workspace);
-  return print(io, args, { id, revision: revision.id, out, next }, [
+  return print(say, args, { id, revision: revision.id, out, next, ...shellField(next) }, [
     `wrote revision ${revision.id} to ${out}`,
-    `to save your edits: ${next}`,
+    `to save your edits${shellNote(next)}: ${next}`,
   ]);
 }
 
@@ -381,7 +391,7 @@ async function diff(args: Args, io: CliIo, context: Context): Promise<number> {
   const store = context.store();
   // History helps with a missing revision, not with a document that is closed.
   const next = async () =>
-    (await store.find(id)) === undefined ? LIST : `ak-render docs cloud history ${word(id)}`;
+    (await store.find(id)) === undefined ? LIST : `ak-render docs cloud history ${quote(id)}`;
   const before = await store.load(id, { revision: from });
   if (!before.ok) throw refusal(before, await next());
   const after = await store.load(id, to === undefined ? {} : { revision: to });
@@ -408,7 +418,7 @@ async function restore(args: Args, io: CliIo, context: Context): Promise<number>
     throw new Refusal('DOCUMENT_NOT_FOUND', 'this document is not available to you', LIST);
   }
   const result = await store.restore(id, { revision, baseRevision: String(head.head) });
-  if (!result.ok) throw refusal(result, `ak-render docs cloud history ${word(id)}`);
+  if (!result.ok) throw refusal(result, `ak-render docs cloud history ${quote(id)}`);
   const saved = result.document.revision.id;
   return print(
     io,
@@ -432,9 +442,9 @@ async function exportPage(args: Args, io: CliIo, context: Context): Promise<numb
   const kind = editable ? 'editable' : 'published';
   const history = chosen === 'all' || chosen === 'none' ? chosen : chosen.split(',');
   const { html } = await cloudPages({ store: context.store() }).file(id, kind, history);
-  write(out, html, args.on.has('overwrite'));
+  const say = write(out, html, args.on.has('overwrite'), io);
   return print(
-    io,
+    say,
     args,
     { id, kind, out, bytes: Buffer.byteLength(html), history: chosen },
     `wrote the ${kind} copy to ${out}`,
@@ -528,11 +538,13 @@ export async function runDocsCloudCommand(
           ok: false,
           code,
           message,
-          ...(command ? { remediation: { command } } : {}),
+          ...(command ? { remediation: { command, ...shellField(command) } } : {}),
         }),
       );
     } else {
-      io.stderr(`ak-render: ${plain(message)}\n${command ? `next: ${plain(command)}\n` : ''}`);
+      io.stderr(
+        `ak-render: ${plain(message)}\n${command ? `next${shellNote(command)}: ${plain(command)}\n` : ''}`,
+      );
     }
     return exit;
   };

@@ -1,0 +1,307 @@
+# Slides: the web deck
+
+`ak-render deck.yaml --out deck.html` compiles a deck (`kind: deck`, see
+[deck.md](./deck.md)) to one self-contained HTML file. It plays offline, makes no
+network request and carries only the audience copy: no speaker notes, timing
+targets, hidden slides or hidden objects. `ak-render validate deck.yaml` reports
+the same diagnostics without writing a file.
+
+## Player API
+
+The compiled file exposes `window.akDeck` once its script has run. Tools drive the
+deck through it instead of through the markup, as PDF and PNG export do. This
+release has no presenter view.
+
+```ts
+type State = { slideId: string; index: number; step: number; steps: number; count: number };
+
+window.akDeck: {
+  state(): State;
+  /** Omit slideId for the current slide. step defaults to 0; 'final' shows every reveal. */
+  goTo(slideId?: string, step?: number | 'final'): boolean; // false: unknown id
+  next(): boolean;      // next reveal step, then next slide; false at the end
+  previous(): boolean;  // the reverse; false at the start
+  on(name: 'change', listener: (state: State) => void): () => void; // returns unsubscribe
+  freeze(target?: { slideId?: string; step?: number | 'final' }): State | null;
+  ready: Promise<State>; // fonts and pictures are decoded
+}
+```
+
+- `change` fires when the slide or step changes, whatever caused it. It does not
+  fire for the state the deck opened on; read `state()` for that.
+- `index` and `count` cover the slides in the file, so hidden slides are never
+  counted or visited.
+- `freeze` is for capture: it shows one slide without controls, animation or
+  pointer, `step` defaults to `'final'`, and from then on keyboard, pointer,
+  touch and link input are ignored and the saved position is left alone. Only the
+  API moves the deck afterwards. Reload to leave it. `null` means unknown id.
+
+Each slide is `section[data-ak-slide="<id>"]`. Its `data-ak-step` is the reveal
+step it currently shows (every step for slides other than the current one, and in
+the file before the script runs). The current slide has the class `is-current`.
+
+## Presenting
+
+Open the file in a browser. Arrows, Page Up and Page Down (which presentation
+clickers send), Space, a click or a swipe move through reveal steps and slides.
+`O` shows every slide, a number then Enter jumps, `B` blacks the screen, `A`
+autoplays, `L` loops, `F` asks for fullscreen, `T` switches light and dark, `?`
+lists the keys. Keys are ignored while a text field has focus. The position is
+remembered in the browser, with a way to start over. Autoplay waits while the
+black screen, the key list, the overview or the jump box is open. A jump or a
+link inside the deck moves focus to the chosen slide. After the overview, the
+black screen or a mouse click on a toolbar button, Space and Enter advance the
+deck again; a button reached with Tab keeps them, and Shift+Space moves back.
+Typed digits are dropped after two seconds or any other move. An address ending
+in `#<slide id>` or `#s-<slide id>` opens that slide, over the remembered
+position. Links inside the deck also work when it is framed with `srcdoc`. On a
+narrow screen a newly revealed step is scrolled into view, clear of the toolbar,
+and a new slide starts at the top. If the browser refuses
+fullscreen, the deck hides its own chrome and says so.
+
+## Other views
+
+- **Without script** every visible slide is shown in order with all steps revealed.
+- **Print or save as PDF** gives one 13.333 x 7.5 in page per slide.
+- **Narrow screens** (600px and below) reflow each slide as a column in its
+  reading order. Only decoration is hidden: a shape with neither `text` nor `alt`.
+  A shape with `alt` stays, with that text written under it; a line or arrow is
+  drawn as a short downward rule or arrow, so it still reads as a relation. A
+  line or arrow with no `alt` is kept only when it sits between two shapes that
+  are shown.
+- **Reduced motion** removes transitions; the content is the same.
+- **Widgets** (page blocks on a slide) appear in their static form; 3D shows a
+  still picture with its description.
+
+## Editing a deck in the file
+
+```bash
+ak-render deck.yaml --editable --out deck-editable.html
+```
+
+The file opens from disk, offline, in an editor built on the same
+[deck operations](./deck-agent.md) an agent uses: a slide list with thumbnails
+(reorder by dragging or with buttons, duplicate, hide, delete), a canvas for
+selecting, moving, resizing and typing, an inspector (layout, background,
+position, chart and table data, picture replacement, locks) and speaker notes.
+Keys: arrows move the selection (Shift for 10 px, Alt to restack), Enter edits
+text, Delete removes, Ctrl or Command with C, X, V, D, G, Z and S copy, cut,
+paste, duplicate, group, undo and save. The editor speaks English, or Vietnamese
+for a deck with `meta.lang: vi`.
+
+Every change goes through the deck operations, so a lock refuses typing,
+moving, deleting and restoring over it. Unlock the object first. Restoring a
+draft of the open file keeps the unlocks its author made, but not over a lock
+set since.
+
+The editor rebuilds every slide from the file alone. A deck with a widget that
+needs a file beside the source (a `model-3d` or `point-cloud-3d` block with a
+local `src`) is refused by `--editable`, with the reason.
+
+- **Save** writes the file you confirm and says so only after the write
+  completed. A refused or interrupted write leaves the deck unsaved.
+- **Draft**: changes are also kept in this browser and offered again on the next
+  opening. A draft is not the file. If the browser denies storage, the editor
+  says so and warns before the page is left.
+- **Save as a new deck** and **Export editable deck** write another copy;
+  exporting does not mark the open deck as saved. **Download source** writes the
+  deck as `.deck.json`.
+- **Export published deck** is the deck to present: the same bytes
+  `ak-render deck.json` writes, with no notes, hidden slides or objects, locks,
+  history or editor. It is refused for content that would be cut off, although
+  the editable file is always saved.
+- **History** holds named snapshots with compare and restore, as on
+  [editable pages](./editable-html.md).
+
+The editable file holds the private source, so share it only with people who may
+read notes and hidden slides. Without script, and on paper, it shows the
+audience copy only. It has no player: present from a published export.
+`ak-render docs` (Docs Studio) does not open decks.
+
+Fixture and browser checks: `tests/browser/deck-editor-fixture.ts` and
+`tests/browser/deck-editor.spec.ts`.
+
+## PDF and PNG export
+
+```sh
+ak-render export talk.yaml --format pdf --out talk.pdf
+ak-render export talk.yaml --format png --out talk.png   # talk-001.png, talk-002.png, …
+```
+
+Both compile the deck and capture the player in a local Chrome, Edge or
+Playwright Chromium (never downloaded), so they carry the audience copy only: no
+speaker notes, hidden slides or hidden objects, and no controls. Every reveal
+step is shown, motion is still and 3D figures are their still pictures. The
+command prints a `note:` line for each of these that applies (`omitted` and
+`deck.stills` under `--json`).
+
+- **PDF** is one 13.333 x 7.5 in page per visible slide, printed by the deck's
+  print stylesheet as text and vectors. It is one print job; the export fails
+  when the page count is not the slide count. Print dates are fixed, so the same
+  deck and browser give the same bytes.
+- **PNG** is one file per visible slide, 1280 x 720 times `--scale` (default 2),
+  numbered after `--out`. Slides are captured one at a time into staged files,
+  which appear only when every slide is good. Numbered files left by an earlier,
+  longer export are named in a note and never removed. Standard output and pipes
+  are refused.
+- A font or picture that does not load, a blank or clipped frame, or a deck that
+  would not render fails the export and writes nothing. `--timeout` (default
+  60000 ms) covers the whole export.
+- Options: `--scheme`, `--theme` (a built-in preset), `--scale` (PNG),
+  `--allow-overflow`, `--chromium`, `--timeout`, `--json`. `--width`, `--strict`
+  and `--editable` are refused. The MCP tools and cloud export do not take a
+  deck.
+
+### Memory
+
+`pnpm build && node benchmarks/deck-export-memory.mjs` (Linux) samples the
+proportional set size of Node and Chromium together while exporting generated
+decks with a 1600 x 900 picture on every fourth slide. One run on Chromium 153:
+
+| Slides | PDF peak | PNG peak |
+| --- | --- | --- |
+| 30 | 693 MiB | 714 MiB |
+| 100 | 1027 MiB | 1031 MiB |
+
+100 is the most a deck holds. The growth is the pictures the deck carries: with
+the pictures shrunk to 16 x 9 the same decks peaked at 506 to 637 MiB.
+
+## Fitting content
+
+The stage is 1280 x 720 and scales to the window. Comparison, process and
+roadmap cards are as tall as their content, equal in a row, with larger text when
+there is room; a card with its own `frame` keeps it. Text shrinks only down to the
+layout's minimum size, and a page block is zoomed only down to its normal size.
+Figures, cards and steps that share a slot take the same size. On a 1920 x 1080
+screen block body and code text is at least 24 px, labels 20 px and the footer
+16 px; deck table cells are at least 24 px, header cells at least 20 px, and a
+table that does not fit at that size is reported (`deck/table-overflow`): split
+its rows over two slides, or give it a wider or larger frame. A `fontSize` you
+set below the minimum of its place (at most 24 px) is drawn as written and
+warned about (`deck/font-size-below-minimum`). A design frame whose smallest text
+is drawn under 13.5 units is warned about (`deck/frame-text-small`), with the box
+that would be enough or the text size the design needs; `--strict` refuses it.
+Line breaks in text, list items
+and table cells are breaks and count towards the height. A chart title wraps in
+full while the plot keeps most of its box, and is otherwise cut and reported.
+Code on a slide has no copy button. Card, stat and KPI columns follow the number
+of items and the width; a value never breaks away from its unit. A diagram with
+no drawing names its components and counts every connection row.
+
+Content that cannot fit is an error in `validate` and `render`, naming the
+slide and object and how to split it: text (`deck/text-overflow`), tables
+(`deck/table-overflow`), blocks (`deck/block-overflow`) and charts
+(`deck/chart-overflow`). `--allow-overflow` turns these into warnings and writes
+the file anyway.
+
+Column counts, the two sides of a split and the column widths of a block are
+decided when the deck compiles, from the width of its slot
+(`src/deck/html/layout.ts`), and the stage draws exactly those: a split stays
+side by side, a board with too many columns for one row wraps into even rows,
+and a change list in a narrow slot puts each path on its own line. On a phone the
+slide reflows freely. A combination of nested blocks that no browser check covers
+(a container inside a container, for one) is written with a `deck/block-tight`
+warning and is never refused.
+
+Text, tables and blocks are measured three times:
+
+| Height | What it counts | Over the frame |
+| --- | --- | --- |
+| certain | The parts every theme draws, with the narrowest face a stack can lead to | Error: `deck/text-overflow`, `deck/table-overflow` or `deck/block-overflow`; no file without `--allow-overflow` |
+| usual | The reference face of the stack | Warning: `deck/text-likely-cut` or `deck/block-likely-cut`, with about how much is over. `--strict` refuses the slide |
+| upper | The widest face, with room to spare | Warning: `deck/text-tight` or `deck/block-tight`. `--strict` still passes |
+
+A slide is silent only when the upper height fits. The reference face is the
+embedded face itself for a bundled theme font. For a system stack it is Geist
+(sans-serif), Fraunces (serif) or JetBrains Mono (monospace), the faces bundled
+with AK Render; your screen may draw something a little narrower or wider. A
+named font without a width table, and text the reference face has no letters for
+(Arabic, Hebrew or Thai, for one), get no usual height: they are reported as
+tight at most. For blocks the usual height is the reference face's estimate
+scaled, per block type, to what Chromium draws (`src/deck/html/usual-scale.ts`),
+so it is a likelihood and can miss in either direction: look at every warned
+slide. PowerPoint export reports the same text and table verdicts and records a
+likely cut object as a major loss, which `--strict` refuses.
+
+To act on a likely cut, shorten the content, give the object a larger frame or a
+full-width slot, or split the slide.
+
+`tests/browser/deck-fit-sweep.spec.ts` checks the certain, silent and likely-cut
+results against Chromium on one Linux machine; the system faces of macOS and
+Windows were not measured. A block with no
+static form (a dialog, a calendar, or a `chart` or `image` block, which have their
+own object types) is refused. A
+[design frame](canvas-bridge.md#slide-decks) (`canvas-frame`) is fitted whole into its object's box
+instead of being zoomed like a page block. A chart name too long for its place is shortened on
+the slide, reported, and kept in full in the chart's hidden table. A value
+label with no room is left out ([rule](#chart-value-labels)), and the value stays
+in that table; on a phone such a chart also lists its values under the drawing.
+A line chart sets its highest, lowest and last values further off, tied to their
+points, before it leaves one out. A pie in a narrow box names its slices under it.
+The words on a filled shape are given a readable colour when the default one is
+under 4.5:1; an author's `color` is kept and reported (`ui/text-contrast`), in
+the web deck as in PowerPoint. The label of a line, an arrow or an unfilled
+shape takes the slide's own ink and stands above the stroke. On any slide
+background other than `background`, blocks and tables sit on a panel in the
+page's colours, so their own cards and words read as they do on a page. A table
+column of figures is right aligned; its `n/a`, dash and empty cells do not count.
+A column that starts after one takes a little more room before its words.
+On a phone a table too wide for the screen scrolls sideways, keeping words whole.
+Stats, people and accordion blocks are set at fixed sizes on a slide: stats keep
+two columns with a smaller figure in a narrow slot, and three or more accordion
+sections take two columns where the slot is wide enough. Pie and
+doughnut charts refuse negative or all-zero values (`deck/chart-values`). A link written `#<slide id>` goes
+to that slide; a link to a hidden or unknown slide keeps its words and loses the
+link, with a warning.
+
+## Chart series and colours
+
+A deck chart takes up to 8 series of up to 50 categories; a ninth series or a
+fifty-first category does not validate. A pie or doughnut has one series, with a
+colour per slice. From the ninth slice the colours come round again in the same
+order, so the legend order and each share tell slices apart, and the last slice
+never takes the colour of the first.
+
+The eight colours come from the theme, separately for light, dark and each slide
+background, and are the same in the web deck and PowerPoint. The first is the
+accent. Each has at least 3:1 contrast with a `background` or `surface` slide,
+and two series are told apart when they are at least 12 apart in Oklab (times
+100), at least 8 under simulated protanopia and deuteranopia, and at least 10 in
+CIEDE2000. Every built-in theme meets this for all eight on `background` and
+`surface` slides.
+
+Some `accent` and `muted` slide backgrounds cannot hold eight colours that far
+apart. A pair that falls short is also given a second mark in both outputs: the
+later series has a dashed, dotted or dash-dot outline or line, and on lines a
+different marker shape. On `accent` and `muted` slides the first two series also
+take different marks when they are not 2:1 apart in lightness. Contrast is stated for the solid colour: the web deck
+fades the foot of a bar and fills an area translucently. Charts on ordinary pages
+keep their own colours.
+
+## Chart value labels
+
+The web deck and PowerPoint follow one rule. A series is labelled at every point
+only when every label fits, and otherwise at its highest, its lowest and its
+last point, where those fit. An area chart with several series labels the top
+edge and the last point of each series. A large number takes the value axis's
+short form (`1.25T`), and the data keeps full precision.
+
+A label is left out when it would leave the chart, cover another label, a mark,
+axis text or a series line, or could be read as another series' value. On line
+and area charts that last test asks a label to be clearly nearer its own point
+than any other series' point. A label above the upper of two points in one
+category, or below the lower, only has to be nearer, so lines that run close
+together keep their labels. A value left out stays in the chart's data, and the
+export report says how many were left out.
+
+## Visual snapshots
+
+`fixtures/decks/snapshots/` holds contact sheets of the keynote decks (light,
+dark, Vietnamese and print) for review by eye. `tests/browser/deck-snapshots.spec.ts`
+checks structure (objects stay on the stage, text stays at least 16px for the
+footer, 20px for labels and 24px for body text on a 1920 x 1080 screen) and never
+compares pixels. Regenerate the sheets after a visual change:
+
+```sh
+UPDATE_DECK_SNAPSHOTS=1 pnpm exec playwright test tests/browser/deck-snapshots.spec.ts --workers=1
+```

@@ -5,6 +5,7 @@
  */
 
 import { type FormatSpec, groupedNumber } from '../../data/format-value.js';
+import { type NumberMarks, numberMarks } from '../../data/number-marks.js';
 import { pathKey } from '../../diagnostics.js';
 import type { IrNode } from '../../ir.js';
 import { isPlainObject, type JsonValue } from '../../json.js';
@@ -31,6 +32,7 @@ import {
   titleHeader,
 } from '../../render/block-helpers.js';
 import { escapeAttribute, escapeText, escapeUrl, inlineHtml } from '../../render/escape.js';
+import type { RenderContext } from '../../render/render-context.js';
 import {
   BETTER_VALUES,
   type Better,
@@ -94,8 +96,8 @@ function dataPath(node: IrNode): string {
 }
 
 /** The metrics to compare, from the authored list or the bound rows; invalid rows are skipped. */
-function readMetrics(node: IrNode): Metric[] {
-  const blockFormat = formatSpecOf(node.props);
+function readMetrics(node: IrNode, marks?: NumberMarks): Metric[] {
+  const blockFormat = formatSpecOf(node.props, marks);
   if (node.data === undefined) {
     return objectListProp(node, 'metrics').flatMap((item) =>
       isMeasure(item.baseline) && isMeasure(item.candidate) && isBetter(item.better)
@@ -204,7 +206,10 @@ function changeCell(metric: Metric, comparison: MetricComparison): string {
   );
   let relative = '';
   if (comparison.percent !== null) {
-    relative = signed(comparison.percent, `${groupedNumber(Math.abs(comparison.percent), 1)}%`);
+    relative = signed(
+      comparison.percent,
+      `${groupedNumber(Math.abs(comparison.percent), 1, undefined, metric.format.marks)}%`,
+    );
   } else if (comparison.delta !== 0) {
     relative = 'new';
   }
@@ -262,10 +267,12 @@ function notes(node: IrNode): string {
   return entries.length === 0 ? '' : `<dl class="ak-bench-notes">${entries.join('')}</dl>`;
 }
 
-function render(node: IrNode): string {
+function render(node: IrNode, context: RenderContext): string {
   const baseline = sideLabel(node, 'baseline');
   const candidate = sideLabel(node, 'candidate');
-  const rows = readMetrics(node).map((metric) => metricRow(metric, { baseline, candidate }));
+  const rows = readMetrics(node, numberMarks(context.ir.meta.locale)).map((metric) =>
+    metricRow(metric, { baseline, candidate }),
+  );
   const title = stringProp(node, 'title');
   const caption = title === '' ? `${candidate} compared with ${baseline}` : title;
   const table = [

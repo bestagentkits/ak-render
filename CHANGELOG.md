@@ -9,6 +9,139 @@ Release mechanics and the compatibility contract live in
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-25
+
+This release makes slide decks usable: a `kind: deck` file now compiles to a web
+deck, can be edited in the browser and exports to PowerPoint, PDF and PNG. It
+also lets an agent edit design files and lets a page show a design frame. The web
+deck has not been signed off on Safari, iOS, Android or a clicker, nor PowerPoint
+export in PowerPoint or Keynote; see
+[deck support](./docs/deck-support.md). Hosted (cloud) documents run in staging
+only and are off in production.
+
+### Added
+
+- A standalone deck editor: `ak-render deck.yaml --editable` writes one offline
+  HTML file with a slide list, canvas, inspector, speaker notes, undo, drafts,
+  snapshots, Save, Save As and clean published export. See
+  [docs/slides.md](./docs/slides.md#editing-a-deck-in-the-file). (#232)
+- Scoped agent edits and a design audit for `.akdesign` files. The local MCP
+  `canvas` tool (with `AK_RENDER_DESIGNS_DIR`) and `ak-render canvas`
+  `list`, `create`, `inspect`, `selection`, `query`, `preview`, `variants`,
+  `apply`, `diff` and `audit` read a design in pieces, preview a change at a
+  revision and write it only when applied. A change outside the grant, to a
+  locked field, or that newly covers a layer outside the grant is refused. See
+  [docs/canvas-agent.md](./docs/canvas-agent.md).
+- `ak-render canvas grant`, `grants` and `revoke` say which layers an agent may
+  change and how. Grants are made on the command line only. A grant scopes an
+  agent and is not a sandbox, and a lock always wins over it. A lock protects a
+  layer's own fields: a locked layer inside a grant can still be covered.
+- Deck PDF and PNG export: `ak-render export <deck> --format pdf|png` writes one
+  page or one numbered PNG per visible slide from a local browser, and fails
+  rather than export a font or picture that did not load. See
+  [docs/slides.md](./docs/slides.md#pdf-and-png-export). (#238)
+- Web decks: a deck compiles to one offline HTML file with responsive slide
+  layouts, block and chart fitting, stage controls, reveal steps and offline
+  playback; a slide that would be cut off is refused unless `--allow-overflow`,
+  and one likely to be cut with common fonts is warned about and refused with
+  `--strict`.
+  See [docs/slides.md](./docs/slides.md). (#231, #235)
+- Agent workflows for decks: `compose` with the `deck-outline` intent drafts a
+  deck from a long report with section timings, speaker notes and sources;
+  `patch` and `document` edit it by slide and object id against a revision,
+  keeping locks, and `dryRun` previews a change; `validate`, render and a static
+  `audit-ui` take a deck, on the command line and over the local MCP server.
+  See [docs/deck-agent.md](./docs/deck-agent.md). (#234)
+- PowerPoint export: `ak-render export <deck> --format pptx` writes native
+  slides, with chart alt text taken from the data. Content that does not fit is
+  refused unless `--allow-overflow`, and is then reported as a major loss. With
+  `--out /dev/stdout` and `2>&1` to the same file or pipe, the loss report is not
+  printed, to keep the file intact; keep stderr separate or use `--out <file>`.
+  (#233)
+- Design frames in pages: a `canvas-frame` block shows one frame of an `.akdesign`
+  from a pinned copy, so the page builds offline and its words are read out in
+  order. `ak-render canvas frame embed`, `status`, `refresh` and `recover` pin,
+  compare, update on request and write the copy back out as a design file. A deck
+  takes the same block and refuses widget mappings. The web deck draws the frame
+  fitted into its object box; PowerPoint export reports it as a loss, and its
+  fallback keeps the words and links as text, shortening a long description to the
+  box. Text drawn under 13.5 units on a slide is warned about, and `--strict`
+  refuses it. See [docs/canvas-bridge.md](./docs/canvas-bridge.md). (#262)
+- New optional deck fields: `animation` on an object; `transition`, `narration`,
+  `groups`, `sources` and `section` on a slide; `captions`, `audio`, `brand` and
+  `layouts` on the deck. The web deck and the PowerPoint, PDF and PNG exports accept `animation`, `transition`, `narration`, `captions`, `audio` and `brand` but do not play or draw them, and do not say so. Deck-local `layouts` are accepted, but a slide cannot name one.
+  `groups`, `sources` and `section` are for authoring and are not drawn either.
+
+### Changed
+
+- Emitted bytes: a page spec that 0.6.0 accepted compiles to the same page, apart
+  from the version the page names (and so its artifact hash), unless its language
+  writes numbers its own way or it has a right-to-left file tree; see Fixed. This
+  was checked on the repository's fixture pages and design frames.
+- The package has new runtime dependencies beside `yaml`: `micromark`,
+  `mdast-util-from-markdown`, their GFM table, strikethrough and footnote
+  extensions and small helpers for them.
+- `--strict`, `--allow-fallback`, `--include-notes`, `--include-hidden`,
+  `--include-author` and, for a page, `--allow-overflow` now end the command with
+  exit code 2 where they do not apply. In 0.6.0, `compile`, `validate`,
+  `catalog` and `themes` ignored them and carried on (`export`, `publish` and
+  `audit-ui` already exited 2), so remove them from scripts that pass them with a
+  page.
+- A deck with a pie or doughnut chart that has a negative value, or a series of
+  only zeros, is now invalid; the library's `deck.validateDeck` in 0.6.0 accepted
+  it. Use a `bar` or `column` chart.
+- A save in Canvas Studio takes the same per-file lock as an agent's write, and
+  answers `BUSY` when another write holds it for more than ten seconds.
+- `compile`, `compose`, `publish` and `export` refuse an output path that is the
+  input file (0.6.0 overwrote it), and `compose` refuses `--spec-out` and the
+  page both on standard output. PNG and PDF export keep a symbolic link and the
+  mode of the file they replace.
+- When `--out` is standard output, such as `/dev/stdout`, receipts are written to
+  standard error, so the output stays the file alone.
+
+### Fixed
+
+- Escape pressed right after opening "Save and export" now closes it. The menu
+  takes the focus at once instead of after the draft history is read. (#400)
+- Deck restores: `docs restore` and Docs Studio no longer override deck locks
+  without saying so. The command needs `--overwrite` and names the locks.
+- Decks in MCP and `document`: `allowOverflow` is accepted by MCP `validate`,
+  `render` and `document export`, an overflow refusal names only options that
+  surface takes, a deck spec export says which private fields it holds, and MCP
+  diagnostics are capped with a count of the rest.
+- Decks that cannot be drawn: refusals and the Docs Studio panel suggest only
+  commands that work for them, and none that writes in a folder that cannot be
+  written. (#390)
+- A file tree writes a folder's slash after its name in right-to-left web decks,
+  and after a folder name in a right-to-left script on pages. (#382)
+- Numbers the compiler writes follow the document language: charts, data tables,
+  filled KPI values and the other blocks that share their formatter now write
+  `1.480,5` under `locale: vi` or `lang: de`, on pages, web decks and in the text
+  PowerPoint export draws. Output changes for existing documents whose language
+  is in [the table](./src/data/number-marks.ts); English and unlisted languages
+  are byte-identical in pages and figures (every deck gains the file-tree rule
+  above). Native PowerPoint chart labels follow the reader's Office
+  locale. (#385)
+- The same marks reach `progress`, a slider's readout and the `bars-3d`,
+  `scatter-3d`, `point-cloud-3d`, `globe-3d` and `particles-3d` blocks,
+  including what they write while the page runs, and the `terrain-3d` elevations,
+  the `shader-3d` readouts and the row count of a folded 3D table. English is
+  unchanged. (#389)
+- Latin American Spanish regions write numbers as CLDR does: `es-419`, `es-PE`,
+  `es-CU`, `es-BZ` and `es-BR` use `1,480.5`, and `es-CR` uses `1 480,5`.
+- On a page whose language groups digits with a space or an apostrophe, the
+  table, list and filter-bar searches also match a figure typed with a plain
+  space or `'`. Only those pages get the changed search script.
+- A KPI `value` is checked against its citation as the page language reads it,
+  so `1.480` on a Vietnamese page no longer passes for 1.48, nor `1,480` for
+  1480. A spec that passed in silence can now get a `kpi-cite` warning.
+- Canvas text in a right-to-left script is drawn in reading order, in Canvas
+  Studio and in exports. (#392)
+- `docs cloud pull` and `export` with `--out` naming a standard stream keep what
+  a file that stream is appended to already holds. (#394)
+- Commands the CLI and Canvas Studio print for you to run are written so that a
+  Windows shell cannot read another path from them. (#393)
+
 ## [0.6.0] - 2026-12-24
 
 This release adds Docs and Canvas Studio. Slide decks are only a document format

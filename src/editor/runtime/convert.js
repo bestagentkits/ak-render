@@ -26,7 +26,7 @@ function textNodes(text, marks) {
   return nodes;
 }
 
-function inline(value) {
+export function inline(value) {
   return spansOf(value).flatMap((span) => {
     const marks = (span.marks ?? []).map((mark) => ({ type: MARK_OF[mark] }));
     if (span.href !== undefined) marks.push({ type: 'link', attrs: { href: span.href } });
@@ -118,7 +118,7 @@ function row(cells) {
 
 // --- back to projected blocks ------------------------------------------------
 
-function spans(content) {
+export function spans(content) {
   const out = [];
   for (const child of content ?? []) {
     if (child.type === 'hardBreak') {

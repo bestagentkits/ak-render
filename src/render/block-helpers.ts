@@ -137,3 +137,8 @@ export function resolveMedia(
 export function filterRowAttributes(row: DataRow): AttributeValue {
   return { 'data-ak-filter-item': true, 'data-ak-row': JSON.stringify(row) };
 }
+
+/** Fragment id of a section, shared by the section renderer and the page outline. */
+export function sectionAnchor(nodeId: string): string {
+  return `ak-sec-${nodeId}`;
+}

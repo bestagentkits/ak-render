@@ -16,6 +16,14 @@ import { createLocalAssetCheck } from '../assets/local-asset-check.js';
 import { createModelResolver } from '../assets/model-assets.js';
 import { createPointCloudResolver } from '../assets/point-cloud-assets.js';
 import { auditUi } from '../audit/ui-audit.js';
+import { deckOutlineInput } from '../cli-deck.js';
+import { COMPOSE_INTENTS, compose as composeSpec } from '../compose/compose.js';
+import { DECK_OUTLINE_INTENT } from '../deck/agent/outline-compose.js';
+import {
+  deckOutlineDescription,
+  deckUnsupported,
+  withDeckIntent,
+} from '../deck/agent/outline-describe.js';
 import type { ProfileStage, StageProfileReport, StageProfiler } from '../profile/stage-profile.js';
 import { publish } from '../publish/publish.js';
 import { createFileStore } from '../publish/publish-file-store.js';
@@ -26,6 +34,15 @@ import { compile } from '../render/render.js';
 import { patchSpecFile } from '../spec/patch-file.js';
 import { buildThemeCatalog, type ThemeCatalog } from '../theme/theme-catalog.js';
 import { type McpAppsSurface, withRenderView } from './apps/mcp-app-view.js';
+import type { McpDesigns } from './mcp-canvas-tool.js';
+import {
+  auditDeckTool,
+  composeDeckTool,
+  isDeckCompose,
+  isDeckInput,
+  renderDeckTool,
+  validateDeckTool,
+} from './mcp-deck.js';
 import type { McpDocuments } from './mcp-document-tool.js';
 import { LOCAL_LIVE_TOOL, type LocalLiveHost } from './mcp-live-local.js';
 import { LIVE_INSTRUCTIONS } from './mcp-live-tool.js';
@@ -75,6 +92,8 @@ export interface McpContext {
   profiler?: StageProfiler;
   /** Present only with `AK_RENDER_DOCUMENTS_DIR`: the `document` tool's directory. */
   documents?: McpDocuments;
+  /** Present only with `AK_RENDER_DESIGNS_DIR`: the `canvas` tool's folder. */
+  designs?: McpDesigns;
   /** Present only when the server was started for live preview (`mcp --live`). */
   live?: LocalLiveHost;
   /** The experimental MCP App view's state; present only with `AK_RENDER_MCP_APPS=1`. */
@@ -110,6 +129,8 @@ const LOCAL_RENDER_TOOL: McpTool<McpContext, ToolResult | Promise<ToolResult>> =
     // The tool only ever writes pages; refusing other extensions keeps a
     // misdirected call from replacing a config or source file with HTML.
     if (!HTML_FILE.test(out)) throw new TypeError('"out" must end in .html or .htm');
+    if (isDeckInput(args.spec)) return renderDeckTool(args, context.cwd, out);
+    refusePageOverflow(args, 'render');
     const theme = optionalTheme(args);
     const result = staged(context, 'compile', () =>
       compile(args.spec, {
@@ -141,6 +162,7 @@ const LOCAL_AUDIT_UI_TOOL: McpTool<McpContext, ToolResult | Promise<ToolResult>>
   ...auditUiDefinition(['quick', 'publication']),
   run: async (args, context) => {
     const parsed = auditUiArgs(args, ['quick', 'publication']);
+    if (args.spec !== undefined && isDeckInput(args.spec)) return auditDeckTool(args);
     const qgp = localQgp(parsed.qgp, context);
     const preset = effectiveAuditPreset(parsed, ['quick', 'publication'], qgp);
     const audit = () =>
@@ -188,11 +210,30 @@ function localQgp(invocation: unknown, context: McpContext): UiQgpOptions | unde
   };
 }
 
-const LOCAL_AUDIT_MOTION_TOOL = auditMotionTool<McpContext>('local', projectQgp);
+const AUDIT_MOTION_TOOL = auditMotionTool<McpContext>('local', projectQgp);
+const LOCAL_AUDIT_MOTION_TOOL: typeof AUDIT_MOTION_TOOL = {
+  ...AUDIT_MOTION_TOOL,
+  run: (args, context) =>
+    isDeckInput(args.spec)
+      ? failure({ ok: false, message: deckUnsupported('audit-motion') })
+      : AUDIT_MOTION_TOOL.run(args, context),
+};
 
 const LOCAL_COMPOSE_TOOL: McpTool<McpContext> = {
   ...LOCAL_COMPOSE_DEFINITION,
   run: (args, context) => {
+    if (isDeckCompose(args)) {
+      return composeDeckTool(args, () => {
+        const out = resolve(context.cwd, requireString(args, 'out'));
+        if (!HTML_FILE.test(out)) throw new TypeError('"out" must end in .html or .htm');
+        return out;
+      });
+    }
+    const { intent, content } = args;
+    if (typeof intent === 'string' && !(COMPOSE_INTENTS as readonly string[]).includes(intent)) {
+      const { diagnostics } = composeSpec({ intent, content });
+      return failure({ ok: false, diagnostics: withDeckIntent(diagnostics) });
+    }
     const step = staged(context, 'compose', () => composeToolStep(args, themeCatalogFor(context)));
     if (!isComposeToolStep(step)) return step;
     if (step.dryRun) return text({ ok: true, ...composeReplyExtras(step) });
@@ -284,6 +325,14 @@ function specFileInside(cwd: string, file: string): string {
 const LOCAL_PUBLISH_TOOL: McpTool<McpContext, Promise<ToolResult>> = {
   ...LOCAL_PUBLISH_DEFINITION,
   run: async (args, context) => {
+    const outline =
+      args.intent === DECK_OUTLINE_INTENT ||
+      (typeof args.spec === 'string'
+        ? deckOutlineInput(args.spec) !== undefined
+        : (args.spec as { intent?: unknown } | undefined)?.intent === DECK_OUTLINE_INTENT);
+    if (outline || (args.spec !== undefined && isDeckInput(args.spec))) {
+      return failure({ ok: false, message: deckUnsupported('publish', outline) });
+    }
     const parsed = publishToolArgs(args);
     const out = resolve(context.cwd, requireString(args, 'out'));
     if (!HTML_FILE.test(out)) throw new ToolArgumentError('"out" must end in .html or .htm');
@@ -308,10 +357,59 @@ const LOCAL_PUBLISH_TOOL: McpTool<McpContext, Promise<ToolResult>> = {
   },
 };
 
+/** `allowOverflow` speaks of slides: on a page it is refused, not ignored. */
+function refusePageOverflow(args: Record<string, unknown>, tool: string): undefined {
+  if (args.allowOverflow === true) {
+    throw new ToolArgumentError(`"allowOverflow" has no effect on a page; call ${tool} without it`);
+  }
+}
+
 /** `validate` that also reports local image and media files missing under the working directory. */
 const LOCAL_VALIDATE_TOOL: McpTool<McpContext> = {
   ...VALIDATE_TOOL,
-  run: (args, context) => validateToolResult(args, createLocalAssetCheck(context.cwd)),
+  inputSchema: {
+    ...VALIDATE_TOOL.inputSchema,
+    properties: {
+      ...(VALIDATE_TOOL.inputSchema.properties as Record<string, unknown>),
+      allowOverflow: {
+        type: 'boolean',
+        description: 'Deck only: accept cut-off content, as --allow-overflow does.',
+      },
+    },
+  },
+  run: (args, context) =>
+    isDeckInput(args.spec)
+      ? validateDeckTool(args, context.cwd)
+      : (refusePageOverflow(args, 'validate') ??
+        validateToolResult(args, createLocalAssetCheck(context.cwd))),
+};
+
+const LOCAL_REPAIR_TOOL: McpTool<unknown> = {
+  ...REPAIR_TOOL,
+  run: (args, context) =>
+    isDeckInput(args.spec)
+      ? failure({ ok: false, message: deckUnsupported('repair') })
+      : REPAIR_TOOL.run(args, context),
+};
+
+/** `describe` that also answers for the intent only this server composes. */
+const LOCAL_DESCRIBE_TOOL: McpTool<unknown> = {
+  ...DESCRIBE_TOOL,
+  inputSchema: {
+    ...DESCRIBE_TOOL.inputSchema,
+    properties: {
+      ...(DESCRIBE_TOOL.inputSchema.properties as Record<string, unknown>),
+      intent: {
+        type: 'string',
+        enum: [...COMPOSE_INTENTS, DECK_OUTLINE_INTENT],
+        description: 'A compose intent: its summary, default theme and content JSON Schema.',
+      },
+    },
+  },
+  run: (args, context) =>
+    args.intent === DECK_OUTLINE_INTENT && args.type === undefined && args.types === undefined
+      ? text(deckOutlineDescription('mcp'))
+      : DESCRIBE_TOOL.run(args, context),
 };
 
 const LOCAL_THEMES_TOOL: McpTool<McpContext> = {
@@ -323,7 +421,7 @@ const LOCAL_THEMES_TOOL: McpTool<McpContext> = {
 export const LOCAL_TOOLS: readonly McpTool<McpContext, ToolResult | Promise<ToolResult>>[] = [
   CATALOG_TOOL,
   SEARCH_CATALOG_TOOL,
-  DESCRIBE_TOOL,
+  LOCAL_DESCRIBE_TOOL,
   SEARCH_ICONS_TOOL,
   DESCRIBE_ICON_TOOL,
   ICON_PACKS_TOOL,
@@ -331,7 +429,7 @@ export const LOCAL_TOOLS: readonly McpTool<McpContext, ToolResult | Promise<Tool
   RECIPES_TOOL,
   RECIPE_TOOL,
   LOCAL_VALIDATE_TOOL,
-  REPAIR_TOOL,
+  LOCAL_REPAIR_TOOL,
   LOCAL_PATCH_TOOL,
   LOCAL_AUDIT_MOTION_TOOL,
   LOCAL_AUDIT_UI_TOOL,

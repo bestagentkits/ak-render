@@ -6,6 +6,7 @@ import { run } from '../../src/cli.js';
 import { compile, type JsonValue, materializeIds, patch, patchSpecText } from '../../src/index.js';
 import { LOCAL_TOOLS } from '../../src/mcp/mcp-local-tools.js';
 import { PATCH_TOOL } from '../../src/mcp/mcp-tool-definitions.js';
+import { asLf, ENDINGS } from './line-endings.js';
 
 function spec(): JsonValue {
   return {
@@ -69,7 +70,7 @@ describe('patch with stableIds', () => {
     );
   });
 
-  it('keeps YAML comments when it writes the ids into source text', () => {
+  it.each(ENDINGS)('keeps YAML comments when it writes the ids into text with %s', (_, eol) => {
     const yaml = [
       'version: 1',
       'meta: { title: Ổn định }',
@@ -80,13 +81,13 @@ describe('patch with stableIds', () => {
       '  - type: text',
       '    text: Hai',
       '',
-    ].join('\n');
+    ].join(eol);
     const moved = patchSpecText(yaml, [{ op: 'move', from: '/blocks/0', path: '/blocks/1' }], {
       stableIds: true,
     });
     expect(moved.ok).toBe(true);
     expect(moved.preserved).toBe(true);
-    expect(moved.text).toContain('# the opening line');
+    expect(asLf(moved.text, eol)).toContain('# the opening line');
     expect(moved.text).toMatch(/id: n-[a-z0-9]{10}/u);
   });
 

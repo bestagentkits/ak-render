@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test } from '@playwright/test';
@@ -17,6 +17,8 @@ const fixture = fileURLToPath(new URL('../../fixtures/3d/scene-3d-basic.yaml', i
 const workspace = browserWorkspace('export');
 const html = compile(readFileSync(fixture, 'utf8'), { source: 'scene-3d-basic' }).html;
 const outDir = workspace.write('placeholder', '').replace(/[^\\/]+$/u, '');
+/** Staged files left behind; their names are random. */
+const staged = () => readdirSync(outDir).filter((name) => name.endsWith('.partial'));
 
 test.describe('local export', { tag: '@gl' }, () => {
   test.describe.configure({ timeout: 90_000 });
@@ -76,7 +78,7 @@ test.describe('local export', { tag: '@gl' }, () => {
           .subarray(0, magic.length / 2)
           .toString('hex'),
       ).toBe(magic);
-      expect(existsSync(`${out}.partial`)).toBe(false);
+      expect(staged()).toEqual([]);
     });
   }
 
@@ -97,7 +99,7 @@ test.describe('local export', { tag: '@gl' }, () => {
     }).catch((caught: unknown) => caught);
     expect((error as ExportError).code).toBe('webgl-unavailable');
     expect(readFileSync(out, 'utf8')).toBe('old');
-    expect(existsSync(`${out}.partial`)).toBe(false);
+    expect(staged()).toEqual([]);
   });
 
   test('a missing local asset is counted, not silently passed', async () => {

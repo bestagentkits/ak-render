@@ -189,7 +189,7 @@ export interface CopyWithFreshIdsResult {
 /**
  * A copy of `block` (one block and its nested blocks) ready to insert into
  * `spec` beside the original. Every explicit `id` inside it becomes a fresh
- * id no block of `spec` uses (`<id>-copy`, then `<id>-copy-2`, ...), and an
+ * id no block of `spec` (nor `used`) has (`<id>-copy`, then `<id>-copy-2`, ...), and an
  * action `target` inside the copy that named a renamed block follows it, so
  * the copy's own controls drive the copy. A target outside the copy is kept.
  *
@@ -199,10 +199,14 @@ export interface CopyWithFreshIdsResult {
  * a derived id would otherwise keep naming the original. Other blocks
  * without an id stay without one and get a derived id where they land.
  */
-export function copyWithFreshIds(spec: JsonValue, block: JsonValue): CopyWithFreshIdsResult {
+export function copyWithFreshIds(
+  spec: JsonValue,
+  block: JsonValue,
+  used: Iterable<string> = [],
+): CopyWithFreshIdsResult {
   const copy = structuredClone(block);
   const sites = blockSites(spec);
-  const taken = new Set(sites.map((site) => site.id));
+  const taken = new Set([...used, ...sites.map((site) => site.id)]);
   const remap: Record<string, string> = {};
   const wrapper: JsonValue = { blocks: [copy] };
   const internal = new Set<string>();

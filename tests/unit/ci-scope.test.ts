@@ -100,4 +100,17 @@ describe('ci-scope', () => {
     });
     expect(optInScope([])).toEqual({ compilePerf: true });
   });
+
+  // The deck matrix specs need no lane of their own: the browser job runs them.
+  it('runs the browser lane for everything the deck matrix reads', () => {
+    for (const f of [
+      'src/deck/validate.ts',
+      'fixtures/decks/matrix/matrix-en.yaml',
+      'scripts/deck-matrix-fixtures.mjs',
+      'tests/browser/deck-matrix.spec.ts',
+      'tests/browser/deck-matrix-support.ts',
+    ]) {
+      expect(scope([f]).browser).toBe(true);
+    }
+  });
 });

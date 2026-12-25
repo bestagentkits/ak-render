@@ -11,6 +11,7 @@
 import { checkSeriesLengths } from '../blocks/chart/chart.js';
 import type { DataRow } from '../data/dataset-types.js';
 import { resolveKpiCites } from '../data/kpi-cite.js';
+import { type NumberMarks, numberMarks } from '../data/number-marks.js';
 import { type BlockDataInput, resolveBlockData } from '../data/resolve-block-data.js';
 import { validateDatasets } from '../data/validate-datasets.js';
 import {
@@ -95,11 +96,15 @@ interface BuildContext {
   registry: BlockRegistry;
   state: Record<string, JsonValue>;
   datasets: Record<string, DataRow[]>;
+  /** How the page's language writes the figures the compiler fills in. */
+  marks: NumberMarks;
 }
 
 export interface NormalizeOptions extends ParseOptions {
   /** Internal: the block registry to normalize against. Defaults to the built-in one. */
   registry?: BlockRegistry;
+  /** Internal: files already parsed by `parseEmbeddedAssets`, to resolve against. */
+  embedded?: ReturnType<typeof parseEmbeddedAssets>;
 }
 
 function requireString(
@@ -418,14 +423,16 @@ interface NodeIdResolution {
 /** The string `id` of every block-shaped object (one with a string `type`) at any depth. */
 function authorIdsOf(blocks: readonly unknown[]): Set<string> {
   const ids = new Set<string>();
+  // A YAML alias can put a value inside itself.
+  const above = new Set<unknown>();
   const walk = (value: unknown): void => {
-    if (Array.isArray(value)) {
-      for (const item of value) walk(item);
-      return;
-    }
-    if (!isPlainObject(value)) return;
-    if (typeof value.type === 'string' && typeof value.id === 'string') ids.add(value.id);
+    if (above.has(value)) return;
+    if (!Array.isArray(value) && !isPlainObject(value)) return;
+    above.add(value);
+    if (!Array.isArray(value) && typeof value.type === 'string' && typeof value.id === 'string')
+      ids.add(value.id);
     for (const child of Object.values(value)) walk(child);
+    above.delete(value);
   };
   walk(blocks);
   return ids;
@@ -807,7 +814,7 @@ function buildNode(
     }
   }
   if (definition.type === 'kpi') {
-    resolveKpiCites(node, rawProps.items, context.datasets, context.bag);
+    resolveKpiCites(node, rawProps.items, context.datasets, context.bag, context.marks);
   }
   if (definition.data !== undefined) {
     const data = resolveBlockData(dataInput, context.datasets, path, context.bag, {
@@ -1123,7 +1130,7 @@ function postChecks(
 
 /** Build the IR without throwing: diagnostics are returned, not raised. */
 export const DECK_NOTICE =
-  'this is a slide deck (kind: deck), not a page spec: this version has no web player and no PowerPoint export for decks. Check it with deck.validateDeck in the library.';
+  'this is a slide deck (kind: deck), not a page spec, and this command reads pages. Use `ak-render validate <deck>`, `ak-render <deck> --out deck.html` or `ak-render export <deck> --format pptx --out deck.pptx` (library: deck.validateDeck, compileDeck, exportDeckPptx).';
 
 /** A deck file rather than a page spec. */
 export function isDeckFile(document: unknown): boolean {
@@ -1182,6 +1189,7 @@ export function normalizeSpec(input: unknown, options: NormalizeOptions = {}): N
     registry,
     state: envelope?.state ?? {},
     datasets: envelope?.datasets ?? {},
+    marks: numberMarks(envelope?.meta.locale),
   };
   const rootChildren: string[] = [];
 
@@ -1225,13 +1233,19 @@ export function normalizeSpec(input: unknown, options: NormalizeOptions = {}): N
     assets: [],
     network: 'none',
   };
-  const embedded = isPlainObject(migrated.document)
-    ? parseEmbeddedAssets(migrated.document.assets)
-    : { assets: new Map<string, EmbeddedAsset>(), diagnostics: [] };
+  const embedded =
+    options.embedded ??
+    (isPlainObject(migrated.document)
+      ? parseEmbeddedAssets(migrated.document.assets)
+      : { assets: new Map<string, EmbeddedAsset>(), diagnostics: [] });
   for (const { code, severity, path, message, details } of embedded.diagnostics) {
     bag.add({ code, severity, path, message, ...(details === undefined ? {} : { details }) });
   }
-  const usedAssets = resolveEmbeddedAssets(context.nodes, registry, embedded.assets, bag);
+  const declared =
+    isPlainObject(migrated.document) && isPlainObject(migrated.document.assets)
+      ? new Set(Object.keys(migrated.document.assets))
+      : new Set<string>();
+  const usedAssets = resolveEmbeddedAssets(context.nodes, registry, embedded.assets, bag, declared);
   for (const id of embedded.assets.keys()) {
     if (usedAssets.has(id)) continue;
     bag.add({
@@ -1249,6 +1263,7 @@ export function normalizeSpec(input: unknown, options: NormalizeOptions = {}): N
     state: context.state,
     datasets: context.datasets,
     registry,
+    assets: embedded.assets,
   });
 
   const ir: IrDocument = {

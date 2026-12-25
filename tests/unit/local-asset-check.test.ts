@@ -364,8 +364,10 @@ describe('the MCP servers', () => {
       diagnostics: { message: string }[];
     };
     expect(missing(reply.diagnostics)).toEqual([]);
-    expect(VALIDATE_TOOL.inputSchema).toEqual(
-      LOCAL_TOOLS.find((tool) => tool.name === 'validate')?.inputSchema,
-    );
+    // Only the local server validates decks, so only it takes their option.
+    const local = LOCAL_TOOLS.find((tool) => tool.name === 'validate')?.inputSchema;
+    const { allowOverflow, ...shared } = (local?.properties ?? {}) as Record<string, unknown>;
+    expect(allowOverflow).toMatchObject({ type: 'boolean' });
+    expect({ ...local, properties: shared }).toEqual(VALIDATE_TOOL.inputSchema);
   });
 });

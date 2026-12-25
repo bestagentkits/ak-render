@@ -13,6 +13,7 @@
  */
 
 import { CAROUSEL, TABS } from '../blocks/composition/composition-runtime.js';
+import { ENGLISH_MARKS, type NumberMarks } from '../data/number-marks.js';
 import { LIVE_MOTION_RUNTIME } from '../motion/live-motion-runtime.js';
 import { MOTION_DIALOG, motionRuntime } from '../motion/motion-runtime.js';
 import type { FeatureModule } from '../registry/block-module.js';
@@ -21,6 +22,7 @@ import { DIAGRAM_VIEWER_RUNTIME } from './diagram-viewer.js';
 import { serializeJsonForScript } from './escape.js';
 import { LIVE_MEDIA_RUNTIME } from './live-media-runtime.js';
 import { LIVE_RECONCILE_RUNTIME, LIVE_SCOPED_QA } from './live-reconcile-runtime.js';
+import { localizeSearch } from './search-marks.js';
 
 /** Features that produce user-facing feedback and therefore need a live region. */
 const ANNOUNCING_FEATURES: readonly RuntimeFeature[] = ['copy', 'filter', 'theme'];
@@ -44,6 +46,8 @@ export interface RuntimeOptions {
    * choreographer, which owns every block's arrival in that frame.
    */
   livePreview?: boolean;
+  /** The page language's marks, for the figures the runtime rolls. */
+  marks?: NumberMarks;
 }
 
 const PLAIN_QA =
@@ -585,6 +589,34 @@ doc.addEventListener('keydown', function (event) {
 const BOOT = `
 syncBindings();`;
 
+/**
+ * The runtime reads and writes figures the English way. A page in a language
+ * with other marks translates each figure on the way in and out; an English page
+ * ships the script as written.
+ */
+function withFigureMarks(script: string, marks: NumberMarks): string {
+  if (marks === ENGLISH_MARKS) return script;
+  const rewritten = script
+    .replaceAll('.exec(text.trim())', '.exec(akEnglish(text.trim()))')
+    .replaceAll('.exec(String(text).trim())', '.exec(akEnglish(String(text).trim()))')
+    .replaceAll('+ fixed +', '+ akOwn(fixed) +')
+    // A slider's readout, moved by the reader or restored by a live frame.
+    .replaceAll('output.textContent = input.value', 'output.textContent = akOwn(input.value)')
+    .replaceAll('output.textContent = value;', 'output.textContent = akOwn(value);');
+  const group = marks.group === '\u00a0' ? '[ \\u00a0\\u202f]' : `\\${marks.group}`;
+  return `
+function akEnglish(text) {
+  return text
+    .replace(/(\\d)${group}(?=\\d{3}(?!\\d))/g, '$1\\u0000')
+    .replace(/(\\d)\\${marks.decimal}(?=\\d)/g, '$1.')
+    .replace(/\\u0000/g, ',');
+}
+function akOwn(figure) {
+  return figure.replace(/[,.]/g, function (mark) { return mark === ',' ? ${JSON.stringify(marks.group)} : ${JSON.stringify(marks.decimal)}; });
+}
+${rewritten}`;
+}
+
 /** Build the emitted runtime for the features a page actually uses. */
 export function buildRuntime(options: RuntimeOptions): string {
   const { features } = options;
@@ -594,14 +626,15 @@ export function buildRuntime(options: RuntimeOptions): string {
   const motion = options.motion ?? new Set<string>();
   const lifecycle = motionRuntime(motion);
   const theme = features.has('theme') || options.themeAction === true;
+  const marks = options.marks ?? ENGLISH_MARKS;
 
   if (conditions) parts.push(STATE);
   if (theme) parts.push(THEME);
   if (features.has('copy')) parts.push(COPY);
   if (features.has('dialog')) parts.push(motion.has('dialog-pop') ? MOTION_DIALOG : DIALOG);
-  if (features.has('filter')) parts.push(FILTER);
+  if (features.has('filter')) parts.push(localizeSearch(FILTER, marks));
   if (features.has('carousel')) parts.push(CAROUSEL);
-  if (features.has('slider')) parts.push(SLIDER);
+  if (features.has('slider')) parts.push(withFigureMarks(SLIDER, marks));
   if (features.has('tabs')) parts.push(TABS);
   if (features.has('outline')) {
     parts.push(
@@ -614,14 +647,20 @@ export function buildRuntime(options: RuntimeOptions): string {
   if (features.has('diagram')) parts.push(DIAGRAM);
   if (features.has('diagram-viewer')) parts.push(DIAGRAM_VIEWER_RUNTIME);
   for (const feature of modules) {
-    if (feature.script !== undefined) parts.push(feature.script.code);
+    if (feature.script === undefined) continue;
+    const { code, localize } = feature.script;
+    parts.push(localize === undefined ? code : localize(code, marks));
   }
   parts.push(...lifecycle.code);
   if (options.livePreview === true) {
-    parts.push(LIVE_MOTION_RUNTIME, LIVE_RECONCILE_RUNTIME, LIVE_MEDIA_RUNTIME);
+    parts.push(
+      LIVE_MOTION_RUNTIME,
+      withFigureMarks(LIVE_RECONCILE_RUNTIME, marks),
+      LIVE_MEDIA_RUNTIME,
+    );
     // In a live frame the choreographer presents arrivals; no block counts up again.
-    parts.push(EFFECTS.replace(LIVE_OBSERVE_ALL, LIVE_OBSERVE_FREE));
-  } else parts.push(EFFECTS);
+    parts.push(withFigureMarks(EFFECTS.replace(LIVE_OBSERVE_ALL, LIVE_OBSERVE_FREE), marks));
+  } else parts.push(withFigureMarks(EFFECTS, marks));
 
   const wiring: string[] = [];
   if (features.has('tabs')) wiring.push('wireTabs();');

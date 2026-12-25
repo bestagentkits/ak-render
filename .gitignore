@@ -1,5 +1,6 @@
 node_modules/
 dist/
+out/
 coverage/
 test-results/
 playwright-report/
@@ -9,3 +10,6 @@ playwright-report/
 site/dist/
 
 apps/cloud/.wrangler/
+
+# Files the deck matrix makes for manual runs
+deck-matrix-out/

@@ -36,13 +36,62 @@ module.exports = new Proxy({}, { get: (_, key) => (key === '__esModule' ? false 
   },
 };
 
-/** The bundle as a string. */
-export async function buildEditorCompiler() {
-  const version = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version;
+const fonts = join(root, 'src/render/embedded-fonts.generated.ts');
+const FONT_EXPORTS = ['EMBEDDED_FONTS', 'LATIN_RANGE', 'VIETNAMESE_RANGE'];
+const DRAWING = ['loadSnapshot', 'readSnapshotAsset', 'mergeFontFaces', 'drawFrame'];
+const NO_DRAWING =
+  'this copy of the page cannot draw design frames, so open a copy that still showed the drawing, or rebuild the page from its spec with the frame in it';
+
+/**
+ * In the compiler, the canvas block's drawing module calls the part that
+ * follows the compiler on a page with a frame, and hands it the bundled fonts
+ * so that the page does not carry them twice.
+ */
+const drawingApart = {
+  name: 'canvas-drawing-apart',
+  setup(b) {
+    b.onResolve({ filter: /^\.\/drawing\.js$/u }, (args) =>
+      /blocks[\\/]canvas$/u.test(args.resolveDir)
+        ? { path: 'drawing', namespace: 'ak-drawing' }
+        : undefined,
+    );
+    b.onLoad({ filter: /.*/u, namespace: 'ak-drawing' }, () => ({
+      resolveDir: dirname(fonts),
+      loader: 'js',
+      contents: `import { ${FONT_EXPORTS} } from './embedded-fonts.generated.js';
+globalThis.akRenderFonts = { ${FONT_EXPORTS} };
+const part = () => {
+  if (!globalThis.akRenderCanvas)
+    // Marked: pinning the frame again would not help this copy of the page.
+    throw Object.assign(new Error(${JSON.stringify(NO_DRAWING)}), { akNoDrawing: true });
+  return globalThis.akRenderCanvas;
+};
+${DRAWING.map((name) => `export const ${name} = (...args) => part().${name}(...args);`).join('\n')}`,
+    }));
+  },
+};
+
+/** The drawing part takes the fonts the compiler before it already holds. */
+const sharedFonts = {
+  name: 'canvas-shared-fonts',
+  setup(b) {
+    b.onResolve({ filter: /embedded-fonts\.generated(\.js|\.ts)?$/u }, () => ({
+      path: 'fonts',
+      namespace: 'ak-fonts',
+    }));
+    b.onLoad({ filter: /.*/u, namespace: 'ak-fonts' }, () => ({
+      loader: 'js',
+      contents: `export const { ${FONT_EXPORTS} } = globalThis.akRenderFonts;`,
+    }));
+  },
+};
+
+async function bundle(entry, plugins) {
   const result = await build({
-    entryPoints: [join(root, 'src/editor/compiler-entry.ts')],
+    entryPoints: [join(root, entry)],
     bundle: true,
     write: false,
+    metafile: true,
     minify: true,
     format: 'iife',
     platform: 'browser',
@@ -50,12 +99,50 @@ export async function buildEditorCompiler() {
     legalComments: 'none',
     charset: 'utf8',
     logLevel: 'silent',
-    plugins: [stubs],
+    plugins: [...plugins, stubs],
   });
+  const output = Object.values(result.metafile.outputs)[0];
+  return {
+    code: result.outputFiles[0].text.trim(),
+    // The source files whose code is in the output.
+    files: Object.keys(output.inputs).filter((file) => output.inputs[file].bytesInOutput > 0),
+  };
+}
+
+/** The compiler, and the part of it that draws canvas frames. */
+export async function buildEditorCompilerParts() {
+  const [compiler, canvas] = await Promise.all([
+    bundle('src/editor/compiler-entry.ts', [drawingApart]),
+    bundle('src/editor/canvas-compiler-entry.ts', [sharedFonts]),
+  ]);
+  return { compiler, canvas };
+}
+
+/** The bundle as a string: the compiler, then the part that draws canvas frames. */
+export async function buildEditorCompiler() {
+  const version = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version;
+  const { compiler, canvas } = await buildEditorCompilerParts();
+  // The mark `src/editor/canvas-part.ts` cuts at.
+  const mark = '/*! ak-canvas frame drawing */';
+  if (compiler.code.includes(mark)) throw new Error('editor compiler must not hold the mark');
   const code = `/*! @bestagentkits/render ${version} compiler | MIT License | see THIRD_PARTY_NOTICES.md */
-${result.outputFiles[0].text.trim()}`;
+${compiler.code}
+${mark}
+${canvas.code}`;
   if (/\beval\(|new Function\(/u.test(code))
     throw new Error('editor compiler must not evaluate code');
   if (/<\/script/iu.test(code)) throw new Error('editor compiler must not contain </script');
+  return code;
+}
+
+/** The compiler an editable deck carries (`src/deck/editor/compiler-entry.ts`). */
+export async function buildDeckEditorCompiler() {
+  const version = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version;
+  const { code: compiler } = await bundle('src/deck/editor/compiler-entry.ts', []);
+  const code = `/*! @bestagentkits/render ${version} deck compiler | MIT License | see THIRD_PARTY_NOTICES.md */
+${compiler}`;
+  if (/\beval\(|new Function\(/u.test(code))
+    throw new Error('deck compiler must not evaluate code');
+  if (/<\/script/iu.test(code)) throw new Error('deck compiler must not contain </script');
   return code;
 }

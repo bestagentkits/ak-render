@@ -1,3 +1,4 @@
+import { numberMarks, withMarks } from '../data/number-marks.js';
 import { runDiagramAdapter } from '../diagram/adapter.js';
 import { readDiagramGraph } from '../diagram/semantic-graph.js';
 import type { IconSize } from '../icons/icon-packs.js';
@@ -24,6 +25,7 @@ import {
   numProp,
   objectListProp,
   resolveMedia,
+  sectionAnchor,
   str,
   stringProp,
   titleHeader,
@@ -49,12 +51,9 @@ export type { RenderContext } from './render-context.js';
 
 type Renderer = (node: IrNode, context: RenderContext) => string;
 
-const NO_OP_RENDERER: Renderer = () => '';
+export { sectionAnchor };
 
-/** Fragment id of a section, shared by the section renderer and the page outline. */
-export function sectionAnchor(nodeId: string): string {
-  return `ak-sec-${nodeId}`;
-}
+const NO_OP_RENDERER: Renderer = () => '';
 
 /** `data-ak-on-click` for a control, when the node binds a click action. */
 function clickAttribute(bindings: Record<string, unknown>): AttributeValue {
@@ -411,7 +410,9 @@ const RENDERERS: Record<string, Renderer> = {
     );
   },
 
-  progress: (node) => {
+  progress: (node, context) => {
+    const marks = numberMarks(context.ir.meta.locale);
+    const figure = (n: number) => withMarks(String(n), marks);
     const value = numberProp(node, 'value');
     const max = Math.max(numberProp(node, 'max', 100), 1);
     const bounded = Math.min(Math.max(value, 0), max);
@@ -421,8 +422,8 @@ const RENDERERS: Record<string, Renderer> = {
       nodeAttributes(node, { class: 'ak-block ak-progress' }),
       [
         `<p class="ak-label">${escapeText(label)}</p>`,
-        `<progress value="${bounded}" max="${max}">${bounded} / ${max}</progress>`,
-        `<p class="ak-caption">${bounded} of ${max}</p>`,
+        `<progress value="${bounded}" max="${max}">${figure(bounded)} / ${figure(max)}</progress>`,
+        `<p class="ak-caption">${figure(bounded)} of ${figure(max)}</p>`,
       ].join(''),
     );
   },
@@ -894,7 +895,7 @@ const RENDERERS: Record<string, Renderer> = {
     })}>${escapeText(stringProp(node, 'label'))}</a>`;
   },
 
-  slider: (node) => {
+  slider: (node, context) => {
     const min = numberProp(node, 'min', 0);
     const max = numberProp(node, 'max', 100);
     const step = numberProp(node, 'step', 1);
@@ -907,7 +908,7 @@ const RENDERERS: Record<string, Renderer> = {
       `<input type="range" id="${escapeAttribute(inputId)}" data-ak-slider min="${min}" max="${max}" step="${step}" value="${value}" aria-describedby="${escapeAttribute(
         outputId,
       )}" />`,
-      `<output id="${escapeAttribute(outputId)}" for="${escapeAttribute(inputId)}" data-ak-slider-output>${value}</output>`,
+      `<output id="${escapeAttribute(outputId)}" for="${escapeAttribute(inputId)}" data-ak-slider-output>${withMarks(String(value), numberMarks(context.ir.meta.locale))}</output>`,
       '</div>',
     ].join('');
   },

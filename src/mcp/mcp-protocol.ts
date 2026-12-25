@@ -173,6 +173,22 @@ export class ToolArgumentError extends TypeError {
   override readonly name = 'ToolArgumentError';
 }
 
+const MAX_DIAGNOSTICS = 20;
+
+/** Diagnostics as a reply carries them: errors first, and a count of what is left out. */
+export function boundedDiagnostics(found: unknown): {
+  diagnostics: unknown;
+  moreDiagnostics?: number;
+} {
+  if (!Array.isArray(found) || found.length <= MAX_DIAGNOSTICS) return { diagnostics: found };
+  const errors = found.filter((item) => (item as { severity?: unknown }).severity === 'error');
+  const rest = found.filter((item) => (item as { severity?: unknown }).severity !== 'error');
+  return {
+    diagnostics: [...errors, ...rest].slice(0, MAX_DIAGNOSTICS),
+    moreDiagnostics: found.length - MAX_DIAGNOSTICS,
+  };
+}
+
 /**
  * Map a thrown error to a tool failure. A compiler error keeps its code, JSON
  * path and diagnostics so the caller can fix the spec; anything else reports
@@ -186,7 +202,7 @@ export function toolErrorResult(error: unknown): ToolResult {
       path: error.path ?? '$',
       ...(error.details?.diagnostics === undefined
         ? {}
-        : { diagnostics: error.details.diagnostics }),
+        : boundedDiagnostics(error.details.diagnostics)),
     });
   }
   return failure(error instanceof Error ? error.message : String(error));

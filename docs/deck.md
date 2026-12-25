@@ -19,7 +19,13 @@ slides:
 
 `ak-render describe deck` (MCP `describe` with `type: deck`) lists every field,
 object type and layout. `schema/deck.v1.json` is generated from
-`src/deck/schema.ts`.
+`src/deck/schema.ts`. Composing, editing and auditing a deck is in [agent
+workflows](deck-agent.md).
+
+`ak-render export <deck> --format pptx` writes a native PowerPoint file; see
+[PowerPoint export](slides-pptx.md) for what it keeps and what was not verified.
+`--format pdf` and `png` give one page or picture per visible slide; see
+[PDF and PNG export](slides.md#pdf-and-png-export).
 
 ## Rules
 
@@ -32,19 +38,28 @@ object type and layout. `schema/deck.v1.json` is generated from
 - **Order.** `objects` paints back to front. Reading order is slot order, then
   free objects, unless `readingOrder` says otherwise.
 - **Steps.** `step: N` appears on the Nth click; `step: 0` or none is visible at
-  once. Print, no-JavaScript and export show the complete slide. This describes
-  the format: 0.6.0 has no deck player and no PowerPoint export.
+  once. Print, no-JavaScript and export show the complete slide.
 - **Identity.** Ids are unique in the deck and follow the Page Spec rules:
   authored ids win, others derive from position, edits write them out first,
-  copies get `-copy` suffixes.
+  copies get `-copy` suffixes. A patch `copy` of a slide or object gives it and
+  everything inside it ids no earlier revision used.
 - **Locks.** `content`, `geometry` and `motion` make the editing operations
-  refuse the matching change. A geometry-locked object also keeps its frame and
-  slot when its neighbours or the layout change.
+  refuse the matching change. A content lock also covers the bytes of the assets
+  the object shows. A geometry-locked object also keeps its frame and slot when
+  its neighbours or the layout change, and stays over or under every object it
+  overlaps: `reorderObject`, a patch and a replacement all refuse a change of
+  that order, also by removing an object and adding it again elsewhere. Objects
+  it does not overlap may move past it. Only an operation on `locks` unlocks; a
+  replacement that leaves `locks` out is refused. Restore and undo may override
+  locks once confirmed, and name each one in the question and the reply.
 - **Text.** Auto-fit shrinks only down to the slot's minimum size and says so;
-  text that still does not fit is `deck/text-overflow` (an error with `strict`).
+  text that still does not fit is `deck/text-overflow`, and text the reference
+  face would not fit either is `deck/text-likely-cut` (both errors with `strict`).
   Widths come from the bundled faces' advance tables, without kerning, so
   overflow is a close estimate and not a rendering proof. System font stacks map
-  to Geist, Fraunces or JetBrains Mono.
+  to Geist, Fraunces or JetBrains Mono. Block widgets are estimated twice, with
+  measured fallback widths for system stacks; see
+  [fitting content](./slides.md#fitting-content).
 - **Findings.** A layout may not give an object less than 24 stage units in
   width or height (`deck/slot-full`); a size written in `frame` is kept as is. A frame too narrow to draw its text or table is an
   overflow. Visible objects that cover each other are a `deck/overlap` warning,
@@ -52,12 +67,26 @@ object type and layout. `schema/deck.v1.json` is generated from
   them is a line or arrow.
 - **Links.** Span links follow the Page Spec URL policy and take no surrounding
   whitespace or control characters.
+- **Groups, sources, sections.** A slide may list groups (two or more of its
+  objects, each in at most one), source references (a relative path or `#anchor`,
+  never a URL or absolute path) and a section name. Removing a slide with any
+  locked object is refused.
 - **Schema and validator.** `schema/deck.v1.json` covers shape: fields, types,
   ranges, lengths in code points and text-or-items. Only `validateDeck` checks
   the rest: unique ids; references (assets, reading order); `asset:<id>` for
   pictures; slot names, types and capacity; stage bounds after rotation; table
   row and chart series lengths; one series for pie and doughnut; link policy;
   widget props; theme tokens; embedded file bytes; document size and depth.
+- **Motion.** An object may carry `animation` tracks (kind, trigger, timing,
+  easing name, keyframes or path points; numbers and enums only) and a slide a
+  `transition`. A morph pair that matches nothing is a `deck/unmatched-morph`
+  warning. The motion lock covers `step`, `animation` and the slide transition.
+  The web deck and the PowerPoint, PDF and PNG exports accept `animation`, `transition`, `narration`, `captions`, `audio` and `brand` but do not play or draw them, and do not say so. Deck-local `layouts` are accepted, but a slide cannot name one.
+- **Narration and design.** Slide `narration` (embedded audio, cues, captions),
+  document `captions` and `audio`, the approved `brand` kit and deck-local
+  `layouts` are typed and optional. The audience copy drops brand, narration,
+  captions and audio; `audienceDeck(deck, { narration: true })` keeps the last
+  three.
 - **Media.** Pictures are `asset:<id>` only. `block` objects are Page Spec blocks,
   validated by the page registry.
 
@@ -67,11 +96,15 @@ object type and layout. `schema/deck.v1.json` is generated from
 | --- | --- |
 | `validateDeck(input, {strict})` | `{ok, diagnostics, deck?}`; each finding has a path and `details.rule` |
 | `resolveDeck(deck)` | Theme palette and fonts, and per slide: absolute frames, steps, reading order, line breaks, table rows, notes. Both adapters consume only this |
-| `audienceDeck(deck)` | Copy without notes, timing, locks, hidden content or their assets; same ids and positions. Publish or share only this |
+| `audienceDeck(deck)` | Copy with only the fields classified as audience-visible: no notes, timing, locks, sources, sections, group names, hidden content or their assets; same ids and positions. Publish or share only this |
 | `migrateDeck(input)` | Validated, current-version copy with every id written out |
 | `moveSlide`, `duplicateSlide`, `removeSlide` | Slide edits |
 | `moveObject`, `updateObject`, `reorderObject`, `duplicateObject`, `removeObject` | Object edits |
 | `setSlideLayout` | Change layout |
+| `addSlide`, `addObject`, `updateSlide` | Insert content and set slide fields |
+| `groupObjects`, `ungroupObjects`, `nudgeObjects`, `alignObjects`, `distributeObjects` | Arrange objects; a group id stands for its members |
+| `resetObject`, `resetSlide` | Return objects to the layout |
+| `diffDecks(before, after)` | Added, removed, changed and moved slides, groups and objects by id |
 | `describeDeck`, `DECK_JSON_SCHEMA`, `LAYOUTS` | Discovery |
 
 Edits are pure and return `{ok, deck, diagnostics, created}`; a refused edit

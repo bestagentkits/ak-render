@@ -2,11 +2,11 @@
   "manifestVersion": 3,
   "package": {
     "name": "@bestagentkits/render",
-    "version": "0.6.0"
+    "version": "0.7.0"
   },
   "surfaces": {
     "stdio": {
-      "hash": "sha256:a76b1a884fa8c4735ec7223b1825c91427edd1de4f3a51d11c8977c5c1c44ddc",
+      "hash": "sha256:e1ea6e26aabe340e4e7ef11207a6e3e07f936c8bda30cef3b071f671630e9739",
       "protocolVersions": [
         "2026-07-28",
         "2025-11-25",
@@ -39,7 +39,7 @@
         },
         {
           "name": "describe",
-          "inputSchemaHash": "sha256:079245f01b22378fd77ff36046e2d83efea39e092868ba0f25a3989e7b5166c8",
+          "inputSchemaHash": "sha256:187a5e1b1d161226dcda577b1071a4f8ae1c47253c0d629ed30821b8507bd46e",
           "resultContract": 1,
           "auth": "none",
           "annotations": {
@@ -116,7 +116,7 @@
         },
         {
           "name": "validate",
-          "inputSchemaHash": "sha256:2a568c28d39f2bfaa36e536e05b849b2a4b9eeb34099699ea3a990dc55048269",
+          "inputSchemaHash": "sha256:42ddb26d39abc8debff40d73f4a9cd0d039c598b19fbecd729a37c038aab26b8",
           "resultContract": 1,
           "auth": "none",
           "annotations": {
@@ -138,7 +138,7 @@
         },
         {
           "name": "patch",
-          "inputSchemaHash": "sha256:fd8375595b4438f480a0e8f58cc43a6b9172fe9e348756737cc0717192862c6a",
+          "inputSchemaHash": "sha256:0094470a5252447f3af9a8b3a24c64e8d5d8662a9544d437603c10d47149efc3",
           "resultContract": 1,
           "auth": "none",
           "annotations": {
@@ -171,7 +171,7 @@
         },
         {
           "name": "compose",
-          "inputSchemaHash": "sha256:d33dc21f3d671eefca59e90ab3980b681882ffd6f5399a51790e8de711dca431",
+          "inputSchemaHash": "sha256:3f663a520873c0bb704598b916ee90feb7e3d91766475d16dcc6878c880a27eb",
           "resultContract": 1,
           "auth": "none",
           "annotations": {
@@ -193,7 +193,7 @@
         },
         {
           "name": "render",
-          "inputSchemaHash": "sha256:0edd2a8437fb1a5ae256999042de55428e227fc6e373ee6eb2ebb0b375b8415b",
+          "inputSchemaHash": "sha256:ddd7d64d259466c6723b6c8991b1c030b6f3ccd96ae0e6b9154df7a4cf8bc307",
           "resultContract": 1,
           "auth": "none",
           "annotations": {
@@ -217,7 +217,7 @@
       "skills": [
         {
           "uri": "skill://ak-render/SKILL.md",
-          "entryHash": "sha256:575fde2b8686e0960bcf466b660154b8a653e808721cfd3aa1f20e2aa3a94db1"
+          "entryHash": "sha256:963dcf562d1ac870e3d4893b32e3392861a6bc10bedb2a4ac5bee3059d540eb4"
         }
       ],
       "views": [
@@ -237,7 +237,7 @@
       ]
     },
     "remote": {
-      "hash": "sha256:9233798b213e5b9843dc2d0048f8a073bc46f8b2f97f80e84327b8e6465a7c8f",
+      "hash": "sha256:83602bf0d870973f38079dc856acf700c6a59b8c7b8a1f666703753e30797e86",
       "protocolVersions": [
         "2026-07-28",
         "2025-11-25",
@@ -369,7 +369,7 @@
         },
         {
           "name": "patch",
-          "inputSchemaHash": "sha256:19b659801296e55f93e37b8e34c1c39d490d9a78d72ade9c452a972c36dd658b",
+          "inputSchemaHash": "sha256:486bee241280f1d8ceada55c8352b32b3cf9595aa7194fe804e5f4b14b9a33e8",
           "resultContract": 1,
           "auth": "render",
           "annotations": {
@@ -470,12 +470,12 @@
       "skills": [
         {
           "uri": "skill://ak-render/SKILL.md",
-          "entryHash": "sha256:575fde2b8686e0960bcf466b660154b8a653e808721cfd3aa1f20e2aa3a94db1"
+          "entryHash": "sha256:963dcf562d1ac870e3d4893b32e3392861a6bc10bedb2a4ac5bee3059d540eb4"
         }
       ]
     },
     "remoteDocuments": {
-      "hash": "sha256:99feefa9bd14d8857df6de1ebf3a75de3b11fba8acf2493cab2a5f906f8ec44d",
+      "hash": "sha256:2763d535420354bf1cd6222333e63feec0f5985580955f398fc47afd49e808b5",
       "protocolVersions": [
         "2026-07-28",
         "2025-11-25",
@@ -607,7 +607,7 @@
         },
         {
           "name": "patch",
-          "inputSchemaHash": "sha256:19b659801296e55f93e37b8e34c1c39d490d9a78d72ade9c452a972c36dd658b",
+          "inputSchemaHash": "sha256:486bee241280f1d8ceada55c8352b32b3cf9595aa7194fe804e5f4b14b9a33e8",
           "resultContract": 1,
           "auth": "render",
           "annotations": {
@@ -719,7 +719,7 @@
       "skills": [
         {
           "uri": "skill://ak-render/SKILL.md",
-          "entryHash": "sha256:575fde2b8686e0960bcf466b660154b8a653e808721cfd3aa1f20e2aa3a94db1"
+          "entryHash": "sha256:963dcf562d1ac870e3d4893b32e3392861a6bc10bedb2a4ac5bee3059d540eb4"
         }
       ]
     }
@@ -765,7 +765,7 @@
     "claude-plugin": {
       "manifest": "plugins/ak-render/.claude-plugin/plugin.json",
       "surface": "stdio",
-      "package": "@bestagentkits/render@0.6.0",
+      "package": "@bestagentkits/render@0.7.0",
       "pinMatchesSource": true,
       "hidden": [],
       "tools": [
@@ -792,7 +792,7 @@
     "codex-plugin": {
       "manifest": "mcp.json",
       "surface": "stdio",
-      "package": "@bestagentkits/render@0.6.0",
+      "package": "@bestagentkits/render@0.7.0",
       "pinMatchesSource": true,
       "hidden": [],
       "tools": [

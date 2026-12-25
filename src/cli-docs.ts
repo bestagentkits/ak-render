@@ -9,6 +9,7 @@ import { createServer } from 'node:net';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import type { CliIo } from './cli.js';
 import { quote } from './cli-document.js';
+import { namedLocks } from './document/document-kind.js';
 import type { StoreError } from './document/document-types.js';
 import { exportRefusal } from './document/export-guard.js';
 import {
@@ -16,12 +17,12 @@ import {
   type FileDocumentInfo,
   type FileDocumentStore,
   FileStoreError,
-  heldMessage,
   UNRECORDED,
   UNVERSIONED_NEXT,
 } from './document/file-store.js';
 import { atomicWrite } from './document/file-store-fs.js';
 import { isRenderError } from './errors.js';
+import { shellField, shellNote } from './shell-quote.js';
 import {
   compileEditableDocument,
   compilePublished,
@@ -29,8 +30,10 @@ import {
   loadDocument,
   restoreRevision,
 } from './studio/docs/docs-actions.js';
+import { deckExportRefusal } from './studio/docs/docs-deck-advice.js';
 import { importEditablePage } from './studio/docs/docs-import.js';
 import { startDocsStudio } from './studio/docs/docs-studio-server.js';
+import { isPipeOrDevice, isStandardOutput, writeNamed } from './write-whole.js';
 
 export const DEFAULT_DOCS_PORT = 4873;
 
@@ -110,7 +113,8 @@ function required(args: Args, index: number, what: string): string {
   return value;
 }
 
-const storeFor = (args: Args) => createFileDocumentStore({ root: args.values.root ?? '.' });
+const storeFor = (args: Args) =>
+  createFileDocumentStore({ root: args.values.root ?? '.', namesRoot: true });
 
 /** A suggested `docs` command: it repeats `--root`, so it works from any folder. */
 function suggest(args: Args, command: string): string {
@@ -265,16 +269,28 @@ async function restore(args: Args, io: CliIo): Promise<number> {
     const first = steps === undefined ? 'Once' : `First ${steps}. Then, once`;
     throw new Refusal(
       head.code,
-      `${head.message}. ${first} the person agrees, recover it with: ${recover}`,
+      `${head.message}. ${first} the person agrees, recover it with${shellNote(recover)}: ${recover}`,
       look,
     );
   }
   const result = await restoreRevision(store, info.id, revision, {
     baseRevision: head.document.revision.id,
     actor: ACTOR,
-    ...(args.on.has('overwrite') ? { overwriteExternal: true } : {}),
+    ...(args.on.has('overwrite') ? { overwriteExternal: true, overrideLocks: true } : {}),
   });
   if (!result.ok) {
+    if (result.code === 'LOCKED_OBJECTS') {
+      // The file on disk is replaced too, so one consent is asked for both.
+      const also =
+        info.status === 'invalid' || info.status === 'missing'
+          ? `, and writes over a file that is ${info.status}`
+          : '';
+      throw new Refusal(
+        result.code,
+        `${result.message}. Ask the person: the same restore with --overwrite overrides them${also}`,
+        look,
+      );
+    }
     const now = result.code === 'REVISION_CONFLICT' ? await store.find(info.id) : undefined;
     if (args.on.has('overwrite') || (now?.status !== 'invalid' && now?.status !== 'missing')) {
       throw refusal(result, look);
@@ -301,12 +317,13 @@ async function restore(args: Args, io: CliIo): Promise<number> {
       revision: result.document.revision.id,
       unchanged: result.unchanged,
       preserved: result.preserved,
+      ...(result.overriddenLocks ? { overriddenLocks: result.overriddenLocks } : {}),
     },
     result.unchanged
       ? `${info.path} already holds that content`
       : result.document.revision.id === head.document.revision.id
         ? `${info.path} was written again; the revision is still ${head.document.revision.id}`
-        : `restored ${revision} to ${info.path} as ${result.document.revision.id}`,
+        : `restored ${revision} to ${info.path} as ${result.document.revision.id}${result.overriddenLocks ? `, overriding ${namedLocks(result.overriddenLocks)}` : ''}`,
   );
 }
 
@@ -334,7 +351,7 @@ async function exportTarget(args: Args, store: FileDocumentStore, out: string): 
         ? `${out} is inside the document history; choose another --out`
         : 'document' in refused
           ? refused.missing
-            ? heldMessage(refused.document)
+            ? store.sayHeld(refused.document)
             : `${out} is the document ${refused.document}; an export never replaces a source`
           : `${out} is an existing YAML or JSON file; a page is never written over one`,
       suggest(args, 'list'),
@@ -369,6 +386,9 @@ async function exportDocument(args: Args, io: CliIo): Promise<number> {
   }
   const store = storeFor(args);
   const info = await documentFor(args, required(args, 0, 'a document path or id'));
+  if (info.deck) {
+    throw new Refusal('DECK_DOCUMENT', deckExportRefusal(store.root, info, out));
+  }
   const choice: HistoryChoice = chosen === 'all' || chosen === 'none' ? chosen : chosen.split(',');
   const named = args.values.revision;
   const problem =
@@ -409,15 +429,20 @@ async function exportDocument(args: Args, io: CliIo): Promise<number> {
   const html = editable
     ? await compileEditableDocument(store, loaded, { history: choice })
     : compilePublished(store, loaded);
+  // Asked before writing, which may replace the file standard output is.
+  const streamed = isStandardOutput(out);
   try {
-    // Replaced whole: a hard link to a history record keeps its own content.
-    atomicWrite(target, html, undefined, out);
+    // A pipe or device is written into, never replaced. A file is replaced
+    // whole: a hard link to a history record keeps its own content.
+    if (isPipeOrDevice(out)) writeNamed(out, html);
+    else atomicWrite(target, html, undefined, out);
   } catch (error) {
     throw new Refusal('IO_ERROR', `cannot write ${out}: ${(error as Error).message}`);
   }
   const kind = editable ? 'editable' : 'published';
   return print(
-    io,
+    // Nothing follows a page written to standard output.
+    streamed ? { ...io, stdout: io.stderr } : io,
     args,
     { id: info.id, kind, out, bytes: Buffer.byteLength(html), history: chosen },
     `wrote the ${kind} copy of ${info.path} to ${out}`,
@@ -494,9 +519,9 @@ export async function runDocsCommand(argv: readonly string[], io: CliIo): Promis
   const fail = (code: string, message: string, exit: number, next?: string) => {
     if (argv.includes('--json')) {
       io.stdout(
-        `${JSON.stringify({ ok: false, code, message, ...(next ? { remediation: { command: next } } : {}) })}\n`,
+        `${JSON.stringify({ ok: false, code, message, ...(next ? { remediation: { command: next, ...shellField(next) } } : {}) })}\n`,
       );
-    } else io.stderr(`ak-render: ${message}\n${next ? `next: ${next}\n` : ''}`);
+    } else io.stderr(`ak-render: ${message}\n${next ? `next${shellNote(next)}: ${next}\n` : ''}`);
     return exit;
   };
   const action = name !== undefined && Object.hasOwn(ACTIONS, name) ? ACTIONS[name] : undefined;

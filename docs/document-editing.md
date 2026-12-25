@@ -30,6 +30,14 @@ ak-render document patch report.yaml '[{"op":"replace","path":"/blocks/@revenue-
 ak-render document diff report.yaml --from 2 --to 3 --root reports
 ```
 
+Windows PowerShell 5.1 (and PowerShell before 7.3) drops the double quotes
+inside inline JSON on its way to a program. There, put the operations in a file
+and pass its name.
+
+A printed command whose path holds `$`, a backtick, `%` or a curly double quote
+has no form that PowerShell and cmd both read on Windows. It is then written for
+PowerShell and labelled `(PowerShell only)`, or `"shell": "powershell"` in JSON.
+
 Revision 3 differs from revision 2 only in the chart title. The person's conclusion and all three revisions remain. The tool call for the same edit is `{"action":"patch","documentId":"…","baseRevision":2,"ops":[…]}`.
 
 ## Rules
@@ -46,7 +54,7 @@ Revision 3 differs from revision 2 only in the chart title. The person's conclus
 - `export` of an invalid or missing file is refused (`DOC_FILE_INVALID`, `DOC_FILE_MISSING`) and names the last good revision. Naming a revision exports that one, with `file` and `warning` in the reply. The same holds for `docs export --revision` and for Studio, which offers the saved versions.
 - A keyed edit that changes nothing, sent on an old revision while the file is invalid, is `DOC_FILE_INVALID`. A true replay of a saved edit answers as before and says `file: "invalid"`.
 - `unchanged: true` means the file on disk was not written.
-- A new document never writes into an existing history. An id that has one, deleted or not, is refused (`DOC_BAD_REQUEST`, with a message starting `ALREADY_EXISTS`); a file in the way that is not a document is named, without that prefix. When only the file name's history is taken, the new file is `<id>-2.yaml`. An exported copy holds no name once AK Render has seen it missing (any `list`, `get` or Studio look at the folder): a new file, a create or a rename there then starts clean, and the copy's history is moved to `.ak-docs/retired/`. A file that lands on the name before that keeps the copy's history, or takes a missing document's history when it holds that document and its bytes differ from the export. A deleted document's name stays held, and the refusal says how to bring its file back (`ak-render docs restore <path> <revision> --overwrite`).
+- A new document never writes into an existing history. An id that has one, deleted or not, is refused (`DOC_BAD_REQUEST`, with a message starting `ALREADY_EXISTS`); a file in the way that is not a document is named, without that prefix. When only the file name's history is taken, the new file is `<id>-2.yaml`. An exported copy holds no name once AK Render has seen it missing (any `list`, `get` or Studio look at the folder): a new file, a create or a rename there then starts clean, and the copy's history is moved to `.ak-docs/retired/`. A file that lands on the name before that keeps the copy's history, or takes a missing document's history when it holds that document and its bytes differ from the export. A deleted document's name stays held, and the refusal says how to bring its file back (`ak-render docs restore <path> <revision>`, which asks the person before `--overwrite` writes the file again).
 - An argument the tool does not list is refused (`DOC_BAD_REQUEST`) and nothing is done.
 - If the newest revision record cannot be read and the file has changed since the one before it, reads of the head and all writes are refused. Ask the person, then run `ak-render document recover <id> --root <dir> --confirm` (tool call `{"action":"recover","documentId":"…","confirm":true}`): the file as it is becomes a new revision, and the unreadable record is moved aside in the history, not deleted.
 - `idempotencyKey` makes a retried write answer from the revision it saved (`replay: true`), from any process. A replay carries no diagnostics. When others have written since, it says `headMoved: true` and names `currentRevision` in place of `document.headRevision`; read the document before writing. The keys live in the history, so deleting `.ak-docs/` forgets them and a retried append is applied again. A retry that saved nothing is answered `ok` only while the head still holds what it asked for, and is a conflict otherwise.
@@ -54,7 +62,7 @@ Revision 3 differs from revision 2 only in the chart title. The person's conclus
 - A document id that two histories claim, as after a folder with its `.ak-docs/` was copied, names neither: use the path, or the id `list` shows for each.
 - The revision records say which document a history is. An `id` file that disagrees with them is kept under `damaged/` and rewritten. A history whose records name several documents, with no `id` file to choose, is opened by path only.
 - `index.json` in a history caches what each revision holds, about 2 KB per revision of a 100-block document. Past 32 MB it is no longer written or updated, and saves read every revision again: slower, never wrong.
-- `restore`, `undo`, `recover`, replacing the whole document (`spec`, or an operation on `""` or `/blocks`), overwriting an existing file and exporting an HTML reading copy need `confirm: true` (`--confirm`). Ask the person first; the flag records that answer, it does not verify it. The `next` call of a refusal never carries the flag; it is a read (`get`, `history` or `list`).
+- `restore`, `undo`, `recover`, replacing the whole document (`spec`, or an operation on `""` or `/blocks`), overwriting an existing file and exporting an HTML reading copy need `confirm: true` (`--confirm`). Ask the person first; the flag records that answer, it does not verify it. The `next` call of a refusal never carries the flag; it is a read (`get`, `history` or `list`). Neither does a command suggested in a message or a Studio panel: running it asks first, and the person's answer is what adds the flag.
 - `export` never replaces a document or anything in `.ak-docs/`, confirmed or not; that includes a spec file an earlier export wrote, which is a document too. A page is never written over an existing `.yaml`, `.yml` or `.json` file.
 - `export` writes a file in the folder: `.yaml`/`.json` is the spec, `.html` is a clean page with no editor or history. Sending it anywhere is a separate, deliberate step.
 
