@@ -26,6 +26,8 @@ export interface ObjectContext {
   /** Filled with what each chart could not show. */
   chartIssues?: Map<string, ChartIssues>;
   widgets: ReadonlyMap<string, string>;
+  /** Objects with animation tracks, and the click that brings each in. */
+  cued?: ReadonlyMap<string, number>;
   /** The theme's heading face; text measured with it is set in it. */
   heading: ResolvedText['font'];
 }
@@ -275,6 +277,9 @@ export function objectMarkup(
       ? ['ak-centred']
       : []),
   ];
-  const step = object.step > 0 ? ` data-step="${object.step}"` : '';
-  return `<div id="${objectDomId(object.id)}" class="${classes.join(' ')}"${step}>${inner}</div>`;
+  const build = context.cued?.get(object.id);
+  const at = build === undefined ? object.step : build;
+  const step = at > 0 ? ` data-step="${at}"` : '';
+  const cued = build === undefined ? '' : ' data-ak-cued';
+  return `<div id="${objectDomId(object.id)}" class="${classes.join(' ')}"${step}${cued}>${inner}</div>`;
 }

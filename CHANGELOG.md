@@ -9,8 +9,24 @@ Release mechanics and the compatibility contract live in
 
 ## [Unreleased]
 
+### Changed
+
+- The web deck now plays the `animation` tracks and slide `transition` that 0.7.0
+  accepted and ignored, so a deck that carries either compiles to a different
+  file and may take more clicks. A deck without them compiles to the same bytes
+  as before. (#241)
+
 ### Added
 
+- Motion for decks: entrance, emphasis and exit tracks with click, with-previous
+  and after-previous cues, typed presets (chart and diagram objects wipe in),
+  keyframes and paths, `order` to arrange cues, and fade or morph transitions
+  with split mappings and reverse playback. Reduced motion, phones, print and
+  capture show every object at its frame. The deck editor gains track and
+  transition controls with preview and scrubbing; the deck API gains `addTrack`,
+  `updateTrack`, `removeTrack`, `moveTrack` and `choreographSlide`, all refused
+  by a motion lock. PowerPoint, PDF and PNG exports name what they do not play.
+  See [docs/slides.md](./docs/slides.md#motion). (#241)
 - Presenter view and rehearsal for decks: `ak-render deck.yaml --presenter`
   writes a private console with notes, current and next slide, clock, elapsed
   and remaining time, per-slide timing, slide picker, laser pointer and ink, and

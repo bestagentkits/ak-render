@@ -40,6 +40,43 @@ Each slide is `section[data-ak-slide="<id>"]`. Its `data-ak-step` is the reveal
 step it currently shows (every step for slides other than the current one, and in
 the file before the script runs). The current slide has the class `is-current`.
 
+## Motion
+
+A deck plays the `animation` tracks of its objects and the `transition` of its
+slides. A deck with neither carries none of this code.
+
+- **Cues** run by `order` (default 0), then `step`, then reading order. `click`
+  takes the next click, `with` starts with the cue before it and `after` when
+  that one ends; `delayMs` is added. An entrance on an object with `step: N`
+  belongs to click N. Cues before the first click play on entering the slide. No
+  cue runs before its object is revealed: an exit or emphasis takes the reveal's
+  click or a later one.
+- **Presets.** Entrance and exit: `fade` (default), `rise`, `slide-left`,
+  `slide-right`, `pop`, `wipe` (a left to right reveal, for a chart or diagram
+  as a whole; its bars and nodes are not built one by one). Emphasis: `pulse`
+  (default), `nudge`, `spin`, `dim`. `keyframes` (offsets from the frame) or
+  `path` (positions of the top left corner in stage units, with optional Bézier
+  controls) replace the preset. A track ends where its last frame says until the
+  slide is left, and a later preset moves about that place.
+- **Transitions.** `fade`, `none` or `morph`. Each `map` pair carries an object
+  of the previous slide into one or several of this slide (a split). Objects
+  without a partner fade out or in. A morph starts from the slide as it was
+  left. Going back one slide plays the transition in reverse; a jump further than one slide plays none.
+- **Editing.** The inspector of an [editable deck](#editing-a-deck-in-the-file)
+  adds, orders and removes tracks, edits timing, easing, path points and groups
+  (tracks with the same `group` share timing), sets the transition and what each
+  object grows from, gives each object its own click (ahead of the exits and emphases it keeps), and previews and scrubs the
+  slide. Undo covers all of it and a motion lock refuses it. Path points are
+  typed, not dragged on the canvas.
+- **Still views.** Under reduced motion, a theme with `motion-policy` `reduced`
+  or `none`, and on screens up to 600px, nothing moves: reveals and exits happen
+  at once. Print, overview, no-JavaScript, PDF and PNG show every object at its
+  frame, including ones that exit. PowerPoint does too, and its report names the
+  lost animation of each object and the slides that had a transition.
+- **Presenter view.** The audience window plays the motion. The console's
+  previews do not move: they show each object at its frame, without the ones
+  that have exited by that step.
+
 ## Presenting
 
 Open the file in a browser. Arrows, Page Up and Page Down (which presentation
