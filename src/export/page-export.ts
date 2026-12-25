@@ -242,6 +242,26 @@ const firstLine = (error: unknown): string =>
 const isTimeout = (error: unknown): boolean =>
   error instanceof Error && (error.name === 'TimeoutError' || /timeout/iu.test(error.message));
 
+/** The browser an export drives: offline flags, and no signal handlers of Playwright's own. */
+export async function launchExportBrowser(
+  executablePath: string | undefined,
+  timeoutMs: number,
+): Promise<{ browser: ExportBrowser & { version(): string }; choice: BrowserCandidate }> {
+  const choice = await pickBrowser(executablePath);
+  if (!(await driverAvailable())) throw new ExportError('driver-unavailable', DRIVER_MISSING);
+  try {
+    const browser = (await launchPlaywrightChromium(choice.path, timeoutMs, [...EXPORT_ARGS], {
+      handleSignals: false,
+    })) as unknown as ExportBrowser & { version(): string };
+    return { browser, choice };
+  } catch (error) {
+    throw new ExportError(
+      'browser-unavailable',
+      `${choice.path} did not start: ${firstLine(error)}`,
+    );
+  }
+}
+
 export async function exportPage(options: ExportOptions): Promise<ExportReceipt> {
   // A signal closes the browser; `end`, after every cleanup, ends the process by it.
   const signals = guardSignals();

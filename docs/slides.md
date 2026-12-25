@@ -312,6 +312,89 @@ decks with a 1600 x 900 picture on every fourth slide. One run on Chromium 153:
 100 is the most a deck holds. The growth is the pictures the deck carries: with
 the pictures shrunk to 16 x 9 the same decks peaked at 506 to 637 MiB.
 
+## Video export
+
+`ak-render export talk.yaml --format mp4 --out talk.mp4` (or `webm`) writes a
+narrated video of the visible slides: 30 frames a second, 1920x1080 (`--scale 1`
+for 1280x720, `2` for 2560x1440), with the deck's animations, transitions and
+reveal steps. A local browser draws the frames and a local ffmpeg encodes them;
+nothing is uploaded and neither is downloaded.
+
+### Audio, timing and captions
+
+A recording is an embedded asset, named by a slide's `narration.audio` or by the
+document's `audio.src`. The data is the file as base64 (`base64 -w0 intro.mp3`),
+at most 8 MB a file and 24 MB a deck:
+
+```yaml
+assets:
+  intro: {type: audio/mpeg, data: <base64>}
+  bed: {type: audio/mpeg, data: <base64>}
+audio: {src: asset:bed, gainDb: -18}   # optional soundtrack, played once
+captions: {mode: sidecar}              # off, sidecar (default) or burned-in
+slides:
+  - layout: title-content
+    narration:
+      audio: asset:intro
+      trimStartMs: 500
+      cues: [{cueId: "step:1", atMs: 2400}]
+      captions: [{startMs: 0, endMs: 2300, text: Three things changed.}]
+    objects: []
+```
+
+- **Slide length** is the longest of the trimmed narration and the stated time:
+  the slide's seconds from `--rehearsal <file>` (saved by the
+  [presenter view](#presenter-view-and-rehearsal)), else `duration`. Narration is
+  never cut.
+- **Clicks.** On a narrated slide every click needs a cue: `cueId` is `step:N`
+  (the Nth click) or the id of an animation that a click starts. On a slide
+  without narration the clicks are spread evenly over its time, and the receipt
+  says so.
+- **Times** of cues and captions count from the start of the slide, which is the
+  start of the trimmed narration. Each slide starts on a whole frame, so sound
+  and picture do not drift over a long talk.
+- **Refused**, with the JSON path and the fix: a slide with no time, a narrated
+  click without a cue, a cue for no click, clicks out of order or past the
+  slide, motion or a caption that would be cut off, a trim past the recording,
+  a rehearsal of another deck, audio that does not decode, and a video over one
+  hour. Nothing is written.
+- **Captions** are written to `<name>.vtt` beside the video, or drawn into the
+  picture with `--captions burned-in`.
+
+The video carries the narration, so share it as you would a recording of the
+talk. Speaker notes, hidden slides and hidden objects are not in it. 3D figures
+are still pictures. Reduced motion does not apply to the file; a theme with
+`motion-policy` `reduced` or `none` gives a video without movement.
+
+### ffmpeg, codecs and licenses
+
+| `--format` | Video | Audio |
+| --- | --- | --- |
+| `mp4` | H.264 (`libx264`) | AAC (`aac`) |
+| `webm` | VP9 (`libvpx-vp9`) | Opus (`libopus`) |
+
+ffmpeg is found on `PATH` or named with `--ffmpeg <path>`; `ak-render export
+doctor` says which formats it can write. A missing program or encoder ends the
+export with `encoder-unavailable` before anything is written.
+
+AK Render ships no codec and downloads none, so it distributes nothing under a
+codec license. The ffmpeg you install carries its own: builds with `libx264` are
+GPL; `libvpx` and `libopus` are BSD licensed. H.264 and AAC are also covered by
+patents in some countries. Whether your use or distribution of an MP4 needs a
+license is for you to check; WebM avoids those two codecs.
+
+### Cost, cancelling and reproducibility
+
+A picture that does not change is captured once and repeated to the encoder, one
+frame at a time, so memory does not grow with the length. For the
+[five-minute sample](artifacts/deck-video-sample.md) on 4 cores: MP4 in under
+3 minutes and WebM in under 6, with ffmpeg peaking near 580 and 400 MiB and the
+browser near 950 MiB. The default `--timeout` is 30 minutes, at most 2 hours.
+
+Ctrl+C stops ffmpeg and the browser and removes the unfinished files. The same
+deck, options, browser and ffmpeg build give the same bytes; another build of
+either may not.
+
 ## Fitting content
 
 The stage is 1280 x 720 and scales to the window. Comparison, process and

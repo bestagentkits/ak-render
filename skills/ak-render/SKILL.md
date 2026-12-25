@@ -222,6 +222,8 @@ gives a static review. MCP `validate`, `audit-ui` and `render` take a deck;
 page or picture per visible slide with a local browser. `ak-render talk.yaml
 --editable --out edit.html` writes an offline editor for a person to change the
 deck in a browser.
+`--format mp4` (or `webm`) writes a narrated video with a local ffmpeg; give
+every slide narration or `duration`, and every click of a narrated slide a cue.
 
 ## Design files
 

@@ -70,7 +70,7 @@ export function describeDeck(): DeckDescription {
 }
 
 const UNPLAYED =
-  'The web deck plays `animation` tracks and slide `transition`; reduced motion, phones, print and the PowerPoint, PDF and PNG exports show every object at its frame, and the export says so. `narration`, `captions`, `audio` and `brand` are accepted but not played or drawn, and nothing says so. Deck-local `layouts` are accepted, but a slide cannot name one.';
+  'The web deck plays `animation` tracks and slide `transition`; reduced motion, phones, print and the PowerPoint, PDF and PNG exports show every object at its frame, and the export says so. The MP4 and WebM exports (`export --format mp4|webm`) play `narration`, `captions` and `audio`; the web deck and the other exports do not, and nothing says so. A slide in a video needs narration, `duration` or a rehearsal file, and each click of a narrated slide a cue {cueId: "step:1" or an animation id, atMs}. `brand` is accepted but not drawn. Deck-local `layouts` are accepted, but a slide cannot name one.';
 
 const DECK_POINTERS =
   '/slides/@<slide id> and /slides/@<slide id>/objects/@<object id>, then the field, e.g. /slides/@revenue/objects/@revenue-chart/series';

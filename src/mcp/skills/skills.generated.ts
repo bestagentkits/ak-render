@@ -18,8 +18,8 @@ export const BUNDLED_SKILLS: readonly BundledSkill[] = [
       {
         path: 'SKILL.md',
         mimeType: 'text/markdown',
-        digest: 'sha256:21ec0b6c1566e181ea5a57d3d34e68933c369877bbcf41affce255c2c5f11003',
-        size: 16631,
+        digest: 'sha256:2b61931fd81d5b9e0382d03d357826c5c33a74e40347971ed2a2d215c379fb47',
+        size: 16788,
         text: `---
 name: ak-render
 description: Show a plan, report, recap, diff review, dashboard, explainer, or comparison as one polished offline HTML page. Write a short YAML Page Spec and compile it with the ak-render CLI (npm package @bestagentkits/render) instead of hand-writing HTML, CSS, or JavaScript. Use when the user asks for an HTML report, a visual or shareable page, a status update, a code-review summary, a KPI dashboard, a timeline, a checklist, a risk review, or a slide deck, or when a long result reads better as a page than as terminal text.
@@ -244,6 +244,8 @@ gives a static review. MCP \`validate\`, \`audit-ui\` and \`render\` take a deck
 page or picture per visible slide with a local browser. \`ak-render talk.yaml
 --editable --out edit.html\` writes an offline editor for a person to change the
 deck in a browser.
+\`--format mp4\` (or \`webm\`) writes a narrated video with a local ffmpeg; give
+every slide narration or \`duration\`, and every click of a narrated slide a cue.
 
 ## Design files
 
