@@ -2,15 +2,17 @@
  * Bounded repairs of presentation: a size or colour that was set by hand is
  * given back to the theme, and a hand-placed object back to its slot. No word,
  * number or picture changes, a lock is never overridden, a change is made only
- * where its finding clears or lessens, and it stops after two passes whatever is
- * left.
+ * where its finding clears or lessens and no object's text, table, chart or
+ * block is cut worse for it, and it stops after two passes whatever is left.
  */
 
 import type { Diagnostic } from '../../diagnostics.js';
 import { resetObject } from '../arrange.js';
 import { deckCollisions } from '../collisions.js';
 import type { DeckEditResult } from '../edit-core.js';
-import { type ResolvedObject, resolveDeck } from '../geometry.js';
+import { deckFonts, type ResolvedObject, resolveDeck } from '../geometry.js';
+import { compileDeck } from '../html/compile.js';
+import { fitRows } from '../html/rows.js';
 import { withDeckIds } from '../identity.js';
 import { updateObject } from '../operations.js';
 import type { DeckDocument, DeckObject } from '../types.js';
@@ -88,6 +90,89 @@ const FIT: Record<string, number> = {
   'deck/text-overflow': 3,
 };
 
+/** Every way the stage says content may not all be seen or read, worst highest. */
+const CUT_LEVEL: Record<string, number> = {
+  ...FIT,
+  'deck/block-tight': 1,
+  'deck/chart-label-truncated': 1,
+  'deck/chart-label-omitted': 1,
+  'deck/frame-text-small': 1,
+  'deck/block-likely-cut': 2,
+  'deck/block-overflow': 3,
+  'deck/chart-overflow': 3,
+};
+
+interface Cut {
+  level: number;
+  /** Units of height missing, where the finding is measured. */
+  excess: number;
+  w: number;
+  h: number;
+}
+
+/**
+ * How cut each object of one slide is, as validation and the drawn stage both
+ * say; `undefined` where the slide cannot be drawn.
+ */
+function cutsOf(deck: DeckDocument, slideId: string): Map<string, Cut> | undefined {
+  const alone: DeckDocument = {
+    ...deck,
+    slides: deck.slides.filter((s) => s.id === slideId).map(({ hidden: _, ...slide }) => slide),
+  };
+  let drawn: Diagnostic[];
+  try {
+    drawn = compileDeck(alone, { allowOverflow: true }).diagnostics;
+  } catch {
+    return undefined;
+  }
+  const resolved = resolveDeck(alone);
+  const slide = resolved.slides[0];
+  if (slide === undefined) return undefined;
+  const { heading } = deckFonts(alone);
+  const out = new Map<string, Cut>();
+  for (const d of [...resolved.diagnostics, ...drawn]) {
+    const level = CUT_LEVEL[String(d.details?.rule)];
+    const object = slide.objects.find((o) => o.id === d.nodeId);
+    if (level === undefined || object === undefined) continue;
+    const { frame, table } = object;
+    const stage = fitRows(slide.layout, object, heading);
+    const needed = stage.overflow?.needed ?? stage.likely ?? stage.tight;
+    const excess = Math.max(
+      Number(d.details?.needed) - Number(d.details?.available) || 0,
+      needed === undefined ? 0 : needed - frame.h,
+      table === undefined ? 0 : table.rowHeights.reduce((sum, h) => sum + h, 0) - frame.h,
+      // Too narrow for a glyph is worse than any height.
+      d.details?.availableWidth === undefined ? 0 : Number.MAX_SAFE_INTEGER,
+    );
+    const found = out.get(object.id);
+    out.set(object.id, {
+      level: Math.max(level, found?.level ?? 0),
+      excess: Math.max(excess, found?.excess ?? 0),
+      w: frame.w,
+      h: frame.h,
+    });
+  }
+  return out;
+}
+
+/** The first object of the slide that the change would cut worse. */
+function cutWorse(before: DeckDocument, after: DeckDocument, id: string): string | undefined {
+  const slideId = before.slides.find((s) => s.objects?.some((o) => o.id === id))?.id as string;
+  const was = cutsOf(before, slideId);
+  if (was === undefined) return undefined;
+  const is = cutsOf(after, slideId);
+  if (is === undefined) return id;
+  for (const [object, now] of is) {
+    const then = was.get(object);
+    if (then === undefined || now.level > then.level) return object;
+    if (now.level < then.level) continue;
+    if (now.excess > then.excess + 0.5) return object;
+    // A chart or block has no measure: a smaller box holds less of it.
+    if (now.excess === 0 && (now.w < then.w - 0.5 || now.h < then.h - 0.5)) return object;
+  }
+  return undefined;
+}
+
 type Box = Pick<ResolvedObject['frame'], 'x' | 'y' | 'w' | 'h'> & { rotation?: number };
 
 /** The area two boxes share, each taken as the upright box around it. */
@@ -163,6 +248,12 @@ const WOULD_NOT: Record<RepairChange['change'], string> = {
   'returned to its slot': 'returning it to its slot would not lessen this finding',
 };
 
+const WOULD_CUT: Record<RepairChange['change'], string> = {
+  'fontSize removed': 'removing the fontSize',
+  'color removed': 'removing the color',
+  'returned to its slot': 'returning it to its slot',
+};
+
 function objectsById(deck: DeckDocument): Map<string, DeckObject> {
   return new Map(
     deck.slides.flatMap((s) => (s.objects ?? []).map((o) => [o.id as string, o] as const)),
@@ -228,6 +319,16 @@ export function repairDeck(input: unknown): DeckRepair {
           const next = issues(result.deck);
           if (!lessens(badness(result.deck, next, issue.rule, id), before)) {
             refused.set(`${issue.rule} ${id}`, WOULD_NOT[attempt.change]);
+            continue;
+          }
+          // A colour takes no room.
+          const cut =
+            attempt.change === 'color removed' ? undefined : cutWorse(deck, result.deck, id);
+          if (cut !== undefined) {
+            refused.set(
+              `${issue.rule} ${id}`,
+              `${WOULD_CUT[attempt.change]} would cut the text of "${cut}" worse`,
+            );
             continue;
           }
           deck = result.deck;

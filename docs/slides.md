@@ -409,7 +409,10 @@ returns a hand-placed object to its slot, only where that clears the finding or
 lessens it: a colour that reads better than the theme's own stays. It changes no
 word, figure or picture, leaves locked properties alone, stops after two passes
 and lists what remains, with the reason where a lock or such a change was
-refused. No `design` command writes over the input, the kit or its pictures.
+refused. It also never worsens how any object fits: a change that would cut a
+text, table, chart or block worse than before, on the object itself or on a
+neighbour, as `validate` or the drawn slide judges it, is refused even where it
+would clear another finding. No `design` command writes over the input, the kit or its pictures.
 
 ## Fitting content
 

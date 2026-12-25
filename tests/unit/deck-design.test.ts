@@ -597,6 +597,101 @@ describe('a repair that would not help', () => {
   });
 });
 
+describe('a repair that would cut text worse', () => {
+  const sentences = (n: number) => 'Orders grew in every region. '.repeat(n);
+  const excess = (deck: DeckDocument, id: string): number => {
+    const found = validateDeck(deck).diagnostics.filter(
+      (d) => d.nodeId === id && d.details?.rule === 'deck/text-overflow',
+    );
+    return Math.max(
+      0,
+      ...found.map((d) => Number(d.details?.needed) - Number(d.details?.available)),
+    );
+  };
+
+  it('keeps a small size in a locked box and says why', () => {
+    const deck = tiny({
+      objects: [
+        title,
+        {
+          id: 'body',
+          type: 'text',
+          slot: 'body',
+          text: sentences(12),
+          fontSize: 12,
+          frame: { x: 80, y: 300, w: 400, h: 40 },
+          locks: ['geometry'],
+        },
+      ],
+    });
+    const result = repairDeck(deck);
+    expect(result.applied).toEqual([]);
+    expect(excess(result.deck as DeckDocument, 'body')).toBe(excess(deck, 'body'));
+    expect(result.unresolved).toContainEqual(
+      expect.objectContaining({
+        rule: 'deck/font-size-below-minimum',
+        reason: 'removing the fontSize would cut the text of "body" worse',
+      }),
+    );
+  });
+
+  it('keeps a hand-placed box whose slot would cut more', () => {
+    const deck = tiny({
+      objects: [
+        title,
+        {
+          id: 'body',
+          type: 'text',
+          slot: 'body',
+          text: sentences(220),
+          frame: { x: 40, y: 40, w: 1200, h: 560 },
+        },
+      ],
+    });
+    const result = repairDeck(deck);
+    expect(result.applied).toEqual([]);
+    expect(result.deck?.slides[0]?.objects?.[1]).toHaveProperty('frame');
+    expect(result.unresolved).toContainEqual(
+      expect.objectContaining({
+        rule: 'deck/overlap',
+        reason: 'returning it to its slot would cut the text of "body" worse',
+      }),
+    );
+  });
+
+  const returned = (object: Record<string, unknown>) =>
+    repairDeck(tiny({ objects: [title, { id: 'body', slot: 'body', ...object } as DeckObject] }));
+
+  it('keeps a hand-placed table whose slot would cut more rows', () => {
+    const result = returned({
+      type: 'table',
+      columns: ['Region', 'Orders'],
+      rows: Array.from({ length: 24 }, (_, i) => [`Region ${i}`, i]),
+      frame: { x: 40, y: 40, w: 1200, h: 660 },
+    });
+    expect(result.applied).toEqual([]);
+    expect(result.unresolved.map((u) => u.reason)).toContain(
+      'returning it to its slot would cut the text of "body" worse',
+    );
+  });
+
+  it('keeps a hand-placed block that its slot could not hold', () => {
+    const result = returned({
+      type: 'block',
+      block: {
+        type: 'code',
+        language: 'text',
+        text: Array.from({ length: 14 }, (_, i) => `line ${i}`).join('\n'),
+      },
+      frame: { x: 40, y: 10, w: 1200, h: 700 },
+    });
+    expect(result.applied).toEqual([]);
+    expect(result.unresolved.map((u) => u.reason)).toContain(
+      'returning it to its slot would cut the text of "body" worse',
+    );
+  });
+});
+
 describe('brand font names', () => {
   const heading = (list: string): string => {
     const deck = branded();
