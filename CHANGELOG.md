@@ -71,6 +71,8 @@ Release mechanics and the compatibility contract live in
 
 ### Fixed
 
+- Escape pressed right after opening "Save and export" now closes it. The menu
+  takes the focus at once instead of after the draft history is read. (#400)
 - Deck restores: `docs restore` and Docs Studio no longer override deck locks
   without saying so. The command needs `--overwrite` and names the locks.
 - Decks in MCP and `document`: `allowOverflow` is accepted by MCP `validate`,
