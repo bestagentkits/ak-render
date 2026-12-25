@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -14,6 +15,7 @@ import {
 } from '../../src/deck/video/schedule.js';
 import {
   Children,
+  decodeAudio,
   encodeArgs,
   findFfmpeg,
   mixWav,
@@ -206,6 +208,39 @@ describe('the local ffmpeg', () => {
     expect(() => requireEncoders(found, 'mp4', false)).toThrow(/libx264.*try --format webm/u);
     expect(() => requireEncoders(found, 'webm', false)).not.toThrow();
     expect(() => requireEncoders(found, 'webm', true)).toThrow(/libopus/u);
+  });
+
+  const installed = spawnSync('ffmpeg', ['-version']).status === 0;
+  it.skipIf(!installed).each([
+    ['audio/mpeg', 'mp3', 'libmp3lame'],
+    ['audio/mp4', 'm4a', 'aac'],
+    ['audio/ogg', 'ogg', 'libopus'],
+    ['audio/webm', 'webm', 'libopus'],
+    ['audio/aac', 'aac', 'aac'],
+    ['audio/flac', 'flac', 'flac'],
+  ])('decodes an embedded %s file', async (type, extension, encoder) => {
+    const source = join(dir, `tone.${extension}`);
+    const made = spawnSync('ffmpeg', [
+      ...['-v', 'error', '-y', '-f', 'lavfi', '-i', 'sine=duration=1'],
+      ...['-c:a', encoder, source],
+    ]);
+    // A build without the encoder cannot make the sample; decoding needs none.
+    if (made.status !== 0) return;
+    const children = new Children();
+    const samples = await decodeAudio(
+      children,
+      await findFfmpeg(children),
+      {
+        bytes: readFileSync(source),
+        type,
+        source: join(dir, `in-${extension}`),
+        pcm: join(dir, `${extension}.pcm`),
+        name: extension,
+      },
+      10 * AUDIO_RATE,
+    );
+    // Lossy codecs pad by a few thousand samples at most.
+    expect(Math.abs(samples - AUDIO_RATE)).toBeLessThan(3_000);
   });
 
   it('starts nothing after a cancel and reads only local files', () => {
