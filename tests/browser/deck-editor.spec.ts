@@ -13,6 +13,10 @@ const workspace = browserWorkspace('deck-editor');
 let bundle: string;
 let counter = 0;
 
+// Trace recording injects a script into every frame, and the editor's slide frames are
+// sandboxed without scripts, so each one would log an error the file itself never causes.
+test.use({ trace: 'off' });
+
 test.beforeAll(async () => {
   bundle = await buildDeckEditorCompiler();
 });
