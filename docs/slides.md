@@ -103,8 +103,9 @@ changes the theme of the presenter's previews:
 | --- | --- |
 | The audience window is closed | A warning; `W` opens it again where the talk is |
 | The audience window is reloaded | It returns to the current slide and step |
-| The presenter is reloaded | Its ink goes and its black screen stays; `W` finds the same window again, still on its screen, and takes its slide, step and black screen |
-| The presenter is closed or crashes | The audience window drops the presenter's ink and black screen, and keeps playing with the usual keys (reloading it then no longer works) |
+| The presenter is reloaded | Its ink goes and its black screen stays; `W` finds the same window again, still on its screen, and takes its slide, step and black screen. If you take the presenter elsewhere instead, the black screen stays and `B` lifts it |
+| The presenter is closed | The audience window drops the presenter's ink and black screen, and keeps playing with the usual keys (reloading it then no longer works) |
+| The presenter crashes | Its tab is still open, so its ink and black screen stay until the tab is closed; `B` lifts the black screen, and leaving the slide removes the ink |
 | The browser blocks the window | A warning; allow pop-ups and press `W`, or use one screen |
 
 **One screen.** `S` shows only the slides, filling the window, with the same keys

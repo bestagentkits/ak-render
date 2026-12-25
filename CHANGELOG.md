@@ -9,6 +9,15 @@ Release mechanics and the compatibility contract live in
 
 ## [Unreleased]
 
+### Added
+
+- Presenter view and rehearsal for decks: `ak-render deck.yaml --presenter`
+  writes a private console with notes, current and next slide, clock, elapsed
+  and remaining time, per-slide timing, slide picker, laser pointer and ink, and
+  opens an audience window that holds only the published deck. Timing is written
+  only on request. See
+  [docs/slides.md](./docs/slides.md#presenter-view-and-rehearsal). (#237)
+
 ## [0.7.0] - 2026-12-25
 
 This release makes slide decks usable: a `kind: deck` file now compiles to a web
@@ -21,12 +30,6 @@ only and are off in production.
 
 ### Added
 
-- Presenter view and rehearsal for decks: `ak-render deck.yaml --presenter`
-  writes a private console with notes, current and next slide, clock, elapsed
-  and remaining time, per-slide timing, slide picker, laser pointer and ink, and
-  opens an audience window that holds only the published deck. Timing is written
-  only on request. See
-  [docs/slides.md](./docs/slides.md#presenter-view-and-rehearsal). (#237)
 - A standalone deck editor: `ak-render deck.yaml --editable` writes one offline
   HTML file with a slide list, canvas, inspector, speaker notes, undo, drafts,
   snapshots, Save, Save As and clean published export. See

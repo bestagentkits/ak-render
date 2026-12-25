@@ -124,7 +124,8 @@ export const AUDIENCE_BRIDGE = `
       here();
     }
   });
-  /* A presenter that was closed, or crashed, sends nothing: it is looked for. */
+  /* A closed presenter may send nothing, so it is looked for. A crashed one keeps
+     its tab open and is not seen as closed until that tab is. */
   var watching = setInterval(function () {
     if (!host.closed) return;
     clearInterval(watching);
