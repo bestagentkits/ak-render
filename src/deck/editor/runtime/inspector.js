@@ -40,7 +40,7 @@ export function createInspector(app) {
     return control;
   };
 
-  function slidePanel(slide) {
+  function slidePanel(slide, previous) {
     const update = (changes) => app.apply((ops, deck) => ops.updateSlide(deck, slide.id, changes));
     const duration = number(slide.duration, (value) => update({ duration: value }), { min: '0' });
     return [
@@ -72,6 +72,7 @@ export function createInspector(app) {
           app.apply((ops, deck) => ops.resetSlide(deck, slide.id)),
         ),
       ),
+      ...app.motionUi.slideSection(slide, previous),
     ];
   }
 
@@ -477,6 +478,7 @@ export function createInspector(app) {
       ),
       hidden,
       locks,
+      ...app.motionUi.objectSection(slide, object, frame),
     ];
   }
 
@@ -573,12 +575,12 @@ export function createInspector(app) {
     return [heading(t.layers), list];
   }
 
-  function render({ slide, objects, selection, conflicts }) {
+  function render({ slide, previous, objects, selection, conflicts }) {
     const chosen = selection
       .map((id) => slide.objects?.find((object) => object.id === id))
       .filter(Boolean);
     let nodes;
-    if (chosen.length === 0) nodes = slidePanel(slide);
+    if (chosen.length === 0) nodes = slidePanel(slide, previous);
     else if (chosen.length === 1) {
       const placed = objects.find((object) => object.id === chosen[0].id);
       nodes = objectPanel(slide, chosen[0], placed);

@@ -1,0 +1,236 @@
+/**
+ * One timeline for a slide's animation tracks, shared by the player and the
+ * editor's preview. It is pure arithmetic over typed values, so the same deck
+ * always plays the same way.
+ *
+ * Cues run in `order`, then `step`, then reading order. A `click` cue opens the
+ * next build (click) after the cue before it, `with` starts together with that
+ * cue and `after` starts when it ends. An entrance on an object with `step: N`
+ * always belongs to build N. Build 0 plays on entering the slide.
+ */
+
+import type { DeckObject } from '../types.js';
+import type { Animation, Keyframe, PathPoint, Transition } from './motion-schema.js';
+import { presetKeyframes } from './presets.js';
+
+/** A Web Animations keyframe; only the properties a track changes are set. */
+export interface MotionFrame {
+  offset: number;
+  translate?: string;
+  scale?: string;
+  rotate?: string;
+  opacity?: number;
+  clipPath?: string;
+}
+
+export interface TimelineObject {
+  id: string;
+  step: number;
+  frame: { x: number; y: number; w: number; h: number; rotation: number };
+  source: Pick<DeckObject, 'animation'>;
+}
+
+export interface Cue {
+  object: string;
+  track: string;
+  kind: Animation['kind'];
+  build: number;
+  /** Milliseconds from the start of its build. */
+  start: number;
+  duration: number;
+  easing: string;
+  frames: MotionFrame[];
+}
+
+export interface Timeline {
+  /** Clicks the slide takes, `step` reveals included. */
+  builds: number;
+  cues: Cue[];
+}
+
+export type Easings = Readonly<Record<string, string>>;
+
+/** Curve samples per path segment. */
+const SAMPLES = 16;
+
+const round = (value: number): number => Math.round(value * 100) / 100;
+
+/** The points of a path: straight segments, or Bézier where controls are given. */
+export function samplePath(path: readonly PathPoint[]): { x: number; y: number }[] {
+  const points = [{ x: (path[0] as PathPoint).x, y: (path[0] as PathPoint).y }];
+  for (let i = 1; i < path.length; i += 1) {
+    const from = path[i - 1] as PathPoint;
+    const to = path[i] as PathPoint;
+    const a = from.c2;
+    const b = to.c1;
+    if (a === undefined && b === undefined) {
+      points.push({ x: to.x, y: to.y });
+      continue;
+    }
+    for (let n = 1; n <= SAMPLES; n += 1) {
+      const t = n / SAMPLES;
+      const u = 1 - t;
+      const at = (axis: 'x' | 'y') =>
+        round(
+          u * u * u * from[axis] +
+            3 * u * u * t * (a ?? from)[axis] +
+            3 * u * t * t * (b ?? to)[axis] +
+            t * t * t * to[axis],
+        );
+      points.push({ x: at('x'), y: at('y') });
+    }
+  }
+  return points;
+}
+
+/** Path points are stage positions of the object's top left corner. */
+function pathFrames(path: readonly PathPoint[], origin: { x: number; y: number }): MotionFrame[] {
+  const points = samplePath(path);
+  const along = [0];
+  for (let i = 1; i < points.length; i += 1) {
+    const a = points[i - 1] as { x: number; y: number };
+    const b = points[i] as { x: number; y: number };
+    along.push((along[i - 1] as number) + Math.sqrt((b.x - a.x) ** 2 + (b.y - a.y) ** 2));
+  }
+  const length = along[along.length - 1] as number;
+  return points.map((point, i) => ({
+    offset:
+      length === 0
+        ? i / (points.length - 1)
+        : Math.round(((along[i] as number) / length) * 10_000) / 10_000,
+    translate: `${round(point.x - origin.x)}px ${round(point.y - origin.y)}px`,
+  }));
+}
+
+function keyframeFrames(keyframes: readonly Keyframe[], rotation: number): MotionFrame[] {
+  const used = (key: keyof Keyframe) => keyframes.some((frame) => frame[key] !== undefined);
+  const [x, y, scale, turn, opacity, clip] = (['x', 'y', 'scale', 'rotation', 'opacity'] as const)
+    .map(used)
+    .concat(keyframes.some((frame) => 'clip' in frame));
+  return keyframes.map((frame) => ({
+    offset: frame.offset,
+    ...(x || y ? { translate: `${frame.x ?? 0}px ${frame.y ?? 0}px` } : {}),
+    ...(scale ? { scale: String(frame.scale ?? 1) } : {}),
+    ...(turn ? { rotate: `${round(rotation + (frame.rotation ?? 0))}deg` } : {}),
+    ...(opacity ? { opacity: frame.opacity ?? 1 } : {}),
+    ...(clip ? { clipPath: `inset(0 ${(frame as { clip?: number }).clip ?? 0}% 0 0)` } : {}),
+  }));
+}
+
+/** The keyframes of one track: its own, its path, or those of its preset. */
+export function trackFrames(track: Animation, frame: TimelineObject['frame']): MotionFrame[][] {
+  const lists: MotionFrame[][] = [];
+  const keyframes =
+    track.keyframes ??
+    (track.path === undefined ? presetKeyframes(track.kind, track.preset) : undefined);
+  if (keyframes !== undefined) lists.push(keyframeFrames(keyframes, frame.rotation));
+  if (track.path !== undefined) lists.push(pathFrames(track.path, frame));
+  return lists;
+}
+
+/** The tracks of a slide in the order they run. `objects` are in reading order. */
+export function orderedTracks<T extends TimelineObject>(
+  objects: readonly T[],
+): { object: T; track: Animation }[] {
+  return objects
+    .flatMap((object, at) =>
+      (object.source.animation ?? []).map((track, n) => ({ object, track, at, n })),
+    )
+    .sort(
+      (a, b) =>
+        (a.track.order ?? 0) - (b.track.order ?? 0) ||
+        a.object.step - b.object.step ||
+        a.at - b.at ||
+        a.n - b.n,
+    );
+}
+
+export function slideTimeline(objects: readonly TimelineObject[], easings: Easings): Timeline {
+  const cues: Cue[] = [];
+  let build = 0;
+  let start = 0;
+  let end = 0;
+  let last = 0;
+  for (const { object, track } of orderedTracks(objects)) {
+    const revealed = track.kind === 'entrance' && object.step > 0;
+    const next = revealed ? object.step : track.trigger === 'click' ? build + 1 : build;
+    if (next !== build) [start, end] = [0, 0];
+    const at =
+      (track.trigger === 'click' ? 0 : track.trigger === 'with' ? start : end) + track.delayMs;
+    build = next;
+    start = at;
+    end = Math.max(end, at + track.durationMs);
+    last = Math.max(last, build);
+    for (const frames of trackFrames(track, object.frame)) {
+      cues.push({
+        object: object.id,
+        track: track.id,
+        kind: track.kind,
+        build,
+        start: at,
+        duration: track.durationMs,
+        easing: easings[track.easing] ?? 'ease',
+        frames,
+      });
+    }
+  }
+  return { builds: Math.max(last, ...objects.map((object) => object.step)), cues };
+}
+
+/** Where an object's entrance puts it in the builds; 0 means on entering. */
+export function entranceBuild(timeline: Timeline, object: TimelineObject): number {
+  if (object.step > 0) return object.step;
+  const first = timeline.cues.find((cue) => cue.object === object.id && cue.kind !== 'emphasis');
+  return first?.kind === 'entrance' ? first.build : 0;
+}
+
+export interface MorphTarget {
+  id: string;
+  /** Offset and size ratio of the object it grows out of. */
+  translate: string;
+  scale: string;
+  from: number;
+  to: number;
+}
+
+export interface SlideTransition {
+  kind: Transition['kind'];
+  duration: number;
+  easing: string;
+  /** Matched pairs; one source may split into several objects. */
+  pairs: { from: string; to: MorphTarget[] }[];
+}
+
+/** A slide's transition. Pairs naming a missing object are left out and fade. */
+export function slideTransition(
+  transition: Transition,
+  previous: readonly TimelineObject[],
+  objects: readonly TimelineObject[],
+  easings: Easings,
+): SlideTransition {
+  const pairs = (transition.kind === 'morph' ? (transition.map ?? []) : []).flatMap((pair) => {
+    const source = previous.find((object) => object.id === pair.from);
+    if (source === undefined) return [];
+    const a = source.frame;
+    const to = pair.to.flatMap((id) => {
+      const b = objects.find((object) => object.id === id)?.frame;
+      if (b === undefined || b.w === 0 || b.h === 0) return [];
+      return [
+        {
+          id,
+          translate: `${round(a.x + a.w / 2 - b.x - b.w / 2)}px ${round(a.y + a.h / 2 - b.y - b.h / 2)}px`,
+          scale: `${round(a.w / b.w)} ${round(a.h / b.h)}`,
+          from: a.rotation,
+          to: b.rotation,
+        },
+      ];
+    });
+    return to.length === 0 ? [] : [{ from: source.id, to }];
+  });
+  return {
+    kind: transition.kind,
+    duration: transition.durationMs,
+    easing: easings[transition.easing] ?? 'ease',
+    pairs,
+  };
+}

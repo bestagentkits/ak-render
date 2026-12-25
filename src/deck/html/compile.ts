@@ -11,7 +11,8 @@ import { stableHash } from '../../hash.js';
 import { inlinePlainText } from '../../inline-text.js';
 import type { IrDocument } from '../../ir.js';
 import type { JsonValue } from '../../json.js';
-import { escapeAttribute, escapeText } from '../../render/escape.js';
+import { MOTION_EASINGS } from '../../motion/recipes.js';
+import { escapeAttribute, escapeText, serializeJsonForScript } from '../../render/escape.js';
 import { embeddedFamilies, embeddedFontCss } from '../../render/font-faces.js';
 import {
   applyMotionPolicy,
@@ -32,6 +33,13 @@ import {
   resolveDeck,
   resolveDeckTheme,
 } from '../geometry.js';
+import {
+  entranceBuild,
+  type SlideTransition,
+  slideTimeline,
+  slideTransition,
+  type Timeline,
+} from '../motion/timeline.js';
 import { seriesCss } from '../series-colors.js';
 import { STAGE } from '../stage.js';
 import { fontFromStack } from '../text-metrics.js';
@@ -46,6 +54,7 @@ import { proseMeasure, useFaces } from './face-widths.js';
 import { columnRules, fitBlock, fitFinding, refusal, refusedTypes } from './fit.js';
 import { frameArtRule, isFrameBlock, LEAST_DRAWING, type SmallText, slideFrame } from './frames.js';
 import { identified } from './layout.js';
+import { MOTION_PLAYER, MOTION_PLAYER_CSS } from './motion-player.js';
 import {
   frameRules,
   type ObjectContext,
@@ -223,6 +232,38 @@ function advice(resolved: ResolvedDeck): Diagnostic[] {
       : d;
   });
   return out;
+}
+
+/**
+ * The timelines and transitions of the slides in the file, or nothing for a deck
+ * without motion, which is then written exactly as before.
+ */
+function deckMotion(deck: DeckDocument, slides: readonly AudienceSlide[], standard = 'ease') {
+  const easings = { ...MOTION_EASINGS, standard };
+  const cued = new Map<string, number>();
+  const moving: Record<string, Timeline & { transition?: SlideTransition }> = {};
+  slides.forEach((slide, i) => {
+    const authored = deck.slides[slide.source]?.transition;
+    const animated = slide.objects.some((o) => (o.source.animation?.length ?? 0) > 0);
+    if (!animated && authored === undefined) return;
+    const timeline = slideTimeline(slide.objects, easings);
+    for (const object of slide.objects) {
+      if ((object.source.animation?.length ?? 0) > 0) {
+        cued.set(object.id, entranceBuild(timeline, object));
+      }
+    }
+    const transition =
+      authored === undefined || i === 0
+        ? undefined
+        : slideTransition(authored, slides[i - 1]?.objects ?? [], slide.objects, easings);
+    if (!animated && transition === undefined) return;
+    moving[slide.id] = {
+      builds: timeline.builds,
+      cues: timeline.cues,
+      ...(transition === undefined ? {} : { transition }),
+    };
+  });
+  return Object.keys(moving).length === 0 ? undefined : { slides: moving, cued };
 }
 
 /** A block type without a bounded static form is an error on a slide. */
@@ -525,6 +566,12 @@ export function compileDeck(input: unknown, options: CompileDeckOptions = {}): C
       return { ...fit.object, paint: object.paint };
     }),
   );
+  /* Motion is for the player only: the editor's canvas draws the still slide. */
+  const played =
+    options.editable === true || options.parts === true
+      ? undefined
+      : deckMotion(deck, slides, theme.light['motion-easing']);
+  if (played !== undefined) context.cued = played.cued;
   let section = 0;
   const shapes: (ShapeText & { path: string; slideId: string; nodeId: string })[] = [];
   const body = slides.map((slide, i) => {
@@ -554,8 +601,9 @@ export function compileDeck(input: unknown, options: CompileDeckOptions = {}): C
     }
     const name = slideName(slide);
     const label = `Slide ${i + 1} of ${slides.length}${name === '' ? '' : `: ${name}`}`;
+    const steps = played?.slides[slide.id]?.builds ?? slide.stepCount;
     return [
-      `<section class="ak-slide ak-l-${slide.layout}" id="s-${slide.id}" data-ak-slide="${slide.id}" data-ak-step="${slide.stepCount}" aria-roledescription="slide" aria-label="${escapeAttribute(label)}" data-steps="${slide.stepCount}">`,
+      `<section class="ak-slide ak-l-${slide.layout}" id="s-${slide.id}" data-ak-slide="${slide.id}" data-ak-step="${steps}" aria-roledescription="slide" aria-label="${escapeAttribute(label)}" data-steps="${steps}">`,
       `<div class="ak-frame ak-bg-${slide.background}"><div class="ak-stage">`,
       decor(slide, i + 1, section, deck.meta.title),
       ...objects.map((object) => objectMarkup(object, context)),
@@ -595,7 +643,7 @@ export function compileDeck(input: unknown, options: CompileDeckOptions = {}): C
         shapeInks.css +
         `\n.ak-obj-block{--ak-measure:${proseMeasure()}}`,
       framed.length > 0,
-    ),
+    ) + (played === undefined ? '' : `\n${MOTION_PLAYER_CSS}`),
     policy,
   );
   const unguarded = motionDiagnostics(sheet);
@@ -608,7 +656,11 @@ export function compileDeck(input: unknown, options: CompileDeckOptions = {}): C
   }
   const themed = new Set(embeddedFamilies(theme).map((font) => font.family));
   const editor = options.editable === true ? editableParts(deck, options) : undefined;
-  const script = editor?.runtime ?? DECK_RUNTIME;
+  const player =
+    played === undefined
+      ? DECK_RUNTIME
+      : `${DECK_RUNTIME}\n${MOTION_PLAYER.replace('(AK_MOTION)', () => `(${serializeJsonForScript(played.slides as unknown as JsonValue)})`)}`;
+  const script = editor?.runtime ?? player;
   const css = [
     embeddedFontCss(theme, markup),
     ...[...faces.keys()]
@@ -726,7 +778,7 @@ export function compileDeck(input: unknown, options: CompileDeckOptions = {}): C
           scriptNonce,
           features: new Set(),
           css,
-          js: DECK_RUNTIME,
+          js: player,
           deck: true,
         });
   if (broken !== undefined) {

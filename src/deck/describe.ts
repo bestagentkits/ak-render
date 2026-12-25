@@ -70,7 +70,7 @@ export function describeDeck(): DeckDescription {
 }
 
 const UNPLAYED =
-  'The web deck and the PowerPoint, PDF and PNG exports accept `animation`, `transition`, `narration`, `captions`, `audio` and `brand` but do not play or draw them, and do not say so. Deck-local `layouts` are accepted, but a slide cannot name one.';
+  'The web deck plays `animation` tracks and slide `transition`; reduced motion, phones, print and the PowerPoint, PDF and PNG exports show every object at its frame, and the export says so. `narration`, `captions`, `audio` and `brand` are accepted but not played or drawn, and nothing says so. Deck-local `layouts` are accepted, but a slide cannot name one.';
 
 const DECK_POINTERS =
   '/slides/@<slide id> and /slides/@<slide id>/objects/@<object id>, then the field, e.g. /slides/@revenue/objects/@revenue-chart/series';

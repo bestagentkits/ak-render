@@ -25,12 +25,20 @@ export interface DeckOmissions {
   notes: number;
   /** Slides whose reveal steps are shown all at once. */
   revealSteps: number;
+  /** Slides with animations or a transition, drawn still; absent when none. */
+  motion?: number;
 }
 
 export function deckOmissions(text: string): DeckOmissions {
   const deck = validateDeck(text).deck as DeckDocument;
   const shown = deck.slides.filter((slide) => slide.hidden !== true);
+  const moving = shown.filter(
+    (slide) =>
+      (slide.transition?.kind ?? 'none') !== 'none' ||
+      (slide.objects ?? []).some((o) => o.hidden !== true && (o.animation?.length ?? 0) > 0),
+  ).length;
   return {
+    ...(moving === 0 ? {} : { motion: moving }),
     hiddenSlides: deck.slides.length - shown.length,
     hiddenObjects: shown.reduce(
       (sum, slide) => sum + (slide.objects ?? []).filter((o) => o.hidden === true).length,
@@ -50,6 +58,10 @@ export function omissionLines(omitted: DeckOmissions, stills: number): string[] 
     [omitted.hiddenObjects, 'hidden object(s) left out'],
     [omitted.notes, 'slide(s) with speaker notes: the notes are left out'],
     [omitted.revealSteps, 'slide(s) with reveal steps: every step is shown at once'],
+    [
+      omitted.motion ?? 0,
+      'slide(s) with animations or transitions: not played; every object is drawn at its frame',
+    ],
     [stills, '3D figure(s) drawn as still pictures'],
   ];
   return lines.filter(([count]) => count > 0).map(([count, what]) => `${count} ${what}`);
