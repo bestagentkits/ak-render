@@ -120,6 +120,51 @@ audience copy only. It has no player: present from a published export.
 Fixture and browser checks: `tests/browser/deck-editor-fixture.ts` and
 `tests/browser/deck-editor.spec.ts`.
 
+## PDF and PNG export
+
+```sh
+ak-render export talk.yaml --format pdf --out talk.pdf
+ak-render export talk.yaml --format png --out talk.png   # talk-001.png, talk-002.png, …
+```
+
+Both compile the deck and capture the player in a local Chrome, Edge or
+Playwright Chromium (never downloaded), so they carry the audience copy only: no
+speaker notes, hidden slides or hidden objects, and no controls. Every reveal
+step is shown, motion is still and 3D figures are their still pictures. The
+command prints a `note:` line for each of these that applies (`omitted` and
+`deck.stills` under `--json`).
+
+- **PDF** is one 13.333 x 7.5 in page per visible slide, printed by the deck's
+  print stylesheet as text and vectors. It is one print job; the export fails
+  when the page count is not the slide count. Print dates are fixed, so the same
+  deck and browser give the same bytes.
+- **PNG** is one file per visible slide, 1280 x 720 times `--scale` (default 2),
+  numbered after `--out`. Slides are captured one at a time into staged files,
+  which appear only when every slide is good. Numbered files left by an earlier,
+  longer export are named in a note and never removed. Standard output and pipes
+  are refused.
+- A font or picture that does not load, a blank or clipped frame, or a deck that
+  would not render fails the export and writes nothing. `--timeout` (default
+  60000 ms) covers the whole export.
+- Options: `--scheme`, `--theme` (a built-in preset), `--scale` (PNG),
+  `--allow-overflow`, `--chromium`, `--timeout`, `--json`. `--width`, `--strict`
+  and `--editable` are refused. The MCP tools and cloud export do not take a
+  deck.
+
+### Memory
+
+`pnpm build && node benchmarks/deck-export-memory.mjs` (Linux) samples the
+proportional set size of Node and Chromium together while exporting generated
+decks with a 1600 x 900 picture on every fourth slide. One run on Chromium 153:
+
+| Slides | PDF peak | PNG peak |
+| --- | --- | --- |
+| 30 | 693 MiB | 714 MiB |
+| 100 | 1027 MiB | 1031 MiB |
+
+100 is the most a deck holds. The growth is the pictures the deck carries: with
+the pictures shrunk to 16 x 9 the same decks peaked at 506 to 637 MiB.
+
 ## Fitting content
 
 The stage is 1280 x 720 and scales to the window. Comparison, process and

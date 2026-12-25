@@ -106,6 +106,11 @@ export function checkDeck(input: unknown, context: CheckOptions) {
   return { ok, deck, diagnostics };
 }
 
+/** The page a deck command works from; a refusal is thrown as a `RenderError`. */
+export function compileDeckContext(context: DeckCliContext): ReturnType<typeof compileDeck> {
+  return compileInput(deckInput(context), { ...context, overflowOption: '--allow-overflow' });
+}
+
 export function validateDeckCommand(context: DeckCliContext): number {
   const { ok, deck, diagnostics } = checkDeck(deckInput(context), {
     ...context,
@@ -130,10 +135,7 @@ export function validateDeckCommand(context: DeckCliContext): number {
 export function renderDeckCommand(context: DeckCliContext): number {
   let result: ReturnType<typeof compileDeck>;
   try {
-    result = compileInput(deckInput(context), {
-      ...context,
-      overflowOption: '--allow-overflow',
-    });
+    result = compileDeckContext(context);
   } catch (error) {
     if (!isRenderError(error)) throw error;
     context.io.stderr(`ak-render: ${error.message} (${error.path ?? '$'})\n`);

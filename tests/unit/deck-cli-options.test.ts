@@ -188,15 +188,6 @@ describe('command line options on a deck', () => {
     expect(result.err).toContain('editable');
   });
 
-  it.each(['pdf', 'png'])('names the deck and the way out for %s export', async (format) => {
-    const result = await cli('export', deck, '--format', format, '--out', join(dir, `x.${format}`));
-    expect(result.code).toBe(2);
-    expect(result.err).toContain('deck');
-    expect(result.err).toContain(`--out ${quote(join(dir, 'deck.html'))}`);
-    expect(result.err).toContain('--format pptx');
-    expect(result.err).not.toContain('unknown meta field');
-  });
-
   it('refuses --theme-file by name, when compiling and when validating', async () => {
     const out = join(dir, 'themed.html');
     for (const args of [
