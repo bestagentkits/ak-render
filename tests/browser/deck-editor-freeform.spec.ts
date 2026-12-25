@@ -505,7 +505,8 @@ test('a snapshot from before new words comes back over a locked card', async ({ 
   }
   await page.keyboard.press('Escape');
   await expect.poll(async () => (await frameOf(page, 'card-0'))?.h).toBeDefined();
-  expect((await drawn(page))[0]).toEqual(before[0]);
+  // The box holds; the row may set smaller text now that it has more to fit.
+  expect((await drawn(page))[0]?.slice(0, 4)).toEqual(before[0]?.slice(0, 4));
 
   await page.getByRole('button', { name: 'History' }).click();
   await row.getByRole('button', { name: 'Restore', exact: true }).first().click();
