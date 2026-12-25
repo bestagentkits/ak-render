@@ -405,7 +405,17 @@ async function boot() {
   function nudge(dx, dy) {
     if (selection.length > 0) apply((ops, d) => ops.nudgeObjects(d, selection, dx, dy));
   }
-  const resize = (id, w, h) => apply((ops, d) => ops.moveObject(d, id, { frame: { w, h } }));
+  /** Write the sides of `next` that differ from where the object is drawn. */
+  function reframe(id, next) {
+    const now = resolved.slides[slideIndex()].objects.find((o) => o.id === id)?.frame;
+    const changes = Object.fromEntries(
+      ['x', 'y', 'w', 'h'].filter((key) => next[key] !== now?.[key]).map((key) => [key, next[key]]),
+    );
+    if (Object.keys(changes).length > 0) {
+      apply((ops, d) => ops.moveObject(d, id, { frame: changes }));
+    }
+  }
+  const rotate = (ids, degrees) => apply((ops, d) => ops.rotateObjects(d, ids, degrees));
   function group() {
     apply((ops, d) => ops.groupObjects(d, selection));
   }
@@ -547,6 +557,46 @@ async function boot() {
     }
   }
 
+  // --- collisions ------------------------------------------------------------
+  /**
+   * Why objects of this slide collide with each other or the edge, as the
+   * compiler found it: `list` for the inspector, `badges` for the canvas.
+   */
+  function collisions(current, objects) {
+    const list = [];
+    const badges = new Map();
+    const named = (id) => `“${objectName(current.objects.find((o) => o.id === id))}”`;
+    /** Whether "Reset to layout" would undo the hand placement. */
+    const resettable = (id) =>
+      objects.some((o) => o.id === id && o.slot !== undefined && o.source.frame !== undefined);
+    const badge = (id, text) => badges.set(id, badges.get(id) ?? text);
+    for (const found of preview.diagnostics ?? []) {
+      const rule = found.details?.rule;
+      if (rule === 'deck/overlap' && found.details.slide === current.id) {
+        for (const pair of found.details.pairs) {
+          const [under, over] = pair;
+          const hand = [over, under].find((id) => found.details.manual.includes(id));
+          list.push({
+            text:
+              hand === undefined
+                ? t.covers(named(over), named(under))
+                : t.coversByHand(named(hand), named(hand === over ? under : over)),
+            reset: hand !== undefined && resettable(hand) ? hand : null,
+          });
+          badge(over, t.overlapBadge(named(under)));
+          badge(under, t.overlapBadge(named(over)));
+        }
+      } else if (rule === 'deck/bounds') {
+        const at = /^slides\[(\d+)\]\.objects\[(\d+)\]/u.exec(found.path ?? '');
+        const id = Number(at?.[1]) === slideIndex() ? current.objects[Number(at[2])]?.id : null;
+        if (id == null) continue;
+        list.push({ text: t.offStage(named(id)), reset: resettable(id) ? id : null });
+        badge(id, t.offStageBadge);
+      }
+    }
+    return { list, badges };
+  }
+
   // --- the page --------------------------------------------------------------
   const app = {
     strings: t,
@@ -559,7 +609,8 @@ async function boot() {
     select,
     editText,
     nudge,
-    resize,
+    reframe,
+    rotate,
     apply,
     redraw: draw,
     replaceImage,
@@ -846,12 +897,24 @@ async function boot() {
     const current = slide();
     slideId = current.id;
     const objects = resolved.slides[slideIndex()].objects;
+    const conflicts = collisions(current, objects);
     name.textContent = deck.meta.title;
     const lang = deck.meta.lang ?? 'en';
     rail.render({ deck, preview, slideId, lang });
-    canvas.render({ objects, preview, slideId, lang, selection, editing });
+    const layout = app.layouts.find((entry) => entry.name === current.layout);
+    canvas.render({
+      objects,
+      preview,
+      slideId,
+      lang,
+      selection,
+      editing,
+      boxes: (layout?.slots ?? []).map((slot) => slot.box),
+      conflicts: conflicts.badges,
+    });
     // Redrawing would drop a caret; the field already holds what was typed.
-    if (textEditor === null) inspector.render({ slide: current, objects, selection });
+    if (textEditor === null)
+      inspector.render({ slide: current, objects, selection, conflicts: conflicts.list });
     // The field never keeps the notes of another slide, focused or not.
     if (document.activeElement !== notes || notes.dataset.slide !== current.id) {
       notes.value = current.notes ?? '';

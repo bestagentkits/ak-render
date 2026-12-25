@@ -5,7 +5,7 @@
 
 import type { Diagnostic } from '../diagnostics.js';
 import { freshId } from '../spec/block-references.js';
-import { slideFrames } from './geometry.js';
+import { assignSlots, slideFrames } from './geometry.js';
 import { deckIds, withDeckIds } from './identity.js';
 import { getLayout } from './layouts.js';
 import type { Frame } from './stage.js';
@@ -132,6 +132,40 @@ export function keepingLockedFrames(slide: Slide, change: () => void): void {
     }
   }
 }
+
+function slotNames(slide: Slide): Map<DeckObject, string | undefined> {
+  const layout = getLayout(slide.layout);
+  const objects = slide.objects ?? [];
+  if (layout === undefined) return new Map();
+  const slots = assignSlots(layout, objects);
+  return new Map(objects.map((object, i) => [object, slots[i]?.name]));
+}
+
+/**
+ * Run a change of geometry and keep every object in the slot it had. A full
+ * frame takes an object out of the assignment by order, which would hand its
+ * slot to a neighbour and move it; writing the slot down prevents that, and is
+ * what keeps a hand-placed object able to return to the layout.
+ */
+export function keepingSlots(slide: Slide, change: () => void): void {
+  const before = slotNames(slide);
+  change();
+  for (;;) {
+    const after = slotNames(slide);
+    const moved = [...before].filter(
+      ([object, was]) => was !== undefined && after.has(object) && after.get(object) !== was,
+    );
+    // One at a time, the object that left the assignment first: its neighbours
+    // usually return to their own slots once it holds its slot again.
+    const next = moved.find(([object]) => after.get(object) === undefined) ?? moved[0];
+    if (next === undefined) return;
+    next[0].slot = next[1] as string;
+  }
+}
+
+/** The slot an object takes on its slide; `undefined` for a free object. */
+export const slotOf = (slide: Slide, object: DeckObject): string | undefined =>
+  slotNames(slide).get(object);
 
 function lockedPlaces(slide: Slide) {
   const layout = getLayout(slide.layout);

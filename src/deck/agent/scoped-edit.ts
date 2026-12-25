@@ -19,7 +19,7 @@ import { successors } from './slide-succession.js';
 
 const GEOMETRY = ['slot', 'frame'];
 const MOTION = ['step', 'animation'];
-const NOT_CONTENT = new Set(['id', 'locks', 'hidden', ...GEOMETRY, ...MOTION]);
+const NOT_CONTENT = new Set(['id', 'locks', ...GEOMETRY, ...MOTION]);
 
 export interface LockOverride {
   object: string;

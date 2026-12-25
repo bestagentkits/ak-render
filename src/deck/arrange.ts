@@ -15,9 +15,12 @@ import {
   findSlide,
   guard,
   keepingLockedFrames,
+  keepingSlots,
   Refusal,
   setList,
+  slotOf,
 } from './edit-core.js';
+import { normalizeDegrees, onStage, turnPoint, unionBox } from './freeform.js';
 import { slideFrames } from './geometry.js';
 import { getLayout } from './layouts.js';
 import { type Box, type Frame, rotatedBounds, round2, STAGE } from './stage.js';
@@ -80,17 +83,6 @@ interface Selection {
   units: Unit[];
 }
 
-function union(boxes: Box[]): Box {
-  const x = Math.min(...boxes.map((b) => b.x));
-  const y = Math.min(...boxes.map((b) => b.y));
-  return {
-    x,
-    y,
-    w: Math.max(...boxes.map((b) => b.x + b.w)) - x,
-    h: Math.max(...boxes.map((b) => b.y + b.h)) - y,
-  };
-}
-
 /** The movable units a list of object or group ids names, all on one slide. */
 function select(deck: DeckDocument, ids: readonly string[]): Selection {
   let slide: Slide | undefined;
@@ -122,7 +114,7 @@ function select(deck: DeckDocument, ids: readonly string[]): Selection {
   });
   const units = chosen.map((members) => ({
     objects: members,
-    box: union(members.map((object) => rotatedBounds(frames.get(object) as Frame))),
+    box: unionBox(members.map((object) => rotatedBounds(frames.get(object) as Frame))),
   }));
   return { slide, frames, units };
 }
@@ -130,7 +122,7 @@ function select(deck: DeckDocument, ids: readonly string[]): Selection {
 /** Shift units by the given deltas, writing only the coordinates that change. */
 function shift(selection: Selection, deltas: { dx: number; dy: number }[]): void {
   const { slide, frames, units } = selection;
-  keepingLockedFrames(slide, () => {
+  override(slide, () => {
     units.forEach((unit, i) => {
       const { dx, dy } = deltas[i] as { dx: number; dy: number };
       for (const object of unit.objects) {
@@ -149,11 +141,9 @@ function shift(selection: Selection, deltas: { dx: number; dy: number }[]): void
   });
 }
 
-/** The delta that keeps a unit on the stage. */
-function onStage(box: Box, dx: number, dy: number): { dx: number; dy: number } {
-  const limit = (delta: number, start: number, size: number, stage: number): number =>
-    Math.max(Math.min(0, -start), Math.min(delta, Math.max(0, stage - start - size)));
-  return { dx: limit(dx, box.x, box.w, STAGE.width), dy: limit(dy, box.y, box.h, STAGE.height) };
+/** Write frame overrides without moving locked objects or anyone's slot. */
+function override(slide: Slide, change: () => void): void {
+  keepingLockedFrames(slide, () => keepingSlots(slide, change));
 }
 
 /** Move by a step in stage units, stopping at the stage edge. */
@@ -169,7 +159,14 @@ export function nudgeObjects(
     }
     const selection = select(next, ids);
     // One delta for the whole selection, so relative positions never drift.
-    const delta = onStage(union(selection.units.map((u) => u.box)), dx, dy);
+    // The unturned boxes too: the source cannot hold a frame outside the stage.
+    const boxes = selection.units.flatMap((unit) =>
+      unit.objects.flatMap((object) => {
+        const frame = selection.frames.get(object) as Frame;
+        return [frame, rotatedBounds(frame)];
+      }),
+    );
+    const delta = onStage(unionBox(boxes), dx, dy);
     shift(
       selection,
       selection.units.map(() => delta),
@@ -191,7 +188,7 @@ export function alignObjects(
     const target =
       selection.units.length === 1
         ? { x: 0, y: 0, w: STAGE.width, h: STAGE.height }
-        : union(selection.units.map((u) => u.box));
+        : unionBox(selection.units.map((u) => u.box));
     shift(
       selection,
       selection.units.map(({ box }) => ({
@@ -229,7 +226,7 @@ export function distributeObjects(
     }
     const [at, size] = axis === 'horizontal' ? (['x', 'w'] as const) : (['y', 'h'] as const);
     const ordered = [...selection.units].sort((a, b) => a.box[at] - b.box[at]);
-    const span = union(ordered.map((u) => u.box));
+    const span = unionBox(ordered.map((u) => u.box));
     const gap =
       (span[size] - ordered.reduce((sum, u) => sum + u.box[size], 0)) / (ordered.length - 1);
     const starts = new Map<Unit, number>();
@@ -248,48 +245,88 @@ export function distributeObjects(
   });
 }
 
-/** True when the layout can still place the object without its override. */
-function dropFrame(slide: Slide, object: DeckObject): boolean {
-  const frame = object.frame;
-  if (frame === undefined) return true;
-  delete object.frame;
-  const layout = getLayout(slide.layout);
-  const objects = slide.objects ?? [];
-  const placed = layout && slideFrames(layout, objects)[objects.indexOf(object)];
-  if (placed?.frame !== undefined) return true;
-  object.frame = frame;
-  return false;
+/**
+ * Turn a selection clockwise about the middle of its objects' centres, which
+ * the turn itself does not move, so turning back returns to where it was.
+ */
+export function rotateObjects(
+  deck: DeckDocument,
+  ids: readonly string[],
+  degrees: number,
+): DeckEditResult {
+  return edit(deck, ({ deck: next }) => {
+    if (!Number.isFinite(degrees))
+      throw new Refusal('deck/delta', 'give a finite number of degrees');
+    const { slide, frames, units } = select(next, ids);
+    const objects = units.flatMap((unit) => unit.objects);
+    const centres = objects.map((object) => {
+      const frame = frames.get(object) as Frame;
+      return { x: frame.x + frame.w / 2, y: frame.y + frame.h / 2 };
+    });
+    const mean = (axis: 'x' | 'y') =>
+      centres.reduce((sum, centre) => sum + centre[axis], 0) / centres.length;
+    const pivot = { x: mean('x'), y: mean('y') };
+    override(slide, () => {
+      objects.forEach((object, i) => {
+        const frame = frames.get(object) as Frame;
+        const centre = centres[i] as { x: number; y: number };
+        const turned = turnPoint(centre.x - pivot.x, centre.y - pivot.y, degrees);
+        const x = round2(pivot.x + turned.x - frame.w / 2);
+        const y = round2(pivot.y + turned.y - frame.h / 2);
+        const rotation = normalizeDegrees(frame.rotation + degrees);
+        if (x === frame.x && y === frame.y && rotation === frame.rotation) return;
+        guard(object, 'geometry', `objects.${object.id}`);
+        const held: NonNullable<DeckObject['frame']> = {
+          ...object.frame,
+          ...(x === frame.x ? {} : { x }),
+          ...(y === frame.y ? {} : { y }),
+          rotation,
+        };
+        // Upright is what a slot gives, so it is not an override to keep.
+        if (rotation === 0) delete held.rotation;
+        if (Object.keys(held).length === 0) delete object.frame;
+        else object.frame = held;
+      });
+    });
+  });
 }
 
-/** Return one object to the box its layout gives it. */
+/**
+ * Return one object to the box its layout gives it: position, size and turn.
+ * A free object has no such box and is refused, never pushed into a slot that
+ * would move its neighbours.
+ */
 export function resetObject(deck: DeckDocument, objectId: string): DeckEditResult {
   return edit(deck, ({ deck: next }) => {
     const { slide, object, path } = findObject(next, objectId);
     if (object.frame === undefined) return;
     guard(object, 'geometry', path);
-    keepingLockedFrames(slide, () => {
-      if (!dropFrame(slide, object)) {
-        throw new Refusal(
-          'deck/no-layout-position',
-          `object "${object.id}" has no slot to return to; its frame is its only position`,
-          path,
-        );
-      }
+    if (slotOf(slide, object) === undefined) {
+      throw new Refusal(
+        'deck/no-layout-position',
+        `object "${object.id}" has no slot to return to; its frame is its only position`,
+        path,
+      );
+    }
+    override(slide, () => {
+      delete object.frame;
     });
   });
 }
 
 /**
  * Return every object of a slide to the layout. Geometry-locked objects and
- * objects the layout cannot place keep their frames.
+ * free objects, which the layout never placed, keep their frames.
  */
 export function resetSlide(deck: DeckDocument, slideId: string): DeckEditResult {
   return edit(deck, ({ deck: next }) => {
     const { slide } = findSlide(next, slideId);
-    keepingLockedFrames(slide, () => {
-      for (const object of slide.objects ?? []) {
-        if (object.locks?.includes('geometry') !== true) dropFrame(slide, object);
-      }
+    const placed = (slide.objects ?? []).filter(
+      (object) =>
+        object.locks?.includes('geometry') !== true && slotOf(slide, object) !== undefined,
+    );
+    override(slide, () => {
+      for (const object of placed) delete object.frame;
     });
   });
 }

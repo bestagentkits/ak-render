@@ -624,6 +624,10 @@ function reportOverlaps(
   slideId: string,
   bag: DiagnosticBag,
 ): void {
+  /* The layout never reflows around a frame written by hand. */
+  const manual = new Set(
+    objects.filter((o) => !o.hidden && o.source.frame !== undefined).map((o) => o.id),
+  );
   const boxes = objects
     .filter((o) => !o.hidden && !isConnector(o.source))
     .map((o) => ({ id: o.id, type: o.type, box: rotatedBounds(o.frame) }));
@@ -654,8 +658,17 @@ function reportOverlaps(
     severity: 'warning',
     path: `slides[${index}]`,
     nodeId: slideId,
-    message: `objects "${first[0]}" and "${first[1]}" overlap (${pairs.length} pair${pairs.length === 1 ? '' : 's'} on this slide); move or resize one`,
-    details: { rule: 'deck/overlap', slide: slideId, pairs: pairs.slice(0, 10) },
+    message: `objects "${first[0]}" and "${first[1]}" overlap (${pairs.length} pair${pairs.length === 1 ? '' : 's'} on this slide); ${
+      first.some((id) => manual.has(id))
+        ? 'auto layout does not move around a hand-placed frame: move or resize it, or remove its frame'
+        : 'move or resize one'
+    }`,
+    details: {
+      rule: 'deck/overlap',
+      slide: slideId,
+      pairs: pairs.slice(0, 10),
+      manual: [...new Set(pairs.slice(0, 10).flat())].filter((id) => manual.has(id)),
+    },
   });
 }
 

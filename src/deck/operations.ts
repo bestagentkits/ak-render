@@ -23,6 +23,7 @@ import {
   findSlide,
   guard,
   keepingLockedFrames,
+  keepingSlots,
   Refusal,
   takeFresh,
 } from './edit-core.js';
@@ -172,10 +173,15 @@ export function moveObject(
       });
     }
     keepingLockedFrames(target, () => {
-      if (to.slot === null) delete object.slot;
-      else if (to.slot !== undefined) object.slot = to.slot;
-      if (to.frame === null) delete object.frame;
-      else if (to.frame !== undefined) object.frame = { ...object.frame, ...to.frame };
+      const place = () => {
+        if (to.slot === null) delete object.slot;
+        else if (to.slot !== undefined) object.slot = to.slot;
+        if (to.frame === null) delete object.frame;
+        else if (to.frame !== undefined) object.frame = { ...object.frame, ...to.frame };
+      };
+      // A slot the caller names or drops is theirs; otherwise a frame is an override.
+      if (to.slot === undefined && target === slide) keepingSlots(target, place);
+      else place();
     });
   });
 }
@@ -225,7 +231,8 @@ export function updateObject(
       if (key === 'id' || key === 'type') {
         throw new Refusal('deck/fixed-field', `"${key}" cannot be changed`, `${path}.${key}`);
       }
-      if (key === 'locks' || key === 'hidden') continue;
+      if (key === 'locks') continue;
+      // Hiding takes content out of the audience's view, so it is a change to it.
       const lock: LockKind = GEOMETRY_KEYS.has(key)
         ? 'geometry'
         : MOTION_KEYS.has(key)
@@ -235,10 +242,14 @@ export function updateObject(
     }
     keepingLockedFrames(slide, () => {
       const record = object as unknown as Record<string, unknown>;
-      for (const [key, value] of Object.entries(changes)) {
-        if (value === null) delete record[key];
-        else record[key] = structuredClone(value);
-      }
+      const set = () => {
+        for (const [key, value] of Object.entries(changes)) {
+          if (value === null) delete record[key];
+          else record[key] = structuredClone(value);
+        }
+      };
+      if ('frame' in changes && !('slot' in changes)) keepingSlots(slide, set);
+      else set();
     });
   });
 }
