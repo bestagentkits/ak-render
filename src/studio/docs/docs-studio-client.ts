@@ -27,6 +27,7 @@ function reason(value) {
   // Deleting a block a drawing links to is the one invalid document that a
   // person can make by editing, so it is named.
   if (String(value.message).indexOf('or delete this drawing') >= 0) return t('errorDrawingLink');
+  if (value.code === 'EXPORT_REFUSED') return t('errorExportRefused', value.message);
   var file = { lost: 'errorBlockedLost', sealed: 'errorBlockedSealed' }[value.file];
   return t((value.heldDeck && 'errorHeldDeck') || file || ERRORS[value.code] || 'requestFailed', value.held);
 }
@@ -389,14 +390,26 @@ function retry() {
 }
 
 function openable(info) {
-  return !info.deck && !info.unopened && info.status !== 'unreadable' && info.status !== 'damaged';
+  // A deck opens where Studio could draw it and save it back.
+  return (!info.deck || info.editable === true) && !info.unopened && info.status !== 'unreadable' && info.status !== 'damaged';
+}
+// A sound deck that cannot be drawn has no page, but its history, name and
+// copies still work: a restore is how it gets its page back.
+function kept(info) {
+  return openable(info) || Boolean(info.deck && info.commands && !info.unwritable && !info.unopened && !info.blocked
+    && ['clean', 'changed', 'untracked'].indexOf(info.status) >= 0);
 }
 function setHead(info) {
+  // The list does not judge whether a deck opens; what its document said holds.
+  if (info.deck && info.editable === undefined && frame && current && current.id === info.id) {
+    info = Object.assign({}, info, { editable: true });
+  }
   if (current && current.id === info.id) current.info = info;
   $('title').textContent = info.title;
   $('path').textContent = line(info);
-  var usable = openable(info);
-  ['history-toggle', 'export', 'rename'].forEach(function (id) { $(id).disabled = !usable; });
+  var usable = kept(info);
+  ['history-toggle', 'rename', 'duplicate'].forEach(function (id) { $(id).disabled = !usable; });
+  $('export').disabled = !openable(info);
 }
 // The chosen scheme for a framed page: a view setting, never saved into the
 // document or into the page's own stored preference.
@@ -654,7 +667,7 @@ function open(id, force, path, consented, quiet) {
         if (broken !== null && openable(info)) showPanel(info.path, t('requestFailed'), t('nextRetry'), broken);
         // A document opens ready to write in, with nothing taking keystrokes yet.
         // What cannot be saved can still be typed: it stays as a draft.
-        current.writable = Boolean(editor()) && (info.status === 'clean' || Boolean(info.unrecorded));
+        current.writable = !info.deck && Boolean(editor()) && (info.status === 'clean' || Boolean(info.unrecorded));
         if (page) page.akUnready = false;
         var ready = current.writable ? standBy() : Promise.resolve(keepFocus());
         return ready.then(refreshList).then(renderHistory);
@@ -695,7 +708,7 @@ function accept(info, page, broken, down) {
   dismiss();
   $('problem').hidden = true;
   moved = held;
-  if (!page) toggleHistory(false, true);
+  if (!page && !kept(info)) toggleHistory(false, true);
   present(page);
   $('welcome').hidden = true;
   current = { id: info.id };
@@ -827,7 +840,8 @@ function showDeck(info) {
 // What is wrong with the open file, if anything: a panel when there is no page
 // to show, a banner above the page otherwise.
 function report(info) {
-  if (info.deck) showDeck(info);
+  // A deck with an editor on screen is spoken of above it, as a page is.
+  if (info.deck && !frame) showDeck(info);
   else if (info.unopened || info.status === 'unreadable') showProblem(info);
   else if (info.status !== 'clean' || current.renamed || info.unwritable) showBanner(info);
 }
@@ -1152,6 +1166,8 @@ function showConflict(id, base, head, spec) {
 window.addEventListener('message', function (event) {
   if (!frame || event.source !== frame.contentWindow || event.origin !== location.origin) return;
   var data = event.data || {};
+  // Said by a deck editor ahead of a save: the locks its person took off.
+  if (data.type === 'ak-render:unlocked') { frame.akUnlocked = data.unlocked; return; }
   var route = { 'ak-render:save': 'api/save', 'ak-render:save-copy': 'api/copy' }[data.type];
   if (!route || !current) return;
   var page = frame;
@@ -1167,6 +1183,7 @@ window.addEventListener('message', function (event) {
   var copyName = null;
   var send = function () {
     var body = { id: id, opened: doc.path, spec: data.spec, base: data.base, overwrite: data.overwrite === true };
+    if (page.akUnlocked) body.unlocked = page.akUnlocked;
     if (!cloud || route !== 'api/copy') return api(route, body);
     // A new document in a list of names needs its own: the person chooses it.
     var named = copyName !== null ? Promise.resolve(copyName)
@@ -1295,6 +1312,13 @@ function lockNames(locks) {
   }).join(', ');
   return locks.length > 10 ? named + ' ' + t('andMore', locks.length - 10) : named;
 }
+// The files that version of a deck draws and the folder no longer holds. A
+// check that cannot be made does not stand in the way of the restore.
+function undrawn(h, revision) {
+  if (!current.info || !current.info.deck) return Promise.resolve([]);
+  return api('api/restore-check?id=' + encodeURIComponent(h.id) + '&revision=' + encodeURIComponent(revision.id))
+    .then(function (reply) { return reply.missing || []; }, function () { return []; });
+}
 function restore(h, revision) {
   var overwrite = h.status === 'invalid' || h.status === 'missing';
   var text = t('restoreText', when(revision.at));
@@ -1302,7 +1326,11 @@ function restore(h, revision) {
   unstored().then(function (lost) {
     if (!onScreen(h)) { toast(t('nothingDone')); return false; }
     if (dirty()) text += t(lost ? 'restoreLost' : 'restoreDirty');
-    return ask(t('restoreTitle'), text, t(lost ? 'restoreLose' : 'restore'), lost ? copier() : null, h.id);
+    return undrawn(h, revision).then(function (missing) {
+      if (!onScreen(h)) { toast(t('nothingDone')); return false; }
+      if (missing.length) text += ' ' + t('restoreMissing', missing.join(', '));
+      return ask(t('restoreTitle'), text, t(lost ? 'restoreLose' : 'restore'), lost ? copier() : null, h.id);
+    });
   }).then(function (yes) {
     if (!yes || !onScreen(h)) return null;
     var agreed = dirty() ? words() : '';
@@ -1406,16 +1434,19 @@ function nameDialog(mode, h) {
   var form = $('name-form');
   var renaming = mode === 'rename';
   var copying = mode === 'copy';
-  $('name-title').textContent = t(copying ? 'copyHeading' : renaming ? 'renameTitle' : 'newDocument');
-  $('name-submit').textContent = t(copying ? 'copyCreate' : renaming ? 'rename' : 'create');
-  $('title-field').hidden = renaming;
+  var duplicating = mode === 'duplicate';
+  $('name-title').textContent = t(copying ? 'copyHeading' : renaming ? 'renameTitle' : duplicating ? 'duplicateTitle' : 'newDocument');
+  $('name-submit').textContent = t(copying ? 'copyCreate' : renaming ? 'rename' : duplicating ? 'duplicate' : 'create');
+  $('title-field').hidden = renaming || duplicating;
+  $('kind-field').hidden = mode !== 'new';
   $('path-field').hidden = copying;
   form.elements.path.required = !copying;
   nameError('');
   form.reset();
   if (renaming) form.elements.path.value = h.path;
+  if (duplicating) form.elements.path.value = h.path.replace(/(.[^./]+)$/, '-copy$1');
   $('name-dialog').showModal();
-  (renaming ? form.elements.path : form.elements.title).focus();
+  (renaming || duplicating ? form.elements.path : form.elements.title).focus();
 }
 // The title for a copy, or null when the person makes none.
 var copyDone = null;
@@ -1466,6 +1497,7 @@ $('name-form').addEventListener('submit', function (event) {
   var path = form.elements.path.value.trim();
   if (!/\\.(ya?ml|json)$/i.test(path)) path += '.yaml';
   var renaming = naming.mode === 'rename';
+  var duplicating = naming.mode === 'duplicate';
   var mine = naming;
   var h = mine.h;
   var made = picks;
@@ -1474,7 +1506,9 @@ $('name-form').addEventListener('submit', function (event) {
   $('name-dialog').akBusy = true;
   var send = renaming
     ? api('api/rename', { id: h.id, opened: h.path, path: path })
-    : api('api/create', { path: path, title: form.elements.title.value, lang: lang });
+    : duplicating
+      ? api('api/duplicate', { id: h.id, opened: h.path, path: path })
+      : api('api/create', { path: path, title: form.elements.title.value, lang: lang, kind: form.elements.kind.value });
   send.then(function (reply) {
     if (reply.status !== 'saved') {
       if (asking()) { $('name-dialog').akBusy = false; nameError(reason(reply), reply.message); }
@@ -1483,7 +1517,15 @@ $('name-form').addEventListener('submit', function (event) {
       return null;
     }
     if (asking()) $('name-dialog').close();
-    if (!renaming) return openMade(reply.id, made, t('aboutDoc', path, t('savedDoc')));
+    // Said beside the outcome: files the deck draws went with it.
+    var carried = reply.files ? ' ' + t('filesCopied', reply.files) : '';
+    var gone = reply.missing ? ' ' + t('filesMissing', reply.missing.join(', ')) : '';
+    if (!renaming) {
+      return openMade(reply.id, made, t('aboutDoc', path, t('savedDoc')) + carried + gone).then(function () {
+        if (gone) toast(t('aboutDoc', path, gone.trim()));
+      });
+    }
+    if (carried || gone) toast(t('aboutDoc', path, (carried + gone).trim()));
     if (!live(h)) outcome(h, t('renamedDoc', path));
     if (!onScreen(h)) return refreshList();
     current.id = reply.id;
@@ -1551,6 +1593,9 @@ var exporting = null;
 $('export').addEventListener('click', function () {
   var h = exporting = handle();
   $('export-form').reset();
+  var deck = Boolean(current.info && current.info.deck);
+  Array.prototype.forEach.call($('export-form').querySelectorAll('[data-deck]'), function (node) { node.hidden = !deck; });
+  $('history-choice').hidden = deck;
   $('export-from').hidden = true;
   $('export-saved').replaceChildren();
   syncExport();
@@ -1666,6 +1711,11 @@ $('import-file').addEventListener('change', function () {
     if (/^SPEC_/.test(error.code)) toast(t('errorImport'), null, error.detail);
     else fail(error);
   }).then(importEnded);
+});
+$('duplicate').addEventListener('click', function () {
+  if (!current) return;
+  if (dirty()) { toast(t('saveBeforeDuplicate')); return; }
+  nameDialog('duplicate', handle());
 });
 $('rename').addEventListener('click', function () {
   if (dirty()) { toast(t('saveBeforeRename')); return; }

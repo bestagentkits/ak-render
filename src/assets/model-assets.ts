@@ -42,18 +42,18 @@ export const MODEL_ASSET_LIMITS: ModelAssetLimits = {
 };
 
 /** Model files a reference may name, with the MIME type each is inlined as. */
-const MODEL_TYPES: Readonly<Record<string, string>> = {
+export const MODEL_TYPES: Readonly<Record<string, string>> = {
   '.glb': 'model/gltf-binary',
   '.gltf': 'model/gltf+json',
 };
 
 /** Buffer files a glTF may reference. */
-const BUFFER_TYPES: Readonly<Record<string, string>> = {
+export const BUFFER_TYPES: Readonly<Record<string, string>> = {
   '.bin': 'application/octet-stream',
 };
 
 /** Image files a glTF may reference. KTX2 is absent: no decoder is bundled. */
-const IMAGE_TYPES: Readonly<Record<string, string>> = {
+export const IMAGE_TYPES: Readonly<Record<string, string>> = {
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
   '.jpeg': 'image/jpeg',
