@@ -94,7 +94,9 @@ for a deck with `meta.lang: vi`.
 A layout gives each object its box. Moving, resizing or turning one writes a
 `frame` override beside its `slot`, in stage units, so it holds at any window
 size or zoom, under another theme and after reopening. Neighbours keep their
-slots and boxes.
+slots and boxes. A comparison column, process step or roadmap phase is as tall as
+its words: handles and locks use that drawn box, the first move or resize writes
+all of it, and the other cards of the row stay as they are.
 
 - **Drag** an object to move it, a square handle to resize it (Shift keeps the
   ratio; the opposite side stays put, also when turned) and the round knob to
@@ -115,7 +117,7 @@ slots and boxes.
 
 A frame must keep its unturned box on the stage; a change the source cannot hold
 is refused. PowerPoint keeps position, size and turn of text, shapes and
-pictures; it cannot turn a table or chart, and the export draws those upright
+pictures, and turns what the layout draws around them with them; it cannot turn a table or chart, and the export draws those upright
 and reports it. Phones show a column in reading order, without positions or
 turns.
 

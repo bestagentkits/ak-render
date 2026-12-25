@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { lockViolations } from '../../src/deck/agent/scoped-edit.js';
 import { deckCollisions } from '../../src/deck/collisions.js';
+import { resizeFrame } from '../../src/deck/freeform.js';
 import { compileDeck } from '../../src/deck/html/compile.js';
 import * as deck from '../../src/deck/index.js';
 import { exportDeckPptx } from '../../src/deck/pptx/index.js';
@@ -274,5 +275,55 @@ describe('hand-placed geometry in the outputs', () => {
     expect(slide).toContain(xfrm(330, 90, 420, 300, 150));
     // A connector is the middle line of its box, turned about the same centre.
     expect(slide).toContain(xfrm(45, 500, 580, 300, 0));
+  });
+});
+
+describe('edges of hand editing', () => {
+  it('clamps only the side a resize pulls', () => {
+    const thin = { x: 100, y: 100, w: 200, h: 4, rotation: 0 };
+    expect(resizeFrame(thin, { x: 1, y: 0 }, 10, 0)).toMatchObject({ w: 210, h: 4, y: 100 });
+    // A side already under the minimum is not grown by pulling it inward.
+    expect(resizeFrame(thin, { x: 0, y: 1 }, 0, -10)).toMatchObject({ h: 4 });
+    expect(resizeFrame(thin, { x: -1, y: 0 }, 500, 0)).toMatchObject({ w: 16, h: 4 });
+  });
+
+  it('says a group turn that leaves the stage does not fit', () => {
+    const d = board([rect('a', 0, 0), rect('b', 1000, 0)]);
+    const result = deck.rotateObjects(d, ['a', 'b'], 90);
+    expect(result.ok).toBe(false);
+    expect(rules(result)).toEqual(['deck/turn-off-stage']);
+    expect(result.diagnostics[0]?.message).toContain('turn does not fit');
+  });
+
+  it('allows writing a visible content-locked object as not hidden', () => {
+    const d = board([rect('a', 0, 0, { locks: ['content'] })]);
+    const patched = structuredClone(d);
+    Object.assign(held(patched, 'a') as DeckObject, { hidden: false });
+    expect(lockViolations(d, patched)).toEqual([]);
+    expect(deck.updateObject(d, 'a', { hidden: false }).ok).toBe(true);
+  });
+
+  it('refuses to drop the only frame of a free object', () => {
+    const before = ordered();
+    const free = deck.moveObject(before, 'a', {
+      slot: null,
+      frame: { x: 100, y: 400, w: 500, h: 100 },
+    }).deck;
+    for (const result of [
+      deck.moveObject(free, 'a', { frame: null }),
+      deck.updateObject(free, 'a', { frame: null }),
+    ]) {
+      expect(rules(result)).toEqual(['deck/no-layout-position']);
+    }
+  });
+
+  it('refuses hiding a slide that holds a content-locked object', () => {
+    const d = board([rect('a', 0, 0, { locks: ['content'] })]);
+    expect(rules(deck.updateSlide(d, 's', { hidden: true }))).toEqual(['deck/locked']);
+    const patched = structuredClone(d);
+    Object.assign(patched.slides[0] as object, { hidden: true });
+    expect(lockViolations(d, patched).map((v) => v.nodeId)).toEqual(['a']);
+    expect(deck.updateSlide(patched, 's', { hidden: null }).ok).toBe(true);
+    expect(deck.updateSlide(patched, 's', { hidden: true }).ok).toBe(true);
   });
 });

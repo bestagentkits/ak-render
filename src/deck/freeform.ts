@@ -122,8 +122,11 @@ export interface Pull {
 
 function pulled(frame: Frame, pull: Pull, dx: number, dy: number, ratio: boolean): Frame {
   const local = turnPoint(dx, dy, -frame.rotation);
-  let w = Math.max(MIN_HAND_SIDE, frame.w + pull.x * local.x);
-  let h = Math.max(MIN_HAND_SIDE, frame.h + pull.y * local.y);
+  // The minimum holds for a pulled side, and never grows one already under it.
+  const side = (size: number, way: number, by: number): number =>
+    way === 0 ? size : Math.max(Math.min(MIN_HAND_SIDE, size), size + way * by);
+  let w = side(frame.w, pull.x, local.x);
+  let h = side(frame.h, pull.y, local.y);
   if (ratio && pull.x !== 0 && pull.y !== 0) {
     const scale = Math.max(w / frame.w, h / frame.h);
     w = frame.w * scale;

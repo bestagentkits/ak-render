@@ -20,8 +20,8 @@ import {
   setList,
   slotOf,
 } from './edit-core.js';
-import { normalizeDegrees, onStage, turnPoint, unionBox } from './freeform.js';
-import { slideFrames } from './geometry.js';
+import { fitsStage, normalizeDegrees, onStage, turnPoint, unionBox } from './freeform.js';
+import { type DeckFonts, deckFonts, drawnFrames } from './geometry.js';
 import { getLayout } from './layouts.js';
 import { type Box, type Frame, rotatedBounds, round2, STAGE } from './stage.js';
 import type { DeckDocument, DeckObject, Slide } from './types.js';
@@ -80,6 +80,9 @@ interface Unit {
 interface Selection {
   slide: Slide;
   frames: Map<DeckObject, Frame>;
+  /** Cards of a row, whose drawn box is not the slot's. */
+  cards: Set<DeckObject>;
+  fonts: DeckFonts;
   units: Unit[];
 }
 
@@ -107,7 +110,9 @@ function select(deck: DeckDocument, ids: readonly string[]): Selection {
   if (slide === undefined) throw new Refusal('deck/selection-size', 'select at least one object');
   const layout = getLayout(slide.layout);
   const objects = slide.objects ?? [];
-  const placed = layout === undefined ? [] : slideFrames(layout, objects);
+  const fonts = deckFonts(deck);
+  const placed = layout === undefined ? [] : drawnFrames(layout, objects, fonts);
+  const cards = new Set(objects.filter((_, i) => placed[i]?.card));
   const frames = new Map<DeckObject, Frame>();
   placed.forEach(({ frame }, i) => {
     if (frame !== undefined) frames.set(objects[i] as DeckObject, frame);
@@ -116,13 +121,30 @@ function select(deck: DeckDocument, ids: readonly string[]): Selection {
     objects: members,
     box: unionBox(members.map((object) => rotatedBounds(frames.get(object) as Frame))),
   }));
-  return { slide, frames, units };
+  return { slide, frames, cards, fonts, units };
+}
+
+/**
+ * The frame to write when `changes` move an object: the first frame over a card
+ * holds its whole drawn box, so later edits of its row leave it where it was put.
+ */
+function moved(
+  { frames, cards }: Selection,
+  object: DeckObject,
+  changes: Partial<Frame>,
+): NonNullable<DeckObject['frame']> {
+  const held = { ...object.frame };
+  if (cards.has(object) && ('x' in changes || 'y' in changes)) {
+    const { x, y, w, h } = frames.get(object) as Frame;
+    Object.assign(held, { x, y, w, h, ...held });
+  }
+  return Object.assign(held, changes);
 }
 
 /** Shift units by the given deltas, writing only the coordinates that change. */
 function shift(selection: Selection, deltas: { dx: number; dy: number }[]): void {
-  const { slide, frames, units } = selection;
-  override(slide, () => {
+  const { slide, frames, fonts, units } = selection;
+  override(fonts, slide, () => {
     units.forEach((unit, i) => {
       const { dx, dy } = deltas[i] as { dx: number; dy: number };
       for (const object of unit.objects) {
@@ -131,19 +153,18 @@ function shift(selection: Selection, deltas: { dx: number; dy: number }[]): void
         const y = round2(frame.y + dy);
         if (x === frame.x && y === frame.y) continue;
         guard(object, 'geometry', `objects.${object.id}`);
-        object.frame = {
-          ...object.frame,
+        object.frame = moved(selection, object, {
           ...(x === frame.x ? {} : { x }),
           ...(y === frame.y ? {} : { y }),
-        };
+        });
       }
     });
   });
 }
 
 /** Write frame overrides without moving locked objects or anyone's slot. */
-function override(slide: Slide, change: () => void): void {
-  keepingLockedFrames(slide, () => keepingSlots(slide, change));
+function override(fonts: DeckFonts, slide: Slide, change: () => void): void {
+  keepingLockedFrames(fonts, slide, () => keepingSlots(slide, change));
 }
 
 /** Move by a step in stage units, stopping at the stage edge. */
@@ -257,7 +278,8 @@ export function rotateObjects(
   return edit(deck, ({ deck: next }) => {
     if (!Number.isFinite(degrees))
       throw new Refusal('deck/delta', 'give a finite number of degrees');
-    const { slide, frames, units } = select(next, ids);
+    const selection = select(next, ids);
+    const { slide, frames, fonts, units } = selection;
     const objects = units.flatMap((unit) => unit.objects);
     const centres = objects.map((object) => {
       const frame = frames.get(object) as Frame;
@@ -266,7 +288,7 @@ export function rotateObjects(
     const mean = (axis: 'x' | 'y') =>
       centres.reduce((sum, centre) => sum + centre[axis], 0) / centres.length;
     const pivot = { x: mean('x'), y: mean('y') };
-    override(slide, () => {
+    override(fonts, slide, () => {
       objects.forEach((object, i) => {
         const frame = frames.get(object) as Frame;
         const centre = centres[i] as { x: number; y: number };
@@ -276,12 +298,17 @@ export function rotateObjects(
         const rotation = normalizeDegrees(frame.rotation + degrees);
         if (x === frame.x && y === frame.y && rotation === frame.rotation) return;
         guard(object, 'geometry', `objects.${object.id}`);
-        const held: NonNullable<DeckObject['frame']> = {
-          ...object.frame,
+        if ((x !== frame.x || y !== frame.y) && !fitsStage({ x, y, w: frame.w, h: frame.h })) {
+          throw new Refusal(
+            'deck/turn-off-stage',
+            'the turn does not fit on the stage; move the selection away from the edge, then turn it',
+          );
+        }
+        const held = moved(selection, object, {
           ...(x === frame.x ? {} : { x }),
           ...(y === frame.y ? {} : { y }),
           rotation,
-        };
+        });
         // Upright is what a slot gives, so it is not an override to keep.
         if (rotation === 0) delete held.rotation;
         if (Object.keys(held).length === 0) delete object.frame;
@@ -308,7 +335,7 @@ export function resetObject(deck: DeckDocument, objectId: string): DeckEditResul
         path,
       );
     }
-    override(slide, () => {
+    override(deckFonts(next), slide, () => {
       delete object.frame;
     });
   });
@@ -325,7 +352,7 @@ export function resetSlide(deck: DeckDocument, slideId: string): DeckEditResult 
       (object) =>
         object.locks?.includes('geometry') !== true && slotOf(slide, object) !== undefined,
     );
-    override(slide, () => {
+    override(deckFonts(next), slide, () => {
       for (const object of placed) delete object.frame;
     });
   });

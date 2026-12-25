@@ -4,6 +4,7 @@
  * what cannot be drawn is a notice and never a strict-mode loss.
  */
 
+import { turnPoint } from '../freeform.js';
 import { type ResolvedObject, type ResolvedSlide, TEXT_INSET } from '../geometry.js';
 import { CARD, CARD_REACH, COMPARISON } from '../html/box-metrics.js';
 import { CAPTION, captionSize } from '../layouts.js';
@@ -66,6 +67,15 @@ const USUAL_RULE: Box = [80, 40, 40, 4];
 const two = (n: number): string => String(n).padStart(2, '0');
 
 const at = (x: number, y: number, w: number, h: number): Frame => ({ x, y, w, h, rotation: 0 });
+
+/** A shape drawn for an object, turned with it about the object's centre. */
+function turnedWith(object: Frame, x: number, y: number, w: number, h: number): Frame {
+  const { rotation } = object;
+  if (rotation === 0) return at(x, y, w, h);
+  const [cx, cy] = [object.x + object.w / 2, object.y + object.h / 2];
+  const centre = turnPoint(x + w / 2 - cx, y + h / 2 - cy, rotation);
+  return { x: cx + centre.x - w / 2, y: cy + centre.y - h / 2, w, h, rotation };
+}
 
 export function decorationXml(input: DecorationInput): Decoration {
   const { slide, layout, palette } = input;
@@ -170,7 +180,8 @@ export function decorationXml(input: DecorationInput): Decoration {
       heading: true,
     });
     for (const { frame } of inSlot('attribution')) {
-      rounded('bar', at(frame.x + frame.w / 2 - 20, frame.y - 8, 40, 3), solid('accent'));
+      const bar = turnedWith(frame, frame.x + frame.w / 2 - 20, frame.y - 8, 40, 3);
+      rounded('bar', bar, solid('accent'));
     }
   }
   /** Text objects of a slot, the ones a theme restyles. */
@@ -226,7 +237,7 @@ export function decorationXml(input: DecorationInput): Decoration {
       const text = object.text;
       if (!text || text.paragraphs.every((p) => p.level === undefined)) continue;
       // Rows share the height as on the web, none taller than 104.
-      const { x, y, w, h, rotation } = object.frame;
+      const { x, y, w, h } = object.frame;
       const row = Math.min(104, h / text.paragraphs.length);
       const tall = text.paragraphs.map((p) => p.lines.length * text.fontSize * text.lineHeight);
       const spare = (i: number) => Math.max(0, (row - (tall[i] ?? 0)) / 2);
@@ -238,9 +249,8 @@ export function decorationXml(input: DecorationInput): Decoration {
           before: (i) => (i === 0 ? 0 : spare(i - 1) + spare(i)),
         },
       });
-      if (rotation !== 0) continue;
       for (let i = 1; i < text.paragraphs.length; i += 1) {
-        add('row rule', at(x, y + i * row, w, 1), solid('border'));
+        add('row rule', turnedWith(object.frame, x, y + i * row, w, 1), solid('border'));
       }
     }
   }
@@ -284,17 +294,17 @@ export function decorationXml(input: DecorationInput): Decoration {
               ? { bold: true, font: '+mj', ...(color === undefined ? {} : { color }) }
               : { bold: false, font: '+mn', before: i === 1 ? size * 1.15 + 3 : size * 0.5 },
         });
-        const { x, y, w, rotation } = object.frame;
+        const { x, y, w } = object.frame;
         const under = COMPARISON.padY + head.lines.length * size * text.lineHeight + size * 0.45;
-        if (rotation === 0) {
-          add('underline', at(x + TEXT_INSET.x, y + under, w - 2 * TEXT_INSET.x, 3), own(rule));
-        }
+        const line = [x + TEXT_INSET.x, y + under, w - 2 * TEXT_INSET.x, 3] as const;
+        add('underline', turnedWith(object.frame, ...line), own(rule));
       }
     }
   }
   if (layout === 'kpi') {
     for (const { frame } of inSlot('metrics').slice(0, -1)) {
-      add('separator', at(frame.x + frame.w + 8, frame.y + 20, 1, frame.h - 40), solid('border'));
+      const line = [frame.x + frame.w + 8, frame.y + 20, 1, frame.h - 40] as const;
+      add('separator', turnedWith(frame, ...line), solid('border'));
     }
   }
   if (layout === 'process') {
@@ -310,10 +320,11 @@ export function decorationXml(input: DecorationInput): Decoration {
       const centre = frame.x + frame.w / 2;
       looks.set(object.id, headed(object, 28));
       if (i < steps.length - 1) {
-        rounded('connector', at(centre + 40, frame.y - 5, frame.w - 64, 2), solid('accent', 38));
+        const line = turnedWith(frame, centre + 40, frame.y - 5, frame.w - 64, 2);
+        rounded('connector', line, solid('accent', 38));
       }
-      ring('halo', at(centre - 30, frame.y - 34, 60, 60), 8, 16);
-      add('step', at(centre - 26, frame.y - 30, 52, 52), solid('accent'), {
+      ring('halo', turnedWith(frame, centre - 30, frame.y - 34, 60, 60), 8, 16);
+      add('step', turnedWith(frame, centre - 26, frame.y - 30, 52, 52), solid('accent'), {
         preset: 'ellipse',
         text: words(String(i + 1), {
           size: 22,
@@ -336,9 +347,9 @@ export function decorationXml(input: DecorationInput): Decoration {
         [72, 0],
         [100, 0],
       ];
-      if (!filled) add('wash', at(x, y, w, h), gradient('accent', 90, stops));
-      add('bar', at(x, y, w, 6), solid('accent'));
-      label('phase', at(x + 8, y + 16, w - 16, 27), two(i + 1), {
+      if (!filled) add('wash', turnedWith(object.frame, x, y, w, h), gradient('accent', 90, stops));
+      add('bar', turnedWith(object.frame, x, y, w, 6), solid('accent'));
+      label('phase', turnedWith(object.frame, x + 8, y + 16, w - 16, 27), two(i + 1), {
         size: 18,
         fill: ink('accent'),
         bold: true,

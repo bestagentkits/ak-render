@@ -12,6 +12,10 @@ const workspace = browserWorkspace('deck-editor-freeform');
 let bundle: string;
 let counter = 0;
 
+// Trace recording injects a script into every frame, and the editor's slide frames are
+// sandboxed without scripts, so each one would log an error the file itself never causes.
+test.use({ trace: 'off' });
+
 test.beforeAll(async () => {
   bundle = await buildDeckEditorCompiler();
 });
@@ -395,4 +399,67 @@ test('a box turned past the edge of the slide is named as cut there', async ({ p
   }
   await expect(page.locator('.ak-de-conflicts li')).toContainText('past the edge');
   await expect(object(page, 'card')).toHaveAccessibleName(/Past the edge/u);
+});
+
+/** A slide of cards in one row for each layout that sizes them by their words. */
+const cards = (layout: string, slots: readonly string[]): DeckDocument => ({
+  kind: 'deck',
+  version: 1,
+  meta: { title: 'Cards', lang: 'en' },
+  slides: [
+    {
+      id: 'row',
+      layout,
+      objects: slots.map((slot, i) => ({
+        id: `card-${i}`,
+        slot,
+        type: 'text',
+        text: i === 0 ? 'Now\nOne short line' : 'Next\nA longer line that says what follows it',
+      })),
+    },
+  ],
+});
+
+/** Where the slide on the canvas draws each object, in stage units, and its text size. */
+const drawn = (page: Page) =>
+  page.locator('.ak-de-stage iframe').evaluate((frame: HTMLIFrameElement) =>
+    [...(frame.contentDocument?.querySelectorAll('.ak-obj') ?? [])].map((node) => {
+      const own = node as HTMLElement;
+      const size = own.ownerDocument.defaultView?.getComputedStyle(own).fontSize;
+      return [own.offsetLeft, own.offsetTop, own.offsetWidth, own.offsetHeight, size] as const;
+    }),
+  );
+
+for (const [layout, slots] of [
+  ['comparison', ['left', 'right']],
+  ['process', ['steps', 'steps']],
+  ['roadmap', ['phases', 'phases']],
+] as const) {
+  test(`one arrow key moves a ${layout} card one unit and nothing else`, async ({ page }) => {
+    const problems = await open(page, editable(cards(layout, slots)));
+    await expect.poll(async () => (await drawn(page)).length).toBe(2);
+    const before = await drawn(page);
+    await object(page, 'card-0').focus();
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('ArrowRight');
+    await expect.poll(async () => (await frameOf(page, 'card-0'))?.x).toBeDefined();
+    const [x, y, w, h, size] = before[0] as (typeof before)[number];
+    await expect.poll(() => drawn(page)).toEqual([[x + 1, y, w, h, size], before[1]]);
+    expect(problems).toEqual([]);
+  });
+}
+
+test('deleting an object in the middle of a drag leaves no guide behind', async ({ page }) => {
+  const problems = await open(page);
+  const { at, scale } = await onScreen(page);
+  const guides = page.locator('.ak-de-guides > *');
+  await page.mouse.move(at(220, 280).x, at(220, 280).y);
+  await page.mouse.down();
+  await page.mouse.move(at(640, 280).x + 2 / scale, at(640, 280).y, { steps: 6 });
+  await expect(guides).not.toHaveCount(0);
+  await page.keyboard.press('Delete');
+  await expect(object(page, 'card')).toHaveCount(0);
+  await expect(guides).toHaveCount(0);
+  await page.mouse.up();
+  expect(problems).toEqual([]);
 });

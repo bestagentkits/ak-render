@@ -49,7 +49,7 @@ import {
   tableRules,
   textRules,
 } from './objects.js';
-import { arrangeCards, fitRows } from './rows.js';
+import { fitRows } from './rows.js';
 import { DECK_RUNTIME } from './runtime.js';
 import { deckCss } from './styles.js';
 import { LABEL_FLOOR } from './type-floor.js';
@@ -482,7 +482,7 @@ export function compileDeck(input: unknown, options: CompileDeckOptions = {}): C
   const judged = new Set<string>();
   /* What the layout draws around text is measured before anything is written. */
   const fitted = slides.map((slide) =>
-    arrangeCards(slide.layout, slide.objects, headingFont).map((object) => {
+    slide.objects.map((object) => {
       const fit = fitRows(slide.layout, object, headingFont);
       if (fit.overflow !== undefined) {
         const what = object.table === undefined ? 'text' : 'table';

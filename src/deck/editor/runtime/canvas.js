@@ -82,12 +82,18 @@ export function createCanvas(app) {
       target.removeEventListener('pointerup', onUp);
       target.removeEventListener('pointercancel', onCancel);
       window.removeEventListener('keydown', onKey, true);
+      document.removeEventListener('lostpointercapture', onLost);
       overlay.replaceChildren();
       if (!moved) still?.();
       else done(commit);
     };
     const onUp = () => end(true);
     const onCancel = () => end(false);
+    // A handle that leaves the page mid-drag, as on Delete, hears no release; the
+    // browser then reports the lost capture on the document.
+    const onLost = (next) => {
+      if (next.pointerId === event.pointerId) end(false);
+    };
     const onKey = (next) => {
       if (next.key !== 'Escape') return;
       next.preventDefault();
@@ -98,6 +104,7 @@ export function createCanvas(app) {
     target.addEventListener('pointerup', onUp);
     target.addEventListener('pointercancel', onCancel);
     window.addEventListener('keydown', onKey, true);
+    document.addEventListener('lostpointercapture', onLost);
   }
 
   function showGuides(guides, note) {

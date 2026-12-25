@@ -8,7 +8,7 @@
 import type { Diagnostic } from '../../diagnostics.js';
 import { canonicalStringify, isPlainObject, type JsonValue } from '../../json.js';
 import { assetReferenceId } from '../../spec/embedded-assets.js';
-import { slideFrames } from '../geometry.js';
+import { deckFonts, drawnFrames } from '../geometry.js';
 import { deckIds } from '../identity.js';
 import { getLayout } from '../layouts.js';
 import type { Frame } from '../stage.js';
@@ -37,10 +37,11 @@ interface Placed {
 function place(deck: DeckDocument): Map<string, Placed> {
   const out = new Map<string, Placed>();
   const ids = deckIds(deck);
+  const fonts = deckFonts(deck);
   deck.slides.forEach((slide, i) => {
     const objects = slide.objects ?? [];
     const layout = getLayout(slide.layout);
-    const frames = layout === undefined ? [] : slideFrames(layout, objects);
+    const frames = layout === undefined ? [] : drawnFrames(layout, objects, fonts);
     objects.forEach((object, j) => {
       out.set(ids.objects[i]?.[j] as string, {
         object,
@@ -84,11 +85,18 @@ function brokenLocks(was: Placed, now: Placed | undefined, newAsset: (id: string
   const locks = locksOf(was.object);
   if (now === undefined) return locks;
   const content = [...Object.keys(was.object), ...Object.keys(now.object)].filter(
-    (key) => !NOT_CONTENT.has(key),
+    (key) => key !== 'hidden' && !NOT_CONTENT.has(key),
   );
+  // Absent and false are the same visibility; a hidden slide hides what it holds.
+  const hidden = (at: Placed) => Boolean(at.object.hidden);
+  const concealed = hidden(was) !== hidden(now) || (!was.slide.hidden && now.slide.hidden);
   return locks.filter((lock) => {
     if (lock === 'content') {
-      return changed(was.object, now.object, content) || [...assetUses(was.object)].some(newAsset);
+      return (
+        concealed ||
+        changed(was.object, now.object, content) ||
+        [...assetUses(was.object)].some(newAsset)
+      );
     }
     if (lock === 'geometry') {
       return (

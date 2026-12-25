@@ -6,7 +6,7 @@
 import type { Diagnostic } from '../../diagnostics.js';
 import { likelyCutText, type ResolvedDeck, type ResolvedSlide } from '../geometry.js';
 import { slideChart } from '../html/charts.js';
-import { arrangeCards, fitRows } from '../html/rows.js';
+import { fitRows } from '../html/rows.js';
 import type { FontChoice } from '../text-metrics.js';
 
 export interface Clipped {
@@ -50,7 +50,7 @@ export function fitSlide(
     const message = `${d.message}. To split: copy the slide and divide its content between the two`;
     return [{ objectId: d.nodeId, rule: rule as Clipped['rule'], message }];
   });
-  const objects = arrangeCards(layout, slide.objects, heading).map((object) => {
+  const objects = slide.objects.map((object) => {
     const fit = fitRows(layout, object, heading);
     if (fit.overflow !== undefined) {
       const what = object.table === undefined ? 'text' : 'table';
