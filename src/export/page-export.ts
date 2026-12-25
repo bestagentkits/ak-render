@@ -19,6 +19,13 @@ import {
   serveVirtualPage,
 } from '../audit/ui-audit-browser.js';
 import { isPipeOrDevice, type StagedOutput, stageOutput, writeWhole } from '../write-whole.js';
+import {
+  captureDeckPdf,
+  captureDeckPng,
+  DECK_VIEWPORT,
+  type DeckCaptured,
+  type DeckPage,
+} from './deck-export.js';
 import { ExportError, type ExportFormat } from './export-errors.js';
 import {
   measureFrameSignal,
@@ -187,6 +194,11 @@ export interface ExportOptions {
   launchArgs?: readonly string[];
   /** Largest single PNG capture in device pixels; defaults to `MAX_CAPTURE_PIXELS`. */
   maxCapturePixels?: number;
+  /**
+   * The page is a compiled deck: one PDF page or one PNG file per slide, at the
+   * stage's own size. `viewport` is not read.
+   */
+  deck?: boolean;
 }
 
 export interface ExportReceipt {
@@ -204,6 +216,8 @@ export interface ExportReceipt {
   frames: { width: number; height: number; colors: number; lit: number }[];
   blockedRequests: number;
   missingAssets: number;
+  /** A deck: its slides, the files written and the 3D figures drawn as stills. */
+  deck?: Pick<DeckCaptured, 'files' | 'slides' | 'stills'>;
 }
 
 /** Load a Playwright driver; Chrome alone is not enough to drive a capture. */
@@ -305,7 +319,7 @@ async function exportToFile(options: ExportOptions, signals: SignalGuard): Promi
   let missingAssets = 0;
   try {
     const page = await browser.newPage({
-      viewport: options.viewport ?? { width: 1440, height: 900 },
+      viewport: options.deck ? DECK_VIEWPORT : (options.viewport ?? { width: 1440, height: 900 }),
       colorScheme: options.colorScheme ?? 'light',
       // The first, settled frame: the same pose on every export.
       reducedMotion: 'reduce',
@@ -335,16 +349,19 @@ async function exportToFile(options: ExportOptions, signals: SignalGuard): Promi
       await page.waitForFunction(() => document.fonts.status === 'loaded', undefined, {
         timeout: remaining(),
       });
-      step = 'drawing the 3D scenes';
-      await page.waitForFunction(
-        () =>
-          [...document.querySelectorAll('[data-ak-3d]')].every(
-            (el) =>
-              !['static', 'loading'].includes(el.getAttribute('data-ak-3d-state') ?? 'static'),
-          ),
-        undefined,
-        { timeout: remaining() },
-      );
+      if (!options.deck) {
+        step = 'drawing the 3D scenes';
+        // A deck carries no 3D runtime; its figures are stills and are counted as such.
+        await page.waitForFunction(
+          () =>
+            [...document.querySelectorAll('[data-ak-3d]')].every(
+              (el) =>
+                !['static', 'loading'].includes(el.getAttribute('data-ak-3d-state') ?? 'static'),
+            ),
+          undefined,
+          { timeout: remaining() },
+        );
+      }
     } catch (error) {
       if (expired || isTimeout(error)) {
         if (pageError !== undefined) throw new ExportError('scene-error', pageError);
@@ -352,7 +369,7 @@ async function exportToFile(options: ExportOptions, signals: SignalGuard): Promi
       }
       throw new ExportError('load-failed', `the page did not load: ${firstLine(error)}`);
     }
-    const probe = await page.evaluate(probeScenes);
+    const probe = options.deck ? { states: [], renderer: '' } : await page.evaluate(probeScenes);
     const failed = probe.states.filter((state) => state !== 'ready');
     if (failed.length > 0) {
       const code = failed.includes('error') ? 'scene-error' : 'webgl-unavailable';
@@ -401,9 +418,28 @@ async function exportToFile(options: ExportOptions, signals: SignalGuard): Promi
     await settleDiagrams(page);
     step = 'capturing';
     let written: { bytes: number; tiles: number };
+    let deck: ExportReceipt['deck'];
+    const slides = { slides: 0, captured: 0 };
     const progress: BandProgress = { bands: 0, captured: 0, startedAt: Date.now() };
     try {
-      if (options.format === 'png') {
+      if (options.deck) {
+        const capture = {
+          out: options.out,
+          remaining,
+          check: () => stopIfInterrupted(signals.interrupted),
+          progress: slides,
+        };
+        const deckPage = page as unknown as DeckPage;
+        let taken: DeckCaptured;
+        if (options.format === 'png') taken = await captureDeckPng(deckPage, capture);
+        else {
+          const printed = await captureDeckPdf(deckPage, capture);
+          writeAtomically(options.out, printed.pdf);
+          taken = printed;
+        }
+        written = { bytes: taken.bytes, tiles: 1 };
+        deck = { files: taken.files, slides: taken.slides, stills: taken.stills };
+      } else if (options.format === 'png') {
         written = await capturePng(page, {
           out: options.out,
           scale: options.scale ?? 2,
@@ -428,6 +464,16 @@ async function exportToFile(options: ExportOptions, signals: SignalGuard): Promi
     } catch (error) {
       if (error instanceof ExportError) throw error;
       if (expired || isTimeout(error)) {
+        if (options.deck) {
+          const done =
+            slides.slides === 0
+              ? 'no slide was captured'
+              : `${slides.captured} of ${slides.slides} slides were captured`;
+          throw new ExportError(
+            'timeout',
+            `${late(step).message}; ${done}: raise --timeout (at most ${MAX_EXPORT_TIMEOUT_MS})`,
+          );
+        }
         if (options.format !== 'png') throw late(step);
         throw new ExportError(
           'timeout',
@@ -449,6 +495,7 @@ async function exportToFile(options: ExportOptions, signals: SignalGuard): Promi
       frames,
       blockedRequests,
       missingAssets,
+      ...(deck === undefined ? {} : { deck }),
     };
   } catch (error) {
     if (error instanceof ExportError) throw error;

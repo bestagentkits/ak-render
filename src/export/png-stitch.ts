@@ -280,3 +280,44 @@ export class PngStitcher {
     }
   }
 }
+
+/** Whether every pixel of `tile` has one colour: a frame with nothing drawn on it. */
+export function isOneColour(tile: PngTile): boolean {
+  const bpp = CHANNELS[tile.colorType] as number;
+  const length = tile.width * bpp;
+  let above = Buffer.alloc(length);
+  let row = Buffer.alloc(length);
+  for (let y = 0; y < tile.height; y += 1) {
+    const at = y * (length + 1);
+    const filter = tile.scanlines[at] as number;
+    if (filter > 4) throw new Error(`unknown PNG filter type ${filter}`);
+    for (let i = 0; i < length; i += 1) {
+      const left = i >= bpp ? (row[i - bpp] as number) : 0;
+      const up = above[i] as number;
+      const corner = i >= bpp ? (above[i - bpp] as number) : 0;
+      let add = 0;
+      if (filter === 1) add = left;
+      else if (filter === 2) add = up;
+      else if (filter === 3) add = (left + up) >>> 1;
+      else if (filter === 4) add = paeth(left, up, corner);
+      row[i] = ((tile.scanlines[at + 1 + i] as number) + add) & 0xff;
+      // The first pixel of the image is what every other byte is held to.
+      if (y > 0 || i >= bpp) {
+        const first = i % bpp;
+        const wanted = y === 0 ? (row[first] as number) : (above[first] as number);
+        if (row[i] !== wanted) return false;
+      }
+    }
+    [above, row] = [row, above];
+  }
+  return true;
+}
+
+function paeth(left: number, up: number, corner: number): number {
+  const p = left + up - corner;
+  const toLeft = Math.abs(p - left);
+  const toUp = Math.abs(p - up);
+  const toCorner = Math.abs(p - corner);
+  if (toLeft <= toUp && toLeft <= toCorner) return left;
+  return toUp <= toCorner ? up : corner;
+}

@@ -134,8 +134,16 @@ describe('commands printed for a deck', () => {
     expect(done.err + done.out).toContain('slides');
   });
 
+  it('after `export` cannot draw a deck: the check it names says why', async () => {
+    writeFileSync(file, stringify(STATES.overflowing));
+    const refused = await cli(['export', file, '--format', 'pdf', '--out', join(root, 'x.pdf')]);
+    expect(refused.code).toBe(1);
+    const commands = inTicks(refused.err);
+    expect(commands).toHaveLength(1);
+    await works(commands[0] as string);
+  });
+
   it.each([
-    ['export', ['export', '--format', 'png', '--out', 'x.png']],
     ['motion audit', ['motion', 'audit']],
     ['motion studio', ['motion', 'studio']],
     ['repair', ['repair']],
@@ -292,7 +300,6 @@ const STATES = {
 
 describe('every refusal of a deck, in each state, runs as printed', () => {
   const refusals = [
-    ['export', ['export', '--format', 'png', '--out', 'x.png']],
     ['motion audit', ['motion', 'audit']],
     ['motion studio', ['motion', 'studio']],
     ['repair', ['repair']],

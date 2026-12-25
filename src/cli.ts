@@ -36,6 +36,12 @@ import {
   themedDeckText,
   unusedDeckFlag,
 } from './cli-deck.js';
+import {
+  DECK_EXPORT_FLAGS,
+  deckOmissions,
+  omissionLines,
+  staleSlideFiles,
+} from './cli-deck-export.js';
 import { PPTX_FLAGS, PPTX_ONLY_FLAGS, PPTX_USAGE, runPptxExport } from './cli-deck-pptx.js';
 import {
   composeStep,
@@ -43,6 +49,7 @@ import {
   notForDecks,
   renderRefusal,
   repairRefusal,
+  validateStep,
 } from './cli-deck-steps.js';
 import { DESTINATION_USAGE, runDestinationCommand } from './cli-destination.js';
 import { DOCS_USAGE, runDocsCommand } from './cli-docs.js';
@@ -53,8 +60,12 @@ import { COMPOSE_INTENTS, compose, composeIntents } from './compose/compose.js';
 import { DECK_OUTLINE_INTENT } from './deck/agent/outline-compose.js';
 import { deckOutlineDescription, withDeckIntent } from './deck/agent/outline-describe.js';
 import { describeDeck, formatDeckDescription } from './deck/describe.js';
-import { isDeckSource, renderDeckCommand, validateDeckCommand } from './deck/html/cli.js';
-import { validateDeck } from './deck/validate.js';
+import {
+  compileDeckContext,
+  isDeckSource,
+  renderDeckCommand,
+  validateDeckCommand,
+} from './deck/html/cli.js';
 import type { Diagnostic } from './diagnostics.js';
 import { compileEditable } from './editor/editable-compiler.js';
 import { isRenderError, type RenderError } from './errors.js';
@@ -118,7 +129,7 @@ import { repair } from './spec/repair.js';
 import { validate } from './spec/validate.js';
 import { buildThemeCatalog, type ThemeCatalog } from './theme/theme-catalog.js';
 import { PACKAGE_NAME, VERSION } from './version.js';
-import { isStandardOutput, takesStandardError, writeNamed } from './write-whole.js';
+import { isPipeOrDevice, isStandardOutput, takesStandardError, writeNamed } from './write-whole.js';
 
 export interface CliIo {
   stdout: (text: string) => void;
@@ -1070,11 +1081,11 @@ async function exportCommand(args: string[], io: CliIo, flags: Flags): Promise<n
     return runPptxExport(text, flags.out, options, flags.json, io);
   }
   if (isDeckSource(text)) {
-    const printed = validateDeck(text).ok
-      ? `. ${format.toUpperCase()} export of decks is not available: for a PDF, print that page from a browser`
-      : '';
-    fail('deck', `${renderRefusal('export', file, text)}${printed}`);
-    return 2;
+    return exportDeckCommand(file, flags.out, format as ExportFormat, text, io, flags, {
+      timeoutMs,
+      scale,
+      fail,
+    });
   }
   const out = resolve(flags.out);
   // When the file goes to standard output, the receipt does not, and nothing
@@ -1157,6 +1168,96 @@ async function exportCommand(args: string[], io: CliIo, flags: Flags): Promise<n
     return unwritten ? 2 : 1;
   }
 }
+/** `export <deck> --format pdf|png`, once the flags every export reads are checked. */
+async function exportDeckCommand(
+  file: string,
+  target: string,
+  format: ExportFormat,
+  text: string,
+  io: CliIo,
+  flags: Flags,
+  given: {
+    timeoutMs: number;
+    scale: number;
+    fail: (code: string, message: string, extra?: Record<string, unknown>) => void;
+  },
+): Promise<number> {
+  const { fail } = given;
+  // --scale sizes pixels, so a PDF has no use for it.
+  const allowed = format === 'png' ? [...DECK_EXPORT_FLAGS, 'scale'] : DECK_EXPORT_FLAGS;
+  const unused = unusedDeckFlag(flags, allowed);
+  if (unused !== undefined) return refuseOutput(unused, flags, io);
+  if (format === 'png' && (target === STDIN_PATH || isPipeOrDevice(target))) {
+    return refuseOutput(
+      'a deck exports one PNG per slide; name a file for --out, not standard output, a pipe or a device',
+      flags,
+      io,
+    );
+  }
+  const themed = themedDeckText(text, flags.theme);
+  if ('refused' in themed) return refuseOutput(themed.refused, flags, io);
+  const out = resolve(target);
+  const merged = format === 'pdf' && takesStandardError(out);
+  const warn: CliIo = merged ? { ...io, stderr: () => {} } : io;
+  let compiled: ReturnType<typeof compileDeckContext>;
+  try {
+    compiled = compileDeckContext(deckContext(file, text, io, flags));
+  } catch (error) {
+    if (!isRenderError(error)) throw error;
+    const found = error.details?.diagnostics;
+    const diagnostics = Array.isArray(found) ? (found as Diagnostic[]) : [];
+    const next = `check it with \`${validateStep(file)}\``;
+    fail('invalid-spec', `${error.message} (${error.path ?? '$'}); ${next}`, { diagnostics });
+    if (!flags.json) reportDiagnostics(io, diagnostics);
+    return 1;
+  }
+  if (!flags.json) reportDiagnostics(warn, compiled.diagnostics);
+  const omitted = deckOmissions(text);
+  const say = merged ? () => {} : receiptStream(io, out);
+  try {
+    const receipt = await exportPage({
+      html: compiled.html,
+      deck: true,
+      format,
+      out,
+      baseDir: specDir(file),
+      timeoutMs: given.timeoutMs,
+      scale: given.scale,
+      ...(flags.scheme === undefined ? {} : { colorScheme: flags.scheme as 'light' | 'dark' }),
+      ...(flags.chromium === undefined ? {} : { executablePath: flags.chromium }),
+    });
+    const { slides = 0, files = [], stills = 0 } = receipt.deck ?? {};
+    const lines = omissionLines(omitted, stills);
+    const stale = format === 'png' ? staleSlideFiles(out, slides) : [];
+    if (stale.length > 0) {
+      lines.push(
+        `${stale.length} file(s) from an earlier export were not removed: ${stale.join(', ')}`,
+      );
+    }
+    if (flags.json) {
+      say(
+        `${JSON.stringify({ ok: true, ...receipt, omitted, stale, warnings: compiled.diagnostics }, null, 2)}\n`,
+      );
+    } else {
+      for (const line of lines) warn.stderr(`note: ${line}\n`);
+      const written = format === 'png' ? `${files[0]} to ${files.at(-1)}` : receipt.out;
+      say(
+        `${written}: ${format} ${slides} slide(s), ${receipt.bytes} bytes in ${receipt.ms}ms (${receipt.browser.source} ${receipt.browser.version})\n`,
+      );
+    }
+    return 0;
+  } catch (error) {
+    if (!(error instanceof ExportError)) throw error;
+    const unwritten = error.code === 'write-failed' && isStandardOutput(out);
+    if (unwritten && flags.json) {
+      io.stderr(
+        `${JSON.stringify({ ok: false, code: error.code, message: error.message }, null, 2)}\n`,
+      );
+    } else fail(error.code, error.message);
+    return unwritten ? 2 : 1;
+  }
+}
+
 /**
  * Start the loopback Motion Studio for one spec file. The server keeps the
  * process alive until it is interrupted; a failed start sets the exit code.
@@ -1720,7 +1821,7 @@ const COMMANDS: Record<string, Command> = {
   },
   export: {
     summary:
-      'Export a spec to PNG or PDF through a local Chrome, Edge or Playwright Chromium (never downloaded); 3D scenes must draw a live WebGL frame. `export doctor` reports the browser and its WebGL 2 support.',
+      'Export a spec or a deck to PNG or PDF through a local Chrome, Edge or Playwright Chromium (never downloaded); 3D scenes on a page must draw a live WebGL frame. A deck gives one PDF page, or one numbered PNG, per visible slide. `export doctor` reports the browser and its WebGL 2 support.',
     usage: `ak-render export <spec|-> --format <png|pdf> --out <file> [--scheme <light|dark>] [--width <px>] [--scale <1-3>] [--chromium <path>] [--timeout <ms>] [--theme <preset>] [--json]\n  ${PPTX_USAGE}\n  ak-render export doctor [--chromium <path>] [--json]`,
     run: exportCommand,
   },
