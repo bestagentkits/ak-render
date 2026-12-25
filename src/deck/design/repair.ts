@@ -93,7 +93,10 @@ function attempts(rule: string, object: DeckObject): Attempt[] {
   if (rule === 'design/contrast' && 'color' in object && object.color !== undefined) {
     out.push({ change: 'color removed', run: (d) => updateObject(d, id, { color: null }) });
   }
-  if (MISPLACED.has(rule) && object.frame !== undefined) {
+  // A picture or shape behind the logo is composition; moving it is the author's call.
+  const backdrop =
+    rule === 'design/logo-overlap' && (object.type === 'image' || object.type === 'shape');
+  if (MISPLACED.has(rule) && !backdrop && object.frame !== undefined) {
     out.push({ change: 'returned to its slot', run: (d) => resetObject(d, id) });
   }
   return out;

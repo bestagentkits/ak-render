@@ -7,14 +7,14 @@
 import { contrastRatio } from '../../audit/color-contrast.js';
 import { inlinePlainText } from '../../inline-text.js';
 import type { JsonValue } from '../../json.js';
-import { INVERTED, shapeInk } from '../accent-ink.js';
+import { INVERTED, shapeFill, shapeInk } from '../accent-ink.js';
 import {
   type ResolvedDeck,
   type ResolvedObject,
   type ResolvedSlide,
   resolveDeck,
 } from '../geometry.js';
-import { rolesOn } from '../series-colors.js';
+import { mixHex, rolesOn } from '../series-colors.js';
 import { textInk } from '../text-ink.js';
 import { fontFromStack } from '../text-metrics.js';
 import type { ColorRole, DeckDocument, Slide } from '../types.js';
@@ -71,6 +71,73 @@ function inkOn(colors: Record<ColorRole, string>, slide: ColorRole, role: ColorR
   return shapeInk(colors, slide, 'none', role, true).ink;
 }
 
+type Frame = ResolvedObject['frame'];
+
+/** The upright box around a frame, turned or not. */
+function bounds({ x, y, w, h, rotation }: Frame): { x: number; y: number; w: number; h: number } {
+  const turn = (rotation * Math.PI) / 180;
+  const [cos, sin] = [Math.abs(Math.cos(turn)), Math.abs(Math.sin(turn))];
+  const wide = w * cos + h * sin;
+  const high = w * sin + h * cos;
+  return { x: x + (w - wide) / 2, y: y + (h - high) / 2, w: wide, h: high };
+}
+
+/** Whether two boxes share some area. */
+const meets = (a: Frame | ReturnType<typeof bounds>, b: typeof a): boolean =>
+  a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+
+/** The fill of a comparison column's card, which its layout paints under the words. */
+function card(
+  colors: Record<ColorRole, string>,
+  layout: string,
+  slot: string | undefined,
+): string | undefined {
+  if (layout !== 'comparison') return undefined;
+  if (slot === 'left') return colors.surface;
+  return slot === 'right' ? mixHex(colors.accent, colors.surface, 9) : undefined;
+}
+
+/**
+ * The colour of words and the colour of the topmost fill under them. There is
+ * none where a picture, a drawing or a shape that only partly covers the words
+ * lies beneath, since no ratio can be claimed there.
+ */
+function inkAndGround(
+  colors: Record<ColorRole, string>,
+  slide: ResolvedSlide,
+  object: ResolvedObject,
+  color: ColorRole,
+  beneath: readonly ResolvedObject[],
+): [string, string] | undefined {
+  const own = card(colors, slide.layout, object.slot);
+  if (own !== undefined) {
+    // A card takes the page's own palette back on an inverted slide.
+    const page = INVERTED.includes(slide.background) ? 'background' : slide.background;
+    return [inkOn(colors, page, color), own];
+  }
+  const ink = inkOn(colors, slide.background, color);
+  const words = bounds(object.frame);
+  for (let i = beneath.length - 1; i >= 0; i -= 1) {
+    const under = beneath[i] as ResolvedObject;
+    if (!meets(words, bounds(under.frame))) continue;
+    const { source } = under;
+    if (source.type === 'text') continue;
+    if (source.type !== 'shape') return undefined;
+    const fill = source.fill ?? 'accent';
+    if (fill === 'none' || source.shape === 'line' || source.shape === 'arrow') continue;
+    const box = under.frame;
+    const covers =
+      (source.shape === 'rect' || source.shape === 'round-rect') &&
+      box.rotation === 0 &&
+      box.x <= words.x &&
+      box.y <= words.y &&
+      box.x + box.w >= words.x + words.w &&
+      box.y + box.h >= words.y + words.h;
+    return covers ? [ink, shapeFill(colors, slide.background, fill)] : undefined;
+  }
+  return [ink, rolesOn(colors, slide.background).background];
+}
+
 type Report = (rule: string, objects: string[], message: string, fix: string) => void;
 
 function checkText(
@@ -97,12 +164,11 @@ function checkText(
     if (text === undefined || object.type !== 'text') continue;
     const large = text.fontSize >= 32 || (text.weight === 700 && text.fontSize >= 24);
     const needed = large ? 3 : 4.5;
+    const beneath = visible.slice(0, visible.indexOf(object));
     for (const scheme of ['light', 'dark'] as const) {
-      const colors = theme[scheme];
-      const ratio = contrastRatio(
-        inkOn(colors, slide.background, text.color),
-        rolesOn(colors, slide.background).background,
-      );
+      const pair = inkAndGround(theme[scheme], slide, object, text.color, beneath);
+      if (pair === undefined) continue;
+      const ratio = contrastRatio(...pair);
       if (ratio >= needed) continue;
       report(
         'design/contrast',
@@ -164,21 +230,13 @@ function checkSlide(
 
   const box = deck.brand?.logos?.length ? logoBox(slide.layout) : undefined;
   if (box !== undefined) {
-    const covering = visible.filter(
-      (o) =>
-        o.type !== 'shape' &&
-        o.type !== 'image' &&
-        o.frame.x < box.x + box.w &&
-        box.x < o.frame.x + o.frame.w &&
-        o.frame.y < box.y + box.h &&
-        box.y < o.frame.y + o.frame.h,
-    );
+    const covering = visible.filter((o) => meets(bounds(o.frame), { ...box, rotation: 0 }));
     if (covering.length > 0) {
       report(
         'design/logo-overlap',
         covering.map((o) => o.id),
-        'content reaches into the place of the logo',
-        'move it clear of the logo, or remove its frame',
+        'content shares the place of the logo, which is drawn over it',
+        'move it clear of the logo, or check that the logo reads on it',
       );
     }
   }

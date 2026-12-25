@@ -23,29 +23,30 @@ const TYPES: Readonly<Record<string, string>> = {
   '.jpeg': 'image/jpeg',
   '.gif': 'image/gif',
   '.webp': 'image/webp',
-  '.svg': 'image/svg+xml',
 };
 
 const MAX_FILE = 2 * 1024 * 1024;
 
-export type BrandImport = { ok: true; deck: DeckDocument } | { ok: false; message: string };
+export type BrandImport =
+  /** `files` are the pictures read, which the caller must not write over. */
+  { ok: true; deck: DeckDocument; files: string[] } | { ok: false; message: string };
 
 class Refused extends Error {}
 
-function picture(dir: string, reference: unknown): [string, unknown] {
+function picture(dir: string, reference: unknown): [string, unknown, string] {
   const named = JSON.stringify(reference);
   if (typeof reference !== 'string' || /^[a-z][a-z0-9+.-]*:/iu.test(reference)) {
     throw new Refused(`${named} is not a file beside the kit; nothing is fetched`);
   }
   const type = TYPES[extname(reference).toLowerCase()];
-  if (type === undefined) throw new Refused(`${named} is not a PNG, JPEG, GIF, WebP or SVG`);
+  if (type === undefined) throw new Refused(`${named} is not a PNG, JPEG, GIF or WebP`);
   const file = confinedFile(dir, reference);
   if (file.status === 'outside') throw new Refused(`${named} leaves the folder of the kit`);
   if (file.status === 'missing') throw new Refused(`${named} is not beside the kit`);
   if (statSync(file.path).size > MAX_FILE) throw new Refused(`${named} is over 2 MB`);
   const data = readFileSync(file.path);
   const id = contentAssetId('image', createHash('sha256').update(data).digest('hex'));
-  return [id, { type, data: data.toString('base64') }];
+  return [id, { type, data: data.toString('base64') }, file.path];
 }
 
 /** `kit` is the kit file's text and `dir` its folder. */
@@ -65,6 +66,7 @@ export function importBrand(deckInput: unknown, kit: string, dir: string): Brand
     }
     const assets: Record<string, unknown> = { ...checked.deck.assets };
     const brand: Record<string, unknown> = { ...source };
+    const files: string[] = [];
     for (const key of ['logos', 'references']) {
       const list = source[key];
       if (list === undefined) continue;
@@ -72,8 +74,9 @@ export function importBrand(deckInput: unknown, kit: string, dir: string): Brand
       brand[key] = [
         ...new Set(
           list.map((reference) => {
-            const [id, asset] = picture(dir, reference);
+            const [id, asset, path] = picture(dir, reference);
             assets[id] = asset;
+            files.push(path);
             return id;
           }),
         ),
@@ -89,7 +92,7 @@ export function importBrand(deckInput: unknown, kit: string, dir: string): Brand
       const first = result.diagnostics.find((d) => d.severity === 'error');
       throw new Refused(`${first?.path}: ${first?.message}`);
     }
-    return { ok: true, deck: result.deck };
+    return { ok: true, deck: result.deck, files };
   } catch (error) {
     if (error instanceof Refused) return { ok: false, message: error.message };
     return {

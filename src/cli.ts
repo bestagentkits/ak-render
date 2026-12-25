@@ -308,6 +308,7 @@ function designCommand(args: string[], io: CliIo, flags: Flags): number {
     io,
     json: flags.json,
     ...(flags.out === undefined ? {} : { out: flags.out }),
+    input: file,
     text,
     dir: file === '-' ? process.cwd() : dirname(resolve(file)),
     write: (path, data) => writeOutput(path, data, io),

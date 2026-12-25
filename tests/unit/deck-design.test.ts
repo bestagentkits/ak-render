@@ -1,4 +1,12 @@
-import { mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
@@ -6,6 +14,7 @@ import { parse } from 'yaml';
 import { run as cli } from '../../src/cli.js';
 import { auditDeck } from '../../src/deck/agent/deck-audit.js';
 import { audienceDeck } from '../../src/deck/audience.js';
+import { brandTheme, logoBox } from '../../src/deck/design/brand.js';
 import { importBrand } from '../../src/deck/design/brand-import.js';
 import { repairDeck } from '../../src/deck/design/repair.js';
 import { reviewDesign } from '../../src/deck/design/review.js';
@@ -14,7 +23,13 @@ import { compileDeck } from '../../src/deck/html/compile.js';
 import { exportDeckPptx } from '../../src/deck/pptx/export.js';
 import type { DeckDocument, DeckObject, Slide } from '../../src/deck/types.js';
 import { validateDeck } from '../../src/deck/validate.js';
-import { BRAND_KIT, fiftyPageReport, talkFrom, writeBrandKit } from '../helpers/design-deck.js';
+import {
+  BRAND_KIT,
+  fiftyPageReport,
+  png,
+  talkFrom,
+  writeBrandKit,
+} from '../helpers/design-deck.js';
 
 const root = mkdtempSync(join(tmpdir(), 'ak-design-'));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -44,6 +59,21 @@ const tiny = (slide: Partial<Slide> & { objects?: DeckObject[] }): DeckDocument 
 
 const title: DeckObject = { id: 'head', type: 'text', slot: 'title', text: 'Orders grew' };
 const rules = (deck: DeckDocument) => reviewDesign(deck).map((f) => f.rule);
+const withForest = (deck: DeckDocument): DeckDocument => ({
+  ...deck,
+  assets: {
+    ...deck.assets,
+    forest: { type: 'image/png', data: png(32, 18, [10, 40, 20]).toString('base64') },
+  },
+});
+const fullPicture = (): DeckObject =>
+  ({
+    id: 'photo',
+    type: 'image',
+    src: 'asset:forest',
+    alt: 'A dark forest',
+    frame: { x: 0, y: 0, w: 1280, h: 720 },
+  }) as DeckObject;
 
 describe('brand kit import', () => {
   it('embeds the approved pictures and stores the palette and faces', () => {
@@ -94,8 +124,18 @@ describe('brand and deck layouts when compiled', () => {
   it('changes nothing for a deck that uses neither', () => {
     const fixture = readFileSync('fixtures/decks/keynote-en.yaml', 'utf8');
     expect(compileDeck(fixture).html).not.toContain('ak-brand-logo');
-    expect(compileDeck(talk).html).toBe(compileDeck(structuredClone(talk)).html);
     expect(compileDeck(talk).html).not.toContain('ak-brand-logo');
+    expect(brandTheme(talk)).toBe(talk.theme);
+    // A layout that no slide names leaves every byte as it was.
+    const spare = tiny({ objects: [title] });
+    const unused = structuredClone(spare);
+    unused.layouts = [
+      {
+        name: 'spare',
+        slots: [{ name: 'a', box: { x: 0, y: 0, w: 600, h: 100 }, accepts: ['text'], flow: 'row' }],
+      },
+    ];
+    expect(compileDeck(unused).html).toBe(compileDeck(spare).html);
   });
 
   it('places objects in the slots of a deck layout', () => {
@@ -137,6 +177,50 @@ describe('brand and deck layouts when compiled', () => {
     const paths = validateDeck(deck).diagnostics.map((d) => d.path);
     expect(paths).toContain('layouts[0].name');
     expect(paths).toContain('layouts[0].slots[0].box');
+  });
+
+  it.each([
+    ['Source Sans 3', '"Source Sans 3"'],
+    ["'Source Sans 3', serif", '"Source Sans 3", serif'],
+  ])('quotes the brand family %s', (written, quoted) => {
+    const deck = branded(tiny({ objects: [title] }));
+    (deck.brand as NonNullable<DeckDocument['brand']>).heading = written;
+    const theme = brandTheme(deck) as { tokens: Record<string, string> };
+    expect(theme.tokens['font-heading']).toBe(`${quoted}, system-ui, sans-serif`);
+    expect(theme.tokens['font-body']).toBe('"AK Geist", system-ui, sans-serif');
+    expect(compileDeck(deck).html).toContain(quoted);
+  });
+
+  it.each(["O'Neil", 'AK Geist"', '"AK Geist', 'AK\tGeist', 'AK\nGeist', 'Geist,,serif'])(
+    'refuses the brand family %j at import and in a deck',
+    (family) => {
+      const kit = BRAND_KIT.replace('heading: AK Geist', `heading: ${JSON.stringify(family)}`);
+      const imported = importBrand(talk, kit, kitDir);
+      expect(!imported.ok && imported.message).toMatch(/heading/);
+      const deck = branded(tiny({ objects: [title] }));
+      (deck.brand as NonNullable<DeckDocument['brand']>).heading = family;
+      expect(validateDeck(deck).diagnostics.map((d) => d.path)).toContain('brand.heading');
+    },
+  );
+
+  it('refuses an SVG picture by its type', () => {
+    writeFileSync(join(kitDir, 'logo.svg'), '<svg xmlns="http://www.w3.org/2000/svg"/>');
+    const result = importBrand(talk, BRAND_KIT.replace('logo.png', 'logo.svg'), kitDir);
+    expect(!result.ok && result.message).toMatch(/not a PNG, JPEG, GIF or WebP$/);
+  });
+
+  it('draws the logo over every object, in the web deck as in PowerPoint', () => {
+    const deck = branded(withForest(tiny({ layout: 'cover', objects: [title, fullPicture()] })));
+    const page = compileDeck(deck).html;
+    const logoAt = page.indexOf('<img class="ak-brand-logo"');
+    expect(logoAt).toBeGreaterThan(page.indexOf('ak-obj-image'));
+    expect(page).toMatch(/\.ak-brand-logo\{[^}]*z-index:3[;}]/);
+  });
+
+  it('keeps the logo of a picture slide clear of the accent rule', () => {
+    const box = logoBox('image-story') as { y: number; h: number };
+    // The rule of that layout is drawn from 64 to 68.
+    expect(box.y > 68 + 24 || box.y + box.h < 64 - 24).toBe(true);
   });
 
   it('puts the logo and palette in the PowerPoint file', () => {
@@ -269,6 +353,78 @@ describe('design review', () => {
   });
 });
 
+describe('contrast against what lies under the text', () => {
+  const frame = { x: 200, y: 300, w: 400, h: 120 };
+  const around = { x: 160, y: 260, w: 480, h: 200 };
+  const words = (color: string): DeckObject =>
+    ({ id: 'words', type: 'text', text: 'Orders grew', color, frame }) as DeckObject;
+  const shape = (fill: string, box = around, kind = 'rect'): DeckObject =>
+    ({ id: 'under', type: 'shape', shape: kind, fill, frame: box }) as DeckObject;
+  const contrast = (deck: DeckDocument) =>
+    reviewDesign(deck).filter((f) => f.rule === 'design/contrast');
+
+  it.each<[string, DeckObject]>([
+    ['an accent shape', shape('accent')],
+    ['a picture', fullPicture()],
+    ['a shape that covers part of it', shape('accent', { x: 400, y: 260, w: 480, h: 200 })],
+    ['a shape whose outline is not a box', shape('accent', around, 'triangle')],
+  ])('keeps a colour that reads on %s', (_name, under) => {
+    const deck = withForest(tiny({ objects: [title, under, words('accent-contrast')] }));
+    expect(contrast(deck)).toEqual([]);
+    const repaired = repairDeck(deck);
+    expect(repaired.applied).toEqual([]);
+    expect(repaired.deck?.slides[0]?.objects?.[2]).toMatchObject({ color: 'accent-contrast' });
+  });
+
+  it('measures against the topmost fill', () => {
+    const covered = [title, shape('background'), { ...shape('accent'), id: 'top' } as DeckObject];
+    expect(contrast(tiny({ objects: [...covered, words('accent')] }))).toHaveLength(1);
+    expect(contrast(tiny({ objects: [...covered, words('accent-contrast')] }))).toEqual([]);
+  });
+
+  it('ignores what is drawn over the text and what has no fill', () => {
+    const unfilled = tiny({ objects: [title, shape('none'), words('accent-contrast')] });
+    expect(contrast(unfilled)).toHaveLength(1);
+    const over = tiny({ objects: [title, words('accent-contrast'), shape('accent')] });
+    expect(contrast(over)).toHaveLength(1);
+  });
+
+  it('measures the words of a comparison card against the card', () => {
+    const deck = tiny({
+      layout: 'comparison',
+      background: 'accent',
+      objects: [
+        title,
+        { id: 'words', type: 'text', slot: 'left', text: 'Orders grew', color: 'accent-contrast' },
+      ],
+    });
+    expect(contrast(deck)).toHaveLength(1);
+  });
+});
+
+describe('a covered logo', () => {
+  const cover = (object: DeckObject): DeckDocument =>
+    branded(withForest(tiny({ layout: 'cover', objects: [title, object] })));
+  const mark = {
+    id: 'mark',
+    type: 'shape',
+    shape: 'rect',
+    frame: { x: 100, y: 40, w: 200, h: 60 },
+  } as DeckObject;
+
+  it.each([
+    ['a picture', fullPicture()],
+    ['a shape', mark],
+  ])('is reported under %s, which repair leaves where it was put', (_name, object) => {
+    const deck = cover(object);
+    const found = reviewDesign(deck).find((f) => f.rule === 'design/logo-overlap');
+    expect(found?.objects).toEqual([object.id]);
+    const repaired = repairDeck(deck);
+    expect(repaired.applied).toEqual([]);
+    expect(repaired.unresolved.map((u) => u.rule)).toContain('design/logo-overlap');
+  });
+});
+
 describe('bounded repair', () => {
   const broken = (locks?: DeckObject['locks']): DeckDocument =>
     tiny({
@@ -367,6 +523,34 @@ describe('ak-render design', () => {
     const repaired = await run('design', 'repair', brandFile, '--out', fixed, '--json');
     expect(JSON.parse(repaired.out).passes).toBeLessThanOrEqual(2);
   });
+
+  it('never replaces a file it reads with a variant', async () => {
+    const dir = join(root, 'again');
+    const source = join(dir, 'split.yaml');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(source, JSON.stringify(talk));
+    for (const out of [dir, `${dir}/new/..`]) {
+      const result = await run('design', 'variants', source, '--out', out);
+      expect(result.code).toBe(2);
+      expect(result.err).toMatch(/split\.yaml.*choose another/);
+    }
+    expect(readFileSync(source, 'utf8')).toBe(JSON.stringify(talk));
+    expect(readdirSync(dir)).toEqual(['split.yaml']);
+  });
+
+  it.each(['kit.yaml', 'logo.png', 'new/../kit.yaml'])(
+    'never replaces the approved kit with %s',
+    async (name) => {
+      const dir = join(root, `approved-${name.replace(/\W/gu, '')}`);
+      const kit = writeBrandKit(dir);
+      const target = `${dir}/${name}`;
+      const before = readFileSync(join(dir, name.replace('new/../', '')));
+      const result = await run('design', 'brand', deckFile, kit, '--out', target);
+      expect(result.code).toBe(2);
+      expect(result.err).toMatch(/choose another/);
+      expect(readFileSync(join(dir, name.replace('new/../', '')))).toEqual(before);
+    },
+  );
 
   it('never writes over its input and needs --out', async () => {
     expect((await run('design', 'repair', deckFile, '--out', deckFile)).code).not.toBe(0);

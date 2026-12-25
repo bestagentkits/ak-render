@@ -19,6 +19,33 @@ function colourTokens(palette: BrandKit['palette']['light']): Record<string, str
   };
 }
 
+/** Keywords that name a face of the system; quoted, they name none. */
+const KEYWORDS = new Set(
+  'serif sans-serif monospace cursive fantasy math emoji system-ui ui-serif ui-sans-serif ui-monospace ui-rounded -apple-system BlinkMacSystemFont'.split(
+    ' ',
+  ),
+);
+
+/**
+ * The family names of a font list, without their quotes; `undefined` where a
+ * name is empty or holds a quote that does not surround it.
+ */
+export function fontFamilies(list: string): string[] | undefined {
+  const names = list.split(',').map((part) => {
+    const found = /^(?:"([^"']*)"|'([^"']*)'|([^"']*))$/u.exec(part.trim());
+    return (found?.[1] ?? found?.[2] ?? found?.[3] ?? '').trim();
+  });
+  return names.every((name) => name !== '') ? names : undefined;
+}
+
+/** A font list as CSS reads it: `Source Sans 3` is no family unless quoted. */
+function stack(list: string): string {
+  const quoted = (fontFamilies(list) ?? []).map((name) =>
+    KEYWORDS.has(name) ? name : `"${name}"`,
+  );
+  return [...quoted, 'system-ui', 'sans-serif'].join(', ');
+}
+
 /**
  * The deck's theme with the brand's palette and faces over it. A deck without a
  * brand keeps the theme it wrote, unchanged.
@@ -34,8 +61,8 @@ export function brandTheme(deck: DeckDocument): DeckDocument['theme'] {
     tokens: {
       ...record(base.tokens),
       ...colourTokens(brand.palette.light),
-      'font-heading': `${brand.heading}, system-ui, sans-serif`,
-      'font-body': `${brand.body}, system-ui, sans-serif`,
+      'font-heading': stack(brand.heading),
+      'font-body': stack(brand.body),
     },
     dark: { ...record(base.dark), ...colourTokens(brand.palette.dark) },
   };
@@ -68,7 +95,8 @@ export function logoBox(layout: string): Box | undefined {
   if (layout === 'cover' || layout === 'closing' || layout === 'section') {
     return { x: 80, y: 40, w: 220, h: 56 };
   }
-  if (layout === 'image-story') return { x: 80, y: 20, w: 160, h: 36 };
+  // Its accent rule is near the top, so the logo goes under the text column.
+  if (layout === 'image-story') return { x: 80, y: 668, w: 160, h: 36 };
   return { x: 1040, y: 14, w: 160, h: 36 };
 }
 

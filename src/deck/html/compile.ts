@@ -169,17 +169,8 @@ function slideName(slide: AudienceSlide): string {
   return plain(named?.text?.paragraphs[0]?.text).slice(0, 80);
 }
 
-function decor(
-  slide: AudienceSlide,
-  number: number,
-  section: number,
-  deckTitle: string,
-  logo: string | undefined,
-): string {
+function decor(slide: AudienceSlide, number: number, section: number, deckTitle: string): string {
   const parts: string[] = [];
-  if (logo !== undefined && logoBox(slide.layout) !== undefined) {
-    parts.push(`<img class="ak-brand-logo" src="${logo}" alt="">`);
-  }
   const two = (n: number): string => String(n).padStart(2, '0');
   const bare = ['cover', 'section', 'quote', 'closing', 'blank'].includes(slide.layout);
   if (slide.layout === 'cover' || slide.layout === 'closing')
@@ -543,8 +534,10 @@ export function compileDeck(input: unknown, options: CompileDeckOptions = {}): C
     for (const slide of slides) {
       const box = logoBox(slide.layout);
       if (box === undefined) continue;
+      // Over every object, as the PowerPoint file stacks it.
+      const above = slide.objects.length + 1;
       geometry.push(
-        `#s-${slide.id} .ak-brand-logo{position:absolute;left:${box.x}px;top:${box.y}px;width:${box.w}px;height:${box.h}px;object-fit:contain;object-position:${logoAlignsRight(box) ? 'right' : 'left'} center}`,
+        `#s-${slide.id} .ak-brand-logo{z-index:${above};pointer-events:none;position:absolute;left:${box.x}px;top:${box.y}px;width:${box.w}px;height:${box.h}px;object-fit:contain;object-position:${logoAlignsRight(box) ? 'right' : 'left'} center}`,
       );
     }
   }
@@ -580,8 +573,11 @@ export function compileDeck(input: unknown, options: CompileDeckOptions = {}): C
     return [
       `<section class="ak-slide ak-l-${slide.layout}" id="s-${slide.id}" data-ak-slide="${slide.id}" data-ak-step="${slide.stepCount}" aria-roledescription="slide" aria-label="${escapeAttribute(label)}" data-steps="${slide.stepCount}">`,
       `<div class="ak-frame ak-bg-${slide.background}"><div class="ak-stage">`,
-      decor(slide, i + 1, section, deck.meta.title, logo?.uri),
+      decor(slide, i + 1, section, deck.meta.title),
       ...objects.map((object) => objectMarkup(object, context)),
+      logo === undefined || logoBox(slide.layout) === undefined
+        ? ''
+        : `<img class="ak-brand-logo" src="${logo.uri}" alt="">`,
       `</div></div><button type="button" class="ak-pick" aria-label="${escapeAttribute(`Go to ${label}`)}"></button></section>`,
     ].join('');
   });

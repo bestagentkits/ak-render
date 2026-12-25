@@ -10,6 +10,7 @@ import { createLocalAssetCheck } from './assets/local-asset-check.js';
 import { createModelResolver } from './assets/model-assets.js';
 import { createPointCloudResolver } from './assets/point-cloud-assets.js';
 import type { DeckCommandIo } from './cli-deck.js';
+import { overwritesInput } from './cli-output-guard.js';
 import { importBrand } from './deck/design/brand-import.js';
 import { repairDeck } from './deck/design/repair.js';
 import { deckVariants } from './deck/design/variants.js';
@@ -26,6 +27,8 @@ export interface DesignContext {
   io: DeckCommandIo;
   json: boolean;
   out?: string;
+  /** The deck's path as given, `-` for standard input. */
+  input: string;
   /** The deck text and the folder its relative files live in. */
   text: string;
   dir: string;
@@ -41,10 +44,25 @@ function say(context: DesignContext, report: object, lines: string[]): void {
   );
 }
 
-function refuse(context: DesignContext, message: string): number {
+function refuse(context: DesignContext, message: string, code = 1): number {
   if (context.json) say(context, { ok: false, message }, []);
   else context.io.stderr(`ak-render: ${message}\n`);
-  return 1;
+  return code;
+}
+
+/** The refusal for the first output that would replace a file that was read. */
+function replaced(outputs: readonly string[], read: readonly string[]): string | undefined {
+  for (const out of outputs) {
+    // `new/../kit.yaml` is the kit once the new folder has been made.
+    const source = read.find((file) =>
+      [out, resolve(out)].some((path) => overwritesInput(path, file)),
+    );
+    if (source !== undefined) {
+      const what = source === '-' ? 'the input' : source;
+      return `writing ${out} would replace ${what}; choose another --out`;
+    }
+  }
+  return undefined;
 }
 
 function variants(context: DesignContext, out: string): number {
@@ -64,6 +82,11 @@ function variants(context: DesignContext, out: string): number {
     changed: variant.changed.length,
     deck: variant.deck,
   }));
+  const clash = replaced(
+    written.map((v) => v.file),
+    [context.input],
+  );
+  if (clash !== undefined) return refuse(context, clash, 2);
   for (const { file, deck } of written) {
     if (!context.write(file, yaml(deck))) return 2;
   }
@@ -85,6 +108,8 @@ function brand(context: DesignContext, out: string, kit: string | undefined): nu
   }
   const result = importBrand(context.text, text, dirname(resolve(kit)));
   if (!result.ok) return refuse(context, result.message);
+  const clash = replaced([out], [context.input, kit, ...result.files]);
+  if (clash !== undefined) return refuse(context, clash, 2);
   if (!context.write(out, yaml(result.deck))) return 2;
   say(context, { ok: true, out, brand: result.deck.brand?.name }, [
     `wrote ${out} with the brand "${result.deck.brand?.name}"`,
@@ -98,6 +123,8 @@ function repair(context: DesignContext, out: string): number {
     const first = result.diagnostics.find((d) => d.severity === 'error');
     return refuse(context, `the deck is not valid: ${first?.path}: ${first?.message}`);
   }
+  const clash = replaced([out], [context.input]);
+  if (clash !== undefined) return refuse(context, clash, 2);
   if (!context.write(out, yaml(result.deck))) return 2;
   const { passes, applied, unresolved } = result;
   say(context, { ok: true, out, passes, applied, unresolved }, [

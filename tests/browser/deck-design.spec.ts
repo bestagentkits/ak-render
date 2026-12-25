@@ -17,7 +17,13 @@ import { compileDeck } from '../../src/deck/html/compile.js';
 import { exportDeckPptx } from '../../src/deck/pptx/export.js';
 import type { DeckDocument, DeckObject } from '../../src/deck/types.js';
 import { exportPage } from '../../src/export/page-export.js';
-import { BRAND_KIT, fiftyPageReport, talkFrom, writeBrandKit } from '../helpers/design-deck.js';
+import {
+  BRAND_KIT,
+  fiftyPageReport,
+  png,
+  talkFrom,
+  writeBrandKit,
+} from '../helpers/design-deck.js';
 import { browserWorkspace } from './browser-workspace.js';
 
 const workspace = browserWorkspace('deck-design');
@@ -108,6 +114,46 @@ test.describe('deck design', () => {
       expect(requests).toEqual([]);
     });
   }
+
+  test('the logo is over a full-slide picture and a spaced face name is read', async ({ page }) => {
+    const photo = png(32, 18, [10, 40, 20]).toString('base64');
+    const cover: DeckDocument = {
+      ...deck,
+      brand: { ...(deck.brand as NonNullable<DeckDocument['brand']>), heading: 'Source Sans 3' },
+      assets: { ...deck.assets, forest: { type: 'image/png', data: photo } },
+      slides: [
+        {
+          id: 'one',
+          layout: 'cover',
+          objects: [
+            {
+              id: 'photo',
+              type: 'image',
+              src: 'asset:forest',
+              alt: 'A dark forest',
+              frame: { x: 0, y: 0, w: 1280, h: 720 },
+            },
+            { id: 'head', type: 'text', slot: 'title', text: 'Orders grew' },
+          ],
+        },
+      ],
+    };
+    await page.setViewportSize({ width: 1280, height: 720 });
+    const path = workspace.write('cover', compileDeck(cover).html);
+    await page.goto(pathToFileURL(path).href);
+    const found = await page.evaluate(async () => {
+      await (window as unknown as { akDeck: { ready: Promise<unknown> } }).akDeck.ready;
+      const logo = document.querySelector('.ak-brand-logo') as HTMLElement;
+      // It lets clicks through, so it is made hittable to ask what is on top.
+      logo.style.pointerEvents = 'auto';
+      const box = logo.getBoundingClientRect();
+      const top = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+      const title = document.querySelector('.ak-obj-text h2, .ak-obj-text p') as Element;
+      return { onTop: top === logo, family: getComputedStyle(title).fontFamily };
+    });
+    expect(found.onTop).toBe(true);
+    expect(found.family).toMatch(/^"Source Sans 3",/u);
+  });
 
   test('HTML, PNG, PDF and PowerPoint hold the same slides and titles', async ({
     browserName: _browser,
