@@ -1,0 +1,289 @@
+import { readFileSync, writeFileSync } from 'node:fs';
+import { pathToFileURL } from 'node:url';
+import { type BrowserContext, expect, type Page, test } from '@playwright/test';
+import { compileDeck } from '../../src/deck/html/compile.js';
+import { compilePresenterDeck } from '../../src/deck/presenter/compile-presenter.js';
+import { PRIVATE_SENTINELS, rehearsalDeck } from '../helpers/presenter-deck.js';
+
+const deck = rehearsalDeck();
+const { html } = compilePresenterDeck(deck);
+const keynote = compilePresenterDeck(readFileSync('fixtures/decks/keynote-en.yaml', 'utf8')).html;
+
+test.use({ viewport: { width: 1440, height: 810 } });
+
+/** The presenter file opened from disk; every page is watched for errors and requests. */
+async function open(page: Page, context: BrowserContext, file = html): Promise<string[]> {
+  const path = test.info().outputPath('presenter.html');
+  writeFileSync(path, file);
+  const problems: string[] = [];
+  const watch = (each: Page) => {
+    each.on('console', (m) => m.type() === 'error' && problems.push(m.text()));
+    each.on('pageerror', (e) => problems.push(e.message));
+    each.on('request', (r) => {
+      if (!/^(file|data|blob|about):/.test(r.url())) problems.push(`request ${r.url()}`);
+    });
+  };
+  watch(page);
+  context.on('page', watch);
+  await page.goto(pathToFileURL(path).href);
+  await expect(page.locator('html.apv-ready')).toBeAttached();
+  return problems;
+}
+
+async function audienceOf(page: Page): Promise<Page> {
+  const popup = page.waitForEvent('popup');
+  await page.keyboard.press('w');
+  const audience = await popup;
+  await connected(page);
+  return audience;
+}
+
+const connected = (page: Page) =>
+  expect(page.locator('[data-apv-status]')).toContainText('Audience window connected');
+const count = (page: Page) => page.locator('[data-apv-count]');
+const shown = (audience: Page) => audience.locator('.ak-slide.is-current');
+const at = (audience: Page, id: string) =>
+  expect(shown(audience)).toHaveAttribute('data-ak-slide', id);
+const preview = (page: Page, which: 'Current' | 'Next') =>
+  page.frameLocator(`iframe[title="${which} slide"]`).locator('.ak-slide.is-current');
+
+async function noPrivateText(audience: Page): Promise<void> {
+  const all = await audience.content();
+  for (const sentinel of PRIVATE_SENTINELS) expect(all).not.toContain(sentinel);
+}
+
+test.describe('deck presenter', () => {
+  test('shows notes and what comes next, and moves the audience window with it', async ({
+    page,
+    context,
+  }) => {
+    const problems = await open(page, context);
+    await expect(page.locator('[data-apv-notes]')).toContainText('SENTINEL-NOTES-ONE');
+    await expect(page.locator('[data-apv-cue]')).toHaveText('Slide 2: Three things');
+    await expect(page.locator('[data-apv-remaining]')).toHaveText('3:00');
+    const audience = await audienceOf(page);
+    await at(audience, 'intro');
+    await page.keyboard.press('ArrowRight');
+    await at(audience, 'steps');
+    await expect(page.locator('[data-apv-cue]')).toContainText('Reveal 1 of 2: Ship');
+    await expect(preview(page, 'Next')).toHaveAttribute('data-ak-step', '1');
+    await page.keyboard.press('PageDown');
+    await expect(shown(audience)).toHaveAttribute('data-ak-step', '1');
+    await expect(preview(page, 'Current')).toHaveAttribute('data-ak-step', '1');
+    // Driven from the audience window, as a clicker focused there would.
+    await audience.keyboard.press('ArrowRight');
+    await audience.keyboard.press('ArrowRight');
+    await at(audience, 'close');
+    await expect(count(page)).toHaveText('3 / 3');
+    await expect(page.locator('[data-apv-cue]')).toHaveText('End of the deck');
+    await page.getByRole('button', { name: '1 Where we are' }).click();
+    await at(audience, 'intro');
+    await page.keyboard.press('3');
+    await page.keyboard.press('Enter');
+    await at(audience, 'close');
+    await noPrivateText(audience);
+    expect(problems).toEqual([]);
+  });
+
+  test('keeps a black screen and ink on the audience window, and clears them', async ({
+    page,
+    context,
+  }) => {
+    const problems = await open(page, context);
+    const audience = await audienceOf(page);
+    await page.keyboard.press('b');
+    await expect(audience.locator('.ak-veil')).toBeVisible();
+    await audience.keyboard.press('x');
+    await expect(audience.locator('.ak-veil')).toBeHidden();
+    await expect(page.locator('[data-apv="blackout"]')).toHaveAttribute('aria-pressed', 'false');
+
+    const box = await page.locator('.apv-ink').boundingBox();
+    if (box === null) throw new Error('no drawing surface');
+    const move = (x: number, y: number) =>
+      page.mouse.move(box.x + box.width * x, box.y + box.height * y, { steps: 4 });
+    await page.keyboard.press('l');
+    await move(0.5, 0.5);
+    const dot = audience.locator('#ak-presenter-ink circle').last();
+    await expect(dot).toHaveAttribute('cx', '640');
+    await expect(dot).toHaveAttribute('cy', '360');
+    await page.keyboard.press('d');
+    await move(0.25, 0.25);
+    await page.mouse.down();
+    await move(0.75, 0.25);
+    await page.mouse.up();
+    await expect(audience.locator('#ak-presenter-ink polyline')).toHaveCount(1);
+    await expect(page.locator('.apv-ink polyline')).toHaveCount(1);
+    await page.keyboard.press('c');
+    await expect(audience.locator('#ak-presenter-ink > *')).toHaveCount(0);
+    await move(0.25, 0.75);
+    await page.mouse.down();
+    await move(0.5, 0.75);
+    await page.mouse.up();
+    await expect(audience.locator('#ak-presenter-ink polyline')).toHaveCount(1);
+    await page.keyboard.press('ArrowRight');
+    await expect(audience.locator('#ak-presenter-ink > *')).toHaveCount(0);
+    await expect(page.locator('.apv-ink > *')).toHaveCount(0);
+    expect(problems).toEqual([]);
+  });
+
+  test('times each slide, pauses, resets and writes a file only when asked', async ({
+    page,
+    context,
+  }) => {
+    await page.clock.install();
+    const problems = await open(page, context);
+    const elapsed = page.locator('[data-apv-elapsed]');
+    const slideTime = page.locator('[data-apv-slide-time]');
+    const downloads: string[] = [];
+    page.on('download', (d) => downloads.push(d.suggestedFilename()));
+    await page.keyboard.press('k');
+    await page.clock.runFor(70_000);
+    await expect(elapsed).toHaveText('1:10');
+    await expect(slideTime).toHaveText('1:10 / 1:00 · Opening');
+    await expect(page.locator('[data-apv-warnings]')).toContainText('over its time');
+    await page.keyboard.press('ArrowRight');
+    await page.clock.runFor(30_000);
+    await page.keyboard.press('k');
+    await page.clock.runFor(50_000);
+    await expect(elapsed).toHaveText('1:40');
+    await expect(slideTime).toHaveText('0:30 / 1:30 · Plan');
+    await expect(page.locator('[data-apv-remaining]')).toHaveText('1:20');
+    // Nothing but the position is kept unless the file is asked for.
+    const stored = await page.evaluate(() => ({ ...localStorage }));
+    const mine = Object.entries(stored).filter(([key]) => key.startsWith('ak-presenter:'));
+    expect(mine.map(([, value]) => JSON.parse(value))).toEqual([{ id: 'steps', step: 0 }]);
+    expect(downloads).toEqual([]);
+    const download = page.waitForEvent('download');
+    await page.keyboard.press('v');
+    const file = await (await download).path();
+    const text = readFileSync(file, 'utf8');
+    for (const sentinel of PRIVATE_SENTINELS) expect(text).not.toContain(sentinel);
+    const record = JSON.parse(text);
+    expect(record).toMatchObject({ kind: 'ak-deck-rehearsal', version: 1, talkSeconds: 180 });
+    expect(record.elapsedSeconds).toBeCloseTo(100, 0);
+    expect(record.slides.map((s: { id: string }) => s.id)).toEqual(['intro', 'steps', 'close']);
+    expect(record.slides[0].seconds).toBeCloseTo(70, 0);
+    expect(record.slides[1].seconds).toBeCloseTo(30, 0);
+    await page.keyboard.press('r');
+    await expect(elapsed).toHaveText('0:00');
+    await expect(slideTime).toHaveText('0:00 / 1:30 · Plan');
+    await expect(count(page)).toHaveText('2 / 3');
+    await page.locator('#apv-length').fill('10');
+    await expect(page.locator('[data-apv-remaining]')).toHaveText('10:00');
+    expect(problems).toEqual([]);
+  });
+
+  test('keeps its place through a closed, reloaded and reconnected window', async ({
+    page,
+    context,
+  }) => {
+    const problems = await open(page, context);
+    let audience = await audienceOf(page);
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('ArrowRight');
+    await at(audience, 'steps');
+
+    await audience.close();
+    await expect(page.locator('[data-apv-warnings]')).toContainText('audience window was closed');
+    await expect(count(page)).toHaveText('2 / 3');
+    audience = await audienceOf(page);
+    await at(audience, 'steps');
+    await expect(shown(audience)).toHaveAttribute('data-ak-step', '1');
+
+    await audience.reload();
+    await at(audience, 'steps');
+    await expect(shown(audience)).toHaveAttribute('data-ak-step', '1');
+    await noPrivateText(audience);
+
+    // The window stays on its screen while the presenter is reloaded.
+    await page.reload();
+    await expect(page.locator('html.apv-ready')).toBeAttached();
+    await expect(count(page)).toHaveText('2 / 3');
+    const pages = context.pages().length;
+    await page.keyboard.press('w');
+    await connected(page);
+    expect(context.pages().length).toBe(pages);
+    await page.keyboard.press('ArrowRight');
+    await expect(shown(audience)).toHaveAttribute('data-ak-step', '2');
+
+    // Its old address went with the old presenter; the new one gives it another.
+    await audience.reload().catch(() => {});
+    await at(audience, 'steps');
+    await expect(shown(audience)).toHaveAttribute('data-ak-step', '2');
+
+    // With the presenter gone, the audience window is still a whole player.
+    await page.close();
+    await audience.keyboard.press('ArrowRight');
+    await at(audience, 'close');
+    await audience.keyboard.press('ArrowLeft');
+    await at(audience, 'steps');
+    expect(problems).toEqual([]);
+  });
+
+  test('falls back to one screen when the window is blocked, and follows display changes', async ({
+    page,
+    context,
+  }) => {
+    const problems = await open(page, context);
+    await page.keyboard.press('ArrowRight');
+    await page.evaluate(() => {
+      window.open = () => null;
+    });
+    await page.keyboard.press('w');
+    await expect(page.locator('[data-apv-warnings]')).toContainText('blocked');
+    await expect(page.locator('[data-apv-status]')).toContainText('press S');
+    await expect(count(page)).toHaveText('2 / 3');
+    await page.keyboard.press('s');
+    await expect(page.locator('[data-apv-notes]')).toBeHidden();
+    await expect(page.locator('.apv-top')).toBeHidden();
+    const slide = page.locator('[data-apv-screen="current"]');
+    const fills = async (width: number, height: number) => {
+      await page.setViewportSize({ width, height });
+      const wide = Math.min(width, (height * 16) / 9);
+      await expect.poll(async () => (await slide.boundingBox())?.width).toBeCloseTo(wide, 0);
+      await expect
+        .poll(async () => (await slide.locator('iframe').boundingBox())?.width)
+        .toBeCloseTo(wide, 0);
+    };
+    await fills(1920, 1080);
+    await fills(1024, 768);
+    await page.keyboard.press('ArrowRight');
+    await expect(preview(page, 'Current')).toHaveAttribute('data-ak-step', '1');
+    await page.keyboard.press('Escape');
+    await expect(page.locator('[data-apv-notes]')).toBeVisible();
+    await expect(count(page)).toHaveText('2 / 3');
+    await page.setViewportSize({ width: 700, height: 900 });
+    await expect(page.locator('[data-apv-notes]')).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      700,
+    );
+    expect(problems).toEqual([]);
+  });
+
+  test('plays in an audience window of another size, unchanged from the published deck', async ({
+    page,
+    context,
+  }) => {
+    const problems = await open(page, context, keynote);
+    const audience = await audienceOf(page);
+    await audience.setViewportSize({ width: 1920, height: 1080 });
+    await page.keyboard.press('5');
+    await page.keyboard.press('Enter');
+    await at(audience, 'chart');
+    await audience.setViewportSize({ width: 800, height: 600 });
+    await at(audience, 'chart');
+    await audience.setViewportSize({ width: 1280, height: 720 });
+    await audience.screenshot({
+      path: test.info().outputPath('audience.png'),
+      animations: 'disabled',
+    });
+    await page.screenshot({ path: test.info().outputPath('presenter.png') });
+    expect(problems).toEqual([]);
+  });
+
+  test('is a different file from the published deck, which carries nothing private', () => {
+    const published = compileDeck(deck).html;
+    for (const sentinel of PRIVATE_SENTINELS) expect(published).not.toContain(sentinel);
+    expect(published).not.toContain('ak-presenter');
+  });
+});

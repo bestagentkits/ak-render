@@ -72,6 +72,65 @@ fullscreen, the deck hides its own chrome and says so.
 - **Widgets** (page blocks on a slide) appear in their static form; 3D shows a
   still picture with its description.
 
+## Presenter view and rehearsal
+
+```bash
+ak-render deck.yaml --presenter --out talk-presenter.html
+```
+
+The presenter file is a console for the person speaking. Open it from disk,
+offline. It shows the current slide, what comes next (the next reveal step or
+slide), speaker notes, the clock, elapsed and remaining time, warnings and a
+slide picker.
+
+**The presenter file is private.** It holds the speaker notes, timing targets and
+section names of the visible slides, so do not send or publish it. Hidden slides,
+hidden objects and sources are not in it. To share the talk, publish without
+`--presenter`: that file is unchanged by any of this.
+
+**Two screens.** `W` opens the audience window: the published deck, byte for
+byte, plus a listener for the presenter's messages. Move it to the projector and
+press `F` in it. Either window can drive the talk (a clicker focused on the
+audience window works), and both stay on the same slide and step. The audience
+window carries no notes, and is a whole player of its own:
+
+| What happens | Result |
+| --- | --- |
+| The audience window is closed | A warning; `W` opens it again where the talk is |
+| The audience window is reloaded | It returns to the current slide and step |
+| The presenter is reloaded | It keeps its slide; `W` finds the same window again, still on its screen |
+| The presenter is closed or crashes | The audience window keeps playing with the usual keys (reloading it then no longer works) |
+| The browser blocks the window | A warning; allow pop-ups and press `W`, or use one screen |
+
+**One screen.** `S` shows only the slides, filling the window, with the same keys
+and position; `S` or Escape brings the console back.
+
+**Rehearsal.** `K` starts and pauses the timer, `R` clears it. Time is counted per
+slide against the slide's `duration`, and the talk against the sum of those (or a
+talk length you type). Warnings say when a slide or the talk is over time, when
+little time is left and when the talk is behind the plan. Nothing about timing is
+stored: it lives in the open page (the browser asks before discarding unsaved
+timing) until `V` downloads `<title>-rehearsal.json` (`kind:
+ak-deck-rehearsal`: talk and elapsed seconds, and each slide's id, title,
+seconds and planned seconds; no notes). Only the slide position is remembered in
+the browser.
+
+**Pointer and ink.** `L` is a laser pointer and `D` draws, both on the presenter's
+current slide and shown on the audience window. Ink is temporary: `C` clears it,
+and leaving the slide or closing the presenter removes it. `B` blacks the
+audience screen.
+
+Other keys: arrows, Page Up and Page Down, Space and Enter move; Home, End and a
+number then Enter jump; `F` asks for fullscreen; a click on the current slide
+advances. `--theme`, `--strict` and `--allow-overflow` work as for a published
+deck; `--editable` cannot be combined with it. Library callers use
+`compilePresenterDeck`.
+
+Fixture and browser checks: `tests/helpers/presenter-deck.ts` and
+`tests/browser/deck-presenter.spec.ts`. A real second display, a physical
+clicker, a real pop-up blocker and browsers other than Chromium are not covered
+by them.
+
 ## Editing a deck in the file
 
 ```bash
