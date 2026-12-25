@@ -1054,6 +1054,11 @@ async function boot() {
           settle();
           return structuredClone(deck);
         },
+        // Words neither the file nor a stored draft holds: leaving could lose them.
+        unstored: () => {
+          settle();
+          return specHash(deck) !== originHash && !docHistory.held();
+        },
         status: () => {
           settle();
           return { mode: 'edit', dirty: specHash(deck) !== originHash, problems: [] };
