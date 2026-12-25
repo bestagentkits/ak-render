@@ -25,7 +25,13 @@ import { parseEmbeddedAssets } from '../../spec/embedded-assets.js';
 import { VERSION } from '../../version.js';
 import { audienceDeck } from '../audience.js';
 import { type EditableDeckOptions, editableParts } from '../editor/editable-page.js';
-import { likelyCutText, type ResolvedDeck, resolveDeck, resolveDeckTheme } from '../geometry.js';
+import {
+  handPlacedNote,
+  likelyCutText,
+  type ResolvedDeck,
+  resolveDeck,
+  resolveDeckTheme,
+} from '../geometry.js';
 import { seriesCss } from '../series-colors.js';
 import { STAGE } from '../stage.js';
 import { fontFromStack } from '../text-metrics.js';
@@ -491,7 +497,7 @@ export function compileDeck(input: unknown, options: CompileDeckOptions = {}): C
           severity: 'error',
           path: `slides[${slide.source}].objects[${object.paint}]`,
           nodeId: object.id,
-          message: `the ${what} does not fit the "${slide.layout}" layout at the smallest readable size: it needs ${fit.overflow.needed} of ${Math.round(object.frame.h)} units of height. To split: copy the slide and divide it between the two, or shorten the text`,
+          message: `the ${what} does not fit the "${slide.layout}" layout at the smallest readable size: it needs ${fit.overflow.needed} of ${Math.round(object.frame.h)} units of height. To split: copy the slide and divide it between the two, or shorten the text${handPlacedNote(object.id, object.source)}`,
           details: { rule: fit.overflow.rule, slide: slide.id },
         });
       }
@@ -503,7 +509,7 @@ export function compileDeck(input: unknown, options: CompileDeckOptions = {}): C
           severity: 'warning',
           path: `slides[${slide.source}].objects[${object.paint}]`,
           nodeId: object.id,
-          message: likelyCutText(what, fit.likely, object.frame.h),
+          message: `${likelyCutText(what, fit.likely, object.frame.h)}${handPlacedNote(object.id, object.source)}`,
           details: { rule: 'deck/text-likely-cut', slide: slide.id },
         });
       } else if (fit.tight !== undefined) {

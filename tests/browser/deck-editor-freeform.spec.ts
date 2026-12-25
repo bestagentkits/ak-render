@@ -306,6 +306,24 @@ for (const [width, height] of [
   });
 }
 
+test('the overlap badge of a turned box stays upright and clear of it', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const deck = freeDeck();
+  const [card, note] = deck.slides[0]?.objects ?? [];
+  Object.assign(card as object, { frame: { x: 300, y: 200, w: 240, h: 160, rotation: 90 } });
+  Object.assign(note as object, { frame: { x: 360, y: 240, w: 300, h: 120 } });
+  await open(page, editable(deck));
+  await object(page, 'card').focus();
+  const badge = object(page, 'card').locator('.ak-de-obj-badge');
+  await expect(badge).toContainText('Overlaps');
+  const { at } = await onScreen(page);
+  const shown = (await badge.boundingBox()) as { x: number; y: number; height: number };
+  // One line of text, not a box stood on its end.
+  expect(shown.height).toBeLessThan(24);
+  const turned = rotatedBounds({ x: 300, y: 200, w: 240, h: 160, rotation: 90 });
+  expect(shown.y).toBeGreaterThanOrEqual(at(0, turned.y + turned.h).y - 0.5);
+});
+
 test('overrides survive a save, another window size and zoom, and a theme change', async ({
   page,
   browser,

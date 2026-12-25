@@ -56,7 +56,7 @@ export const DECK_EDITOR_CSS = [
   `.ak-de-obj:focus-visible{outline:2px dashed var(--ak-color-text);outline-offset:3px}`,
   `.ak-de-obj[data-hidden="true"]{z-index:-1;border:1px dashed var(--ak-color-text-muted);background:color-mix(in srgb,var(--ak-color-text) 6%,transparent)}`,
   `.ak-de-obj[hidden]{display:none}`,
-  `.ak-de-obj-badge{display:none;right:0;top:0;pointer-events:none}`,
+  `.ak-de-obj-badge{display:none;left:50%;top:50%;transform-origin:0 0;pointer-events:none}`,
   `.ak-de-obj:is([aria-pressed="true"],[data-hidden="true"],:focus-visible,:hover) .ak-de-obj-badge:not([hidden]){display:block}`,
   `.ak-de-resize,.ak-de-turn{position:absolute;box-sizing:border-box;width:13px;height:13px;border-radius:3px;background:var(--ak-color-accent);border:2px solid var(--ak-color-background);touch-action:none}`,
   `.ak-de-resize:is([data-side="nw"],[data-side="w"],[data-side="sw"]){left:-7px}.ak-de-resize:is([data-side="ne"],[data-side="e"],[data-side="se"]){right:-7px}`,

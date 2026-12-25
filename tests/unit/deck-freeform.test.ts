@@ -327,3 +327,20 @@ describe('edges of hand editing', () => {
     expect(deck.updateSlide(patched, 's', { hidden: true }).ok).toBe(true);
   });
 });
+
+describe('clipped text in a box placed by hand', () => {
+  const long = 'Words that cannot fit in a box this small, however they are set. '.repeat(8);
+  const words = (extra: object) =>
+    board([{ id: 'a', type: 'text', text: long, ...extra } as never]);
+
+  it('names the hand-placed frame', () => {
+    const d = words({ frame: { x: 100, y: 100, w: 200, h: 60 } });
+    const found = deck
+      .resolveDeck(d)
+      .diagnostics.find((x) => x.details?.rule === 'deck/text-overflow');
+    expect(found?.message).toContain('"a" has a hand-placed frame');
+    expect(() => compileDeck(d)).toThrow();
+    const out = compileDeck(d, { allowOverflow: true });
+    expect(out.diagnostics.map((x) => x.message).join('\n')).toContain('hand-placed frame');
+  });
+});

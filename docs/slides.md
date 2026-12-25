@@ -96,7 +96,9 @@ A layout gives each object its box. Moving, resizing or turning one writes a
 size or zoom, under another theme and after reopening. Neighbours keep their
 slots and boxes. A comparison column, process step or roadmap phase is as tall as
 its words: handles and locks use that drawn box, the first move or resize writes
-all of it, and the other cards of the row stay as they are.
+all of it, and the other cards of the row stay as they are. A patch that changes
+a row's words or the theme writes the drawn box of a geometry-locked card the
+same way, so the lock holds and the edit goes through.
 
 - **Drag** an object to move it, a square handle to resize it (Shift keeps the
   ratio; the opposite side stays put, also when turned) and the round knob to
@@ -206,7 +208,10 @@ The stage is 1280 x 720 and scales to the window. Comparison, process and
 roadmap cards are as tall as their content, equal in a row, with larger text when
 there is room; a card with its own `frame` keeps it. Text shrinks only down to the
 layout's minimum size, and a page block is zoomed only down to its normal size.
-Figures, cards and steps that share a slot take the same size. On a 1920 x 1080
+Figures, cards and steps that share a slot take the same size. That holds after a
+resize by hand too: if the figure you made smaller needs smaller text, the figures
+left in the layout take that size, though their boxes stay; a `fontSize` of your
+own keeps one out of it. On a 1920 x 1080
 screen block body and code text is at least 24 px, labels 20 px and the footer
 16 px; deck table cells are at least 24 px, header cells at least 20 px, and a
 table that does not fit at that size is reported (`deck/table-overflow`): split

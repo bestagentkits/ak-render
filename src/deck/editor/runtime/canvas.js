@@ -46,6 +46,21 @@ export function createCanvas(app) {
     app.canvasResized();
   }).observe(stage);
 
+  /**
+   * Hold a badge upright under the box as drawn, or over it at the foot of the
+   * slide, clear of the turn knob. Its node turns with the object.
+   */
+  function hang(badge, frame) {
+    const around = rotatedBounds(frame);
+    const scale = scaleNow();
+    // The distances follow the stage when the window is resized.
+    const half = `${around.h / 2}px * var(--ak-de-scale, 1)`;
+    const over = (STAGE.height - around.y - around.h) * scale < 30;
+    const y = over ? `calc(-100% - ${half} - 34px)` : `calc(${half} + 10px)`;
+    const turn = frame.rotation ? `rotate(${-frame.rotation}deg) ` : '';
+    badge.style.transform = `${turn}translate(-50%, ${y})`;
+  }
+
   const handles = new Map();
   /** What is on the canvas now, and the slot boxes of its layout. */
   let drawn = [];
@@ -331,6 +346,7 @@ export function createCanvas(app) {
       entry.node.dataset.conflict = String(covers !== undefined);
       entry.badge.textContent = notes.join(' · ');
       entry.badge.hidden = notes.length === 0;
+      hang(entry.badge, object.frame);
       const alone = selection.length === 1 && selection[0] === object.id;
       for (const grip of entry.controls) grip.hidden = !alone;
       // No room above an object at the top of the slide: the knob goes inside.

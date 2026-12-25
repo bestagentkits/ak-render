@@ -516,6 +516,14 @@ function layoutTable(
 export const likelyCutText = (what: 'text' | 'table', usual: number, height: number): string =>
   `the ${what} will likely be cut off by about ${Math.max(1, Math.ceil(usual - height))} of its ${Math.round(height)} units of height with the fonts of common systems; shorten it, enlarge the frame or split the slide`;
 
+/** What a finding about content that does not fit adds where its box is the author's. */
+export const handPlacedNote = (id: string, source: DeckObject): string =>
+  source.frame === undefined
+    ? ''
+    : `. "${id}" has a hand-placed frame: enlarge it, or remove it to return to the layout`;
+
+const CUT_RULES = new Set(['deck/text-overflow', 'deck/text-likely-cut', 'deck/table-overflow']);
+
 /** The text style an object starts from, before fitting. */
 function styleFor(object: DeckObject, slot: Slot | undefined): TextStyle {
   let style = slot?.textStyle ?? BODY_STYLE;
@@ -583,7 +591,7 @@ function resolveSlide(
         severity: 'warning',
         path,
         nodeId: id,
-        message,
+        message: CUT_RULES.has(rule) ? `${message}${handPlacedNote(id, object)}` : message,
         details: { rule, slide: slideId, ...details },
       });
     const paragraphs = paragraphsOf(object);
@@ -679,7 +687,9 @@ function resolveSlide(
 /**
  * Figures, cards and steps that share a repeated slot are read as one row, so
  * all take the smallest size any of them was fitted to. A size the author chose
- * stays.
+ * stays. A figure resized by hand is still one of its row: where its words are
+ * fitted smaller, those of its untouched siblings follow, though no box moves.
+ * Cards are measured from their slot boxes and are not affected.
  */
 function levelSiblings(
   objects: readonly ResolvedObject[],

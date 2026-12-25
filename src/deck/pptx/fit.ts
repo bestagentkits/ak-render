@@ -4,7 +4,12 @@
  */
 
 import type { Diagnostic } from '../../diagnostics.js';
-import { likelyCutText, type ResolvedDeck, type ResolvedSlide } from '../geometry.js';
+import {
+  handPlacedNote,
+  likelyCutText,
+  type ResolvedDeck,
+  type ResolvedSlide,
+} from '../geometry.js';
 import { slideChart } from '../html/charts.js';
 import { fitRows } from '../html/rows.js';
 import type { FontChoice } from '../text-metrics.js';
@@ -57,7 +62,7 @@ export function fitSlide(
       clipped.push({
         objectId: object.id,
         rule: fit.overflow.rule,
-        message: `the ${what} does not fit the "${layout}" layout at the smallest readable size: it needs ${fit.overflow.needed} of ${Math.round(object.frame.h)} units of height. To split: copy the slide and divide it between the two, or shorten the text`,
+        message: `the ${what} does not fit the "${layout}" layout at the smallest readable size: it needs ${fit.overflow.needed} of ${Math.round(object.frame.h)} units of height. To split: copy the slide and divide it between the two, or shorten the text${handPlacedNote(object.id, object.source)}`,
       });
     }
     if (fit.judged === true) judged.add(object.id);
@@ -66,7 +71,7 @@ export function fitSlide(
       likely.push({
         objectId: object.id,
         rule: 'deck/text-likely-cut',
-        message: likelyCutText(what, fit.likely, object.frame.h),
+        message: `${likelyCutText(what, fit.likely, object.frame.h)}${handPlacedNote(object.id, object.source)}`,
       });
     } else if (fit.tight !== undefined) {
       tight.push({
