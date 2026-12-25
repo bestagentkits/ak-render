@@ -159,6 +159,8 @@ interface Flags {
   dryRun: boolean;
   stableIds?: boolean;
   editable?: boolean;
+  /** Decks only: write the presenter console. */
+  presenter?: boolean;
   strict?: boolean;
   includeNotes?: boolean;
   includeHidden?: boolean;
@@ -391,6 +393,7 @@ function deckText(
 }
 
 const STRICT_SCOPE = '--strict only applies to a deck and to export --format pptx';
+const PRESENTER_SCOPE = '--presenter only applies to a deck';
 const PAGE_OVERFLOW = '--allow-overflow has no effect on a page; run the command without it';
 
 /** What the deck commands need from an invocation. */
@@ -420,16 +423,25 @@ function compileCommand(args: string[], io: CliIo, flags: Flags): number {
   const text = staged(flags, 'read', () => readSpecFile(file, io));
   if (text === undefined) return 2;
   if (isDeckSource(text)) {
-    const options = ['out', 'theme', 'json', 'editable', 'allowOverflow', 'strict'];
+    const options = ['out', 'theme', 'json', 'editable', 'presenter', 'allowOverflow', 'strict'];
     if (deckText(text, io, flags, options) === undefined) return 2;
+    if (flags.editable === true && flags.presenter === true) {
+      return refuseOutput(
+        '--editable and --presenter write two different files; run the command once for each',
+        flags,
+        io,
+      );
+    }
     return renderDeckCommand({
       ...deckContext(file, text, io, flags),
       ...(flags.editable === true ? { editable: true } : {}),
+      ...(flags.presenter === true ? { presenter: true } : {}),
     });
   }
 
   if (flags.strict === true) return refuseOutput(STRICT_SCOPE, flags, io);
   if (flags.allowOverflow === true) return refuseOutput(PAGE_OVERFLOW, flags, io);
+  if (flags.presenter === true) return refuseOutput(PRESENTER_SCOPE, flags, io);
 
   // When the page goes to standard output, the receipt does not.
   const say = flags.out === undefined ? io.stderr : receiptStream(io, flags.out);
@@ -1613,7 +1625,7 @@ const COMMANDS: Record<string, Command> = {
   compile: {
     summary: 'Compile a Page Spec to a standalone HTML artifact.',
     usage:
-      'ak-render <spec.yaml|spec.json|-> [--out <file.html>] [--theme <preset>] [--editable] [--allow-overflow] [--strict] [--json]',
+      'ak-render <spec.yaml|spec.json|-> [--out <file.html>] [--theme <preset>] [--editable] [--presenter] [--allow-overflow] [--strict] [--json]',
     run: compileCommand,
   },
   design: {
@@ -2037,6 +2049,10 @@ function parseArgs(args: string[]): ParsedArgs | { error: string } {
     }
     if (arg === '--editable') {
       flags.editable = true;
+      continue;
+    }
+    if (arg === '--presenter') {
+      flags.presenter = true;
       continue;
     }
     if (arg === '--strict') {
