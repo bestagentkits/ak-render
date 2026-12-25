@@ -18,6 +18,13 @@ Release mechanics and the compatibility contract live in
 
 ### Added
 
+- Narrated video of a deck: `ak-render export talk.yaml --format mp4|webm` plays
+  its animations and clicks to the recorded narration, soundtrack and cue times,
+  or to `duration` and rehearsal timing (`--rehearsal`), and writes captions as
+  WebVTT or into the picture (`--captions`). A deck whose timing is unresolved is
+  refused with the field to fill. Needs a local ffmpeg (`--ffmpeg`), which is
+  never bundled or downloaded; `export doctor` reports it. See
+  [docs/slides.md](./docs/slides.md#video-export). (#244)
 - Motion for decks: entrance, emphasis and exit tracks with click, with-previous
   and after-previous cues, typed presets (chart and diagram objects wipe in),
   keyframes and paths, `order` to arrange cues, and fade or morph transitions

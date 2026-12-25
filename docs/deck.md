@@ -87,8 +87,10 @@ workflows](deck-agent.md).
   warning. The motion lock covers `step`, `animation` and the slide transition.
   The web deck plays `animation` and `transition` ([how](./slides.md#motion));
   the PowerPoint, PDF and PNG exports do not and say so. `narration`,
-  `captions`, `audio` and `brand` are accepted but not played or drawn, and
-  nothing says so. Deck-local `layouts` are accepted, but a slide cannot name one.
+  `captions` and `audio` are played by the [video export](./slides.md#video-export)
+  only; the web deck and the other exports ignore them without saying so. `brand`
+  is accepted but not drawn. Deck-local `layouts` are accepted, but a slide cannot
+  name one.
 - **Narration and design.** Slide `narration` (embedded audio, cues, captions),
   document `captions` and `audio`, the approved `brand` kit and deck-local
   `layouts` are typed and optional. The audience copy drops brand, narration,
