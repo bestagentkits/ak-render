@@ -36,6 +36,7 @@ import {
   themedDeckText,
   unusedDeckFlag,
 } from './cli-deck.js';
+import { DESIGN_USAGE, runDesign } from './cli-deck-design.js';
 import {
   DECK_EXPORT_FLAGS,
   deckOmissions,
@@ -288,6 +289,30 @@ function reportFixes(io: CliIo, diagnostics: readonly Diagnostic[]): void {
  */
 function receiptStream(io: CliIo, ...outputs: (string | undefined)[]): CliIo['stdout'] {
   return outputs.some((out) => out !== undefined && isStandardOutput(out)) ? io.stderr : io.stdout;
+}
+
+function designCommand(args: string[], io: CliIo, flags: Flags): number {
+  const [action, file, ...rest] = args;
+  const unused = unusedDeckFlag(flags, ['out', 'json']);
+  if (unused !== undefined) return refuseOutput(unused, flags, io);
+  if (file === undefined) {
+    io.stderr(`ak-render: design needs an action and a deck\n  ${DESIGN_USAGE}\n`);
+    return 2;
+  }
+  // The input is never written over, so a repair can always be compared.
+  const clash = inputOverwrite(file, { '--out': flags.out });
+  if (clash !== undefined) return refuseOutput(clash, flags, io);
+  const text = readSpecFile(file, io);
+  if (text === undefined) return 2;
+  return runDesign(action, rest, {
+    io,
+    json: flags.json,
+    ...(flags.out === undefined ? {} : { out: flags.out }),
+    input: file,
+    text,
+    dir: file === '-' ? process.cwd() : dirname(resolve(file)),
+    write: (path, data) => writeOutput(path, data, io),
+  });
 }
 
 function repairCommand(args: string[], io: CliIo, flags: Flags): number {
@@ -1603,6 +1628,12 @@ const COMMANDS: Record<string, Command> = {
     usage:
       'ak-render <spec.yaml|spec.json|-> [--out <file.html>] [--theme <preset>] [--editable] [--presenter] [--allow-overflow] [--strict] [--json]',
     run: compileCommand,
+  },
+  design: {
+    summary:
+      'Three looks of one deck, an approved brand kit from local files, and bounded repairs. Review a deck with `audit-ui`.',
+    usage: DESIGN_USAGE,
+    run: designCommand,
   },
   compose: {
     summary:

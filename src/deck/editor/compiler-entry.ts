@@ -19,7 +19,7 @@ import {
 import { diffDecks } from '../diff.js';
 import { resolveDeck } from '../geometry.js';
 import { type CompileDeckOptions, compileDeck, everySlide } from '../html/compile.js';
-import { LAYOUTS } from '../layouts.js';
+import { completeLayout, LAYOUTS } from '../layouts.js';
 import { presetNames } from '../motion/presets.js';
 import { orderedTracks, slideTimeline, slideTransition } from '../motion/timeline.js';
 import * as tracks from '../motion/tracks.js';
@@ -93,7 +93,7 @@ Object.defineProperty(globalThis, 'akRenderCompiler', {
       problems,
       lockOverrides,
       diff: diffDecks,
-      layouts: LAYOUTS,
+      layoutsOf: (deck: DeckDocument) => [...LAYOUTS, ...(deck.layouts ?? []).map(completeLayout)],
       limits: DECK_LIMITS,
       motion,
       ops: Object.freeze({

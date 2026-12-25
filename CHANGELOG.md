@@ -18,6 +18,15 @@ Release mechanics and the compatibility contract live in
 
 ### Added
 
+- Brand-aware deck design: decks now draw the `brand` palette, fonts and logo
+  and the deck-local `layouts` a slide names; `ak-render design brand` imports an
+  approved kit from local files, `design variants` writes three looks with the
+  same facts, `design repair` makes at most two passes without overriding locks,
+  and `audit-ui` on a deck reports contrast, density, reading distance,
+  hierarchy, brand, pacing and unsourced-figure warnings. A deck that uses
+  neither `brand` nor `layouts` compiles as before. See
+  [docs/slides.md](./docs/slides.md#brand-kits-layouts-and-design-checks). (#240)
+
 - Motion for decks: entrance, emphasis and exit tracks with click, with-previous
   and after-previous cues, typed presets (chart and diagram objects wipe in),
   keyframes and paths, `order` to arrange cues, and fade or morph transitions
@@ -39,6 +48,11 @@ Release mechanics and the compatibility contract live in
   their slot, so neighbours do not move and reset returns them; reset leaves free
   objects where they are. A content lock now also refuses hiding the object. See
   [docs/slides.md](./docs/slides.md#placing-by-hand). (#236)
+
+### Fixed
+
+- `deck-outline`: a report with several top-level headings and no `title` names
+  the deck after its first one instead of "Untitled". (#409)
 
 ## [0.7.0] - 2026-12-25
 

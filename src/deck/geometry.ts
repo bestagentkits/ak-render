@@ -12,6 +12,8 @@ import { type Diagnostic, DiagnosticBag } from '../diagnostics.js';
 import { inlinePlainText } from '../inline-text.js';
 import type { JsonValue } from '../json.js';
 import { type ResolvedTheme, resolveTheme } from '../theme/load-theme.js';
+import { brandTheme } from './design/brand.js';
+import type { DeckLayout } from './design/design-schema.js';
 import { isRightToLeft } from './direction.js';
 import { CARD_REACH } from './html/box-metrics.js';
 import { CARD_ROWS, cardRow } from './html/card-rows.js';
@@ -133,7 +135,7 @@ export interface ResolvedDeck {
 }
 
 export function resolveDeckTheme(deck: DeckDocument, bag: DiagnosticBag): ResolvedTheme {
-  const theme = resolveTheme(deck.theme, bag) ?? resolveTheme(undefined, bag);
+  const theme = resolveTheme(brandTheme(deck), bag) ?? resolveTheme(undefined, bag);
   if (theme === undefined) throw new Error('the default theme did not resolve');
   return theme;
 }
@@ -294,6 +296,8 @@ function cardsOf(
 export interface DeckFonts {
   heading: FontChoice;
   body: FontChoice;
+  /** The deck's own layouts, which travel with whatever places its objects. */
+  layouts?: readonly DeckLayout[];
 }
 
 function themeFonts(theme: ResolvedTheme): DeckFonts {
@@ -304,8 +308,10 @@ function themeFonts(theme: ResolvedTheme): DeckFonts {
 }
 
 /** The faces a deck is measured with. */
-export const deckFonts = (deck: DeckDocument): DeckFonts =>
-  themeFonts(resolveDeckTheme(deck, new DiagnosticBag()));
+export const deckFonts = (deck: DeckDocument): DeckFonts => ({
+  ...themeFonts(resolveDeckTheme(deck, new DiagnosticBag())),
+  ...(deck.layouts === undefined ? {} : { layouts: deck.layouts }),
+});
 
 /**
  * Where every object of a slide is drawn: `slideFrames`, with the cards of a
@@ -556,11 +562,11 @@ function resolveSlide(
   index: number,
   slideId: string,
   objectIds: readonly string[],
-  fonts: { heading: FontChoice; body: FontChoice },
+  fonts: DeckFonts,
   bag: DiagnosticBag,
   marks: NumberMarks,
 ): ResolvedSlide {
-  const layout = getLayout(slide.layout);
+  const layout = getLayout(slide.layout, fonts.layouts);
   if (layout === undefined) throw new Error(`unknown layout "${slide.layout}": validate first`);
   const objects = slide.objects ?? [];
   const placed = slideFrames(layout, objects);
@@ -848,7 +854,15 @@ export function resolveDeck(deck: DeckDocument): ResolvedDeck {
   const ids = deckIds(deck);
   const marks = numberMarks(deck.meta.lang);
   const slides = deck.slides.map((slide, i) =>
-    resolveSlide(slide, i, ids.slides[i] as string, ids.objects[i] as string[], fonts, bag, marks),
+    resolveSlide(
+      slide,
+      i,
+      ids.slides[i] as string,
+      ids.objects[i] as string[],
+      deck.layouts === undefined ? fonts : { ...fonts, layouts: deck.layouts },
+      bag,
+      marks,
+    ),
   );
   return {
     size: STAGE,
