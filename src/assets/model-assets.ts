@@ -42,7 +42,7 @@ export const MODEL_ASSET_LIMITS: ModelAssetLimits = {
 };
 
 /** Model files a reference may name, with the MIME type each is inlined as. */
-const MODEL_TYPES: Readonly<Record<string, string>> = {
+export const MODEL_TYPES: Readonly<Record<string, string>> = {
   '.glb': 'model/gltf-binary',
   '.gltf': 'model/gltf+json',
 };

@@ -27,6 +27,7 @@ function reason(value) {
   // Deleting a block a drawing links to is the one invalid document that a
   // person can make by editing, so it is named.
   if (String(value.message).indexOf('or delete this drawing') >= 0) return t('errorDrawingLink');
+  if (value.code === 'EXPORT_REFUSED') return t('errorExportRefused', value.message);
   var file = { lost: 'errorBlockedLost', sealed: 'errorBlockedSealed' }[value.file];
   return t((value.heldDeck && 'errorHeldDeck') || file || ERRORS[value.code] || 'requestFailed', value.held);
 }
@@ -392,6 +393,12 @@ function openable(info) {
   // A deck opens where Studio could draw it and save it back.
   return (!info.deck || info.editable === true) && !info.unopened && info.status !== 'unreadable' && info.status !== 'damaged';
 }
+// A sound deck that cannot be drawn has no page, but its history, name and
+// copies still work: a restore is how it gets its page back.
+function kept(info) {
+  return openable(info) || Boolean(info.deck && info.commands && !info.unwritable && !info.unopened && !info.blocked
+    && ['clean', 'changed', 'untracked'].indexOf(info.status) >= 0);
+}
 function setHead(info) {
   // The list does not judge whether a deck opens; what its document said holds.
   if (info.deck && info.editable === undefined && frame && current && current.id === info.id) {
@@ -400,8 +407,9 @@ function setHead(info) {
   if (current && current.id === info.id) current.info = info;
   $('title').textContent = info.title;
   $('path').textContent = line(info);
-  var usable = openable(info);
-  ['history-toggle', 'export', 'rename', 'duplicate'].forEach(function (id) { $(id).disabled = !usable; });
+  var usable = kept(info);
+  ['history-toggle', 'rename', 'duplicate'].forEach(function (id) { $(id).disabled = !usable; });
+  $('export').disabled = !openable(info);
 }
 // The chosen scheme for a framed page: a view setting, never saved into the
 // document or into the page's own stored preference.
@@ -700,7 +708,7 @@ function accept(info, page, broken, down) {
   dismiss();
   $('problem').hidden = true;
   moved = held;
-  if (!page) toggleHistory(false, true);
+  if (!page && !kept(info)) toggleHistory(false, true);
   present(page);
   $('welcome').hidden = true;
   current = { id: info.id };
@@ -1304,6 +1312,13 @@ function lockNames(locks) {
   }).join(', ');
   return locks.length > 10 ? named + ' ' + t('andMore', locks.length - 10) : named;
 }
+// The files that version of a deck draws and the folder no longer holds. A
+// check that cannot be made does not stand in the way of the restore.
+function undrawn(h, revision) {
+  if (!current.info || !current.info.deck) return Promise.resolve([]);
+  return api('api/restore-check?id=' + encodeURIComponent(h.id) + '&revision=' + encodeURIComponent(revision.id))
+    .then(function (reply) { return reply.missing || []; }, function () { return []; });
+}
 function restore(h, revision) {
   var overwrite = h.status === 'invalid' || h.status === 'missing';
   var text = t('restoreText', when(revision.at));
@@ -1311,7 +1326,11 @@ function restore(h, revision) {
   unstored().then(function (lost) {
     if (!onScreen(h)) { toast(t('nothingDone')); return false; }
     if (dirty()) text += t(lost ? 'restoreLost' : 'restoreDirty');
-    return ask(t('restoreTitle'), text, t(lost ? 'restoreLose' : 'restore'), lost ? copier() : null, h.id);
+    return undrawn(h, revision).then(function (missing) {
+      if (!onScreen(h)) { toast(t('nothingDone')); return false; }
+      if (missing.length) text += ' ' + t('restoreMissing', missing.join(', '));
+      return ask(t('restoreTitle'), text, t(lost ? 'restoreLose' : 'restore'), lost ? copier() : null, h.id);
+    });
   }).then(function (yes) {
     if (!yes || !onScreen(h)) return null;
     var agreed = dirty() ? words() : '';
@@ -1500,8 +1519,13 @@ $('name-form').addEventListener('submit', function (event) {
     if (asking()) $('name-dialog').close();
     // Said beside the outcome: files the deck draws went with it.
     var carried = reply.files ? ' ' + t('filesCopied', reply.files) : '';
-    if (!renaming) return openMade(reply.id, made, t('aboutDoc', path, t('savedDoc')) + carried);
-    if (carried) toast(t('aboutDoc', path, carried.trim()));
+    var gone = reply.missing ? ' ' + t('filesMissing', reply.missing.join(', ')) : '';
+    if (!renaming) {
+      return openMade(reply.id, made, t('aboutDoc', path, t('savedDoc')) + carried + gone).then(function () {
+        if (gone) toast(t('aboutDoc', path, gone.trim()));
+      });
+    }
+    if (carried || gone) toast(t('aboutDoc', path, (carried + gone).trim()));
     if (!live(h)) outcome(h, t('renamedDoc', path));
     if (!onScreen(h)) return refreshList();
     current.id = reply.id;

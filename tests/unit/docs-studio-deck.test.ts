@@ -405,4 +405,125 @@ describe('a deck in Docs Studio', () => {
     carried.undo();
     expect(existsSync(join(root, 'next'))).toBe(false);
   });
+
+  const cloudDeck = (src: string) =>
+    DECK.replace('src: data/points.csv', `src: ${JSON.stringify(src)}`);
+
+  // The compiler reads these names as written, so the move has to as well.
+  it.each(
+    ['scan#2.csv', 'a%20b.csv', '.scans/p.csv', 'what?.csv'].filter(
+      (name) => process.platform !== 'win32' || !name.includes('?'),
+    ),
+  )('takes the point cloud %s along, named as the compiler reads it', async (name) => {
+    put(name, POINTS);
+    put('talk.yaml', cloudDeck(name));
+    const deck = await open();
+    expect(deck.info.editable).toBe(true);
+    const moved = await post('api/rename', { ...deck.head, path: 'q3/review.yaml' });
+    expect(moved).toMatchObject({ status: 'saved', files: 1 });
+    expect(moved).not.toHaveProperty('missing');
+    expect(text(`q3/${name}`)).toBe(POINTS);
+    expect((await open('q3/review.yaml')).info.editable).toBe(true);
+  });
+
+  it('reads a model name as written and a .gltf part name as a URI', () => {
+    put('a%20b.gltf', JSON.stringify({ buffers: [{ uri: 'my%20mesh.bin' }] }));
+    put('my mesh.bin', 'bytes');
+    const spec = {
+      kind: 'deck',
+      version: 1,
+      meta: { title: 'Model' },
+      slides: [
+        {
+          layout: 'title-content',
+          objects: [
+            {
+              type: 'block',
+              slot: 'body',
+              block: { type: 'model-3d', src: 'a%20b.gltf', summary: 'A model.' },
+            },
+          ],
+        },
+      ],
+    };
+    expect(deckFiles(root, '.', spec)).toEqual({
+      found: ['a%20b.gltf', 'my mesh.bin'],
+      missing: [],
+    });
+  });
+
+  it('refuses a move whose figure file cannot be carried, writing nothing', async () => {
+    put('.ak-docs/kept.csv', POINTS);
+    put('talk.yaml', cloudDeck('.ak-docs/kept.csv'));
+    const deck = await open();
+    for (const route of ['api/rename', 'api/duplicate']) {
+      expect(await post(route, { ...deck.head, path: 'q3/review.yaml' })).toMatchObject({
+        status: 'error',
+        code: 'PATH_NOT_ALLOWED',
+      });
+    }
+    expect(existsSync(join(root, 'q3'))).toBe(false);
+    expect(existsSync(join(root, 'talk.yaml'))).toBe(true);
+  });
+
+  it('says which figure files a copy or a move could not find', async () => {
+    rmSync(join(root, 'data/points.csv'));
+    const deck = await open();
+    for (const path of ['copy.yaml', 'q2/copy.yaml']) {
+      expect(await post('api/duplicate', { ...deck.head, path })).toMatchObject({
+        status: 'saved',
+        missing: ['data/points.csv'],
+      });
+    }
+    expect(await post('api/rename', { ...deck.head, path: 'q3/review.yaml' })).toMatchObject({
+      status: 'saved',
+      missing: ['data/points.csv'],
+    });
+  });
+
+  it('keeps the copied files when the deck moved but its history did not', async () => {
+    const deck = await open();
+    const rename = fs.renameSync;
+    fs.renameSync = (from, to) => {
+      if (String(from).endsWith(join('.ak-docs', 'talk.yaml'))) throw new Error('no room');
+      rename(from, to);
+    };
+    syncBuiltinESMExports();
+    try {
+      const failed = await post('api/rename', { ...deck.head, path: 'q3/review.yaml' });
+      expect(failed.status).toBe('error');
+    } finally {
+      fs.renameSync = rename;
+      syncBuiltinESMExports();
+    }
+    expect(existsSync(join(root, 'talk.yaml'))).toBe(false);
+    expect(text('q3/data/points.csv')).toBe(POINTS);
+    expect((await open('q3/review.yaml')).info.editable).toBe(true);
+  });
+
+  it('says before a restore which files that version draws and no longer finds', async () => {
+    put('old.csv', POINTS);
+    put('talk.yaml', cloudDeck('old.csv'));
+    const deck = await open();
+    const spec = sourceOf(deck.html);
+    spec.slides[1].objects[1].block.src = 'data/points.csv';
+    const saved = await post('api/save', { ...deck.head, spec });
+    expect(saved.status).toBe('saved');
+    const at = `id=${encodeURIComponent(deck.id)}&revision=${deck.head.base}`;
+    expect(await json(`api/restore-check?${at}`)).toEqual({ missing: [] });
+    rmSync(join(root, 'old.csv'));
+    expect(await json(`api/restore-check?${at}`)).toEqual({ missing: ['old.csv'] });
+  });
+
+  it('refuses an export with the reason the compiler gave', async () => {
+    const deck = await open();
+    const why = { editable: /point cloud "data\/points\.csv"/u, pptx: /PowerPoint|point-cloud/u };
+    for (const [kind, reason] of Object.entries(why)) {
+      const response = await get(`api/export?${deck.at}&kind=${kind}`);
+      expect(response.status).toBe(422);
+      const reply = (await response.json()) as Reply;
+      expect(reply).toMatchObject({ code: 'EXPORT_REFUSED' });
+      expect(reply.message).toMatch(reason);
+    }
+  });
 });

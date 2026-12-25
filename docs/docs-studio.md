@@ -122,11 +122,15 @@ exists. History, Preview, Changes and Restore are Studio's own.
 - **Files beside the deck.** A `model-3d` or `point-cloud-3d` block with a local
   `src` is read from the deck's folder and drawn in the editor; the source keeps
   the relative path. Moving or duplicating the deck into another folder copies
-  those files (and the buffers and images a `.gltf` names) along. They are
-  copied, not moved, since other documents may use them. A file already there
-  with other content, a link on the way or a path outside the folder refuses the
-  whole action and writes nothing. A copy is at most 32 MiB a file, 128 MiB in
-  all. Moving the whole folder needs nothing.
+  those files (and the buffers and images a `.gltf` names) along, and any local
+  image or media a block loads. A `src` the compiler reads is taken as written;
+  anything the page loads is read as a URL. Files are copied, not moved, since
+  other documents may use them. Files not found are named. A file already there
+  with other content, a link on the way, a file in `.ak-docs/`, one that cannot
+  be read or a path outside the folder refuses the whole action and writes
+  nothing. A copy is at most 32 MiB a file, 128 MiB in all. Only the current
+  version's files are carried, so Restore says first which files an older
+  version draws and no longer finds. Moving the whole folder needs nothing.
 - **Locks.** Taking a lock off in the editor and saving is your consent for that
   lock. A save or restore that overrides one you did not take off is refused.
 - **Export** writes a published copy, an editable copy, a presenter copy
@@ -139,7 +143,8 @@ exists. History, Preview, Changes and Restore are Studio's own.
   no PowerPoint form.
 - A deck Studio cannot draw (for example a missing figure file) or cannot save
   (a read-only folder) shows a panel naming the commands that read, change and
-  render it.
+  render it. A valid deck that cannot be drawn, in a folder that can be written,
+  keeps History, Rename and Duplicate, so a restore can be undone there.
 
 ## Backup and recovery
 

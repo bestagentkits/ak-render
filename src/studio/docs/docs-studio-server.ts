@@ -26,7 +26,7 @@ import {
   FileStoreError,
 } from '../../document/file-store.js';
 import { fileSha, oneOperation, relativeDocumentPath } from '../../document/file-store-fs.js';
-import { carryDeckFiles } from '../../document/project-assets.js';
+import { carryDeckFiles, deckFiles } from '../../document/project-assets.js';
 import { isRenderError } from '../../errors.js';
 import type { JsonValue } from '../../json.js';
 import { serializeJsonForScript } from '../../render/escape.js';
@@ -41,6 +41,7 @@ import {
 } from './docs-actions.js';
 import {
   DECK_EXPORT_KINDS,
+  type DeckExport,
   type DeckExportKind,
   deckEditorPage,
   deckPreview,
@@ -464,7 +465,8 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
 
   /**
    * Carry the files a deck draws to `target`'s folder, then run `write`. What
-   * was copied is removed again when the write is refused or fails.
+   * was copied is removed again when the write is refused or fails, unless the
+   * deck had already moved: a rename can fail after that, over its history.
    */
   async function withFiles<T extends { status: string }>(
     from: string,
@@ -479,14 +481,20 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
     try {
       reply = await write();
     } catch (error) {
-      carried.undo();
+      const moved = absent(join(store.root, from)) && !absent(join(store.root, path));
+      if (!moved) carried.undo();
       throw error;
     }
     if (reply.status !== 'saved') {
       carried.undo();
       return reply;
     }
-    return carried.copied.length === 0 ? reply : { ...reply, files: carried.copied.length };
+    const { copied, missing } = carried;
+    return {
+      ...reply,
+      ...(copied.length === 0 ? {} : { files: copied.length }),
+      ...(missing.length === 0 ? {} : { missing }),
+    };
   }
 
   /** A new document with the content of `id`, at the name the person gave. */
@@ -543,17 +551,24 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
       }
       const asked = query.get('revision') === null ? undefined : loaded.document.spec;
       const name = slug(loaded.path.replace(/\.[^.]+$/u, '')) || 'deck';
-      const made = await exportDeck(
-        store.root,
-        loaded.path,
-        deckSource(store.root, loaded.path, asked),
-        kind as DeckExportKind,
-        {
-          name,
-          ...(options.deckCompiler === undefined ? {} : { editorCompiler: options.deckCompiler }),
-          ...(options.chromium === undefined ? {} : { chromium: options.chromium }),
-        },
-      );
+      let made: DeckExport;
+      try {
+        made = await exportDeck(
+          store.root,
+          loaded.path,
+          deckSource(store.root, loaded.path, asked),
+          kind as DeckExportKind,
+          {
+            name,
+            ...(options.deckCompiler === undefined ? {} : { editorCompiler: options.deckCompiler }),
+            ...(options.chromium === undefined ? {} : { chromium: options.chromium }),
+          },
+        );
+      } catch (error) {
+        // What the compiler refused is said as it said it.
+        if (!isRenderError(error)) throw error;
+        throw new HttpError(422, error.message, 'EXPORT_REFUSED');
+      }
       const suffix = made.extension === 'html' ? `-${kind}` : '';
       return send(response, 200, made.type, made.body, {
         'content-disposition': `attachment; filename="${name}${suffix}.${made.extension}"`,
@@ -667,6 +682,16 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
           ? deckPreview(store.root, loaded.path, loaded.document.spec)
           : compilePublished(store, loaded, options),
       );
+    },
+    'api/restore-check': async (response, query) => {
+      const id = requiredText(query.get('id'), 'id');
+      await opened(id);
+      const revision = requiredText(query.get('revision'), 'revision');
+      const { document, path } = await loadDocument(store, id, revision);
+      const missing = isDeckSpec(document.spec)
+        ? deckFiles(store.root, folderOf(path), document.spec).missing
+        : [];
+      sendJson(response, 200, { missing });
     },
     'api/export': exportFile,
   };
