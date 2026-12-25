@@ -130,7 +130,9 @@ describe('Claude plugin folder', () => {
   it('names only commands the pinned release ships', () => {
     const shipped = new Set([
       'catalog',
+      'compose',
       'describe',
+      'export',
       'mcp',
       'recipe',
       'recipes',
@@ -148,7 +150,7 @@ describe('Claude plugin folder', () => {
         if (word.startsWith('-') || /\.(?:ya?ml|json)$/u.test(word)) continue;
         expect(shipped, `${file}: ${word}`).toContain(word);
       }
-      for (const later of ['compose', 'repair', 'patch', 'audit-ui', 'motions', 'search-icons']) {
+      for (const later of ['repair', 'patch', 'audit-ui', 'motions', 'search-icons']) {
         expect(text, file).not.toMatch(new RegExp(`\\b${later}\\b`, 'u'));
       }
     }

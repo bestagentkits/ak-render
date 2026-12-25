@@ -85,11 +85,12 @@ workflows](deck-agent.md).
   easing name, keyframes or path points; numbers and enums only) and a slide a
   `transition`. A morph pair that matches nothing is a `deck/unmatched-morph`
   warning. The motion lock covers `step`, `animation` and the slide transition.
+  The web deck and the PowerPoint, PDF and PNG exports accept `animation`, `transition`, `narration`, `captions`, `audio` and `brand` but do not play or draw them, and do not say so. Deck-local `layouts` are accepted, but a slide cannot name one.
 - **Narration and design.** Slide `narration` (embedded audio, cues, captions),
   document `captions` and `audio`, the approved `brand` kit and deck-local
   `layouts` are typed and optional. The audience copy drops brand, narration,
   captions and audio; `audienceDeck(deck, { narration: true })` keeps the last
-  three. No renderer, player or exporter reads these fields yet.
+  three.
 - **Media.** Pictures are `asset:<id>` only. `block` objects are Page Spec blocks,
   validated by the page registry.
 

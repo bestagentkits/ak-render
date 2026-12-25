@@ -8,8 +8,9 @@ the same diagnostics without writing a file.
 
 ## Player API
 
-The compiled file exposes `window.akDeck` once its script has run. Presenter,
-editor and export tools drive the deck through it instead of through the markup.
+The compiled file exposes `window.akDeck` once its script has run. Tools drive the
+deck through it instead of through the markup, as PDF and PNG export do. This
+release has no presenter view.
 
 ```ts
 type State = { slideId: string; index: number; step: number; steps: number; count: number };
@@ -96,9 +97,12 @@ A layout gives each object its box. Moving, resizing or turning one writes a
 size or zoom, under another theme and after reopening. Neighbours keep their
 slots and boxes. A comparison column, process step or roadmap phase is as tall as
 its words: handles and locks use that drawn box, the first move or resize writes
-all of it, and the other cards of the row stay as they are. A patch that changes
-a row's words or the theme writes the drawn box of a geometry-locked card the
-same way, so the lock holds and the edit goes through.
+all of it, and the other cards of the row stay as they are. A geometry lock is
+about the slide, the slot and the drawn box, not about how they are written: a
+patch, a whole replacement or a Docs Studio save that changes a row's words or the
+theme writes the drawn box of a locked card, so the lock holds and the edit goes
+through, and undoing it names no lock. A patch may also hide or remove a neighbour
+in the row.
 
 - **Drag** an object to move it, a square handle to resize it (Shift keeps the
   ratio; the opposite side stays put, also when turned) and the round knob to
