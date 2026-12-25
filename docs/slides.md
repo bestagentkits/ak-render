@@ -48,22 +48,24 @@ slides. A deck with neither carries none of this code.
 - **Cues** run by `order` (default 0), then `step`, then reading order. `click`
   takes the next click, `with` starts with the cue before it and `after` when
   that one ends; `delayMs` is added. An entrance on an object with `step: N`
-  belongs to click N. Cues before the first click play on entering the slide.
+  belongs to click N. Cues before the first click play on entering the slide. No
+  cue runs before its object is revealed: an exit or emphasis takes the reveal's
+  click or a later one.
 - **Presets.** Entrance and exit: `fade` (default), `rise`, `slide-left`,
   `slide-right`, `pop`, `wipe` (a left to right reveal, for a chart or diagram
   as a whole; its bars and nodes are not built one by one). Emphasis: `pulse`
   (default), `nudge`, `spin`, `dim`. `keyframes` (offsets from the frame) or
   `path` (positions of the top left corner in stage units, with optional Bézier
   controls) replace the preset. A track ends where its last frame says until the
-  slide is left.
+  slide is left, and a later preset moves about that place.
 - **Transitions.** `fade`, `none` or `morph`. Each `map` pair carries an object
   of the previous slide into one or several of this slide (a split). Objects
-  without a partner fade out or in. Going back one slide plays the transition in
-  reverse; a jump further than one slide plays none.
+  without a partner fade out or in. A morph starts from the slide as it was
+  left. Going back one slide plays the transition in reverse; a jump further than one slide plays none.
 - **Editing.** The inspector of an [editable deck](#editing-a-deck-in-the-file)
   adds, orders and removes tracks, edits timing, easing, path points and groups
   (tracks with the same `group` share timing), sets the transition and what each
-  object grows from, gives each object its own click, and previews and scrubs the
+  object grows from, gives each object its own click (ahead of the exits and emphases it keeps), and previews and scrubs the
   slide. Undo covers all of it and a motion lock refuses it. Path points are
   typed, not dragged on the canvas.
 - **Still views.** Under reduced motion, a theme with `motion-policy` `reduced`
