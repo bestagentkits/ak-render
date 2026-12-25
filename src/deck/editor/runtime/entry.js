@@ -849,7 +849,8 @@ async function boot() {
   // Kept until the next change: "Saving…" must not be the only report of it.
   const notify = (text) => say(unsaid === '' ? text : `${unsaid} · ${text}`);
   const saveMenu = createSaveMenu(saver, { notify, history: docHistory });
-  actions.append(docHistory.button);
+  // Studio owns the history of a file it serves, and lists it itself.
+  if (host === null) actions.append(docHistory.button);
   const download = make(actions, 'download', t.download, () => {
     settle();
     downloadSource(deck);

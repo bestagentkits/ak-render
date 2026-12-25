@@ -118,6 +118,9 @@ test('a deck is created, edited, unlocked, duplicated and moved in Studio', asyn
     await expect(editor(page).locator('.ak-de-slide')).toHaveCount(2);
     await page.locator('#q').fill('');
 
+    // One history, Studio's own.
+    await expect(editor(page).getByRole('button', { name: 'History' })).toBeHidden();
+
     // The point cloud is drawn from the file beside the deck.
     await editor(page).locator('.ak-de-slide').nth(1).click();
     await expect(
