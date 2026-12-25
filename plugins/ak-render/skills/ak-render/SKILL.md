@@ -1,6 +1,6 @@
 ---
 name: ak-render
-description: Build a polished offline HTML report, dashboard or architecture review page with AK Render. Write a short YAML Page Spec, validate it, and compile it to one self-contained HTML file instead of hand-writing HTML, CSS or JavaScript. Use when the user asks for an HTML report, a status or incident report, a KPI dashboard, an architecture or design review page, or a shareable page that presents results already in the conversation. Needs Node.js 20.11+ on the machine running Claude; not for images, video, audio or slide decks.
+description: Build a polished offline HTML report, dashboard or architecture review page with AK Render. Write a short YAML Page Spec, validate it, and compile it to one self-contained HTML file instead of hand-writing HTML, CSS or JavaScript. Use when the user asks for an HTML report, a status or incident report, a KPI dashboard, an architecture or design review page, a slide deck, or a shareable page that presents results already in the conversation. Needs Node.js 20.11+ on the machine running Claude; not for images, video or audio.
 ---
 
 # AK Render
@@ -10,7 +10,7 @@ self-contained HTML file. The page opens from `file://` and makes no network
 request. You describe what the page says; the compiler owns layout, colour,
 typography, accessibility and security.
 
-This plugin pins `@bestagentkits/render@0.6.0`. Everything below works with
+This plugin pins `@bestagentkits/render@0.7.0`. Everything below works with
 that version; don't use commands that it does not list in `--help`.
 
 ## Tools
@@ -24,7 +24,7 @@ Otherwise use the CLI with the same pinned version. Every command except
 `mcp` accepts `--json`, and none of them prompts:
 
 ```bash
-npx -y @bestagentkits/render@0.6.0 --version
+npx -y @bestagentkits/render@0.7.0 --version
 ```
 
 If `npx` is missing or Node is older than 20.11, stop and tell the user to
@@ -42,8 +42,8 @@ install Node.js 20.11 or later. Don't fall back to hand-written HTML.
    | Architecture or design review | `architecture-review`, `decision-memo` | `examples/architecture.yaml` |
 
    ```bash
-   npx -y @bestagentkits/render@0.6.0 recipes
-   npx -y @bestagentkits/render@0.6.0 recipe dashboard > page.yaml
+   npx -y @bestagentkits/render@0.7.0 recipes
+   npx -y @bestagentkits/render@0.7.0 recipe dashboard > page.yaml
    ```
 
    The examples sit in the `examples/` folder next to this file. Their numbers
@@ -52,8 +52,8 @@ install Node.js 20.11 or later. Don't fall back to hand-written HTML.
 2. **Find and describe only the blocks you need.**
 
    ```bash
-   npx -y @bestagentkits/render@0.6.0 search-catalog sortable table
-   npx -y @bestagentkits/render@0.6.0 describe kpi chart data-table --compact
+   npx -y @bestagentkits/render@0.7.0 search-catalog sortable table
+   npx -y @bestagentkits/render@0.7.0 describe kpi chart data-table --compact
    ```
 
 3. **Write the spec** to a `.yaml` file. Every number, date, name and finding
@@ -63,7 +63,7 @@ install Node.js 20.11 or later. Don't fall back to hand-written HTML.
 4. **Validate and fix.** Exit code 1 means fix and retry:
 
    ```bash
-   npx -y @bestagentkits/render@0.6.0 validate page.yaml --json
+   npx -y @bestagentkits/render@0.7.0 validate page.yaml --json
    ```
 
    The result is `{ ok, diagnostics[] }`. Each diagnostic has a stable `code`
@@ -74,7 +74,7 @@ install Node.js 20.11 or later. Don't fall back to hand-written HTML.
 5. **Render** to an `.html` file:
 
    ```bash
-   npx -y @bestagentkits/render@0.6.0 page.yaml --out page.html --json
+   npx -y @bestagentkits/render@0.7.0 page.yaml --out page.html --json
    ```
 
    Exit code 1 means the spec is invalid and nothing was written; exit code 2
@@ -90,7 +90,7 @@ install Node.js 20.11 or later. Don't fall back to hand-written HTML.
 ## Documents and design files
 
 Use these only when the user wants a document they keep editing, or a design
-file. Prefix each command with `npx -y @bestagentkits/render@0.6.0`, and run
+file. Prefix each command with `npx -y @bestagentkits/render@0.7.0`, and run
 `document --help`, `docs --help`, `docs cloud --help` or `canvas --help` for the
 full arguments.
 
@@ -105,7 +105,10 @@ full arguments.
   `docs studio [folder]` for the user to edit in a browser.
 - **Design files** (`canvas`): `canvas studio <file.akdesign>` edits in a
   browser, `canvas import` and `canvas export` move a design or write one frame
-  as SVG, PNG, JPEG, PDF or offline HTML.
+  as SVG, PNG, JPEG, PDF or offline HTML. To change a design yourself, use
+  `canvas inspect`, then `canvas preview` at a revision, and `canvas apply` only
+  after the user agrees; only the user runs `canvas grant`. `canvas frame embed`
+  pins a design frame into a page.
 - **Cloud documents** (`docs cloud`): hosted documents are experimental, run in
   staging only and are off in production. Use this only when the user has set
   `AK_RENDER_CLOUD_URL` and a token for such an address. `push` uploads the
@@ -113,6 +116,25 @@ full arguments.
 
 `docs studio`, `docs cloud studio` and `canvas studio` keep a local server
 running until stopped; start one only when the user asks to edit.
+
+## Slide decks
+
+Use this when the user asks for a talk or slides. A deck (`kind: deck`) is not a
+Page Spec. Draft one from a report with
+`compose <input.yaml> --spec-out deck.yaml`, where the input has
+`intent: deck-outline` and `content: {reportFile, durationMinutes}`; read
+`describe deck-outline` and `describe deck` first. Then, with the same pinned
+prefix:
+
+```bash
+npx -y @bestagentkits/render@0.7.0 validate deck.yaml --strict --json
+npx -y @bestagentkits/render@0.7.0 deck.yaml --out deck.html
+npx -y @bestagentkits/render@0.7.0 export deck.yaml --format pptx --out deck.pptx
+```
+
+`export` also takes `--format pdf` or `png` with a local browser, and `deck.yaml
+--editable --out edit.html` writes an offline editor. PowerPoint output has not
+been verified in PowerPoint or Keynote; say so when you hand one over.
 
 ## Rules
 
