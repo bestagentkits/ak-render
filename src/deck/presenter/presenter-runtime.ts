@@ -1,7 +1,8 @@
 /**
  * The presenter console's script. The presenter owns the position: it moves the
- * previews and the audience window through `window.akDeck`, and follows the
- * audience window when that is driven directly. The audience window is the
+ * previews and the audience window through `window.akDeck`, follows the
+ * audience window when that is driven directly, and takes its position when it
+ * finds one that was already running. The audience window is the
  * published deck with its own player, so it keeps playing without this one.
  * Elapsed time and ink live in memory; only the position is remembered, and a
  * timing file is written when asked.
@@ -21,11 +22,13 @@ export const PRESENTER_RUNTIME = `(function () {
   var frames = { current: screens.current.firstElementChild, next: screens.next.firstElementChild };
   var ink = q('.apv-ink'), black = q('.apv-black'), length = q('#apv-length'), status = q('[data-apv-status]');
   var slides = [], at = 0, step = 0, ready = false;
-  var running = false, total = 0, spent = {}, last = 0, unsaved = false;
+  var running = false, total = 0, spent = Object.create(null), last = 0, unsaved = false, cleared = null;
   var tool = '', strokes = [], stroke = null, laser = null, dark = false;
-  var audience = null, lost = '';
+  var audience = null, lost = '', adopting = false, heard = '';
 
-  var planned = data.slides.reduce(function (sum, slide) { return sum + (slide.duration || 0); }, 0);
+  /* A deck timed only in part says nothing about how long the talk is. */
+  var planned = data.slides.every(function (slide) { return slide.duration; })
+    ? data.slides.reduce(function (sum, slide) { return sum + slide.duration; }, 0) : 0;
   if (planned) length.value = String(Math.max(1, Math.round(planned / 60)));
   var typedLength = false;
 
@@ -84,6 +87,8 @@ export const PRESENTER_RUNTIME = `(function () {
       warned = key;
       list.textContent = '';
       found.forEach(function () { list.appendChild(document.createElement('li')); });
+      /* The figures count on unannounced; a new warning is said once. */
+      q('[data-apv-announce]').textContent = found.join('. ');
     }
     Array.prototype.forEach.call(list.children, function (item, i) {
       if (item.textContent !== found[i]) item.textContent = found[i];
@@ -158,6 +163,7 @@ export const PRESENTER_RUNTIME = `(function () {
     return [Math.round((event.clientX - box.left) / box.width * 1280), Math.round((event.clientY - box.top) / box.height * 720)];
   }
   ink.addEventListener('pointerdown', function (event) {
+    if (event.button !== 0) return;
     if (tool === 'draw') {
       event.preventDefault();
       ink.setPointerCapture(event.pointerId);
@@ -204,6 +210,7 @@ export const PRESENTER_RUNTIME = `(function () {
   }
   function openAudience() {
     if (audience && !audience.closed && boot) { audience.focus(); return; }
+    var held = audience;
     audience = window.open('', 'ak-audience-' + data.id, 'popup,width=1280,height=720');
     boot = '';
     asked = 0;
@@ -218,6 +225,8 @@ export const PRESENTER_RUNTIME = `(function () {
     /* A window kept from before this page was reloaded answers where it is. */
     try { fresh = audience.location.href === 'about:blank'; } catch (error) {}
     if (fresh) audience.location.replace(address());
+    /* The talk may have moved on in a window this page did not open. */
+    if (!held) adopting = !fresh;
     status.textContent = 'Opening the audience window\\u2026';
     send({ type: 'hello' });
   }
@@ -235,17 +244,48 @@ export const PRESENTER_RUNTIME = `(function () {
     asked += 1;
     if (asked === 10) {
       boot = '';
+      adopting = false;
       audience.location.replace(address());
     }
     send({ type: 'hello' });
+  }
+  function indexOf(slideId) {
+    for (var i = 0; i < slides.length; i += 1) if (slides[i].id === slideId) return i;
+    return -1;
+  }
+  function follow(message) {
+    var i = indexOf(message.slideId);
+    if (i >= 0 && (i !== at || message.step !== step)) go(i, message.step, true);
+  }
+  function dress(theme) {
+    Object.keys(frames).forEach(function (name) {
+      var html = frames[name].contentDocument.documentElement;
+      if (theme) html.setAttribute('data-theme', theme);
+      else html.removeAttribute('data-theme');
+    });
   }
   window.addEventListener('message', function (event) {
     var message = event.data;
     if (!ready || !audience || event.source !== audience || !message || message.ak !== 'audience') return;
     if (message.type === 'here') {
       asked = 0;
-      if (message.boot === boot) return;
+      dress(message.theme);
+      var where = message.slideId + ' ' + message.step;
+      var again = where === heard;
+      heard = where;
+      if (message.boot === boot) {
+        /* Moves that crossed on the way leave the two apart. Told twice, so an
+           answer sent before a move arrived is not taken for that. */
+        if (again && where !== slides[at].id + ' ' + step) send({ type: 'go', slideId: slides[at].id, step: step });
+        return;
+      }
       boot = message.boot;
+      if (adopting) {
+        adopting = false;
+        dark = message.black;
+        showBlack();
+        follow(message);
+      }
       lost = '';
       status.textContent = 'Audience window connected. Move it to the projector and press F in it for fullscreen.';
       send({ type: 'go', slideId: slides[at].id, step: step });
@@ -253,9 +293,7 @@ export const PRESENTER_RUNTIME = `(function () {
       drawInk();
       paintTime();
     } else if (message.type === 'moved') {
-      for (var i = 0; i < slides.length; i += 1) {
-        if (slides[i].id === message.slideId && (i !== at || message.step !== step)) { go(i, message.step, true); return; }
-      }
+      follow(message);
     } else if (message.type === 'black') {
       dark = Boolean(message.on);
       showBlack();
@@ -270,17 +308,28 @@ export const PRESENTER_RUNTIME = `(function () {
   function timer() {
     tick();
     running = !running;
-    if (running) unsaved = true;
+    if (running) { unsaved = true; cleared = null; }
     control('timer').firstChild.textContent = running ? 'Pause' : total ? 'Resume' : 'Start';
     paintTime();
   }
+  /* Clearing is undone by clearing again, until a new run starts. */
   function reset() {
-    running = false;
-    total = 0;
-    spent = {};
-    unsaved = false;
-    control('timer').firstChild.textContent = 'Start';
-    status.textContent = 'Timing cleared.';
+    if (cleared && !running && !total) {
+      total = cleared.total;
+      spent = cleared.spent;
+      unsaved = cleared.unsaved;
+      cleared = null;
+      status.textContent = 'Timing brought back.';
+    } else {
+      tick();
+      if (total) cleared = { total: total, spent: spent, unsaved: unsaved };
+      running = false;
+      total = 0;
+      spent = Object.create(null);
+      unsaved = false;
+      status.textContent = cleared ? 'Timing cleared. Press R again to bring it back.' : 'Timing cleared.';
+    }
+    control('timer').firstChild.textContent = total ? 'Resume' : 'Start';
     paintTime();
   }
   function tenth(value) { return Math.round(value * 10) / 10; }
@@ -326,7 +375,16 @@ export const PRESENTER_RUNTIME = `(function () {
   document.addEventListener('keydown', function (event) {
     if (!ready || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
     var key = event.key;
-    if (event.target.tagName === 'INPUT') { if (key === 'Enter' || key === 'Escape') event.target.blur(); return; }
+    if (event.target.tagName === 'INPUT') {
+      /* A clicker's keys move the talk even while a length is being typed. */
+      if (key === 'PageDown') next();
+      else if (key === 'PageUp') back();
+      else { if (key === 'Enter' || key === 'Escape') event.target.blur(); return; }
+      event.preventDefault();
+      return;
+    }
+    /* The arrows scroll long notes that hold focus. */
+    if ((key === 'ArrowUp' || key === 'ArrowDown') && event.target.hasAttribute('data-apv-notes') && event.target.scrollHeight > event.target.clientHeight) return;
     if (event.target.tagName === 'BUTTON' && (key === 'Enter' || key === ' ')) return;
     var done = true;
     if (/^[0-9]$/.test(key)) {

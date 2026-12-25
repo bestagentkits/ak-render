@@ -9,6 +9,10 @@ const deck = rehearsalDeck();
 const { html } = compilePresenterDeck(deck);
 const keynote = compilePresenterDeck(readFileSync('fixtures/decks/keynote-en.yaml', 'utf8')).html;
 
+const long = rehearsalDeck();
+for (const slide of long.slides) slide.notes = 'A line to say.\n'.repeat(80);
+const longNotes = compilePresenterDeck(long).html;
+
 test.use({ viewport: { width: 1440, height: 810 } });
 
 /** The presenter file opened from disk; every page is watched for errors and requests. */
@@ -278,6 +282,206 @@ test.describe('deck presenter', () => {
       animations: 'disabled',
     });
     await page.screenshot({ path: test.info().outputPath('presenter.png') });
+    expect(problems).toEqual([]);
+  });
+
+  test('takes the audience position when a reloaded presenter finds its window again', async ({
+    page,
+    context,
+  }) => {
+    const problems = await open(page, context);
+    const audience = await audienceOf(page);
+    await page.keyboard.press('ArrowRight');
+    await at(audience, 'steps');
+    await page.reload();
+    await expect(page.locator('html.apv-ready')).toBeAttached();
+    // The talk goes on from the audience window while the presenter is away from it.
+    for (const _ of [1, 2, 3]) await audience.keyboard.press('ArrowRight');
+    await at(audience, 'close');
+    await audience.keyboard.press('b');
+    await page.keyboard.press('w');
+    await connected(page);
+    await expect(count(page)).toHaveText('3 / 3');
+    await at(audience, 'close');
+    await expect(audience.locator('.ak-veil')).toBeVisible();
+    await expect(page.locator('[data-apv="blackout"]')).toHaveAttribute('aria-pressed', 'true');
+    expect(problems).toEqual([]);
+  });
+
+  test('comes back to one position when a move from the audience window is lost', async ({
+    page,
+    context,
+  }) => {
+    // Listening before the presenter does, so a report can be kept from it.
+    await page.addInitScript(() => {
+      window.addEventListener('message', (event) => {
+        if (event.data?.type !== 'moved') return;
+        event.stopImmediatePropagation();
+        Object.assign(window, { dropped: true });
+      });
+    });
+    const problems = await open(page, context);
+    const audience = await audienceOf(page);
+    // What two opposite moves in the same instant do: the presenter never hears of one.
+    await audience.keyboard.press('ArrowRight');
+    await page.waitForFunction(() => 'dropped' in window);
+    await at(audience, 'intro');
+    await expect(count(page)).toHaveText('1 / 3');
+    expect(problems).toEqual([]);
+  });
+
+  test('opens a link from the audience window apart from the deck', async ({ page, context }) => {
+    const linked = rehearsalDeck();
+    linked.slides[0]?.objects?.push({
+      id: 'link',
+      type: 'text',
+      text: [{ text: 'Read more', href: 'https://outside.invalid/page' }],
+      frame: { x: 80, y: 400, w: 500, h: 80 },
+    });
+    await context.route('https://outside.invalid/**', (route) =>
+      route.fulfill({ contentType: 'text/html', body: '<title>Outside</title>Outside' }),
+    );
+    const problems = await open(page, context, compilePresenterDeck(linked).html);
+    const audience = await audienceOf(page);
+    const opened = context.waitForEvent('page');
+    await audience.getByRole('link', { name: 'Read more' }).click();
+    const outside = await opened;
+    await outside.waitForLoadState();
+    expect(await outside.evaluate(() => window.opener)).toBeNull();
+    // Longer than the presenter waits before it gives a silent window its address again.
+    await page.waitForTimeout(5_500);
+    expect(outside.url()).toBe('https://outside.invalid/page');
+    await page.keyboard.press('ArrowRight');
+    await at(audience, 'steps');
+    expect(problems.filter((each) => !each.includes('outside.invalid'))).toEqual([]);
+  });
+
+  test('advances only on the primary button and keeps the clicker working from the length field', async ({
+    page,
+    context,
+  }) => {
+    const problems = await open(page, context);
+    await page.locator('.apv-ink').click({ button: 'right' });
+    await page.locator('.apv-ink').click({ button: 'middle' });
+    await expect(count(page)).toHaveText('1 / 3');
+    await page.locator('#apv-length').focus();
+    await page.keyboard.press('PageDown');
+    await expect(count(page)).toHaveText('2 / 3');
+    await page.keyboard.press('PageUp');
+    await expect(count(page)).toHaveText('1 / 3');
+    await expect(page.locator('#apv-length')).toHaveValue('3');
+    expect(problems).toEqual([]);
+  });
+
+  test('times a slide with any id and gives no talk length from a partly timed deck', async ({
+    page,
+    context,
+  }) => {
+    const partly = rehearsalDeck();
+    const first = partly.slides[0];
+    if (first) first.id = 'constructor';
+    delete partly.slides[3]?.duration;
+    await page.clock.install();
+    const problems = await open(page, context, compilePresenterDeck(partly).html);
+    await expect(page.locator('[data-apv-remaining]')).toHaveText('–');
+    await expect(page.locator('#apv-length')).toHaveValue('');
+    await page.keyboard.press('k');
+    await page.clock.runFor(5_000);
+    await expect(page.locator('[data-apv-slide-time]')).toHaveText('0:05 / 1:00 · Opening');
+    expect(problems).toEqual([]);
+  });
+
+  test('announces a warning once while its figure keeps counting', async ({ page, context }) => {
+    await page.clock.install();
+    const problems = await open(page, context);
+    await page.keyboard.press('k');
+    await page.clock.runFor(200_000);
+    await expect(page.locator('[data-apv-warnings]')).toContainText('Over time by 0:20');
+    await page.evaluate(() => {
+      const heard: string[] = [];
+      Object.assign(window, { heard });
+      for (const region of document.querySelectorAll('[aria-live], [role="status"]')) {
+        new MutationObserver(() => heard.push(region.textContent ?? '')).observe(region, {
+          subtree: true,
+          childList: true,
+          characterData: true,
+        });
+      }
+    });
+    await page.clock.runFor(10_000);
+    await expect(page.locator('[data-apv-warnings]')).toContainText('Over time by 0:30');
+    expect(await page.evaluate(() => (window as unknown as { heard: string[] }).heard)).toEqual([]);
+    expect(problems).toEqual([]);
+  });
+
+  test('brings cleared timing back until a new run starts', async ({ page, context }) => {
+    await page.clock.install();
+    const problems = await open(page, context);
+    const elapsed = page.locator('[data-apv-elapsed]');
+    await page.keyboard.press('k');
+    await page.clock.runFor(70_000);
+    await page.keyboard.press('r');
+    await expect(elapsed).toHaveText('0:00');
+    await expect(page.locator('[data-apv-status]')).toContainText('Press R again');
+    await page.keyboard.press('r');
+    await expect(elapsed).toHaveText('1:10');
+    await expect(page.locator('[data-apv-slide-time]')).toHaveText('1:10 / 1:00 · Opening');
+    await page.keyboard.press('r');
+    await page.keyboard.press('k');
+    await page.clock.runFor(5_000);
+    await page.keyboard.press('r');
+    await page.keyboard.press('r');
+    await expect(elapsed).toHaveText('0:05');
+    expect(problems).toEqual([]);
+  });
+
+  test('scrolls focused notes with the arrows and still obeys the clicker', async ({
+    page,
+    context,
+  }) => {
+    const problems = await open(page, context, longNotes);
+    const notes = page.locator('[data-apv-notes]');
+    await notes.focus();
+    await page.keyboard.press('ArrowDown');
+    await expect.poll(() => notes.evaluate((e) => e.scrollTop)).toBeGreaterThan(0);
+    await expect(count(page)).toHaveText('1 / 3');
+    await page.keyboard.press('PageDown');
+    await expect(count(page)).toHaveText('2 / 3');
+    expect(problems).toEqual([]);
+  });
+
+  for (const [width, height] of [
+    [768, 1024],
+    [390, 844],
+  ] as const) {
+    test(`shows several lines of notes at ${width} px wide`, async ({ page, context }) => {
+      await page.setViewportSize({ width, height });
+      const problems = await open(page, context, longNotes);
+      const lines = await page
+        .locator('[data-apv-notes]')
+        .evaluate((e) => e.clientHeight / Number.parseFloat(getComputedStyle(e).lineHeight));
+      expect(lines).toBeGreaterThanOrEqual(8);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+        width,
+      );
+      expect(problems).toEqual([]);
+    });
+  }
+
+  test('shows the previews in the theme the audience window chose', async ({ page, context }) => {
+    const problems = await open(page, context);
+    let audience = await audienceOf(page);
+    const themed = (which: 'Current' | 'Next') =>
+      page.frameLocator(`iframe[title="${which} slide"]`).locator('html');
+    await audience.keyboard.press('t');
+    const chosen = await audience.locator('html').getAttribute('data-theme');
+    if (chosen === null) throw new Error('no theme chosen');
+    await expect(themed('Current')).toHaveAttribute('data-theme', chosen);
+    await expect(themed('Next')).toHaveAttribute('data-theme', chosen);
+    await audience.close();
+    await expect(page.locator('[data-apv-warnings]')).toContainText('closed');
+    audience = await audienceOf(page);
+    await expect(themed('Current')).not.toHaveAttribute('data-theme', /./);
     expect(problems).toEqual([]);
   });
 

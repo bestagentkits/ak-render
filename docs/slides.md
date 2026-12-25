@@ -92,22 +92,25 @@ hidden objects and sources are not in it. To share the talk, publish without
 byte, plus a listener for the presenter's messages. Move it to the projector and
 press `F` in it. Either window can drive the talk (a clicker focused on the
 audience window works), and both stay on the same slide and step. The audience
-window carries no notes, and is a whole player of its own:
+window carries no notes, and is a whole player of its own. A link clicked in it
+opens in a new tab that cannot reach back to it, and `T` there also changes the
+theme of the presenter's previews:
 
 | What happens | Result |
 | --- | --- |
 | The audience window is closed | A warning; `W` opens it again where the talk is |
 | The audience window is reloaded | It returns to the current slide and step |
-| The presenter is reloaded | It keeps its slide; `W` finds the same window again, still on its screen |
+| The presenter is reloaded | `W` finds the same window again, still on its screen, and takes its slide, step and black screen |
 | The presenter is closed or crashes | The audience window keeps playing with the usual keys (reloading it then no longer works) |
 | The browser blocks the window | A warning; allow pop-ups and press `W`, or use one screen |
 
 **One screen.** `S` shows only the slides, filling the window, with the same keys
 and position; `S` or Escape brings the console back.
 
-**Rehearsal.** `K` starts and pauses the timer, `R` clears it. Time is counted per
-slide against the slide's `duration`, and the talk against the sum of those (or a
-talk length you type). Warnings say when a slide or the talk is over time, when
+**Rehearsal.** `K` starts and pauses the timer, `R` clears it, and `R` again brings
+it back until a new run starts. Time is counted per slide against the slide's
+`duration`, and the talk against the sum of those when every visible slide has
+one (or a talk length you type). Warnings say when a slide or the talk is over time, when
 little time is left and when the talk is behind the plan. Nothing about timing is
 stored: it lives in the open page (the browser asks before discarding unsaved
 timing) until `V` downloads `<title>-rehearsal.json` (`kind:
@@ -122,7 +125,8 @@ audience screen.
 
 Other keys: arrows, Page Up and Page Down, Space and Enter move; Home, End and a
 number then Enter jump; `F` asks for fullscreen; a click on the current slide
-advances. `--theme`, `--strict` and `--allow-overflow` work as for a published
+advances. Page Up and Page Down also move while the talk length is being typed,
+and Up and Down scroll long notes that have focus. `--theme`, `--strict` and `--allow-overflow` work as for a published
 deck; `--editable` cannot be combined with it. Library callers use
 `compilePresenterDeck`.
 

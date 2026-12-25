@@ -3,8 +3,9 @@
  * published deck with this listener added to its script. It is driven by
  * messages, not by reaching into it: a file opened from disk has no web origin,
  * so the two cannot touch each other's document, and messages keep working when
- * either side is reloaded. A message carries a position, a black screen or ink,
- * never anything from the private file.
+ * either side is reloaded. A message carries a position, a black screen, the
+ * theme or ink, never anything from the private file. A link that leaves the deck
+ * opens apart from it, with no way back to this window or the presenter.
  */
 
 /** Draws ink, in stage units, into an `<svg>` of the 1280 by 720 stage. */
@@ -39,6 +40,17 @@ export const AUDIENCE_BRIDGE = `
     message.ak = 'audience';
     host.postMessage(message, '*');
   }
+  function here() {
+    var state = api.state();
+    send({ type: 'here', boot: boot, slideId: state.slideId, step: state.step, black: !veil.hidden, theme: document.documentElement.getAttribute('data-theme') });
+  }
+  document.addEventListener('click', function (event) {
+    var link = !event.defaultPrevented && event.target.closest('a');
+    var href = link && (link.getAttribute('href') || link.getAttribute('xlink:href'));
+    if (!href || href.charAt(0) === '#') return;
+    event.preventDefault();
+    window.open(href, '_blank', 'noopener,noreferrer');
+  });
   function drawInk() {
     var stage = document.querySelector('.ak-slide.is-current .ak-stage');
     if (!layer) {
@@ -83,10 +95,10 @@ export const AUDIENCE_BRIDGE = `
       strokes = message.strokes;
       laser = message.laser;
       drawInk();
-    } else if (message.type === 'hello') send({ type: 'here', boot: boot });
+    } else if (message.type === 'hello') here();
   });
   /* A position saved by an earlier showing is the presenter's to keep. */
   var toast = document.querySelector('.ak-toast');
   if (toast) toast.hidden = true;
-  send({ type: 'here', boot: boot });
+  here();
 }());`;

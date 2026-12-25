@@ -8,6 +8,7 @@ html,body{margin:0;height:100%}
 body{display:flex;flex-direction:column;gap:10px;padding:14px;background:radial-gradient(1100px 600px at 20% -10%,color-mix(in srgb,var(--apv-accent) 14%,transparent),transparent 70%),var(--apv-bg);color:var(--apv-text);font:15px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;font-variant-numeric:tabular-nums}
 h1,h2,p,dl,dd,ol,ul{margin:0;padding:0}
 [hidden]{display:none!important}
+.apv-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .apv-top{display:flex;flex-wrap:wrap;align-items:end;justify-content:space-between;gap:8px 24px}
 .apv-top h1{font-size:17px;font-weight:600;align-self:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:36ch}
 .apv-top dl{display:flex;flex-wrap:wrap;gap:8px 28px;align-items:end}
@@ -49,7 +50,7 @@ kbd{margin-left:6px;font:500 10px ui-monospace,monospace;color:var(--apv-muted)}
 .apv-picker button{display:flex;gap:10px;width:100%;text-align:left;font-weight:500}
 .apv-picker button span:first-child{min-width:2ch;color:var(--apv-muted)}
 .apv-picker button[aria-current="true"]{background:color-mix(in srgb,var(--apv-accent) 26%,transparent)}
-@media (max-width:860px){html,body{height:auto}.apv-main{grid-template-columns:minmax(0,1fr)}.apv-stage{container-type:normal}.apv-stage .apv-screen{width:100%;min-width:0}.apv-picker{flex:none}.apv-picker ol{max-height:40vh}}
+@media (max-width:860px){html,body{height:auto}.apv-main{grid-template-columns:minmax(0,1fr)}.apv-stage{container-type:normal}.apv-stage .apv-screen{width:100%;min-width:0}.apv-notes{flex:none}[data-apv-notes]{flex:none;min-height:14em;max-height:60vh}.apv-picker{flex:none}.apv-picker ol{max-height:40vh}}
 /* One screen: only the slide, filling the window, with the keys still working. */
 .apv-solo body{padding:0;background:#000;overflow:hidden}
 .apv-solo :is(.apv-top,.apv-warnings,.apv-side,.apv-tools,.apv-status){display:none}
