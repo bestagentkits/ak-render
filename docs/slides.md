@@ -93,15 +93,17 @@ byte, plus a listener for the presenter's messages. Move it to the projector and
 press `F` in it. Either window can drive the talk (a clicker focused on the
 audience window works), and both stay on the same slide and step. The audience
 window carries no notes, and is a whole player of its own. A link clicked in it
-opens in a new tab that cannot reach back to it, and `T` there also changes the
-theme of the presenter's previews:
+opens in a new tab that cannot reach back to it (a relative link is resolved
+against the presenter file's address; a browser will not open a file from that
+window, so a presenter opened from disk says so instead), and `T` there also
+changes the theme of the presenter's previews:
 
 | What happens | Result |
 | --- | --- |
 | The audience window is closed | A warning; `W` opens it again where the talk is |
 | The audience window is reloaded | It returns to the current slide and step |
-| The presenter is reloaded | `W` finds the same window again, still on its screen, and takes its slide, step and black screen |
-| The presenter is closed or crashes | The audience window keeps playing with the usual keys (reloading it then no longer works) |
+| The presenter is reloaded | Its ink goes and its black screen stays; `W` finds the same window again, still on its screen, and takes its slide, step and black screen |
+| The presenter is closed or crashes | The audience window drops the presenter's ink and black screen, and keeps playing with the usual keys (reloading it then no longer works) |
 | The browser blocks the window | A warning; allow pop-ups and press `W`, or use one screen |
 
 **One screen.** `S` shows only the slides, filling the window, with the same keys

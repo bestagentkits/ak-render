@@ -203,7 +203,7 @@ export const PRESENTER_RUNTIME = `(function () {
   /* The window is greeted rather than held: it may be closed, reloaded or
      moved to another screen at any time, and it answers again when it is back.
      It shows the published bytes and nothing else of this file. */
-  var audienceUrl = '', boot = '', asked = 0;
+  var audienceUrl = '', boot = '', asked = 0, left = false;
   function address() {
     if (!audienceUrl) audienceUrl = URL.createObjectURL(new Blob([deck.audience], { type: 'text/html;charset=utf-8' }));
     return audienceUrl + '#s-' + slides[at].id;
@@ -214,6 +214,7 @@ export const PRESENTER_RUNTIME = `(function () {
     audience = window.open('', 'ak-audience-' + data.id, 'popup,width=1280,height=720');
     boot = '';
     asked = 0;
+    left = false;
     if (!audience) {
       lost = 'The browser blocked the audience window';
       status.textContent = 'Allow pop-ups for this file and press W again, or press S to show the slides on this screen.';
@@ -228,7 +229,7 @@ export const PRESENTER_RUNTIME = `(function () {
     /* The talk may have moved on in a window this page did not open. */
     if (!held) adopting = !fresh;
     status.textContent = 'Opening the audience window\\u2026';
-    send({ type: 'hello' });
+    hello();
   }
   function watch() {
     if (!audience) return;
@@ -240,14 +241,20 @@ export const PRESENTER_RUNTIME = `(function () {
       return;
     }
     /* A window that stops answering is showing something else, such as the
-       address of a presenter that has since been reloaded. */
+       address of a presenter that has since been reloaded. One that never said
+       it was leaving may only be busy with a large deck, and loading it again
+       would take it out of fullscreen, so it is given five times as long. */
     asked += 1;
-    if (asked === 10) {
+    if (asked === (left ? 10 : 50)) {
+      left = false;
       boot = '';
       adopting = false;
       audience.location.replace(address());
     }
-    send({ type: 'hello' });
+    hello();
+  }
+  function hello() {
+    send({ type: 'hello', base: location.href.split('#')[0] });
   }
   function indexOf(slideId) {
     for (var i = 0; i < slides.length; i += 1) if (slides[i].id === slideId) return i;
@@ -266,9 +273,13 @@ export const PRESENTER_RUNTIME = `(function () {
   }
   window.addEventListener('message', function (event) {
     var message = event.data;
-    if (!ready || !audience || event.source !== audience || !message || message.ak !== 'audience') return;
+    if (!ready || !audience || !message || message.ak !== 'audience') return;
+    /* Said on the way out, so it may arrive from no window. */
+    if (message.type === 'bye' && message.boot === boot) left = true;
+    if (event.source !== audience) return;
     if (message.type === 'here') {
       asked = 0;
+      left = false;
       dress(message.theme);
       var where = message.slideId + ' ' + message.step;
       var again = where === heard;
@@ -297,6 +308,8 @@ export const PRESENTER_RUNTIME = `(function () {
     } else if (message.type === 'black') {
       dark = Boolean(message.on);
       showBlack();
+    } else if (message.type === 'unopened') {
+      status.textContent = 'The audience window cannot open a file: ' + message.href + '. Open it from its folder.';
     }
   });
   function solo(on) {
@@ -353,7 +366,8 @@ export const PRESENTER_RUNTIME = `(function () {
     link.click();
     link.remove();
     setTimeout(function () { URL.revokeObjectURL(url); }, 10000);
-    unsaved = false;
+    /* A running timer is already past what the file holds. */
+    unsaved = running;
     status.textContent = 'Timing file downloaded.';
   }
 
@@ -434,13 +448,9 @@ export const PRESENTER_RUNTIME = `(function () {
     /* Unsaved rehearsal timing cannot be made again. */
     if (unsaved) { event.preventDefault(); event.returnValue = ''; }
   });
-  /* The audience is left playing, without this window's ink or black screen. */
-  window.addEventListener('pagehide', function () {
-    strokes = [];
-    laser = null;
-    drawInk();
-    if (dark) send({ type: 'black', on: false });
-  });
+  /* The audience is left playing, without this window's ink. A reload keeps the
+     black screen; the audience window lifts it itself once this one is closed. */
+  window.addEventListener('pagehide', function () { send({ type: 'clear' }); });
 
   function start() {
     var doc = frames.current.contentDocument;

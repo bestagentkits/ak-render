@@ -4,7 +4,7 @@
  * messages, not by reaching into it: a file opened from disk has no web origin,
  * so the two cannot touch each other's document, and messages keep working when
  * either side is reloaded. A message carries a position, a black screen, the
- * theme or ink, never anything from the private file. A link that leaves the deck
+ * theme, ink or the presenter's address, never anything the private file holds. A link that leaves the deck
  * opens apart from it, with no way back to this window or the presenter.
  */
 
@@ -36,6 +36,10 @@ export const AUDIENCE_BRIDGE = `
   /* Tells a reloaded window from the one that was there before. */
   var boot = String(Date.now()) + Math.random();
   var applying = false, black = !veil.hidden, strokes = [], laser = null, layer = null;
+  /* Whether the black screen is the presenter's, and so leaves with it. */
+  var lent = false;
+  /* The presenter's address: a relative link means a file beside it. */
+  var base = '';
   function send(message) {
     message.ak = 'audience';
     host.postMessage(message, '*');
@@ -49,7 +53,12 @@ export const AUDIENCE_BRIDGE = `
     var href = link && (link.getAttribute('href') || link.getAttribute('xlink:href'));
     if (!href || href.charAt(0) === '#') return;
     event.preventDefault();
-    window.open(href, '_blank', 'noopener,noreferrer');
+    var url = href;
+    try { url = new URL(href, base).href; } catch (error) {}
+    /* This window's own address is not a file, so the browser keeps it from
+       opening one. */
+    if (/^file:/i.test(url)) send({ type: 'unopened', href: href });
+    else window.open(url, '_blank', 'noopener,noreferrer');
   });
   function drawInk() {
     var stage = document.querySelector('.ak-slide.is-current .ak-stage');
@@ -77,11 +86,25 @@ export const AUDIENCE_BRIDGE = `
   new MutationObserver(function () {
     if (!veil.hidden === black) return;
     black = !veil.hidden;
+    lent = false;
     send({ type: 'black', on: black });
   }).observe(veil, { attributes: true, attributeFilter: ['hidden'] });
+  function setBlack(on) {
+    black = on;
+    if (!veil.hidden !== black) document.querySelector('[data-ak-do="blackout"]').click();
+  }
+  function clearInk() {
+    strokes = [];
+    laser = null;
+    drawInk();
+  }
   window.addEventListener('message', function (event) {
     var message = event.data;
-    if (event.source !== host || !message || message.ak !== 'presenter') return;
+    if (!message || message.ak !== 'presenter') return;
+    /* What a presenter sends as it is reloaded arrives from no window. All that
+       can ask for is less on the screen. */
+    if (event.source === null && message.type === 'clear') clearInk();
+    if (event.source !== host) return;
     if (message.type === 'go') {
       applying = true;
       var state = api.state();
@@ -89,14 +112,27 @@ export const AUDIENCE_BRIDGE = `
       applying = false;
       drawInk();
     } else if (message.type === 'black') {
-      black = message.on;
-      if (!veil.hidden !== black) document.querySelector('[data-ak-do="blackout"]').click();
+      if (!veil.hidden !== message.on) lent = message.on;
+      setBlack(message.on);
     } else if (message.type === 'ink') {
       strokes = message.strokes;
       laser = message.laser;
       drawInk();
-    } else if (message.type === 'hello') here();
+    } else if (message.type === 'clear') clearInk();
+    else if (message.type === 'hello') {
+      base = message.base;
+      here();
+    }
   });
+  /* A presenter that was closed, or crashed, sends nothing: it is looked for. */
+  var watching = setInterval(function () {
+    if (!host.closed) return;
+    clearInterval(watching);
+    clearInk();
+    if (lent) setBlack(false);
+  }, 500);
+  /* Lets the presenter tell a window that has left from one that is only busy. */
+  window.addEventListener('pagehide', function () { send({ type: 'bye', boot: boot }); });
   /* A position saved by an earlier showing is the presenter's to keep. */
   var toast = document.querySelector('.ak-toast');
   if (toast) toast.hidden = true;

@@ -485,6 +485,152 @@ test.describe('deck presenter', () => {
     expect(problems).toEqual([]);
   });
 
+  /** Black screen on, and a stroke on the current slide. */
+  async function inkAndBlack(page: Page, audience: Page): Promise<void> {
+    await page.keyboard.press('b');
+    await expect(audience.locator('.ak-veil')).toBeVisible();
+    await page.keyboard.press('d');
+    const box = await page.locator('.apv-ink').boundingBox();
+    if (box === null) throw new Error('no drawing surface');
+    await page.mouse.move(box.x + box.width * 0.25, box.y + box.height * 0.25);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width * 0.75, box.y + box.height * 0.25, { steps: 4 });
+    await page.mouse.up();
+    await expect(audience.locator('#ak-presenter-ink polyline')).toHaveCount(1);
+  }
+
+  test('takes its ink and black screen away when the presenter is closed', async ({
+    page,
+    context,
+  }) => {
+    const problems = await open(page, context);
+    const audience = await audienceOf(page);
+    await inkAndBlack(page, audience);
+    await page.close();
+    await expect(audience.locator('#ak-presenter-ink > *')).toHaveCount(0);
+    await expect(audience.locator('.ak-veil')).toBeHidden();
+    expect(problems).toEqual([]);
+  });
+
+  test('leaves a black screen set in the audience window when the presenter is closed', async ({
+    page,
+    context,
+  }) => {
+    const problems = await open(page, context);
+    const audience = await audienceOf(page);
+    await audience.keyboard.press('b');
+    await expect(page.locator('[data-apv="blackout"]')).toHaveAttribute('aria-pressed', 'true');
+    await page.close();
+    // Longer than the window takes to notice that the presenter has gone.
+    await audience.waitForTimeout(1_500);
+    await expect(audience.locator('.ak-veil')).toBeVisible();
+    expect(problems).toEqual([]);
+  });
+
+  test('takes its ink away but keeps the black screen when the presenter is reloaded', async ({
+    page,
+    context,
+  }) => {
+    const problems = await open(page, context);
+    const audience = await audienceOf(page);
+    await inkAndBlack(page, audience);
+    await page.reload();
+    await expect(page.locator('html.apv-ready')).toBeAttached();
+    await expect(audience.locator('#ak-presenter-ink > *')).toHaveCount(0);
+    await expect(audience.locator('.ak-veil')).toBeVisible();
+    await page.keyboard.press('w');
+    await connected(page);
+    await expect(page.locator('[data-apv="blackout"]')).toHaveAttribute('aria-pressed', 'true');
+    // It is still the presenter's black screen, and goes when the presenter does.
+    await page.close();
+    await expect(audience.locator('.ak-veil')).toBeHidden();
+    expect(problems).toEqual([]);
+  });
+
+  test('leaves a busy window it finds again alone', async ({ page, context }) => {
+    const problems = await open(page, context);
+    const audience = await audienceOf(page);
+    await page.reload();
+    await expect(page.locator('html.apv-ready')).toBeAttached();
+    await audience.evaluate(() => {
+      Object.assign(window, { kept: true });
+      setTimeout(() => {
+        const until = Date.now() + 4_000;
+        while (Date.now() < until);
+      }, 0);
+    });
+    await page.waitForTimeout(200);
+    await page.keyboard.press('w');
+    await connected(page);
+    expect(await audience.evaluate(() => 'kept' in window)).toBe(true);
+    await page.keyboard.press('ArrowRight');
+    await at(audience, 'steps');
+    expect(problems).toEqual([]);
+  });
+
+  test('gives its address to a window it finds showing nothing it knows', async ({
+    page,
+    context,
+  }) => {
+    const problems = await open(page, context);
+    const audience = await audienceOf(page);
+    await page.keyboard.press('ArrowRight');
+    await page.reload();
+    await expect(page.locator('html.apv-ready')).toBeAttached();
+    // The old presenter's address went with it, so this leaves an error page.
+    await audience.reload().catch(() => {});
+    await page.keyboard.press('w');
+    await expect(page.locator('[data-apv-status]')).toContainText('Audience window connected', {
+      timeout: 15_000,
+    });
+    await at(audience, 'steps');
+    expect(problems.filter((each) => !each.includes('ERR_FILE_NOT_FOUND'))).toEqual([]);
+  });
+
+  test('says it cannot open a link to a file beside the deck', async ({ page, context }) => {
+    const linked = rehearsalDeck();
+    linked.slides[0]?.objects?.push({
+      id: 'link',
+      type: 'text',
+      text: [{ text: 'Read more', href: 'beside.html' }],
+      frame: { x: 80, y: 400, w: 500, h: 80 },
+    });
+    const problems = await open(page, context, compilePresenterDeck(linked).html);
+    const audience = await audienceOf(page);
+    const pages = context.pages().length;
+    await audience.getByRole('link', { name: 'Read more' }).click();
+    await expect(page.locator('[data-apv-status]')).toContainText(
+      'cannot open a file: beside.html',
+    );
+    expect(context.pages().length).toBe(pages);
+    await at(audience, 'intro');
+    expect(problems).toEqual([]);
+  });
+
+  test('asks before discarding time run since the timing file was written', async ({
+    page,
+    context,
+  }) => {
+    await page.clock.install();
+    const problems = await open(page, context);
+    const asks = () =>
+      page.evaluate(() => !window.dispatchEvent(new Event('beforeunload', { cancelable: true })));
+    const save = async () => {
+      const download = page.waitForEvent('download');
+      await page.keyboard.press('v');
+      await download;
+    };
+    await page.keyboard.press('k');
+    await page.clock.runFor(5_000);
+    await save();
+    await page.clock.runFor(5_000);
+    expect(await asks()).toBe(true);
+    await page.keyboard.press('k');
+    await save();
+    expect(await asks()).toBe(false);
+    expect(problems).toEqual([]);
+  });
+
   test('is a different file from the published deck, which carries nothing private', () => {
     const published = compileDeck(deck).html;
     for (const sentinel of PRIVATE_SENTINELS) expect(published).not.toContain(sentinel);
