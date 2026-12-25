@@ -66,7 +66,7 @@ async function withStudio(
   try {
     await page.goto(studio.url);
     await task({ studio, root });
-    expect(problems).toEqual([]);
+    expect(problems.filter((said) => !/status of 422|'beforeunload'/u.test(said))).toEqual([]);
     expect(outside).toEqual([]);
   } finally {
     await studio.close();
@@ -219,5 +219,85 @@ test('a deck rolls back from history, and a late save never replaces an outside 
     await editor(page).locator('.ak-ed-confirm-cancel').click();
     expect(onDisk()).toContain('Edited outside');
     expect(onDisk()).not.toContain('Mine');
+  });
+});
+
+test('a restore that loses a figure can be undone in Studio', async ({ page }) => {
+  await withStudio(page, async ({ root }) => {
+    const file = join(root, 'talk.yaml');
+    writeFileSync(join(root, 'old.csv'), POINTS);
+    writeFileSync(file, DECK.replace('data/points.csv', 'old.csv'));
+    await listed(page, 'talk.yaml').click();
+    await expect(editor(page).locator('.ak-de-slide')).toHaveCount(2);
+    // A second version, drawing another file, and only that one moves with the deck.
+    writeFileSync(file, DECK);
+    await page.reload();
+    await listed(page, 'talk.yaml').click();
+    await expect(editor(page).locator('.ak-de-slide')).toHaveCount(2);
+    await page.getByRole('button', { name: 'Rename' }).click();
+    const form = page.locator('#name-dialog');
+    await form.getByLabel('File name').fill('q3/review.yaml');
+    await form.getByRole('button', { name: 'Rename' }).click();
+    await expect(page.locator('#path')).toContainText('q3/review.yaml');
+    await expect(editor(page).locator('.ak-de-slide')).toHaveCount(2);
+
+    await page.locator('#history-toggle').click();
+    await page.locator('#revisions > li').last().getByRole('button', { name: 'Restore' }).click();
+    await expect(page.locator('#confirm-dialog')).toContainText('old.csv');
+    await page.locator('#confirm-yes').click();
+    await expect(page.locator('#problem')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Rename' })).toBeEnabled();
+    await expect(page.locator('#history-toggle')).toBeEnabled();
+    if (await page.locator('#history').isHidden()) await page.locator('#history-toggle').click();
+    await expect(page.locator('#revisions > li')).toHaveCount(3);
+
+    // Back to the version from before the restore, without leaving Studio.
+    await page.locator('#revisions > li').nth(1).getByRole('button', { name: 'Restore' }).click();
+    await page.locator('#confirm-yes').click();
+    await expect(editor(page).locator('.ak-de-slide')).toHaveCount(2);
+    await expect(page.locator('#problem')).toBeHidden();
+    expect(parse(readFileSync(join(root, 'q3/review.yaml'), 'utf8')).slides).toHaveLength(2);
+    expect(readFileSync(join(root, 'q3/review.yaml'), 'utf8')).toContain('data/points.csv');
+  });
+});
+
+for (const [width, height] of [
+  [1440, 900],
+  [390, 844],
+] as const) {
+  test(`the unsaved draft card leaves the editor in view at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await withStudio(page, async () => {
+      await listed(page, 'talk.yaml').click();
+      await editor(page).getByLabel('Speaker notes').fill('Not saved yet');
+      const status = editor(page).locator('.ak-de-head .ak-ed-status');
+      await expect(status).toContainText(/draft/iu);
+      page.once('dialog', (dialog) => void dialog.accept());
+      await page.reload();
+      await listed(page, 'talk.yaml').click();
+      const card = editor(page).locator('.ak-ed-recover');
+      await expect(card).toBeVisible();
+      const [box, view] = await card.evaluate((node) => [
+        node.getBoundingClientRect().toJSON(),
+        { height: innerHeight, content: node.scrollHeight },
+      ]);
+      // As tall as what it says, not stretched between the bar and the bottom.
+      expect(box.height).toBeLessThanOrEqual(view.content + 4);
+      expect(box.height).toBeLessThanOrEqual(view.height * 0.5);
+      await page.screenshot({ path: `/tmp/s239/draft-${width}.png` });
+    });
+  });
+}
+
+test('a refused export says why', async ({ page }) => {
+  await withStudio(page, async () => {
+    await listed(page, 'talk.yaml').click();
+    await expect(editor(page).locator('.ak-de-slide')).toHaveCount(2);
+    await page.getByRole('button', { name: 'Export', exact: true }).click();
+    const dialog = page.locator('#export-dialog');
+    await dialog.getByRole('radio', { name: /^Editable/ }).check();
+    await dialog.locator('button[type="submit"]').click();
+    await expect(page.locator('body')).toContainText('data/points.csv');
+    await expect(page.locator('body')).not.toContainText('does not pass validation');
   });
 });
