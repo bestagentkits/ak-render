@@ -41,6 +41,8 @@ export interface DeckDescription {
   pointers: string;
   /** Optional fields whose shapes are only in `schema/deck.v1.json`. */
   advanced: readonly string[];
+  /** What the output does not show. */
+  support: string;
   limits: typeof DECK_LIMITS;
   example: string;
 }
@@ -61,10 +63,14 @@ export function describeDeck(): DeckDescription {
     stage: `${STAGE.width} x ${STAGE.height} units, origin top left`,
     pointers: DECK_POINTERS,
     advanced: ADVANCED,
+    support: UNPLAYED,
     limits: DECK_LIMITS,
     example: EXAMPLE_DECK,
   };
 }
+
+const UNPLAYED =
+  'The web deck and the PowerPoint, PDF and PNG exports accept `animation`, `transition`, `narration`, `captions`, `audio` and `brand` but do not play or draw them, and do not say so. Deck-local `layouts` are accepted, but a slide cannot name one.';
 
 const DECK_POINTERS =
   '/slides/@<slide id> and /slides/@<slide id>/objects/@<object id>, then the field, e.g. /slides/@revenue/objects/@revenue-chart/series';
@@ -101,6 +107,7 @@ export function formatDeckDescription(described: DeckDescription): string {
     lines.push(`  ${name}: ${slots || '(free frames only)'}`);
   }
   lines.push(`advanced (shapes in schema/deck.v1.json): ${described.advanced.join(', ')}`);
+  lines.push(described.support);
   lines.push(`patch paths: ${described.pointers}`);
   lines.push(`stage: ${described.stage}`, 'example', described.example);
   return lines.join('\n');

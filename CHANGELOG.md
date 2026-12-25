@@ -67,6 +67,10 @@ only and are off in production.
   fallback keeps the words and links as text, shortening a long description to the
   box. Text drawn under 13.5 units on a slide is warned about, and `--strict`
   refuses it. See [docs/canvas-bridge.md](./docs/canvas-bridge.md). (#262)
+- New optional deck fields: `animation` on an object; `transition`, `narration`,
+  `groups`, `sources` and `section` on a slide; `captions`, `audio`, `brand` and
+  `layouts` on the deck. The web deck and the PowerPoint, PDF and PNG exports accept `animation`, `transition`, `narration`, `captions`, `audio` and `brand` but do not play or draw them, and do not say so. Deck-local `layouts` are accepted, but a slide cannot name one.
+  `groups`, `sources` and `section` are for authoring and are not drawn either.
 
 ### Changed
 
@@ -74,10 +78,15 @@ only and are off in production.
   from the version the page names (and so its artifact hash), unless its language
   writes numbers its own way or it has a right-to-left file tree; see Fixed. This
   was checked on the repository's fixture pages and design frames.
+- The package has new runtime dependencies beside `yaml`: `micromark`,
+  `mdast-util-from-markdown`, their GFM table, strikethrough and footnote
+  extensions and small helpers for them.
 - `--strict`, `--allow-fallback`, `--include-notes`, `--include-hidden`,
   `--include-author` and, for a page, `--allow-overflow` now end the command with
-  exit code 2 where they do not apply. 0.6.0 ignored them and carried on, so
-  remove them from scripts that pass them with a page.
+  exit code 2 where they do not apply. In 0.6.0, `compile`, `validate`,
+  `catalog` and `themes` ignored them and carried on (`export`, `publish` and
+  `audit-ui` already exited 2), so remove them from scripts that pass them with a
+  page.
 - A deck with a pie or doughnut chart that has a negative value, or a series of
   only zeros, is now invalid; the library's `deck.validateDeck` in 0.6.0 accepted
   it. Use a `bar` or `column` chart.

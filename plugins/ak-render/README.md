@@ -79,7 +79,7 @@ data.
 ## What runs, what is sent, and privacy
 
 - **What runs:** `npx` downloads the pinned package `@bestagentkits/render@0.7.0`
-  and its one runtime dependency from the npm registry, then runs it as a local
+  and its runtime dependencies from the npm registry, then runs it as a local
   process. The package version is pinned so the skill text and the compiler
   always match; its own dependencies resolve when npm installs it.
 - **What is sent:** nothing from your specs or pages. The compiler reads specs
