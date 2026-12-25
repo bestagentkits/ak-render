@@ -106,6 +106,11 @@ export const DECK_EDITOR_CSS = [
   `.ak-de-check{width:18px;height:18px;margin:0;accent-color:var(--ak-color-accent)}`,
   `.ak-de-option{display:flex;align-items:center;gap:8px;min-height:28px}`,
   `.ak-de-locks{margin:0;padding:0;border:0;display:flex;flex-wrap:wrap;gap:2px 16px}`,
+  // A track reads as one card: two even columns, everything else across both.
+  `.ak-de-track{margin:0;padding:8px 10px 10px;border:${LINE};border-radius:var(--ak-radius-medium);display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:end;gap:8px 6px;min-width:0}`,
+  `.ak-de-track>:is(p,.ak-de-position,.ak-de-row){grid-column:1/-1;margin:0}`,
+  `.ak-de-track .ak-de-position{grid-template-columns:repeat(2,minmax(0,1fr))}`,
+  `.ak-de-track .ak-de-input{width:100%;min-width:0}`,
   `.ak-de-row{display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-width:0}`,
   `.ak-de-outline.ak-ed-btn{border-color:var(--ak-color-border);color:var(--ak-color-text);background:var(--ak-color-background)}`,
   `.ak-de-position{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}`,
@@ -115,6 +120,7 @@ export const DECK_EDITOR_CSS = [
   `.ak-de-grid .ak-de-input{width:76px;min-height:32px;padding:0 .4em}`,
   `.ak-de-grid th .ak-de-row{flex-wrap:nowrap;gap:2px}`,
   `.ak-de-mini.ak-ed-btn{min-width:28px;min-height:28px;padding:0}`,
+  `.ak-de-mini.ak-de-outline.ak-ed-btn{padding:0 .6em}`,
   // Shared panels hang from the top bar here.
   `html.ak-de-on .ak-ed-panel{top:64px;bottom:12px}`,
   `html.ak-de-on .ak-ed-save-menu{top:60px;bottom:auto;max-height:calc(100dvh - 72px)}`,

@@ -4,6 +4,7 @@
  * the editor changes the deck only through the same operations and lock rules.
  */
 
+import { MOTION_EASINGS } from '../../motion/recipes.js';
 import { lockOverrides } from '../agent/scoped-edit.js';
 import {
   alignObjects,
@@ -19,6 +20,9 @@ import { diffDecks } from '../diff.js';
 import { resolveDeck } from '../geometry.js';
 import { type CompileDeckOptions, compileDeck, everySlide } from '../html/compile.js';
 import { LAYOUTS } from '../layouts.js';
+import { presetNames } from '../motion/presets.js';
+import { orderedTracks, slideTimeline, slideTransition } from '../motion/timeline.js';
+import * as tracks from '../motion/tracks.js';
 import * as operations from '../operations.js';
 import { DECK_LIMITS } from '../schema.js';
 import type { DeckDocument } from '../types.js';
@@ -56,6 +60,37 @@ function preview(deck: DeckDocument) {
   return { ...parts, diagnostics };
 }
 
+/** The running order and timeline of one slide, for the editor's preview. */
+function motion(deck: DeckDocument, slideId: string) {
+  const resolved = resolveDeck(everySlide(deck));
+  const at = resolved.slides.findIndex((slide) => slide.id === slideId);
+  const read = (index: number) => {
+    const slide = resolved.slides[index];
+    return (slide?.readingOrder ?? []).flatMap(
+      (id) => slide?.objects.find((object) => object.id === id && !object.hidden) ?? [],
+    );
+  };
+  const transition = deck.slides[at]?.transition;
+  return {
+    tracks: orderedTracks(read(at)).map((entry) => ({
+      object: entry.object.id,
+      track: entry.track,
+    })),
+    frames: Object.fromEntries(read(at).map((object) => [object.id, object.frame])),
+    timeline: slideTimeline(read(at), PREVIEW_EASINGS),
+    ...(transition === undefined
+      ? {}
+      : { transition: slideTransition(transition, read(at - 1), read(at), PREVIEW_EASINGS) }),
+    presets: {
+      entrance: presetNames('entrance'),
+      emphasis: presetNames('emphasis'),
+      exit: presetNames('exit'),
+    },
+  };
+}
+
+const PREVIEW_EASINGS = { ...MOTION_EASINGS, standard: 'ease' };
+
 const problems = (deck: unknown) => validateDeck(deck).diagnostics;
 
 Object.defineProperty(globalThis, 'akRenderCompiler', {
@@ -69,8 +104,10 @@ Object.defineProperty(globalThis, 'akRenderCompiler', {
       diff: diffDecks,
       layouts: LAYOUTS,
       limits: DECK_LIMITS,
+      motion,
       ops: Object.freeze({
         ...operations,
+        ...tracks,
         alignObjects,
         distributeObjects,
         groupObjects,

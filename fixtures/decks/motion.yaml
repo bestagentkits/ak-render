@@ -1,0 +1,39 @@
+kind: deck
+version: 1
+meta: { title: Motion check, lang: en }
+slides:
+  - id: one
+    layout: chart
+    objects:
+      - { id: head, type: text, slot: title, text: Revenue grew }
+      - id: hero
+        type: shape
+        shape: round-rect
+        frame: { x: 100, y: 250, w: 200, h: 120 }
+      - { id: lone, type: text, text: Only here, frame: { x: 500, y: 600, w: 300, h: 60 } }
+  - id: two
+    layout: chart
+    transition: { kind: morph, durationMs: 600, easing: enter, map: [{ from: hero, to: [left, right] }] }
+    objects:
+      - { id: head2, type: text, slot: title, text: By quarter }
+      - id: chart
+        type: chart
+        chart: column
+        categories: [Q1, Q2]
+        series: [{ name: Revenue, values: [12, 18] }]
+        frame: { x: 80, y: 300, w: 700, h: 360 }
+        animation:
+          - { id: c-in, kind: entrance, preset: wipe, trigger: click, delayMs: 0, durationMs: 800, easing: standard }
+      - id: left
+        type: shape
+        shape: rect
+        frame: { x: 900, y: 200, w: 150, h: 80 }
+        animation:
+          - { id: l-go, order: 2, kind: emphasis, trigger: click, delayMs: 0, durationMs: 800, easing: standard, path: [{ x: 900, y: 200 }, { x: 900, y: 500 }] }
+          - { id: l-out, order: 3, kind: exit, preset: fade, trigger: click, delayMs: 0, durationMs: 300, easing: exit }
+      - id: right
+        type: shape
+        shape: rect
+        frame: { x: 1080, y: 200, w: 150, h: 80 }
+        animation:
+          - { id: r-in, order: 1, kind: entrance, preset: rise, trigger: with, delayMs: 100, durationMs: 300, easing: enter }
