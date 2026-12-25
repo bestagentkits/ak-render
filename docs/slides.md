@@ -8,8 +8,9 @@ the same diagnostics without writing a file.
 
 ## Player API
 
-The compiled file exposes `window.akDeck` once its script has run. Presenter,
-editor and export tools drive the deck through it instead of through the markup.
+The compiled file exposes `window.akDeck` once its script has run. Tools drive the
+deck through it instead of through the markup, as PDF and PNG export do. This
+release has no presenter view.
 
 ```ts
 type State = { slideId: string; index: number; step: number; steps: number; count: number };

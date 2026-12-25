@@ -181,6 +181,21 @@ test.describe('standalone deck editor', () => {
     await expect(object(page, 'body')).toHaveAttribute('aria-pressed', 'true');
   });
 
+  test('Escape pressed at once after opening Save and export closes it', async ({ page }) => {
+    await open(page, editable().url);
+    const more = page.getByRole('button', { name: 'More options' });
+    // One task for the click and the key: history has had no time to be read.
+    await more.evaluate((button: HTMLElement) => {
+      button.focus();
+      button.click();
+      document.activeElement?.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+      );
+    });
+    await expect(page.getByRole('dialog', { name: 'Save and export' })).toBeHidden();
+    await expect(more).toBeFocused();
+  });
+
   test('paper gets the audience deck as it is now, in the language of the deck', async ({
     page,
   }) => {

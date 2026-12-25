@@ -9,6 +9,16 @@ Release mechanics and the compatibility contract live in
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-25
+
+This release makes slide decks usable: a `kind: deck` file now compiles to a web
+deck, can be edited in the browser and exports to PowerPoint, PDF and PNG. It
+also lets an agent edit design files and lets a page show a design frame. The web
+deck has not been signed off on Safari, iOS, Android or a clicker, nor PowerPoint
+export in PowerPoint or Keynote; see
+[deck support](./docs/deck-support.md). Hosted (cloud) documents run in staging
+only and are off in production.
+
 ### Added
 
 - Presenter view and rehearsal for decks: `ak-render deck.yaml --presenter`
@@ -63,20 +73,42 @@ Release mechanics and the compatibility contract live in
   fallback keeps the words and links as text, shortening a long description to the
   box. Text drawn under 13.5 units on a slide is warned about, and `--strict`
   refuses it. See [docs/canvas-bridge.md](./docs/canvas-bridge.md). (#262)
+- New optional deck fields: `animation` on an object; `transition`, `narration`,
+  `groups`, `sources` and `section` on a slide; `captions`, `audio`, `brand` and
+  `layouts` on the deck. The web deck and the PowerPoint, PDF and PNG exports accept `animation`, `transition`, `narration`, `captions`, `audio` and `brand` but do not play or draw them, and do not say so. Deck-local `layouts` are accepted, but a slide cannot name one.
+  `groups`, `sources` and `section` are for authoring and are not drawn either.
 
 ### Changed
 
+- Emitted bytes: a page spec that 0.6.0 accepted compiles to the same page, apart
+  from the version the page names (and so its artifact hash), unless its language
+  writes numbers its own way or it has a right-to-left file tree; see Fixed. This
+  was checked on the repository's fixture pages and design frames.
+- The package has new runtime dependencies beside `yaml`: `micromark`,
+  `mdast-util-from-markdown`, their GFM table, strikethrough and footnote
+  extensions and small helpers for them.
+- `--strict`, `--allow-fallback`, `--include-notes`, `--include-hidden`,
+  `--include-author` and, for a page, `--allow-overflow` now end the command with
+  exit code 2 where they do not apply. In 0.6.0, `compile`, `validate`,
+  `catalog` and `themes` ignored them and carried on (`export`, `publish` and
+  `audit-ui` already exited 2), so remove them from scripts that pass them with a
+  page.
+- A deck with a pie or doughnut chart that has a negative value, or a series of
+  only zeros, is now invalid; the library's `deck.validateDeck` in 0.6.0 accepted
+  it. Use a `bar` or `column` chart.
 - A save in Canvas Studio takes the same per-file lock as an agent's write, and
   answers `BUSY` when another write holds it for more than ten seconds.
 - `compile`, `compose`, `publish` and `export` refuse an output path that is the
-  input file, and `compose` refuses `--spec-out` and the page both on standard
-  output. PNG and PDF export keep a symbolic link and the mode of the file they
-  replace.
+  input file (0.6.0 overwrote it), and `compose` refuses `--spec-out` and the
+  page both on standard output. PNG and PDF export keep a symbolic link and the
+  mode of the file they replace.
 - When `--out` is standard output, such as `/dev/stdout`, receipts are written to
   standard error, so the output stays the file alone.
 
 ### Fixed
 
+- Escape pressed right after opening "Save and export" now closes it. The menu
+  takes the focus at once instead of after the draft history is read. (#400)
 - Deck restores: `docs restore` and Docs Studio no longer override deck locks
   without saying so. The command needs `--overwrite` and names the locks.
 - Decks in MCP and `document`: `allowOverflow` is accepted by MCP `validate`,
@@ -108,7 +140,13 @@ Release mechanics and the compatibility contract live in
   space or `'`. Only those pages get the changed search script.
 - A KPI `value` is checked against its citation as the page language reads it,
   so `1.480` on a Vietnamese page no longer passes for 1.48, nor `1,480` for
-  1480.
+  1480. A spec that passed in silence can now get a `kpi-cite` warning.
+- Canvas text in a right-to-left script is drawn in reading order, in Canvas
+  Studio and in exports. (#392)
+- `docs cloud pull` and `export` with `--out` naming a standard stream keep what
+  a file that stream is appended to already holds. (#394)
+- Commands the CLI and Canvas Studio print for you to run are written so that a
+  Windows shell cannot read another path from them. (#393)
 
 ## [0.6.0] - 2026-12-24
 

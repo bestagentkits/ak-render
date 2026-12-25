@@ -12,17 +12,17 @@ export const BUNDLED_SKILLS: readonly BundledSkill[] = [
     frontmatter: {
       name: 'ak-render',
       description:
-        'Show a plan, report, recap, diff review, dashboard, explainer, or comparison as one polished offline HTML page. Write a short YAML Page Spec and compile it with the ak-render CLI (npm package @bestagentkits/render) instead of hand-writing HTML, CSS, or JavaScript. Use when the user asks for an HTML report, a visual or shareable page, a status update, a code-review summary, a KPI dashboard, a timeline, a checklist, or a risk review, or when a long result reads better as a page than as terminal text.',
+        'Show a plan, report, recap, diff review, dashboard, explainer, or comparison as one polished offline HTML page. Write a short YAML Page Spec and compile it with the ak-render CLI (npm package @bestagentkits/render) instead of hand-writing HTML, CSS, or JavaScript. Use when the user asks for an HTML report, a visual or shareable page, a status update, a code-review summary, a KPI dashboard, a timeline, a checklist, a risk review, or a slide deck, or when a long result reads better as a page than as terminal text.',
     },
     files: [
       {
         path: 'SKILL.md',
         mimeType: 'text/markdown',
-        digest: 'sha256:cf53efaeae214c9c0e13e12482621c7b319302aadd555296b19a645da0f6efde',
-        size: 15700,
+        digest: 'sha256:21ec0b6c1566e181ea5a57d3d34e68933c369877bbcf41affce255c2c5f11003',
+        size: 16631,
         text: `---
 name: ak-render
-description: Show a plan, report, recap, diff review, dashboard, explainer, or comparison as one polished offline HTML page. Write a short YAML Page Spec and compile it with the ak-render CLI (npm package @bestagentkits/render) instead of hand-writing HTML, CSS, or JavaScript. Use when the user asks for an HTML report, a visual or shareable page, a status update, a code-review summary, a KPI dashboard, a timeline, a checklist, or a risk review, or when a long result reads better as a page than as terminal text.
+description: Show a plan, report, recap, diff review, dashboard, explainer, or comparison as one polished offline HTML page. Write a short YAML Page Spec and compile it with the ak-render CLI (npm package @bestagentkits/render) instead of hand-writing HTML, CSS, or JavaScript. Use when the user asks for an HTML report, a visual or shareable page, a status update, a code-review summary, a KPI dashboard, a timeline, a checklist, a risk review, or a slide deck, or when a long result reads better as a page than as terminal text.
 ---
 
 # AK Render
@@ -36,21 +36,22 @@ typography, motion, accessibility, and security.
 
 Use \`ak-render\` if it is on \`PATH\`. Otherwise prefix every command with
 \`npx -y @bestagentkits/render\`. Node.js 20.11 or later is required. This guide
-teaches 0.6.0; older releases lack \`document\`, span lists in prose and
-declared media size, embedded files, releases before 0.5.0 also lack \`mcp --live\`, and releases
-before 0.4.0 also lack \`compose\`, \`repair\`, \`patch\`, \`publish\`, \`audit-ui\` and the motion
-commands, so check
+teaches 0.7.0; older releases lack slide decks, design frames in pages and agent
+edits of design files, releases before 0.6.0 also lack \`document\`, span lists in
+prose, declared media size and embedded files, releases before 0.5.0 also lack
+\`mcp --live\`, and releases before 0.4.0 also lack \`compose\`, \`repair\`, \`patch\`,
+\`publish\`, \`audit-ui\` and the motion commands, so check
 \`npx -y @bestagentkits/render --version\` first. Every command except \`mcp\`
 accepts \`--json\`, and none prompts.
 
-Everything above [Newer than 0.6.0](#newer-than-060) works with 0.6.0, the
+Everything above [Newer than 0.7.0](#newer-than-070) works with 0.7.0, the
 version the plugins pin and npm serves as \`latest\`. Use a command from that
 section only when \`--version\` reports a newer release.
 
 ## The loop
 
 1. **Find the blocks.** Search by intent, or list one category. The full
-   catalog of block types (107 in 0.6.0) and every action is about 8 kB:
+   catalog of block types (108 in 0.7.0) and every action is about 8 kB:
 
    \`\`\`bash
    npx -y @bestagentkits/render search-catalog sortable table
@@ -172,7 +173,7 @@ the compile command:
 npx -y @bestagentkits/render themes
 \`\`\`
 
-The twelve built-in presets in 0.6.0 are \`blueprint\`, \`crimson-press\`,
+The twelve built-in presets in 0.7.0 are \`blueprint\`, \`crimson-press\`,
 \`data-console\`, \`editorial\`, \`executive-report\`, \`newspaper\`, \`paper-ink\`,
 \`product-studio\`, \`research-notebook\`, \`swiss-clean\`, \`terminal-mono\`, and
 \`warm-signal\`, and
@@ -207,9 +208,8 @@ lists. Don't try to restyle the page.
   the box before the file loads, so nothing below it jumps. Give them only
   when the real size is known; one without the other fails validation at its
   path.
-- **No slide decks in 0.6.0.** A \`kind: deck\` file is not a page spec, and
-  0.6.0 neither renders nor exports one. Newer releases do: see
-  [Newer than 0.6.0](#newer-than-060).
+- **A deck is not a page spec.** A \`kind: deck\` file has slides instead of
+  blocks; see [Slide decks](#slide-decks).
 - **Never invent data.** Every number, date, name, path, and finding must come
   from the conversation, the repository, or tool output. If a value is
   unknown, leave the block out or ask. Don't fill it with a plausible guess.
@@ -223,6 +223,37 @@ lists. Don't try to restyle the page.
       allow:
         - images
   \`\`\`
+
+## Slide decks
+
+For a talk, \`compose\` with \`intent: deck-outline\` and
+\`content: {reportFile, durationMinutes}\` (MCP: \`report\` as text) drafts a deck
+(\`kind: deck\`) with timings, speaker notes and sources. Read
+\`describe deck-outline\` and \`describe deck\` first, and the warning that counts
+what was left out. Edit by id with \`patch\` or \`document\`
+(\`/slides/@<slide>/objects/@<object>\`).
+
+To deliver it, \`ak-render validate talk.yaml --strict\` also fails on text
+likely to be cut, \`ak-render talk.yaml --out talk.html\` compiles the player and
+\`ak-render export talk.yaml --format pptx --out talk.pptx\` writes PowerPoint.
+Content that would be cut off is refused unless \`--allow-overflow\`. \`audit-ui\`
+gives a static review. MCP \`validate\`, \`audit-ui\` and \`render\` take a deck;
+\`--strict\` and PowerPoint export are command line only.
+
+\`ak-render export talk.yaml --format pdf --out talk.pdf\` (or \`png\`) writes one
+page or picture per visible slide with a local browser. \`ak-render talk.yaml
+--editable --out edit.html\` writes an offline editor for a person to change the
+deck in a browser.
+
+## Design files
+
+To change an \`.akdesign\` file, read it in pieces with \`ak-render canvas inspect\`
+and \`canvas query\`, \`canvas preview\` the change at a revision, and \`canvas apply\`
+it only after the person agrees. A person limits what you may change with
+\`canvas grant\`; don't grant it to yourself. To show a design frame in a page or
+deck, pin it with \`ak-render canvas frame embed\`. See
+[design files for agents](https://github.com/bestagentkits/ak-render/blob/main/docs/canvas-agent.md)
+and [frames in pages](https://github.com/bestagentkits/ak-render/blob/main/docs/canvas-bridge.md).
 
 ## MCP alternative
 
@@ -325,20 +356,9 @@ These go beyond the core loop above. Reach for one when it saves a round trip.
   revision only if they choose it. The MCP \`document\` tool needs
   \`AK_RENDER_DOCUMENTS_DIR\`.
 
-## Newer than 0.6.0
+## Newer than 0.7.0
 
-- **Slide decks.** For a talk, \`compose\` with \`intent: deck-outline\` and
-  \`content: {reportFile, durationMinutes}\` (MCP: \`report\` as text) drafts a deck
-  (\`kind: deck\`) with timings, speaker notes and sources. Read
-  \`describe deck-outline\` and \`describe deck\` first, and the warning that counts
-  what was left out. Edit by id with \`patch\` or \`document\`
-  (\`/slides/@<slide>/objects/@<object>\`).
-- **Deliver a deck.** \`ak-render validate talk.yaml --strict\` also fails on text
-  likely to be cut, \`ak-render talk.yaml --out talk.html\` compiles the player and
-  \`ak-render export talk.yaml --format pptx --out talk.pptx\` writes PowerPoint.
-  Content that would be cut off is refused unless \`--allow-overflow\`. \`audit-ui\`
-  gives a static review. MCP \`validate\`, \`audit-ui\` and \`render\` take a deck;
-  \`--strict\` and PowerPoint export are command line only.
+Nothing yet: every command in this guide works with 0.7.0.
 `,
       },
     ],

@@ -125,24 +125,20 @@ export function createSaveMenu(save, host) {
     resolve?.(choice);
   }
 
-  let opening = 0;
   async function toggle(open, { focus = true } = {}) {
     menu.hidden = !open;
     more.setAttribute('aria-expanded', String(open));
     if (open) {
-      const ticket = ++opening;
+      // At once, so Escape and Tab work while history is still being read. A
+      // question that is open owns the focus.
+      if (focus && pendingChoice === null) menu.querySelector('button')?.focus();
       // Unreadable history never stops the menu, or a question it has to ask.
       const count = await host.history.snapshotCount().catch(() => null);
       historyLabel.textContent = count === null ? t.historyUnavailable : t.includeHistory(count);
       historyBox.disabled = !count;
       if (!count) historyBox.checked = false;
       warning.hidden = !historyBox.checked;
-      // A question asked meanwhile owns the focus.
-      if (focus && ticket === opening && pendingChoice === null) {
-        menu.querySelector('button')?.focus();
-      }
     } else {
-      opening += 1;
       settle('cancel');
       if (focus) more.focus();
     }

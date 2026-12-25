@@ -185,6 +185,24 @@ test('the keyboard alone edits, saves, opens history and exports', async ({ brow
   await session.context.close();
 });
 
+test('Escape pressed at once after opening Save and export closes it', async ({ browser }) => {
+  const file = write();
+  const session = await open(browser, file.url);
+  const target = session.page;
+  // One task for the click and the key: history has had no time to be read.
+  await target.locator('.ak-ed-more').evaluate((more: HTMLElement) => {
+    more.focus();
+    more.click();
+    document.activeElement?.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+    );
+  });
+  await expect(target.locator('#ak-ed-save-menu')).toBeHidden();
+  await expect(target.locator('.ak-ed-more')).toBeFocused();
+  expect(session.errors).toEqual([]);
+  await session.context.close();
+});
+
 for (const colorScheme of ['light', 'dark'] as const) {
   test(`${colorScheme} scheme: the editor and its panels pass axe`, async ({ browser }) => {
     const file = write();
