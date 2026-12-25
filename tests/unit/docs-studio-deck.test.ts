@@ -1,0 +1,337 @@
+import { createHash } from 'node:crypto';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { parse } from 'yaml';
+import { buildDeckEditorCompiler } from '../../scripts/editor-compiler-bundle.mjs';
+import { run } from '../../src/cli.js';
+import { DECK_EDITOR_RUNTIME } from '../../src/deck/editor/deck-runtime.generated.js';
+import { deckCompileOptions } from '../../src/deck/html/cli.js';
+import { compileDeck } from '../../src/deck/html/compile.js';
+import { type DocsStudio, startDocsStudio } from '../../src/studio/docs/docs-studio-server.js';
+
+/** A deck with a comment, notes, a lock and a figure drawn from a file beside it. */
+const DECK = `# kept comment
+kind: deck
+version: 1
+meta: { title: Harbor review, lang: en }
+slides:
+  - id: intro
+    layout: title-content
+    notes: SENTINEL-NOTES
+    objects:
+      - { id: title, type: text, slot: title, text: Where we are, locks: [content] }
+      - { id: body, type: text, slot: body, text: Imports are up }
+  - id: cloud
+    layout: title-content
+    objects:
+      - { id: cloud-title, type: text, slot: title, text: The survey }
+      - id: points
+        type: block
+        slot: body
+        block: { type: point-cloud-3d, src: data/points.csv, summary: Survey points. }
+`;
+const POINTS = 'x,y,z\n0,0,0\n1,2,3\n4,5,6\n7,1,2\n';
+
+let root: string;
+let studio: DocsStudio;
+let compiler: string;
+beforeAll(async () => {
+  compiler = await buildDeckEditorCompiler();
+}, 60_000);
+
+const put = (path: string, data: string) => {
+  mkdirSync(dirname(join(root, path)), { recursive: true });
+  writeFileSync(join(root, path), data);
+};
+const text = (path: string) => readFileSync(join(root, path), 'utf8');
+
+beforeEach(async () => {
+  root = realpathSync(mkdtempSync(join(tmpdir(), 'ak-studio-deck-')));
+  put('talk.yaml', DECK);
+  put('data/points.csv', POINTS);
+  studio = await startDocsStudio({ root, deckCompiler: compiler });
+});
+afterEach(async () => {
+  await studio.close();
+  rmSync(root, { recursive: true, force: true });
+});
+
+type Reply = Record<string, any>;
+const get = (route: string) => fetch(new URL(route, studio.url));
+const json = async (route: string) => (await (await get(route)).json()) as Reply;
+async function post(route: string, body: Reply) {
+  const session = new URL(studio.url).pathname.split('/')[2] as string;
+  const response = await fetch(new URL(route, studio.url), {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-ak-docs': session },
+    body: JSON.stringify(body),
+  });
+  return (await response.json()) as Reply;
+}
+const list = async (q = ''): Promise<Reply[]> =>
+  (await json(`api/documents?q=${encodeURIComponent(q)}`)).documents;
+/** A document as the app opens it: listed, its page loaded, then asked for. */
+async function open(path = 'talk.yaml') {
+  const entry = (await list()).find((item) => item.path === path) as Reply;
+  const id = encodeURIComponent(entry.id);
+  const at = `id=${id}&path=${encodeURIComponent(path)}`;
+  const page = await get(`page/${id}?path=${encodeURIComponent(path)}&lang=en`);
+  const info = await json(`api/document?id=${id}`);
+  const head = { id: entry.id as string, opened: path, base: info.revision?.id as string };
+  return { id: entry.id as string, at, head, info, status: page.status, html: await page.text() };
+}
+const sourceOf = (html: string): Reply =>
+  JSON.parse(
+    /<script type="application\/json" id="ak-edit-source">([\s\S]*?)<\/script>/u.exec(
+      html,
+    )?.[1] as string,
+  );
+const retitle = (spec: Reply, words: string) => {
+  const next = structuredClone(spec);
+  next.slides[0].objects[1].text = words;
+  return next;
+};
+const download = async (route: string) => Buffer.from(await (await get(route)).arrayBuffer());
+/** The same file through the command line. */
+async function cli(...argv: string[]): Promise<Buffer> {
+  const out = join(mkdtempSync(join(tmpdir(), 'ak-studio-cli-')), 'out');
+  let said = '';
+  const io = { stdout: () => {}, stderr: (line: string) => (said += line) };
+  const code = await run([...argv, '--out', out], io);
+  expect(code, said).toBe(0);
+  const bytes = readFileSync(out);
+  rmSync(dirname(out), { recursive: true, force: true });
+  return bytes;
+}
+
+describe('a deck in Docs Studio', () => {
+  it('opens in the deck editor with the files it draws, leaving the source alone', async () => {
+    const deck = await open();
+    expect(deck.status).toBe(200);
+    expect(deck.info).toMatchObject({ deck: true, editable: true });
+    expect(deck.html).toContain('id="ak-edit-host"');
+    expect(deck.html).toContain('id="ak-deck-files"');
+    expect(sourceOf(deck.html).slides[1].objects[1].block.src).toBe('data/points.csv');
+    expect(text('talk.yaml')).toBe(DECK);
+  });
+
+  it('exports the bytes the command line writes', async () => {
+    const deck = await open();
+    const file = join(root, 'talk.yaml');
+    const route = (kind: string) => `api/export?${deck.at}&kind=${kind}`;
+    expect(await download(route('published'))).toEqual(await cli(file));
+    expect((await download(route('published'))).toString()).not.toContain('SENTINEL-NOTES');
+    // A figure with no PowerPoint form is refused, as the command line refuses it.
+    expect((await get(route('pptx'))).status).toBe(422);
+    put('plain.yaml', DECK.slice(0, DECK.indexOf('  - id: cloud')));
+    const plain = await open('plain.yaml');
+    const other = join(root, 'plain.yaml');
+    expect(await download(`api/export?${plain.at}&kind=pptx`)).toEqual(
+      await cli('export', other, '--format', 'pptx'),
+    );
+    // The editable copy is what `--editable` compiles with the same bundle.
+    const editable = compileDeck(readFileSync(other, 'utf8'), {
+      ...deckCompileOptions({ dir: root, source: 'plain.yaml' }),
+      editable: true,
+      editorRuntime: DECK_EDITOR_RUNTIME,
+      editorCompiler: compiler,
+    }).html;
+    expect((await download(`api/export?${plain.at}&kind=editable`)).toString()).toBe(editable);
+    // A save through Studio changes the file; both still agree on it.
+    const saved = await post('api/save', {
+      ...deck.head,
+      spec: retitle(sourceOf(deck.html), 'Imports doubled'),
+    });
+    expect(saved).toMatchObject({ status: 'saved', preserved: true });
+    expect(text('talk.yaml')).toContain('# kept comment');
+    expect(await download(route('published'))).toEqual(await cli(file));
+  }, 60_000);
+
+  it('creates, finds, duplicates, renames and reopens decks', async () => {
+    expect(
+      await post('api/create', { path: 'new.yaml', title: 'Kickoff', lang: 'vi', kind: 'deck' }),
+    ).toMatchObject({ status: 'saved' });
+    expect(parse(text('new.yaml'))).toMatchObject({ kind: 'deck', meta: { lang: 'vi' } });
+    expect((await open('new.yaml')).info.editable).toBe(true);
+    expect((await list('harbor')).map((item) => item.path)).toEqual(['talk.yaml']);
+
+    const deck = await open();
+    const copy = await post('api/duplicate', { ...deck.head, path: 'talk-copy.yaml' });
+    expect(copy).toMatchObject({ status: 'saved' });
+    expect(copy).not.toHaveProperty('files');
+    expect(parse(text('talk-copy.yaml')).slides).toHaveLength(2);
+    expect((await open('talk-copy.yaml')).info.editable).toBe(true);
+  });
+
+  it('takes the files a deck draws along when it moves to another folder', async () => {
+    const deck = await open();
+    const before = await download(`api/export?${deck.at}&kind=published`);
+    const moved = await post('api/rename', { ...deck.head, path: 'q3/review.yaml' });
+    expect(moved).toMatchObject({ status: 'saved', files: 1 });
+    expect(text('q3/data/points.csv')).toBe(POINTS);
+    // Copied, not moved: something else may draw it.
+    expect(text('data/points.csv')).toBe(POINTS);
+    const reopened = await open('q3/review.yaml');
+    expect(reopened.info.editable).toBe(true);
+    expect(await download(`api/export?${reopened.at}&kind=published`)).toEqual(before);
+    const history = await json(`api/history?id=${encodeURIComponent(reopened.id)}`);
+    expect(history.revisions.length).toBeGreaterThan(0);
+  });
+
+  it('keeps working after the whole folder is relocated', async () => {
+    const deck = await open();
+    const before = await download(`api/export?${deck.at}&kind=published`);
+    await studio.close();
+    const elsewhere = `${root}-moved`;
+    renameSync(root, elsewhere);
+    root = elsewhere;
+    studio = await startDocsStudio({ root, deckCompiler: compiler });
+    const again = await open();
+    expect(again.info.editable).toBe(true);
+    expect(await download(`api/export?${again.at}&kind=published`)).toEqual(before);
+  });
+
+  it('writes nothing over another file, outside the folder or through a link', async () => {
+    const outside = mkdtempSync(join(tmpdir(), 'ak-studio-outside-'));
+    try {
+      const deck = await open();
+      put('q3/data/points.csv', 'x,y,z\n9,9,9\n');
+      const clash = await post('api/rename', { ...deck.head, path: 'q3/review.yaml' });
+      expect(clash).toMatchObject({ status: 'error', code: 'ALREADY_EXISTS' });
+      expect(text('q3/data/points.csv')).toBe('x,y,z\n9,9,9\n');
+      expect(existsSync(join(root, 'talk.yaml'))).toBe(true);
+      expect(existsSync(join(root, 'q3/review.yaml'))).toBe(false);
+
+      for (const path of ['../escape.yaml', '/tmp/escape.yaml', '.ak-docs/escape.yaml']) {
+        for (const route of ['api/duplicate', 'api/rename']) {
+          expect(await post(route, { ...deck.head, path })).toMatchObject({
+            code: 'PATH_NOT_ALLOWED',
+          });
+        }
+      }
+
+      // A link in the new folder leads nowhere a copy goes.
+      symlinkSync(outside, join(root, 'linked'), 'junction');
+      expect(await post('api/duplicate', { ...deck.head, path: 'linked/x.yaml' })).toMatchObject({
+        status: 'error',
+        code: 'PATH_NOT_ALLOWED',
+      });
+      mkdirSync(join(root, 'q4'));
+      symlinkSync(outside, join(root, 'q4/data'), 'junction');
+      expect(await post('api/duplicate', { ...deck.head, path: 'q4/x.yaml' })).toMatchObject({
+        status: 'error',
+        code: 'PATH_NOT_ALLOWED',
+      });
+      // A figure's file that is a link is not read for the copy either.
+      writeFileSync(join(outside, 'secret.csv'), POINTS);
+      rmSync(join(root, 'data'), { recursive: true });
+      symlinkSync(outside, join(root, 'data'), 'junction');
+      put('talk.yaml', DECK.replace('data/points.csv', 'data/secret.csv'));
+      const linked = await open();
+      expect(linked.info.editable).toBeUndefined();
+      expect(linked.html).not.toContain('ak-deck-files');
+      expect(await post('api/duplicate', { ...linked.head, path: 'q5/x.yaml' })).toMatchObject({
+        status: 'error',
+      });
+      expect(existsSync(join(root, 'q5/data'))).toBe(false);
+      expect(readdirSync(outside)).toEqual(['secret.csv']);
+    } finally {
+      rmSync(outside, { recursive: true, force: true });
+    }
+  });
+
+  it('refuses a save behind an edit made elsewhere, and says when a file is missing', async () => {
+    const deck = await open();
+    const spec = sourceOf(deck.html);
+    writeFileSync(join(root, 'talk.yaml'), DECK.replace('Imports are up', 'Edited by hand'));
+    const late = await post('api/save', { ...deck.head, spec: retitle(spec, 'Mine') });
+    expect(late).toMatchObject({ status: 'conflict' });
+    expect(text('talk.yaml')).toContain('Edited by hand');
+
+    // Two sessions on one revision: the second is refused.
+    const fresh = await open();
+    const first = await post('api/save', { ...fresh.head, spec: retitle(spec, 'First') });
+    const second = await post('api/save', { ...fresh.head, spec: retitle(spec, 'Second') });
+    expect([first.status, second.status]).toEqual(['saved', 'conflict']);
+
+    rmSync(join(root, 'data/points.csv'));
+    const lost = await json(`api/document?id=${encodeURIComponent(deck.id)}`);
+    expect(lost).toMatchObject({ deck: true, undrawable: true });
+    expect((await get(`api/export?${deck.at}&kind=published`)).status).toBe(422);
+    rmSync(join(root, 'talk.yaml'));
+    const gone = await json(`api/document?id=${encodeURIComponent(deck.id)}`);
+    expect(gone).toMatchObject({ status: 'missing' });
+    expect(gone).not.toHaveProperty('editable');
+  });
+
+  it('finishes a save a crash interrupted', async () => {
+    const deck = await open();
+    const saved = await post('api/save', {
+      ...deck.head,
+      spec: retitle(sourceOf(deck.html), 'After the crash'),
+    });
+    expect(saved.status).toBe('saved');
+    await studio.close();
+    // The state a process killed between the revision and the file leaves.
+    writeFileSync(join(root, 'talk.yaml'), DECK);
+    put(
+      '.ak-docs/talk.yaml/pending.json',
+      JSON.stringify({
+        revision: saved.revision,
+        before: createHash('sha256').update(DECK).digest('hex'),
+      }),
+    );
+    studio = await startDocsStudio({ root, deckCompiler: compiler });
+    const again = await open();
+    expect(again.head.base).toBe(saved.revision);
+    expect(text('talk.yaml')).toContain('After the crash');
+    expect(existsSync(join(root, '.ak-docs/talk.yaml/pending.json'))).toBe(false);
+  });
+
+  it('rolls back to a saved version and asks before a lock is overridden', async () => {
+    const deck = await open();
+    const spec = sourceOf(deck.html);
+    const unlocked = structuredClone(spec);
+    delete unlocked.slides[0].objects[0].locks;
+    unlocked.slides[0].objects[0].text = 'New heading';
+
+    const refused = await post('api/save', { ...deck.head, spec: unlocked });
+    expect(refused).toMatchObject({ status: 'locked', locks: [{ object: 'title' }] });
+    // The lock the person took off in the editor is said with the save.
+    const saved = await post('api/save', {
+      ...deck.head,
+      spec: unlocked,
+      unlocked: [{ object: 'title', locks: ['content'] }],
+    });
+    expect(saved.status).toBe('saved');
+    expect(text('talk.yaml')).toContain('New heading');
+
+    const id = encodeURIComponent(deck.id);
+    const restored = await post('api/restore', {
+      ...deck.head,
+      base: saved.revision,
+      revision: deck.head.base,
+    });
+    expect(restored.status).toBe('saved');
+    expect(parse(text('talk.yaml')).slides[0].objects[0]).toMatchObject({ text: 'Where we are' });
+    const changes = await json(`api/diff?id=${id}&revision=${saved.revision}`);
+    expect(JSON.stringify(changes.blocks)).toContain('Where we are');
+    const view = await get(`api/view?id=${id}&revision=${saved.revision}`);
+    expect(await view.text()).toContain('New heading');
+    const old = await download(`api/export?${deck.at}&kind=published&revision=${saved.revision}`);
+    expect(old.toString()).toContain('New heading');
+  });
+});

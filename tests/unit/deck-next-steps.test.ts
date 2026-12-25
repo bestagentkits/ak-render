@@ -4,7 +4,6 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { stringify } from 'yaml';
 import { createDocumentWorkspace } from '../../src/document/document-workspace.js';
-import { DOCS_STUDIO_JS } from '../../src/studio/docs/docs-studio-client.js';
 import { type DocsStudio, startDocsStudio } from '../../src/studio/docs/docs-studio-server.js';
 
 let root: string;
@@ -62,20 +61,37 @@ describe('what a refusal or a listing says about a deck', () => {
     expect(overPage).not.toHaveProperty('next');
   });
 
-  it('has Docs Studio say what edits a deck instead of building a page from it', async () => {
+  it('has Docs Studio draw a deck it cannot open and name the commands for it', async () => {
     writeFileSync(join(root, 'talk.yaml'), stringify(deck));
+    writeFileSync(
+      join(root, 'lost.yaml'),
+      stringify({
+        ...deck,
+        slides: [
+          {
+            layout: 'title-content',
+            objects: [
+              {
+                type: 'block',
+                slot: 'body',
+                block: { type: 'point-cloud-3d', src: 'gone.csv', summary: 'Points.' },
+              },
+            ],
+          },
+        ],
+      }),
+    );
     studio = await startDocsStudio({ root });
     const get = (path: string) => fetch(new URL(path, studio?.url));
     const { documents } = (await (await get('api/documents')).json()) as Record<string, any>;
-    expect(documents).toMatchObject([{ path: 'talk.yaml', deck: true }]);
-    const id = documents[0].id as string;
-    const refused = await get(`api/view?id=${encodeURIComponent(id)}`);
-    expect(refused.status).toBe(409);
-    const answer = (await refused.json()) as Record<string, string>;
-    expect(answer.code).toBe('DECK_DOCUMENT');
-    expect(answer.message).toContain('ak-render document patch');
-    // The app shows its own words for it, and opens no editor for a deck.
-    expect(DOCS_STUDIO_JS).toContain("DECK_DOCUMENT: 'deckOnly'");
-    expect(DOCS_STUDIO_JS).toContain('!info.deck');
+    const of = async (path: string) => {
+      const { id } = documents.find((entry: any) => entry.path === path);
+      return (await (await get(`api/document?id=${encodeURIComponent(id)}`)).json()) as any;
+    };
+    expect(await of('talk.yaml')).toMatchObject({ deck: true, editable: true });
+    const lost = await of('lost.yaml');
+    expect(lost).not.toHaveProperty('editable');
+    expect(lost).toMatchObject({ deck: true, undrawable: true });
+    expect(lost.commands.join('\n')).toContain('ak-render validate');
   });
 });

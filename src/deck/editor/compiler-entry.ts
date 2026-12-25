@@ -23,6 +23,7 @@ import * as operations from '../operations.js';
 import { DECK_LIMITS } from '../schema.js';
 import type { DeckDocument } from '../types.js';
 import { validateDeck } from '../validate.js';
+import { type HostFiles, hostResolvers } from './host-files.js';
 
 /**
  * A save must never be lost to a layout verdict, so an editable copy is written
@@ -31,8 +32,15 @@ import { validateDeck } from '../validate.js';
 function compile(spec: unknown, options: CompileDeckOptions = {}) {
   return compileDeck(
     spec,
-    options.editable === true ? { ...options, allowOverflow: true } : options,
+    // A file written for the disk is refused when it needs files beside it.
+    options.editable === true ? { ...options, allowOverflow: true } : { ...options, ...fromHost() },
   );
+}
+
+/** Resolvers over the files a host put in this page; none on a page from disk. */
+function fromHost() {
+  const text = globalThis.document?.getElementById('ak-deck-files')?.textContent;
+  return text ? hostResolvers(JSON.parse(text) as HostFiles) : {};
 }
 
 /**
@@ -43,6 +51,7 @@ function preview(deck: DeckDocument) {
   const { parts, diagnostics } = compileDeck(everySlide(deck), {
     allowOverflow: true,
     parts: true,
+    ...fromHost(),
   });
   return { ...parts, diagnostics };
 }

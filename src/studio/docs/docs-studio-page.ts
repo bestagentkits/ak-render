@@ -43,6 +43,7 @@ export const DOCS_STUDIO_HTML = `<!doctype html>
       <button type="button" id="write" class="btn primary" data-t="write" data-t-title="writeHint" hidden>Write</button>
       <button type="button" id="history-toggle" class="btn" aria-expanded="false" aria-controls="history" disabled data-t="history">History</button>
       <button type="button" id="export" class="btn" disabled data-t="exportDoc">Export</button>
+      <button type="button" id="duplicate" class="btn" disabled data-t="duplicate">Duplicate</button>
       <button type="button" id="rename" class="btn" disabled data-t="rename">Rename</button>
       <button type="button" id="theme" class="btn" data-t="theme">Theme</button>
     </div>
@@ -86,6 +87,10 @@ export const DOCS_STUDIO_HTML = `<!doctype html>
 <dialog id="name-dialog" aria-labelledby="name-title">
   <form method="dialog" id="name-form">
     <h2 id="name-title">New document</h2>
+    <fieldset id="kind-field"><legend data-t="kind">Kind</legend>
+      <label class="choice"><input type="radio" name="kind" value="page" checked><span data-t="kindPage">Page</span></label>
+      <label class="choice"><input type="radio" name="kind" value="deck"><span data-t="kindDeck">Slide deck</span></label>
+    </fieldset>
     <label id="title-field"><span data-t="titleField">Title</span><input name="title" autocomplete="off" maxlength="200"></label>
     <label id="path-field"><span data-t="fileField">File name</span><input name="path" autocomplete="off" required maxlength="400" placeholder="report.yaml"></label>
     <p class="error" id="name-error" role="alert"></p>
@@ -100,6 +105,8 @@ export const DOCS_STUDIO_HTML = `<!doctype html>
     <fieldset><legend data-t="what">What</legend>
       <label class="choice"><input type="radio" name="kind" value="published" checked><span><b data-t="publishedCopy">Published copy</b><small data-t="publishedHelp">A clean page to send: no editor, no history.</small></span></label>
       <label class="choice"><input type="radio" name="kind" value="editable"><span><b data-t="editableCopy">Editable copy</b><small data-t="editableHelp">Carries the editor, so it can be changed offline.</small></span></label>
+      <label class="choice" data-deck hidden><input type="radio" name="kind" value="pptx"><span><b data-t="pptxCopy">PowerPoint</b><small data-t="pptxHelp">Editable slides for PowerPoint. Not verified in PowerPoint or Keynote.</small></span></label>
+      <label class="choice" data-deck hidden><input type="radio" name="kind" value="pdf"><span><b data-t="pdfCopy">PDF</b><small data-t="pdfHelp">One page per slide. Uses a browser installed on this computer.</small></span></label>
     </fieldset>
     <fieldset id="history-choice" disabled><legend data-t="historyInCopy">History in the editable copy</legend>
       <label class="choice"><input type="radio" name="history" value="none" checked><span data-t="historyNone">None</span></label>
@@ -238,6 +245,7 @@ dialog label.choice { display: flex; gap: 8px; align-items: flex-start; padding:
 .ticks.saved { padding: 0; }
 #export-refused { margin: 0 0 4px; overflow-wrap: anywhere; }
 #export-dialog { overflow-y: auto; }
+#kind-field label { display: flex; }
 .row { display: flex; justify-content: flex-end; gap: 8px; }
 .error { margin: 0; color: var(--danger); min-height: 1em; }
 dialog.wide { width: min(1100px, 95vw); height: 90vh; padding: 0; }
