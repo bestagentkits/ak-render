@@ -22,11 +22,13 @@ import {
   findObject,
   findSlide,
   guard,
+  guardOnlyFrame,
   keepingLockedFrames,
+  keepingSlots,
   Refusal,
   takeFresh,
 } from './edit-core.js';
-import { hasFullFrame, slideFrames } from './geometry.js';
+import { type DeckFonts, deckFonts, drawnFrames, hasFullFrame } from './geometry.js';
 import { withDeckIds } from './identity.js';
 import { getLayout } from './layouts.js';
 import {
@@ -112,10 +114,10 @@ export function removeSlide(deck: DeckDocument, slideId: string): DeckEditResult
 }
 
 /** A slide's objects back to front, with where each one is. */
-function layersOf(slide: Slide): Layer[] {
+function layersOf(fonts: DeckFonts, slide: Slide): Layer[] {
   const objects = slide.objects ?? [];
   const layout = getLayout(slide.layout);
-  const frames = layout === undefined ? [] : slideFrames(layout, objects);
+  const frames = layout === undefined ? [] : drawnFrames(layout, objects, fonts);
   return objects.map((object, i) => ({
     id: object.id as string,
     locked: object.locks?.includes('geometry') === true,
@@ -133,12 +135,13 @@ export function reorderObject(
   return edit(deck, ({ deck: next }) => {
     const { slide, index, object, path } = findObject(next, objectId);
     const objects = slide.objects as DeckObject[];
-    const before = layersOf(slide);
-    keepingLockedFrames(slide, () => {
+    const fonts = deckFonts(next);
+    const before = layersOf(fonts, slide);
+    keepingLockedFrames(fonts, slide, () => {
       objects.splice(index, 1);
       objects.splice(clamp(toIndex, objects.length), 0, object);
     });
-    const [repaint] = repaints(before, layersOf(slide));
+    const [repaint] = repaints(before, layersOf(fonts, slide));
     if (repaint !== undefined) {
       throw new Refusal('deck/locked', repaintMessage(objectId, repaint), path);
     }
@@ -154,6 +157,23 @@ export interface ObjectPlacement {
   frame?: DeckObject['frame'] | null;
 }
 
+/** The drawn box of a card about to get a place or size of its own. */
+function cardBox(
+  fonts: DeckFonts,
+  slide: Slide,
+  object: DeckObject,
+  frame: NonNullable<DeckObject['frame']>,
+): DeckObject['frame'] {
+  const layout = getLayout(slide.layout);
+  const sets = ['x', 'y', 'w', 'h'].some((key) => key in frame);
+  if (layout === undefined || !sets || hasFullFrame(object)) return undefined;
+  const objects = slide.objects ?? [];
+  const placed = drawnFrames(layout, objects, fonts)[objects.indexOf(object)];
+  if (placed?.card !== true || placed.frame === undefined) return undefined;
+  const { x, y, w, h } = placed.frame;
+  return { x, y, w, h };
+}
+
 /** Move or resize an object, within its slide or to another. Ids never change. */
 export function moveObject(
   deck: DeckDocument,
@@ -163,19 +183,32 @@ export function moveObject(
   return edit(deck, ({ deck: next }) => {
     const { slide, object, path } = findObject(next, objectId);
     guard(object, 'geometry', path);
+    const stays = to.slide === undefined || to.slide === slide.id;
+    if (to.frame === null && to.slot === undefined && stays) guardOnlyFrame(slide, object, path);
     const target = to.slide === undefined ? slide : findSlide(next, to.slide).slide;
+    const fonts = deckFonts(next);
+    // The first frame written over a card holds the whole box it is drawn at.
+    const box =
+      to.frame && to.slot === undefined && target === slide
+        ? cardBox(fonts, slide, object, to.frame)
+        : undefined;
     if (target !== slide) {
-      keepingLockedFrames(slide, () => detach(slide, object));
+      keepingLockedFrames(fonts, slide, () => detach(slide, object));
       if (to.slot === undefined && !hasFullFrame(object)) delete object.slot;
-      keepingLockedFrames(target, () => {
+      keepingLockedFrames(fonts, target, () => {
         target.objects = [...(target.objects ?? []), object];
       });
     }
-    keepingLockedFrames(target, () => {
-      if (to.slot === null) delete object.slot;
-      else if (to.slot !== undefined) object.slot = to.slot;
-      if (to.frame === null) delete object.frame;
-      else if (to.frame !== undefined) object.frame = { ...object.frame, ...to.frame };
+    keepingLockedFrames(fonts, target, () => {
+      const place = () => {
+        if (to.slot === null) delete object.slot;
+        else if (to.slot !== undefined) object.slot = to.slot;
+        if (to.frame === null) delete object.frame;
+        else if (to.frame !== undefined) object.frame = { ...box, ...object.frame, ...to.frame };
+      };
+      // A slot the caller names or drops is theirs; otherwise a frame is an override.
+      if (to.slot === undefined && target === slide) keepingSlots(target, place);
+      else place();
     });
   });
 }
@@ -188,7 +221,7 @@ export function duplicateObject(deck: DeckDocument, objectId: string): DeckEditR
     copy.id = takeFresh(draft, object.id as string);
     renameBlocks(draft, copy);
     renameAnimations(slide, copy);
-    keepingLockedFrames(slide, () => {
+    keepingLockedFrames(deckFonts(draft.deck), slide, () => {
       (slide.objects as DeckObject[]).splice(index + 1, 0, copy);
     });
   });
@@ -199,7 +232,7 @@ export function removeObject(deck: DeckDocument, objectId: string): DeckEditResu
     const { slide, object, path } = findObject(next, objectId);
     // Deleting discards whatever any of the locks protects.
     for (const lock of LOCK_KINDS) guard(object, lock, path);
-    keepingLockedFrames(slide, () => detach(slide, object));
+    keepingLockedFrames(deckFonts(next), slide, () => detach(slide, object));
   });
 }
 
@@ -225,7 +258,9 @@ export function updateObject(
       if (key === 'id' || key === 'type') {
         throw new Refusal('deck/fixed-field', `"${key}" cannot be changed`, `${path}.${key}`);
       }
-      if (key === 'locks' || key === 'hidden') continue;
+      if (key === 'locks') continue;
+      // Hiding takes content out of the audience's view, so it is a change to it.
+      if (key === 'hidden' && Boolean(changes[key]) === Boolean(object.hidden)) continue;
       const lock: LockKind = GEOMETRY_KEYS.has(key)
         ? 'geometry'
         : MOTION_KEYS.has(key)
@@ -233,12 +268,17 @@ export function updateObject(
           : 'content';
       guard(object, lock, `${path}.${key}`);
     }
-    keepingLockedFrames(slide, () => {
+    if (changes.frame === null && !('slot' in changes)) guardOnlyFrame(slide, object, path);
+    keepingLockedFrames(deckFonts(next), slide, () => {
       const record = object as unknown as Record<string, unknown>;
-      for (const [key, value] of Object.entries(changes)) {
-        if (value === null) delete record[key];
-        else record[key] = structuredClone(value);
-      }
+      const set = () => {
+        for (const [key, value] of Object.entries(changes)) {
+          if (value === null) delete record[key];
+          else record[key] = structuredClone(value);
+        }
+      };
+      if ('frame' in changes && !('slot' in changes)) keepingSlots(slide, set);
+      else set();
     });
   });
 }
@@ -258,7 +298,7 @@ export function setSlideLayout(
     if (layout === undefined) {
       throw new Refusal('deck/unknown-layout', `no layout "${layoutName}"`);
     }
-    keepingLockedFrames(slide, () => {
+    keepingLockedFrames(deckFonts(next), slide, () => {
       slide.layout = layoutName;
       for (const object of slide.objects ?? []) {
         const slot = layout.slots.find((entry) => entry.name === object.slot);
@@ -328,7 +368,7 @@ export function pasteObjects(
     const { slide, index } = findSlide(draft.deck, slideId);
     const copies = objects.map((object) => structuredClone(object));
     adoptAssets(draft.deck, copies, assets);
-    keepingLockedFrames(slide, () => {
+    keepingLockedFrames(deckFonts(draft.deck), slide, () => {
       for (const copy of copies) {
         const list = [...(slide.objects ?? [])];
         const path = `slides[${index}].objects[${list.length}]`;
@@ -455,7 +495,7 @@ export function addObject(
     const objects = [...(slide.objects ?? [])];
     const at = clamp(toIndex ?? objects.length, objects.length);
     added.id = newId(draft, added.id, added.type, `slides[${index}].objects[${at}]`);
-    keepingLockedFrames(slide, () => {
+    keepingLockedFrames(deckFonts(draft.deck), slide, () => {
       objects.splice(at, 0, added);
       slide.objects = objects;
     });
@@ -498,6 +538,12 @@ export function updateSlide(
       if (MOTION_KEYS.has(key)) {
         for (const object of slide.objects ?? []) {
           guard(object, 'motion', `slides[${index}].${key}`);
+        }
+      }
+      // Hiding the slide takes its content out of view, as removing it would.
+      if (key === 'hidden' && value === true && slide.hidden !== true) {
+        for (const object of slide.objects ?? []) {
+          guard(object, 'content', `slides[${index}].${key}`);
         }
       }
       if (value === null) delete record[key];

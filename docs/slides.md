@@ -148,12 +148,50 @@ ak-render deck.yaml --editable --out deck-editable.html
 The file opens from disk, offline, in an editor built on the same
 [deck operations](./deck-agent.md) an agent uses: a slide list with thumbnails
 (reorder by dragging or with buttons, duplicate, hide, delete), a canvas for
-selecting, moving, resizing and typing, an inspector (layout, background,
-position, chart and table data, picture replacement, locks) and speaker notes.
+selecting, moving, resizing, turning and typing, an inspector (layout,
+background, position, chart and table data, picture replacement, locks, layers)
+and speaker notes.
 Keys: arrows move the selection (Shift for 10 px, Alt to restack), Enter edits
 text, Delete removes, Ctrl or Command with C, X, V, D, G, Z and S copy, cut,
 paste, duplicate, group, undo and save. The editor speaks English, or Vietnamese
 for a deck with `meta.lang: vi`.
+
+### Placing by hand
+
+A layout gives each object its box. Moving, resizing or turning one writes a
+`frame` override beside its `slot`, in stage units, so it holds at any window
+size or zoom, under another theme and after reopening. Neighbours keep their
+slots and boxes. A comparison column, process step or roadmap phase is as tall as
+its words: handles and locks use that drawn box, the first move or resize writes
+all of it, and the other cards of the row stay as they are. A geometry lock is
+about the slide, the slot and the drawn box, not about how they are written: a
+patch, a whole replacement or a Docs Studio save that changes a row's words or the
+theme writes the drawn box of a locked card, so the lock holds and the edit goes
+through, and undoing it names no lock. A patch may also hide or remove a neighbour
+in the row.
+
+- **Drag** an object to move it, a square handle to resize it (Shift keeps the
+  ratio; the opposite side stays put, also when turned) and the round knob to
+  turn it (Shift steps by 15°, a quarter turn catches within 3°). Moves and
+  upright resizes snap to the edges and middles of the slide, the layout slots
+  and other objects; hold Alt to place freely. Escape abandons a drag.
+- **Several objects**: Shift or Ctrl click, sweep the mouse over empty slide,
+  or tick them in the layer list (on touch). Align, space out, turn by 15° or
+  90° and group them; a group moves and turns as one, and is not resized as one.
+- **Layers** lists the slide front first and restacks it. Stacking does not
+  change the reading order a screen reader or a phone follows.
+- **Reset to layout** drops the override of one object, or of every object of the
+  slide. A free object (one that never had a slot, such as a new text box) and a
+  geometry-locked one keep their frames. Undo takes back one step.
+- **Collisions**: the layout does not reflow around a hand-placed object. The
+  canvas marks what overlaps or is turned past the edge, and the inspector says
+  which object was placed by hand and offers the reset.
+
+A frame must keep its unturned box on the stage; a change the source cannot hold
+is refused. PowerPoint keeps position, size and turn of text, shapes and
+pictures, and turns what the layout draws around them with them; it cannot turn a table or chart, and the export draws those upright
+and reports it. Phones show a column in reading order, without positions or
+turns.
 
 Every change goes through the deck operations, so a lock refuses typing,
 moving, deleting and restoring over it. Unlock the object first. Restoring a
@@ -185,7 +223,9 @@ audience copy only. It has no player: present from a published export.
 `ak-render docs` (Docs Studio) does not open decks.
 
 Fixture and browser checks: `tests/browser/deck-editor-fixture.ts` and
-`tests/browser/deck-editor.spec.ts`.
+`tests/browser/deck-editor.spec.ts`; freeform editing is in
+`tests/browser/deck-editor-freeform.spec.ts` and
+`tests/unit/deck-freeform.test.ts`.
 
 ## PDF and PNG export
 
@@ -238,7 +278,10 @@ The stage is 1280 x 720 and scales to the window. Comparison, process and
 roadmap cards are as tall as their content, equal in a row, with larger text when
 there is room; a card with its own `frame` keeps it. Text shrinks only down to the
 layout's minimum size, and a page block is zoomed only down to its normal size.
-Figures, cards and steps that share a slot take the same size. On a 1920 x 1080
+Figures, cards and steps that share a slot take the same size. That holds after a
+resize by hand too: if the figure you made smaller needs smaller text, the figures
+left in the layout take that size, though their boxes stay; a `fontSize` of your
+own keeps one out of it. On a 1920 x 1080
 screen block body and code text is at least 24 px, labels 20 px and the footer
 16 px; deck table cells are at least 24 px, header cells at least 20 px, and a
 table that does not fit at that size is reported (`deck/table-overflow`): split

@@ -12,6 +12,7 @@ import {
   nudgeObjects,
   resetObject,
   resetSlide,
+  rotateObjects,
   ungroupObjects,
 } from '../arrange.js';
 import { diffDecks } from '../diff.js';
@@ -67,6 +68,7 @@ Object.defineProperty(globalThis, 'akRenderCompiler', {
         nudgeObjects,
         resetObject,
         resetSlide,
+        rotateObjects,
         ungroupObjects,
       }),
     }),

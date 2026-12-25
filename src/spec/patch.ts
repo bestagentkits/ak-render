@@ -15,6 +15,7 @@
  */
 
 import { copyDeckNode } from '../deck/agent/copy-ids.js';
+import { pinLockedCards } from '../deck/agent/scoped-edit.js';
 import { deckPathFor, resolveDeckSegments } from '../deck/outline.js';
 import { validateDeck } from '../deck/validate.js';
 import { type Diagnostic, pathIndex } from '../diagnostics.js';
@@ -127,6 +128,8 @@ export function patchWithIdWrites(
   idWrites: readonly JsonPatchOperation[] | undefined,
   ops: unknown,
   options: PatchOptions = {},
+  /** Receives the operations that pin locked cards, the last of `changes`. */
+  pinned: JsonPatchOperation[] = [],
 ): PatchResult {
   let parsed: unknown;
   try {
@@ -191,6 +194,11 @@ export function patchWithIdWrites(
     return refused(base, baseHash, [diagnostic], baseErrors);
   }
 
+  if (deck) {
+    // Listed in `changes` like any other, so a caller sees what was written.
+    pinned.push(...pinLockedCards(base, applied.spec));
+    applied.changes.push(...pinned.map(({ op, path }) => ({ op, path })));
+  }
   const diagnostics = check(applied.spec);
   // A broken lock refuses the patch outright: counted as one more error, it
   // could still pass for a repair of a file that had several.

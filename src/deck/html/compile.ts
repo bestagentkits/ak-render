@@ -25,7 +25,13 @@ import { parseEmbeddedAssets } from '../../spec/embedded-assets.js';
 import { VERSION } from '../../version.js';
 import { audienceDeck } from '../audience.js';
 import { type EditableDeckOptions, editableParts } from '../editor/editable-page.js';
-import { likelyCutText, type ResolvedDeck, resolveDeck, resolveDeckTheme } from '../geometry.js';
+import {
+  handPlacedNote,
+  likelyCutText,
+  type ResolvedDeck,
+  resolveDeck,
+  resolveDeckTheme,
+} from '../geometry.js';
 import { seriesCss } from '../series-colors.js';
 import { STAGE } from '../stage.js';
 import { fontFromStack } from '../text-metrics.js';
@@ -49,7 +55,7 @@ import {
   tableRules,
   textRules,
 } from './objects.js';
-import { arrangeCards, fitRows } from './rows.js';
+import { fitRows } from './rows.js';
 import { DECK_RUNTIME } from './runtime.js';
 import { deckCss } from './styles.js';
 import { LABEL_FLOOR } from './type-floor.js';
@@ -482,7 +488,7 @@ export function compileDeck(input: unknown, options: CompileDeckOptions = {}): C
   const judged = new Set<string>();
   /* What the layout draws around text is measured before anything is written. */
   const fitted = slides.map((slide) =>
-    arrangeCards(slide.layout, slide.objects, headingFont).map((object) => {
+    slide.objects.map((object) => {
       const fit = fitRows(slide.layout, object, headingFont);
       if (fit.overflow !== undefined) {
         const what = object.table === undefined ? 'text' : 'table';
@@ -491,7 +497,7 @@ export function compileDeck(input: unknown, options: CompileDeckOptions = {}): C
           severity: 'error',
           path: `slides[${slide.source}].objects[${object.paint}]`,
           nodeId: object.id,
-          message: `the ${what} does not fit the "${slide.layout}" layout at the smallest readable size: it needs ${fit.overflow.needed} of ${Math.round(object.frame.h)} units of height. To split: copy the slide and divide it between the two, or shorten the text`,
+          message: `the ${what} does not fit the "${slide.layout}" layout at the smallest readable size: it needs ${fit.overflow.needed} of ${Math.round(object.frame.h)} units of height. To split: copy the slide and divide it between the two, or shorten the text${handPlacedNote(object.id, object.source)}`,
           details: { rule: fit.overflow.rule, slide: slide.id },
         });
       }
@@ -503,7 +509,7 @@ export function compileDeck(input: unknown, options: CompileDeckOptions = {}): C
           severity: 'warning',
           path: `slides[${slide.source}].objects[${object.paint}]`,
           nodeId: object.id,
-          message: likelyCutText(what, fit.likely, object.frame.h),
+          message: `${likelyCutText(what, fit.likely, object.frame.h)}${handPlacedNote(object.id, object.source)}`,
           details: { rule: 'deck/text-likely-cut', slide: slide.id },
         });
       } else if (fit.tight !== undefined) {
