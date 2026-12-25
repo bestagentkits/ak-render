@@ -127,12 +127,8 @@ export function moveTrack(
 ): DeckEditResult {
   return edit(deck, (draft: Draft) => {
     const { slide } = findSlide(draft.deck, slideId);
-    const resolved = resolveDeck(draft.deck).slides.find((entry) => entry.id === slideId);
-    if (resolved === undefined) return;
-    const objects = resolved.readingOrder.flatMap(
-      (id) => resolved.objects.find((object) => object.id === id) ?? [],
-    );
-    const running = orderedTracks(objects);
+    const running = runningTracks(draft.deck, slideId);
+    if (running.length === 0) throw new Refusal('deck/unknown-track', `no track "${trackId}"`);
     const from = running.findIndex((entry) => entry.track.id === trackId);
     if (from < 0) throw new Refusal('deck/unknown-track', `no track "${trackId}"`);
     if (!Number.isFinite(toIndex)) throw new Refusal('deck/index', 'the position must be a number');
@@ -154,7 +150,21 @@ export function moveTrack(
   });
 }
 
-/** Turn story beats into entrance builds, one click each. */
+/** The slide's tracks in the order they run. */
+function runningTracks(deck: DeckDocument, slideId: string) {
+  const resolved = resolveDeck(deck).slides.find((entry) => entry.id === slideId);
+  if (resolved === undefined) return [];
+  return orderedTracks(
+    resolved.readingOrder.flatMap(
+      (id) => resolved.objects.find((object) => object.id === id) ?? [],
+    ),
+  );
+}
+
+/**
+ * Turn story beats into entrance builds, one click each. They run ahead of the
+ * exits and emphases the slide keeps; a locked object keeps its place.
+ */
 export function choreographSlide(
   deck: DeckDocument,
   slideId: string,
@@ -162,7 +172,24 @@ export function choreographSlide(
 ): DeckEditResult {
   return edit(deck, (draft: Draft) => {
     const { slide } = findSlide(draft.deck, slideId);
-    let order = Math.max(0, ...tracksOf(slide).map((track) => track.order ?? 0));
+    const running = runningTracks(draft.deck, slideId);
+    const beaten = new Set(
+      beats.flatMap((beat) =>
+        beat.objects.flatMap(
+          (id) => slide.groups?.find((group) => group.id === id)?.members ?? [id],
+        ),
+      ),
+    );
+    // What stays ahead of the beats: a locked object's cues, and the entrances
+    // of objects that no beat names.
+    const locked = new Set(
+      (slide.objects ?? []).filter((o) => o.locks?.includes('motion')).map((o) => o.id),
+    );
+    const ahead = running.filter(
+      ({ object, track }) =>
+        locked.has(object.id) || (track.kind === 'entrance' && !beaten.has(object.id)),
+    );
+    let order = Math.max(0, ...ahead.map(({ track }) => track.order ?? 0));
     const used = new Set<string>();
     for (const beat of beats) {
       const preset = beat.preset ?? 'rise';
@@ -196,6 +223,14 @@ export function choreographSlide(
         put(object, [{ ...track, order }, ...kept]);
         draft.created.push(track.id);
       });
+    }
+    for (const entry of running) {
+      if (ahead.includes(entry) || (beaten.has(entry.object.id) && entry.track.kind === 'entrance'))
+        continue;
+      const object = slide.objects?.find((own) => own.id === entry.object.id) as DeckObject;
+      const track = object.animation?.find((own) => own.id === entry.track.id) as Animation;
+      order += 1;
+      track.order = order;
     }
   });
 }

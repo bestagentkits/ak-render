@@ -6,7 +6,10 @@
  * Cues run in `order`, then `step`, then reading order. A `click` cue opens the
  * next build (click) after the cue before it, `with` starts together with that
  * cue and `after` starts when it ends. An entrance on an object with `step: N`
- * always belongs to build N. Build 0 plays on entering the slide.
+ * always belongs to build N. Build 0 plays on entering the slide. No other cue
+ * runs on an object before it is revealed: it opens in the reveal's build at the
+ * earliest, a click cue in the build after it, and one written ahead of the
+ * entrance that reveals its object runs right after that entrance.
  */
 
 import type { DeckObject } from '../types.js';
@@ -145,23 +148,80 @@ export function orderedTracks<T extends TimelineObject>(
     );
 }
 
+/** Running order, with no cue ahead of the entrance that reveals its object. */
+function playingOrder(objects: readonly TimelineObject[]) {
+  const ordered = orderedTracks(objects);
+  const held = new Map<TimelineObject, typeof ordered>();
+  for (const object of new Set(ordered.map((entry) => entry.object))) {
+    const own = ordered.filter((entry) => entry.object === object);
+    const first = own.find((entry) => object.step > 0 || entry.track.kind !== 'emphasis');
+    // An object that leaves before it enters is on the slide from the start.
+    const reveals =
+      object.step > 0 ? own.some((entry) => entry.track.kind === 'entrance') : first !== undefined;
+    if (reveals && (object.step > 0 || first?.track.kind === 'entrance')) held.set(object, []);
+  }
+  return ordered.flatMap((entry) => {
+    const waiting = held.get(entry.object);
+    if (waiting === undefined) return [entry];
+    if (entry.track.kind !== 'entrance') {
+      waiting.push(entry);
+      return [];
+    }
+    held.delete(entry.object);
+    return [entry, ...waiting];
+  });
+}
+
+/** Where a set of frames leaves an object, as offsets from its own frame. */
+function restingPlace(frames: readonly MotionFrame[]): [number, number] | undefined {
+  const last = frames[frames.length - 1]?.translate;
+  if (last === undefined) return undefined;
+  const [x = 0, y = 0] = last.split(' ').map((part) => Number.parseFloat(part));
+  return [x, y];
+}
+
 export function slideTimeline(objects: readonly TimelineObject[], easings: Easings): Timeline {
   const cues: Cue[] = [];
+  const rest = new Map<string, [number, number]>();
+  const revealedAt = new Map<string, number>(
+    objects.filter((object) => object.step > 0).map((object) => [object.id, object.step]),
+  );
   let build = 0;
   let start = 0;
   let end = 0;
   let last = 0;
-  for (const { object, track } of orderedTracks(objects)) {
-    const revealed = track.kind === 'entrance' && object.step > 0;
-    const next = revealed ? object.step : track.trigger === 'click' ? build + 1 : build;
+  for (const { object, track } of playingOrder(objects)) {
+    const click = track.trigger === 'click';
+    let next = click ? build + 1 : build;
+    const reveal = revealedAt.get(object.id);
+    if (track.kind === 'entrance') {
+      if (object.step > 0) next = object.step;
+    } else if (reveal !== undefined) {
+      next = Math.max(next, click ? reveal + 1 : reveal);
+    }
     if (next !== build) [start, end] = [0, 0];
-    const at =
-      (track.trigger === 'click' ? 0 : track.trigger === 'with' ? start : end) + track.delayMs;
+    const at = (click ? 0 : track.trigger === 'with' ? start : end) + track.delayMs;
     build = next;
     start = at;
     end = Math.max(end, at + track.durationMs);
     last = Math.max(last, build);
-    for (const frames of trackFrames(track, object.frame)) {
+    if (track.kind === 'entrance' && !revealedAt.has(object.id)) revealedAt.set(object.id, build);
+    // A preset moves about the place the object is in, which a path may have changed.
+    const preset = track.keyframes === undefined && track.path === undefined;
+    const [x, y] = rest.get(object.id) ?? [0, 0];
+    for (const own of trackFrames(track, object.frame)) {
+      const frames =
+        preset && (x !== 0 || y !== 0)
+          ? own.map((frame) => {
+              const offset = restingPlace([frame]);
+              return offset === undefined
+                ? frame
+                : { ...frame, translate: `${round(x + offset[0])}px ${round(y + offset[1])}px` };
+            })
+          : own;
+      // An exit's way out is not where the object is when it comes back.
+      const left = track.kind === 'exit' ? undefined : restingPlace(frames);
+      if (left !== undefined) rest.set(object.id, left);
       cues.push({
         object: object.id,
         track: track.id,

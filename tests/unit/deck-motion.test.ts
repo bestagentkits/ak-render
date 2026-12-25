@@ -105,6 +105,45 @@ describe('deck timeline', () => {
     ).toBeGreaterThan(4);
   });
 
+  it('never plays a cue on an object that is not revealed yet', () => {
+    expect(builds([object('a', [track('out', { kind: 'exit' })], 2)])).toEqual([['out', 3, 0]]);
+    const late = [object('a', [track('glow', { kind: 'emphasis', trigger: 'with' })], 3)];
+    expect(builds(late)).toEqual([['glow', 3, 0]]);
+    expect(slideTimeline(late, {}).builds).toBe(3);
+    // Written ahead of the entrance that reveals its object, a cue runs after it.
+    expect(
+      builds([object('a', [track('glow', { kind: 'emphasis' }), track('in')])]),
+    ).toEqual([
+      ['in', 1, 0],
+      ['glow', 2, 0],
+    ]);
+    expect(builds([object('a', [track('out', { kind: 'exit' }), track('in')], 2)])).toEqual([
+      ['in', 2, 0],
+      ['out', 3, 0],
+    ]);
+  });
+
+  it('plays a preset from where a path left the object', () => {
+    const path = [
+      { x: 100, y: 100 },
+      { x: 100, y: 400 },
+    ];
+    const [, nudge] = slideTimeline(
+      [
+        object('a', [
+          track('go', { kind: 'emphasis', path }),
+          track('nudge', { kind: 'emphasis', preset: 'nudge' }),
+        ]),
+      ],
+      {},
+    ).cues;
+    expect(nudge?.frames.map((frame) => frame.translate)).toEqual([
+      '0px 300px',
+      '18px 300px',
+      '0px 300px',
+    ]);
+  });
+
   it('splits one object into several and leaves unmatched ones to fade', () => {
     const before = [object('hero', [])];
     const after = [object('left', []), object('right', [])];
@@ -213,6 +252,28 @@ describe('deck track editing', () => {
     expect(choreographSlide(load(), 'two', [{ objects: ['chart'], preset: 'x" onload' }]).ok).toBe(
       false,
     );
+  });
+
+  it('runs the beats ahead of the exits and emphases their objects keep', () => {
+    const made = choreographSlide(load(), 'two', [{ objects: ['left'] }, { objects: ['right'] }]);
+    expect(made.ok).toBe(true);
+    const running = ['left', 'right']
+      .flatMap((id) => tracks(made.deck, id))
+      .sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+    expect(running.map((entry) => entry.kind)).toEqual([
+      'entrance',
+      'entrance',
+      'emphasis',
+      'exit',
+    ]);
+  });
+
+  it('leaves the place of a locked object that is in no beat', () => {
+    const deck = updateObject(load(), 'left', { locks: ['motion'] }).deck;
+    const made = choreographSlide(deck, 'two', [{ objects: ['right'] }]);
+    expect(made.ok).toBe(true);
+    expect(tracks(made.deck, 'left')).toEqual(tracks(deck, 'left'));
+    expect(tracks(made.deck, 'right')[0]?.order).toBeGreaterThan(3);
   });
 
   it('warns about a preset it does not know', () => {
