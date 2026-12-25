@@ -314,13 +314,16 @@ references: [mood.png]
 ak-render design brand talk.yaml brand/kit.yaml --out branded.yaml
 ```
 
-The pictures are embedded in the deck. Only files inside the kit's folder are
+Pictures are PNG, JPEG, GIF or WebP (SVG is refused; PowerPoint draws no WebP
+logo) and are embedded in the deck. Only files inside the kit's folder are
 read (at most 2 MB each); a URL, a path or link that leaves the folder, another
 file type, an unknown field or a kit without `approved: true` is refused.
 Nothing is downloaded.
 
 The palette and faces replace those of the theme, also a theme given with
-`--theme`. The first logo is placed on every slide but `blank` ones. Fonts are
+`--theme`. The first logo is placed on every slide but `blank` ones, over the
+slide's objects. `heading` and `body` are family names, several separated by
+commas; a name with a stray quote or a control character is refused. Fonts are
 named, not imported: a face that is not bundled must be on the presenting
 computer. `references` are material for the person or agent composing the deck.
 No compile, audit or export opens them; having a model look at them is a
@@ -346,17 +349,19 @@ computed from the deck, without a browser.
 
 | Rule | Reported when |
 | --- | --- |
-| `design/contrast` | text is under 4.5:1 (3:1 when large) in the light or dark palette |
+| `design/contrast` | text is under 4.5:1 (3:1 when large) on the fill under it, in the light or dark palette |
 | `design/distance-readability` | text is under 18 stage units, or 14 for captions and footers |
 | `design/density` | a slide has over 60 words or 8 list items |
 | `design/hierarchy` | a slide has no title, or other text nearly as large |
-| `design/logo-overlap` | content reaches into the logo's place |
+| `design/logo-overlap` | anything, pictures and shapes included, lies in the logo's place |
 | `design/brand-contrast`, `brand-font`, `brand-logo`, `brand-colour` | the kit is weak or unbundled, has no logo, or status colours decorate |
 | `design/unsourced` | a chart, table, block or KPI slide has no `sources` |
 | `design/pacing` | with timed slides: one is untimed, over 180 s, under 10 s, or its notes need over 170 words a minute |
 
 `sources` is recorded, not verified: check that the figures are in what it
-names. The colours inside a logo are not measured.
+names. The colours inside a logo are not measured. Over a picture, a drawing or
+a shape that only partly covers the text, no contrast is claimed and repair
+leaves the colour as it is.
 
 ```sh
 ak-render design repair talk.yaml --out fixed.yaml --json
@@ -365,7 +370,8 @@ ak-render design repair talk.yaml --out fixed.yaml --json
 Repair removes a hand-set `fontSize` or `color` that causes a finding and
 returns a hand-placed object to its slot. It changes no word, figure or picture,
 leaves locked properties alone, stops after two passes and lists what remains,
-with the reason where a lock refused. The input file is never written over.
+with the reason where a lock refused. No `design` command writes over the input,
+the kit or its pictures.
 
 ## Fitting content
 
