@@ -16,6 +16,7 @@ import { lstatSync, readFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
+import { pinLockedCards } from '../../deck/agent/scoped-edit.js';
 import { isDeckSpec, namedLocks, overriddenLocks } from '../../document/document-kind.js';
 import {
   createFileDocumentStore,
@@ -25,6 +26,7 @@ import {
 } from '../../document/file-store.js';
 import { fileSha, oneOperation } from '../../document/file-store-fs.js';
 import { isRenderError } from '../../errors.js';
+import type { JsonValue } from '../../json.js';
 import { serializeJsonForScript } from '../../render/escape.js';
 import {
   compileEditableDocument,
@@ -634,8 +636,11 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
     const base = requiredText(body.base, 'base');
     if (route === 'api/save') {
       // A whole spec, so a lock goes only with the same consent a restore needs.
-      const head = body.locks === true ? undefined : await store.load(id, { revision: base });
-      const locks = head?.ok ? overriddenLocks(head.document.spec, body.spec) : [];
+      const head = await store.load(id, { revision: base });
+      // Written whether or not there is consent: it was not asked for these cards.
+      if (head.ok) pinLockedCards(head.document.spec, body.spec as JsonValue);
+      const locks =
+        head.ok && body.locks !== true ? overriddenLocks(head.document.spec, body.spec) : [];
       if (locks.length > 0) {
         const message = `this save overrides ${namedLocks(locks)}; nothing was written`;
         return { status: 'locked', locks, message };

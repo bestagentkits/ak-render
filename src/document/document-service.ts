@@ -14,6 +14,7 @@
  */
 
 import type { LockOverride } from '../deck/agent/scoped-edit.js';
+import { pinLockedCards } from '../deck/agent/scoped-edit.js';
 import { deckNodes, deckOutline, deckTargets } from '../deck/outline.js';
 import type { Diagnostic } from '../diagnostics.js';
 import { canonicalStringify, isPlainObject, type JsonValue } from '../json.js';
@@ -871,6 +872,7 @@ export function createDocumentService(options: DocumentServiceOptions): Document
     const title = await nameOf(history.documentId, base);
     const kept = keepStandIn(readSpec(spec), base, title) as JsonValue;
     const next = nameDocumentIds(kept, base, { used: await idsEverUsed(history) });
+    pinLockedCards(base, next);
     const locked = lockedChanges(base, next);
     return locked.length === 0
       ? next

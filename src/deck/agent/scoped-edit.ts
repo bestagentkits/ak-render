@@ -38,6 +38,8 @@ interface Placed {
   /** Where its layout and its own frame put it, and whether it is drawn as a card. */
   home?: unknown;
   card?: boolean;
+  /** The visible objects of its slot, itself included. */
+  sharers?: string[];
 }
 
 function place(deck: DeckDocument): Map<string, Placed> {
@@ -59,6 +61,9 @@ function place(deck: DeckDocument): Map<string, Placed> {
         slot: frames[j]?.slot?.name,
         home: homes[j]?.frame,
         card: frames[j]?.card === true,
+        sharers: (ids.objects[i] ?? []).filter(
+          (_, k) => !objects[k]?.hidden && frames[k]?.slot === frames[j]?.slot,
+        ),
       });
     });
   });
@@ -76,17 +81,22 @@ function changed(before: object, after: object, keys: Iterable<string>): boolean
   return [...keys].some((key) => !same(a[key], b[key]));
 }
 
+/** A box with no turn written is a box turned by none. */
+const unturned = (frame: unknown): unknown =>
+  isPlainObject(frame) ? { rotation: 0, ...frame } : frame;
+
 /**
- * Whether the object now holds the place it had as a frame and slot of its
- * own, which is how a change around it keeps a card where it is drawn. A slot
- * the new layout does not offer is dropped with the pin.
+ * Whether the object is still on its slide, in its slot and in the box it is
+ * drawn in, however the deck writes that. A free object may also lose a slot
+ * its new layout does not offer, which is how a change of layout pins it.
  */
-function pinnedInPlace(was: Placed, now: Placed): boolean {
-  const { frame, slot } = now.object;
-  if (frame === undefined || !same(was.frame, { rotation: 0, ...frame })) return false;
-  if (slot === was.slot) return true;
+function keptPlace(was: Placed, now: Placed): boolean {
+  if (was.slideId !== now.slideId || !same(unturned(was.frame), unturned(now.frame))) return false;
+  // Nothing is drawn to compare, so hold the deck to what it says.
+  if (was.frame === undefined) return !changed(was.object, now.object, GEOMETRY);
+  if (was.slot === now.slot) return true;
   const offered = getLayout(now.slide.layout)?.slots.find((entry) => entry.name === was.slot);
-  return slot === undefined && offered?.accepts.includes(now.object.type) !== true;
+  return now.slot === undefined && offered?.accepts.includes(now.object.type) !== true;
 }
 
 const assetsOf = (deck: unknown): Record<string, unknown> =>
@@ -103,8 +113,16 @@ function assetUses(value: unknown, into = new Set<string>()): Set<string> {
   return into;
 }
 
-/** The locks of `was` whose protection `now` does not honour. */
-function brokenLocks(was: Placed, now: Placed | undefined, newAsset: (id: string) => boolean) {
+/**
+ * The locks of `was` whose protection `now` does not honour. Where the decks do
+ * not validate (`drawn` false), geometry is compared as it is written.
+ */
+function brokenLocks(
+  was: Placed,
+  now: Placed | undefined,
+  newAsset: (id: string) => boolean,
+  drawn: boolean,
+) {
   const locks = locksOf(was.object);
   if (now === undefined) return locks;
   const content = [...Object.keys(was.object), ...Object.keys(now.object)].filter(
@@ -122,10 +140,11 @@ function brokenLocks(was: Placed, now: Placed | undefined, newAsset: (id: string
       );
     }
     if (lock === 'geometry') {
+      if (drawn) return !keptPlace(was, now);
       return (
         was.slideId !== now.slideId ||
         !same(was.frame, now.frame) ||
-        (changed(was.object, now.object, GEOMETRY) && !pinnedInPlace(was, now))
+        changed(was.object, now.object, GEOMETRY)
       );
     }
     return (
@@ -190,11 +209,22 @@ function standIn(from: DeckDocument, to: DeckDocument, next: Map<string, Placed>
   }
 }
 
+/** Whether objects only left the slot of this one, on the same layout. */
+const thinned = (was: Placed, now: Placed): boolean => {
+  const [before, after] = [was.sharers ?? [], now.sharers ?? []];
+  return (
+    was.slide.layout === now.slide.layout &&
+    after.length < before.length &&
+    after.every((id) => before.includes(id))
+  );
+};
+
 /**
  * A card is as tall as the words and fonts of its row need, so an edit to
  * either would move a geometry-locked one. Writes its drawn box and slot into
  * `after`, as the deck operations do, and returns the operations that did it.
- * A card whose own place the edit changes is left to be refused.
+ * Every writer of a whole deck or of operations on one calls this before it
+ * checks locks. A card whose own place the edit changes is left to be refused.
  */
 export function pinLockedCards(before: unknown, after: JsonValue): JsonPatchOperation[] {
   const from = validateDeck(before).deck;
@@ -207,9 +237,11 @@ export function pinLockedCards(before: unknown, after: JsonValue): JsonPatchOper
     const now = next.get(id);
     if (!was.card || now === undefined || now.slideId !== was.slideId) continue;
     if (![was, now].every((at) => locksOf(at.object).includes('geometry'))) continue;
-    if (changed(was.object, now.object, GEOMETRY) || same(was.frame, now.frame)) continue;
-    // A layout or a sharer that moves the slot itself is not the row's doing.
-    if (was.slot !== now.slot || !same(was.home, now.home)) continue;
+    if (!same(unturned(was.object.frame), unturned(now.object.frame))) continue;
+    if (was.slot !== now.slot || same(was.frame, now.frame)) continue;
+    // A layout or a new sharer that moves the slot itself is not the row's doing;
+    // neighbours that leave it are, as when the deck operations remove one.
+    if (!same(was.home, now.home) && !thinned(was, now)) continue;
     const [, i, j] = /^slides\[(\d+)\]\.objects\[(\d+)\]$/u.exec(now.path) as RegExpExecArray;
     const slide = (after as unknown as DeckDocument).slides[Number(i)] as Slide;
     const object = slide.objects?.[Number(j)] as DeckObject;
@@ -239,7 +271,7 @@ function compare(before: unknown, after: unknown) {
   );
   const found = locked.map(([id, placed]) => {
     const now = next.get(id);
-    const broken = new Set(brokenLocks(placed, now, newAsset));
+    const broken = new Set(brokenLocks(placed, now, newAsset, valid));
     const repaint = repainted.find((pair) => pair.locked === id);
     // Kept as it was by the change itself, not only by what it protects.
     const kept = now === undefined ? [] : locksOf(now.object);

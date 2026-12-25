@@ -481,3 +481,35 @@ test('deleting an object in the middle of a drag leaves no guide behind', async 
   await page.mouse.up();
   expect(problems).toEqual([]);
 });
+
+test('a snapshot from before new words comes back over a locked card', async ({ page }) => {
+  const deck = cards('comparison', ['left', 'right']);
+  Object.assign(deck.slides[0]?.objects?.[0] as object, { locks: ['geometry'] });
+  await open(page, editable(deck));
+  await expect.poll(async () => (await drawn(page)).length).toBe(2);
+  const before = await drawn(page);
+
+  await page.getByRole('button', { name: 'History' }).click();
+  const panel = page.locator('#ak-ed-history');
+  await panel.locator('.ak-ed-snap-name').fill('Before the edit');
+  await panel.locator('.ak-ed-snap-form button[type="submit"]').click();
+  const row = panel.locator('.ak-ed-snap', { hasText: 'Before the edit' });
+  await expect(row).toBeVisible();
+  await panel.getByRole('button', { name: 'Close' }).click();
+
+  await object(page, 'card-1').dblclick();
+  await page.keyboard.press('ControlOrMeta+End');
+  for (const word of ['one', 'two', 'three']) {
+    await page.keyboard.press('Enter');
+    await page.keyboard.type(`Another line ${word}`);
+  }
+  await page.keyboard.press('Escape');
+  await expect.poll(async () => (await frameOf(page, 'card-0'))?.h).toBeDefined();
+  expect((await drawn(page))[0]).toEqual(before[0]);
+
+  await page.getByRole('button', { name: 'History' }).click();
+  await row.getByRole('button', { name: 'Restore', exact: true }).first().click();
+  await row.locator('.ak-ed-confirm .ak-ed-btn--primary').click();
+  await expect.poll(() => spec(page)).toEqual(deck);
+  await expect.poll(async () => (await drawn(page))[0]).toEqual(before[0]);
+});
