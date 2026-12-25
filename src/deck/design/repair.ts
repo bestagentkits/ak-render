@@ -1,19 +1,22 @@
 /**
  * Bounded repairs of presentation: a size or colour that was set by hand is
  * given back to the theme, and a hand-placed object back to its slot. No word,
- * number or picture changes, a lock is never overridden, and it stops after two
- * passes whatever is left.
+ * number or picture changes, a lock is never overridden, a change is made only
+ * where its finding clears or lessens, and it stops after two passes whatever is
+ * left.
  */
 
 import type { Diagnostic } from '../../diagnostics.js';
 import { resetObject } from '../arrange.js';
 import { deckCollisions } from '../collisions.js';
 import type { DeckEditResult } from '../edit-core.js';
+import { type ResolvedObject, resolveDeck } from '../geometry.js';
 import { withDeckIds } from '../identity.js';
 import { updateObject } from '../operations.js';
 import type { DeckDocument, DeckObject } from '../types.js';
 import { validateDeck } from '../validate.js';
-import { reviewDesign } from './review.js';
+import { logoBox } from './brand.js';
+import { reviewDesign, worstContrast } from './review.js';
 
 export const REPAIR_PASSES = 2;
 
@@ -57,7 +60,10 @@ const MISPLACED = new Set([
   'design/logo-overlap',
 ]);
 
-function issues(deck: DeckDocument): RepairIssue[] {
+/** A finding with the numbers validation measured it by. */
+type Found = RepairIssue & { details?: Record<string, unknown> | undefined };
+
+function issues(deck: DeckDocument): Found[] {
   const { diagnostics } = validateDeck(deck, { strict: true });
   const overlaps = deckCollisions(diagnostics);
   return [
@@ -67,11 +73,95 @@ function issues(deck: DeckDocument): RepairIssue[] {
         rule: String(d.details?.rule ?? d.code),
         objects: d.nodeId === undefined ? [] : [d.nodeId],
         message: `${d.path}: ${d.message}`,
+        details: d.details,
       })),
     ...overlaps.map(({ rule, objects, message }) => ({ rule, objects, message })),
     ...reviewDesign(deck).map(({ rule, objects, message }) => ({ rule, objects, message })),
   ];
 }
+
+/** Text that does not fit, from a risk to a certain cut. It is weighed as one. */
+const FIT: Record<string, number> = {
+  'deck/text-tight': 1,
+  'deck/text-likely-cut': 2,
+  'deck/table-overflow': 3,
+  'deck/text-overflow': 3,
+};
+
+type Box = Pick<ResolvedObject['frame'], 'x' | 'y' | 'w' | 'h'> & { rotation?: number };
+
+/** The area two boxes share, each taken as the upright box around it. */
+function shared(a: Box, b: Box): number {
+  const upright = ({ x, y, w, h, rotation = 0 }: Box) => {
+    const turn = (rotation * Math.PI) / 180;
+    const [cos, sin] = [Math.abs(Math.cos(turn)), Math.abs(Math.sin(turn))];
+    const wide = w * cos + h * sin;
+    const high = w * sin + h * cos;
+    return { x: x + (w - wide) / 2, y: y + (h - high) / 2, w: wide, h: high };
+  };
+  const [p, q] = [upright(a), upright(b)];
+  const across = Math.min(p.x + p.w, q.x + q.w) - Math.max(p.x, q.x);
+  const down = Math.min(p.y + p.h, q.y + q.h) - Math.max(p.y, q.y);
+  return Math.max(0, across) * Math.max(0, down);
+}
+
+/**
+ * How bad the findings of one rule are for one object, as numbers compared in
+ * order, lower being better; `undefined` once there is none.
+ */
+function badness(
+  deck: DeckDocument,
+  found: readonly Found[],
+  rule: string,
+  id: string,
+): number[] | undefined {
+  const fit = FIT[rule] !== undefined;
+  const own = found.filter(
+    (i) => i.objects.includes(id) && (fit ? FIT[i.rule] !== undefined : i.rule === rule),
+  );
+  if (own.length === 0) return undefined;
+  if (fit) {
+    const excess = own.map((i) => Number(i.details?.needed) - Number(i.details?.available) || 0);
+    return [Math.max(...own.map((i) => FIT[i.rule] as number)), Math.max(...excess)];
+  }
+  if (rule === 'design/contrast') return [-(worstContrast(deck, id) ?? 0)];
+  const slide = resolveDeck(deck).slides.find((s) => s.objects.some((o) => o.id === id));
+  const object = slide?.objects.find((o) => o.id === id);
+  if (slide === undefined || object === undefined) return [0];
+  if (rule === 'deck/overlap') {
+    const others = new Set(own.flatMap((i) => i.objects).filter((other) => other !== id));
+    const area = slide.objects
+      .filter((o) => others.has(o.id))
+      .reduce((sum, o) => sum + shared(object.frame, o.frame), 0);
+    return [own.length, area];
+  }
+  if (rule === 'design/logo-overlap') {
+    const logo = logoBox(slide.layout);
+    return [logo === undefined ? 0 : shared(object.frame, logo)];
+  }
+  if (rule === 'design/hierarchy') {
+    const heading = slide.objects.find((o) => own[0]?.objects[0] === o.id);
+    const rivals = slide.objects.filter(
+      (o) => o !== heading && !o.hidden && o.type === 'text' && o.slot !== 'metrics',
+    );
+    const largest = Math.max(...rivals.map((o) => o.text?.fontSize ?? 0));
+    return [-((heading?.text?.fontSize ?? 0) / largest)];
+  }
+  // What is left asks for larger text.
+  return [-(object.text?.fontSize ?? object.table?.fontSize ?? 0)];
+}
+
+function lessens(after: number[] | undefined, before: number[]): boolean {
+  if (after === undefined) return true;
+  const at = before.findIndex((value, i) => after[i] !== value);
+  return at >= 0 && (after[at] as number) < (before[at] as number);
+}
+
+const WOULD_NOT: Record<RepairChange['change'], string> = {
+  'fontSize removed': 'removing the fontSize would not lessen this finding',
+  'color removed': 'removing the color would not improve the contrast',
+  'returned to its slot': 'returning it to its slot would not lessen this finding',
+};
 
 function objectsById(deck: DeckDocument): Map<string, DeckObject> {
   return new Map(
@@ -118,7 +208,8 @@ export function repairDeck(input: unknown): DeckRepair {
   const applied: RepairChange[] = [];
   const refused = new Map<string, string>();
   let passes = 0;
-  let open = issues(deck);
+  let current = issues(deck);
+  let open = current;
   while (passes < REPAIR_PASSES && open.length > 0) {
     const before = applied.length;
     for (const issue of open) {
@@ -126,21 +217,30 @@ export function repairDeck(input: unknown): DeckRepair {
         const object = objectsById(deck).get(id);
         if (object === undefined) continue;
         for (const attempt of attempts(issue.rule, object)) {
+          const before = badness(deck, current, issue.rule, id);
+          // An earlier change may have cleared it already.
+          if (before === undefined) break;
           const result = attempt.run(deck);
           if (!result.ok) {
             refused.set(`${issue.rule} ${id}`, result.diagnostics[0]?.message ?? 'refused');
             continue;
           }
+          const next = issues(result.deck);
+          if (!lessens(badness(result.deck, next, issue.rule, id), before)) {
+            refused.set(`${issue.rule} ${id}`, WOULD_NOT[attempt.change]);
+            continue;
+          }
           deck = result.deck;
+          current = next;
           applied.push({ pass: passes + 1, object: id, rule: issue.rule, change: attempt.change });
         }
       }
     }
     if (applied.length === before) break;
     passes += 1;
-    open = issues(deck);
+    open = current;
   }
-  const unresolved = open.map((issue) => {
+  const unresolved = open.map(({ details: _details, ...issue }) => {
     const reason = issue.objects.map((id) => refused.get(`${issue.rule} ${id}`)).find(Boolean);
     return reason === undefined ? issue : { ...issue, reason };
   });

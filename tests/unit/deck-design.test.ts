@@ -17,11 +17,17 @@ import { audienceDeck } from '../../src/deck/audience.js';
 import { brandTheme, logoBox } from '../../src/deck/design/brand.js';
 import { importBrand } from '../../src/deck/design/brand-import.js';
 import { repairDeck } from '../../src/deck/design/repair.js';
-import { reviewDesign } from '../../src/deck/design/review.js';
+import { reviewDesign, worstContrast } from '../../src/deck/design/review.js';
 import { deckVariants } from '../../src/deck/design/variants.js';
+import { resolveDeck } from '../../src/deck/geometry.js';
 import { compileDeck } from '../../src/deck/html/compile.js';
 import { exportDeckPptx } from '../../src/deck/pptx/export.js';
-import type { DeckDocument, DeckObject, Slide } from '../../src/deck/types.js';
+import {
+  COLOR_ROLES,
+  type DeckDocument,
+  type DeckObject,
+  type Slide,
+} from '../../src/deck/types.js';
 import { validateDeck } from '../../src/deck/validate.js';
 import {
   BRAND_KIT,
@@ -489,6 +495,126 @@ describe('bounded repair', () => {
     );
     expect(result.applied).toEqual([]);
     expect(result.unresolved.map((u) => u.rule)).toContain('design/density');
+  });
+});
+
+describe('a repair that would not help', () => {
+  const frame = { x: 200, y: 300, w: 400, h: 120 };
+  const around = { x: 160, y: 260, w: 480, h: 200 };
+  const painted = (color: string, fill: string, background: string): DeckDocument =>
+    tiny({
+      background: background as NonNullable<Slide['background']>,
+      objects: [
+        title,
+        { id: 'under', type: 'shape', shape: 'rect', fill, frame: around } as DeckObject,
+        { id: 'words', type: 'text', text: 'Orders grew', color, frame } as DeckObject,
+      ],
+    });
+  const onWords = (issues: { rule: string; objects: string[] }[]) =>
+    issues.filter((i) => i.rule === 'design/contrast' && i.objects.includes('words'));
+  const drawn = (deck: DeckDocument, id: string) =>
+    resolveDeck(deck).slides[0]?.objects.find((o) => o.id === id);
+
+  it('keeps a colour that reads better than the default on its fill', () => {
+    const result = repairDeck(painted('accent', 'text', 'background'));
+    expect(result.applied).toEqual([]);
+    expect(result.deck?.slides[0]?.objects?.[2]).toMatchObject({ color: 'accent' });
+    expect(onWords(result.unresolved)).toMatchObject([
+      { reason: 'removing the color would not improve the contrast' },
+    ]);
+  });
+
+  it.each(['background', ...COLOR_ROLES])('never lowers the worst ratio on a %s slide', (page) => {
+    const worse: string[] = [];
+    for (const fill of ['none', ...COLOR_ROLES]) {
+      for (const color of COLOR_ROLES) {
+        const deck = painted(color, fill, page);
+        const result = repairDeck(deck);
+        const before = worstContrast(deck, 'words') as number;
+        const after = worstContrast(result.deck as DeckDocument, 'words') as number;
+        const changed = result.applied.length > 0;
+        const cleared = onWords(result.unresolved).length === 0;
+        if (changed ? !(after > before) : after !== before) worse.push(`${color} on ${fill}`);
+        if (!changed && !cleared && !onWords(result.unresolved).every((u) => 'reason' in u)) {
+          worse.push(`${color} on ${fill} without a reason`);
+        }
+      }
+    }
+    expect(worse).toEqual([]);
+  });
+
+  it('keeps a title size that sets it further above its rival than the layout would', () => {
+    const deck = tiny({
+      objects: [
+        { ...title, fontSize: 70 } as DeckObject,
+        { id: 'body', type: 'text', slot: 'body', text: 'Orders grew', fontSize: 64 },
+      ],
+    });
+    const result = repairDeck(deck);
+    expect(result.deck?.slides[0]?.objects?.[0]).toMatchObject({ fontSize: 70 });
+    expect(rules(result.deck as DeckDocument)).not.toContain('design/hierarchy');
+  });
+
+  it('keeps a small size that lets more of the text fit', () => {
+    const deck = tiny({
+      objects: [
+        {
+          ...title,
+          text: 'Orders grew in every region. '.repeat(40),
+          fontSize: 20,
+        } as DeckObject,
+      ],
+    });
+    const result = repairDeck(deck);
+    expect(result.applied).toEqual([]);
+    expect(drawn(result.deck as DeckDocument, 'head')?.text?.fontSize).toBe(20);
+    expect(result.unresolved.map((u) => u.reason)).toContain(
+      'removing the fontSize would not lessen this finding',
+    );
+  });
+
+  it('keeps a hand-placed frame that holds more than its slot', () => {
+    const deck = tiny({
+      objects: [
+        title,
+        {
+          id: 'body',
+          type: 'text',
+          slot: 'body',
+          text: 'Orders grew in every region. '.repeat(220),
+          frame: { x: 0, y: 180, w: 1280, h: 540 },
+        },
+      ],
+    });
+    const result = repairDeck(deck);
+    expect(result.applied).toEqual([]);
+    expect(result.unresolved).toContainEqual(
+      expect.objectContaining({
+        rule: 'deck/text-overflow',
+        reason: 'returning it to its slot would not lessen this finding',
+      }),
+    );
+  });
+});
+
+describe('brand font names', () => {
+  const heading = (list: string): string => {
+    const deck = branded();
+    const theme = brandTheme({
+      ...deck,
+      brand: { ...(deck.brand as NonNullable<DeckDocument['brand']>), heading: list },
+    }) as { tokens: Record<string, string> };
+    return theme.tokens['font-heading'] as string;
+  };
+
+  it('leaves a generic name unquoted in any letter case', () => {
+    expect(heading('Serif, BLINKMACSYSTEMFONT, Geist')).toBe(
+      'Serif, BLINKMACSYSTEMFONT, "Geist", system-ui, sans-serif',
+    );
+  });
+
+  it('keeps the quotes the author wrote', () => {
+    expect(heading(`"serif", 'Monospace'`)).toBe(`"serif", 'Monospace', system-ui, sans-serif`);
   });
 });
 

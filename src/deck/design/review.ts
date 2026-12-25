@@ -138,6 +138,35 @@ function inkAndGround(
   return [ink, rolesOn(colors, slide.background).background];
 }
 
+/** The contrast of an object's words in each scheme where one can be claimed. */
+function ratiosOf(
+  theme: ResolvedDeck['theme'],
+  slide: ResolvedSlide,
+  object: ResolvedObject,
+  visible: readonly ResolvedObject[],
+): { scheme: 'light' | 'dark'; ratio: number }[] {
+  const { text } = object;
+  if (text === undefined || object.type !== 'text') return [];
+  const beneath = visible.slice(0, visible.indexOf(object));
+  return (['light', 'dark'] as const).flatMap((scheme) => {
+    const pair = inkAndGround(theme[scheme], slide, object, text.color, beneath);
+    return pair === undefined ? [] : [{ scheme, ratio: contrastRatio(...pair) }];
+  });
+}
+
+/** The lower of an object's contrasts over the schemes; `undefined` where none is claimed. */
+export function worstContrast(deck: DeckDocument, id: string): number | undefined {
+  const resolved = resolveDeck(deck);
+  for (const slide of resolved.slides) {
+    const visible = slide.objects.filter((o) => !o.hidden);
+    const object = visible.find((o) => o.id === id);
+    if (object === undefined) continue;
+    const ratios = ratiosOf(resolved.theme, slide, object, visible).map((r) => r.ratio);
+    return ratios.length === 0 ? undefined : Math.min(...ratios);
+  }
+  return undefined;
+}
+
 type Report = (rule: string, objects: string[], message: string, fix: string) => void;
 
 function checkText(
@@ -164,11 +193,7 @@ function checkText(
     if (text === undefined || object.type !== 'text') continue;
     const large = text.fontSize >= 32 || (text.weight === 700 && text.fontSize >= 24);
     const needed = large ? 3 : 4.5;
-    const beneath = visible.slice(0, visible.indexOf(object));
-    for (const scheme of ['light', 'dark'] as const) {
-      const pair = inkAndGround(theme[scheme], slide, object, text.color, beneath);
-      if (pair === undefined) continue;
-      const ratio = contrastRatio(...pair);
+    for (const { scheme, ratio } of ratiosOf(theme, slide, object, visible)) {
       if (ratio >= needed) continue;
       report(
         'design/contrast',

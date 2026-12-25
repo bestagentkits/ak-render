@@ -21,7 +21,7 @@ function colourTokens(palette: BrandKit['palette']['light']): Record<string, str
 
 /** Keywords that name a face of the system; quoted, they name none. */
 const KEYWORDS = new Set(
-  'serif sans-serif monospace cursive fantasy math emoji system-ui ui-serif ui-sans-serif ui-monospace ui-rounded -apple-system BlinkMacSystemFont'.split(
+  'serif sans-serif monospace cursive fantasy math emoji system-ui ui-serif ui-sans-serif ui-monospace ui-rounded -apple-system blinkmacsystemfont'.split(
     ' ',
   ),
 );
@@ -38,12 +38,17 @@ export function fontFamilies(list: string): string[] | undefined {
   return names.every((name) => name !== '') ? names : undefined;
 }
 
-/** A font list as CSS reads it: `Source Sans 3` is no family unless quoted. */
+/**
+ * A font list as CSS reads it: `Source Sans 3` is no family unless quoted. A
+ * generic name is told in any letter case: bare it stays bare, and one the
+ * author quoted to name a family keeps those quotes.
+ */
 function stack(list: string): string {
-  const quoted = (fontFamilies(list) ?? []).map((name) =>
-    KEYWORDS.has(name) ? name : `"${name}"`,
-  );
-  return [...quoted, 'system-ui', 'sans-serif'].join(', ');
+  const parts = list.split(',').map((part) => part.trim());
+  const written = (fontFamilies(list) ?? []).map((name, i) => {
+    return KEYWORDS.has(name.toLowerCase()) ? (parts[i] as string) : `"${name}"`;
+  });
+  return [...written, 'system-ui', 'sans-serif'].join(', ');
 }
 
 /**

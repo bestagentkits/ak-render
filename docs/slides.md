@@ -368,10 +368,11 @@ ak-render design repair talk.yaml --out fixed.yaml --json
 ```
 
 Repair removes a hand-set `fontSize` or `color` that causes a finding and
-returns a hand-placed object to its slot. It changes no word, figure or picture,
-leaves locked properties alone, stops after two passes and lists what remains,
-with the reason where a lock refused. No `design` command writes over the input,
-the kit or its pictures.
+returns a hand-placed object to its slot, only where that clears the finding or
+lessens it: a colour that reads better than the theme's own stays. It changes no
+word, figure or picture, leaves locked properties alone, stops after two passes
+and lists what remains, with the reason where a lock or such a change was
+refused. No `design` command writes over the input, the kit or its pictures.
 
 ## Fitting content
 
