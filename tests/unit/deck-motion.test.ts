@@ -111,9 +111,7 @@ describe('deck timeline', () => {
     expect(builds(late)).toEqual([['glow', 3, 0]]);
     expect(slideTimeline(late, {}).builds).toBe(3);
     // Written ahead of the entrance that reveals its object, a cue runs after it.
-    expect(
-      builds([object('a', [track('glow', { kind: 'emphasis' }), track('in')])]),
-    ).toEqual([
+    expect(builds([object('a', [track('glow', { kind: 'emphasis' }), track('in')])])).toEqual([
       ['in', 1, 0],
       ['glow', 2, 0],
     ]);

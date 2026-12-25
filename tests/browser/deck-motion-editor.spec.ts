@@ -99,9 +99,7 @@ test('keeps focus in the tracks when one is removed', async ({ page }) => {
   const problems = await open(page);
   const panel = await chooseLeft(page);
   await panel.locator('[data-track="l-go"] [data-action="track-remove"]').press('Enter');
-  await expect(
-    panel.locator('[data-track="l-out"] [data-action="track-remove"]'),
-  ).toBeFocused();
+  await expect(panel.locator('[data-track="l-out"] [data-action="track-remove"]')).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(panel.locator('[data-action="add-exit"]')).toBeFocused();
   expect(problems).toEqual([]);
