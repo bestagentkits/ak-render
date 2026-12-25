@@ -173,6 +173,12 @@ export const MOTION_PLAYER = `(function (data) {
   deck.freeze = function (target) {
     var state = freeze(target);
     clear();
+    Array.prototype.forEach.call(document.querySelectorAll('.is-gone'), function (el) { el.classList.remove('is-gone'); });
+    /* A capture asks for the final picture, with everything on it; a preview
+       pinned to a numbered step leaves out what has exited by then. */
+    if (state && typeof target.step === 'number') {
+      exited(state.slideId, state.step).forEach(function (id) { var el = node(id); if (el) el.classList.add('is-gone'); });
+    }
     return state;
   };
   function refresh() {
@@ -200,6 +206,7 @@ export const MOTION_PLAYER = `(function (data) {
  */
 export const MOTION_PLAYER_CSS = `@media screen{
 .ak-play [data-ak-cued]{transition:none}
+.ak-frozen .is-gone{visibility:hidden}
 .ak-play:not(.ak-overview):not(.ak-frozen) .is-exited,.ak-play .is-leaving .is-moved{visibility:hidden}
 .ak-play:not(.ak-overview):not(.ak-frozen) .ak-slide.is-leaving{display:grid;grid-template-columns:100%;position:fixed;inset:0;z-index:2;pointer-events:none;background:none}
 .ak-play .is-leaving .ak-frame{background:none}

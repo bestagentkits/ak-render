@@ -2,8 +2,10 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { expect, type Page, test } from '@playwright/test';
 import { compileDeck } from '../../src/deck/html/compile.js';
+import { compilePresenterDeck } from '../../src/deck/presenter/compile-presenter.js';
 
-const { html } = compileDeck(readFileSync('fixtures/decks/motion.yaml', 'utf8'));
+const source = readFileSync('fixtures/decks/motion.yaml', 'utf8');
+const { html } = compileDeck(source);
 
 async function open(page: Page): Promise<string[]> {
   const file = test.info().outputPath('motion.html');
@@ -109,6 +111,101 @@ test.describe('deck motion', () => {
       await page.emulateMedia({ media: 'screen' });
     }
     expect(await running(page)).toBe(0);
+  });
+
+  test('leaves exited objects out of a preview pinned to a step', async ({ page }) => {
+    await open(page);
+    await deck(page, "freeze({ slideId: 'two', step: 2 })");
+    await expect(page.locator('#ak-o-left')).toBeVisible();
+    await deck(page, "freeze({ slideId: 'two', step: 3 })");
+    await expect(page.locator('#ak-o-left')).toBeHidden();
+    await deck(page, "freeze({ slideId: 'two', step: 'final' })");
+    await expect(page.locator('#ak-o-left')).toBeVisible();
+  });
+
+  test('plays in the presenter and its audience window', async ({ page, context }) => {
+    const file = test.info().outputPath('presenter.html');
+    writeFileSync(file, compilePresenterDeck(source).html);
+    const problems: string[] = [];
+    context.on('page', (p) => p.on('pageerror', (e) => problems.push(e.message)));
+    page.on('pageerror', (e) => problems.push(e.message));
+    page.on('console', (m) => m.type() === 'error' && problems.push(m.text()));
+    await page.goto(pathToFileURL(file).href);
+    await expect(page.locator('[data-apv-count]')).toHaveText('1 / 2');
+    const opened = context.waitForEvent('page');
+    await page.keyboard.press('w');
+    const audience = await opened;
+    await expect(page.locator('[data-apv-status]')).toContainText('connected');
+    await page.keyboard.press('ArrowRight');
+    await expect(audience.locator('.ak-slide.is-current')).toHaveAttribute('data-ak-slide', 'two');
+    await expect(audience.locator('#ak-o-chart')).toBeHidden();
+    await page.keyboard.press('ArrowRight');
+    await expect(audience.locator('#ak-o-chart')).toBeVisible();
+    await expect(audience.locator('#ak-o-chart')).toHaveAttribute('data-ak-cued', '');
+    expect(problems).toEqual([]);
+  });
+
+  test('wipes a diagram in on its click', async ({ page }) => {
+    const file = test.info().outputPath('diagram.html');
+    writeFileSync(
+      file,
+      compileDeck({
+        kind: 'deck',
+        version: 1,
+        meta: { title: 'Diagram reveal' },
+        slides: [
+          {
+            id: 'flow',
+            layout: 'title-content',
+            objects: [
+              { id: 'title', type: 'text', slot: 'title', text: 'Request path' },
+              {
+                id: 'path',
+                type: 'block',
+                frame: { x: 80, y: 200, w: 1120, h: 440 },
+                block: {
+                  type: 'diagram-panel',
+                  title: 'Request path',
+                  spec: {
+                    meta: { title: 'Request path' },
+                    components: [
+                      { id: 'gateway', label: 'Gateway' },
+                      { id: 'queue', label: 'Queue' },
+                    ],
+                    connections: [{ from: 'gateway', to: 'queue' }],
+                  },
+                },
+                animation: [
+                  {
+                    id: 'd-in',
+                    kind: 'entrance',
+                    preset: 'wipe',
+                    trigger: 'click',
+                    delayMs: 0,
+                    durationMs: 1000,
+                    easing: 'standard',
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      }).html,
+    );
+    await page.goto(pathToFileURL(file).href);
+    const diagram = page.locator('#ak-o-path');
+    await expect(diagram).toBeHidden();
+    await deck(page, 'next()');
+    await page.evaluate(() => {
+      for (const animation of document.getAnimations()) {
+        animation.pause();
+        animation.currentTime = 500;
+      }
+    });
+    await expect(diagram).toHaveCSS('clip-path', /^inset\(0px [1-9]/);
+    await expect(diagram.getByRole('listitem')).toHaveCount(2);
+    await finish(page);
+    await expect(diagram).toHaveCSS('clip-path', /^inset\(0px( 0(px|%))?/);
   });
 
   test('moves nothing under reduced motion and still reveals and removes', async ({ page }) => {

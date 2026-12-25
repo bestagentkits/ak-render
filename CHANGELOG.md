@@ -27,6 +27,12 @@ Release mechanics and the compatibility contract live in
   `updateTrack`, `removeTrack`, `moveTrack` and `choreographSlide`, all refused
   by a motion lock. PowerPoint, PDF and PNG exports name what they do not play.
   See [docs/slides.md](./docs/slides.md#motion). (#241)
+- Presenter view and rehearsal for decks: `ak-render deck.yaml --presenter`
+  writes a private console with notes, current and next slide, clock, elapsed
+  and remaining time, per-slide timing, slide picker, laser pointer and ink, and
+  opens an audience window that holds only the published deck. Timing is written
+  only on request. See
+  [docs/slides.md](./docs/slides.md#presenter-view-and-rehearsal). (#237)
 - Freeform editing over deck layouts: resize from any side, turn, snap, sweep
   selection, space out, group turns, a layer list and collision explanations in
   the deck editor; `rotateObjects` in the deck API. Hand-placed objects keep
