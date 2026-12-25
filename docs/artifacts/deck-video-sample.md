@@ -23,11 +23,13 @@ Chromium 153, ffmpeg 6.1.1:
 | Frames of one flat shade | 0 | 0 |
 | Frames captured from the browser | 511 | 511 |
 | File | 2,739,798 bytes | 2,050,399 bytes |
-| Export time | 143 s | 280 s |
-| Peak memory, ffmpeg encoder | 573 MiB | 401 MiB |
+| Export time | 156 s | 317 s |
+| Peak memory, ffmpeg encoder | 582 MiB | 400 MiB |
 | Peak memory, browser processes summed | 950 MiB | 953 MiB |
-| Peak memory, largest Node process (the test runner's) | 418 MiB | 366 MiB |
+| Peak memory, largest Node process (the test runner's) | 382 MiB | 365 MiB |
 
 Memory is resident size sampled from `/proc` twice a second; the browser figure
-counts pages its processes share more than once. The files were not played in
+counts pages its processes share more than once. A second render of the
+same input gave files of the same size; export time varies with the load of the
+machine. The files were not played in
 QuickTime, Windows players, phones or hardware.

@@ -387,9 +387,9 @@ license is for you to check; WebM avoids those two codecs.
 
 A picture that does not change is captured once and repeated to the encoder, one
 frame at a time, so memory does not grow with the length. For the
-[five-minute sample](artifacts/deck-video-sample.md) on 4 cores: MP4 in 2.4
-minutes and WebM in 4.7, with ffmpeg peaking at 573 and 401 MiB and the browser
-near 950 MiB. The default `--timeout` is 30 minutes, at most 2 hours.
+[five-minute sample](artifacts/deck-video-sample.md) on 4 cores: MP4 in under
+3 minutes and WebM in under 6, with ffmpeg peaking near 580 and 400 MiB and the
+browser near 950 MiB. The default `--timeout` is 30 minutes, at most 2 hours.
 
 Ctrl+C stops ffmpeg and the browser and removes the unfinished files. The same
 deck, options, browser and ffmpeg build give the same bytes; another build of
