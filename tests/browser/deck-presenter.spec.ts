@@ -587,7 +587,8 @@ test.describe('deck presenter', () => {
     expect(problems.filter((each) => !each.includes('ERR_FILE_NOT_FOUND'))).toEqual([]);
   });
 
-  test('says it cannot open a link to a file beside the deck', async ({ page, context }) => {
+  /** The rehearsal deck with a link to a file beside it, compiled for a presenter. */
+  const linkedDeck = () => {
     const linked = rehearsalDeck();
     linked.slides[0]?.objects?.push({
       id: 'link',
@@ -595,7 +596,11 @@ test.describe('deck presenter', () => {
       text: [{ text: 'Read more', href: 'beside.html' }],
       frame: { x: 80, y: 400, w: 500, h: 80 },
     });
-    const problems = await open(page, context, compilePresenterDeck(linked).html);
+    return compilePresenterDeck(linked).html;
+  };
+
+  async function refusesBesideFile(page: Page, context: BrowserContext): Promise<void> {
+    const problems = await open(page, context, linkedDeck());
     const audience = await audienceOf(page);
     const pages = context.pages().length;
     await audience.getByRole('link', { name: 'Read more' }).click();
@@ -605,6 +610,23 @@ test.describe('deck presenter', () => {
     expect(context.pages().length).toBe(pages);
     await at(audience, 'intro');
     expect(problems).toEqual([]);
+  }
+
+  test('says it cannot open a link to a file beside the deck', async ({ page, context }) => {
+    await refusesBesideFile(page, context);
+  });
+
+  test('says so for a link clicked before the audience window is greeted', async ({
+    page,
+    context,
+  }) => {
+    // The window reports itself as soon as it loads; the greeting may come later.
+    await context.addInitScript(() => {
+      window.addEventListener('message', (event) => {
+        if (event.data?.type === 'hello') event.stopImmediatePropagation();
+      });
+    });
+    await refusesBesideFile(page, context);
   });
 
   test('asks before discarding time run since the timing file was written', async ({

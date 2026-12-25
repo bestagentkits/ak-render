@@ -25,6 +25,9 @@ export const INK_PAINTER = `function (doc, layer, strokes, laser) {
   }
 }`;
 
+/** Stands for the presenter's address until the presenter writes it in. */
+export const BASE_SLOT = "/*ak-base*/''";
+
 export const AUDIENCE_BRIDGE = `
 ;(function () {
   'use strict';
@@ -38,8 +41,10 @@ export const AUDIENCE_BRIDGE = `
   var applying = false, black = !veil.hidden, strokes = [], laser = null, layer = null;
   /* Whether the black screen is the presenter's, and so leaves with it. */
   var lent = false;
-  /* The presenter's address: a relative link means a file beside it. */
-  var base = '';
+  /* The presenter's address: a relative link means a file beside it. It is
+     written in before the window opens, so a click never comes too early for
+     it, and a greeting brings it up to date. */
+  var base = ${BASE_SLOT};
   function send(message) {
     message.ak = 'audience';
     host.postMessage(message, '*');
