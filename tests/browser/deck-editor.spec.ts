@@ -671,15 +671,28 @@ test.describe('standalone deck editor', () => {
     await expect(page.getByLabel('Hidden from the audience')).toBeDisabled();
   });
 
+  /** How far the stacked panels of a narrow window are scrolled. */
+  const scrolled = (page: Page) => page.locator('.ak-de-body').evaluate((n) => n.scrollTop);
+
+  /** Tab between neighbouring fields, from the middle of the window. */
+  async function tab(page: Page) {
+    await page.evaluate(() => document.activeElement?.scrollIntoView({ block: 'center' }));
+    const before = await scrolled(page);
+    await page.keyboard.press('Tab');
+    expect(await scrolled(page)).toBe(before);
+  }
+
   /** Press and release apart, as a person does: a redraw may run in between. */
-  async function press(page: Page, target: Locator) {
+  async function press(page: Page, target: Locator, stays = true) {
     await target.scrollIntoViewIfNeeded();
+    const before = await scrolled(page);
     const box = await target.boundingBox();
     if (box === null) throw new Error('nothing to press');
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     await page.mouse.down();
     await page.waitForTimeout(80);
     await page.mouse.up();
+    if (stays) expect(await scrolled(page)).toBe(before);
   }
 
   const retype = async (page: Page, target: Locator, text: string) => {
@@ -706,58 +719,96 @@ test.describe('standalone deck editor', () => {
     return { first, second, rows };
   }
 
-  test('Tab from a changed table cell leaves the next one to type over', async ({ page }) => {
-    const { first, rows } = await table(page);
-    await retype(page, first, '55');
-    // Past the remove button of the first column is the next cell's row.
-    await page.keyboard.press('Tab');
-    await page.keyboard.type('90', { delay: 40 });
-    await page.keyboard.press('Tab');
-    await expect.poll(rows).toEqual([['55', '90']]);
-  });
+  for (const [width, height] of [
+    [1280, 720],
+    [1024, 768],
+    [768, 1024],
+    [390, 844],
+  ] as const) {
+    test.describe(`${width} wide`, () => {
+      test.use({ viewport: { width, height } });
 
-  test('Tab from X to Y keeps what is typed in each', async ({ page }) => {
-    await open(page, editable().url);
-    // Another box covers it, so it is chosen from the keyboard.
-    await object(page, 'ghost').press('Enter');
-    await retype(page, page.getByLabel('X', { exact: true }), '100');
-    await page.keyboard.press('Tab');
-    await page.keyboard.type('200', { delay: 40 });
-    await page.keyboard.press('Tab');
-    await expect.poll(() => frameOf(page, 'ghost')).toMatchObject({ x: 100, y: 200 });
-  });
+      test('Tab from a changed table cell leaves the next one to type over', async ({ page }) => {
+        const { first, rows } = await table(page);
+        await retype(page, first, '55');
+        // Past the remove button of the first column is the next cell's row.
+        await tab(page);
+        await page.keyboard.type('90', { delay: 40 });
+        await page.keyboard.press('Tab');
+        await expect.poll(rows).toEqual([['55', '90']]);
+      });
 
-  test('the first click after typing acts, and keeps what was typed', async ({ page }) => {
-    const { first, rows } = await table(page);
-    await retype(page, first, '55');
-    await press(page, tool(page, 'add-row'));
-    await expect.poll(rows).toEqual([
-      ['55', '450'],
-      ['', ''],
-    ]);
-    await retype(page, first, '66');
-    await press(page, page.getByRole('button', { name: 'Remove Row 2' }));
-    await expect.poll(rows).toEqual([['66', '450']]);
+      test('Tab from X to Y keeps what is typed in each', async ({ page }) => {
+        await open(page, editable().url);
+        // Another box covers it, so it is chosen from the keyboard.
+        await object(page, 'ghost').press('Enter');
+        await retype(page, page.getByLabel('X', { exact: true }), '100');
+        await tab(page);
+        await page.keyboard.type('200', { delay: 40 });
+        await tab(page);
+        await expect.poll(() => frameOf(page, 'ghost')).toMatchObject({ x: 100, y: 200 });
 
-    // The new table covers it, so it is chosen from the keyboard.
-    await object(page, 'body').press('Enter');
-    const size = page.getByLabel('Text size');
-    const body = async () =>
-      (await spec(page)).slides[0]?.objects?.find((o) => o.id === 'body') as
-        | { fontSize?: number; hidden?: boolean; locks?: string[] }
-        | undefined;
-    await retype(page, size, '30');
-    await press(page, page.getByLabel('Hidden from the audience'));
-    await expect.poll(body).toMatchObject({ fontSize: 30, hidden: true });
-    await retype(page, size, '32');
-    await press(page, page.locator('[data-lock="content"]'));
-    await expect.poll(body).toMatchObject({ fontSize: 32, locks: ['content'] });
-    await page.locator('[data-lock="content"]').uncheck();
-    await retype(page, size, '34');
-    await press(page, tool(page, 'edit-text'));
-    await expect(page.locator('.ak-de-text')).toBeVisible();
-    await expect.poll(body).toMatchObject({ fontSize: 34 });
-  });
+        // An emptied figure shows again what the object holds.
+        const x = page.getByLabel('X', { exact: true });
+        await x.fill('');
+        await x.press('Tab');
+        await expect(x).toHaveValue('100');
+      });
+
+      test('the first click after typing acts, and keeps what was typed', async ({ page }) => {
+        const { first, rows } = await table(page);
+        await retype(page, first, '55');
+        await press(page, tool(page, 'add-row'));
+        await expect.poll(rows).toEqual([
+          ['55', '450'],
+          ['', ''],
+        ]);
+        await retype(page, first, '66');
+        await press(page, page.getByRole('button', { name: 'Remove Row 2' }));
+        await expect.poll(rows).toEqual([['66', '450']]);
+
+        // The new table covers it, so it is chosen from the keyboard.
+        await object(page, 'body').press('Enter');
+        const size = page.getByLabel('Text size');
+        const body = async () =>
+          (await spec(page)).slides[0]?.objects?.find((o) => o.id === 'body') as
+            | { fontSize?: number; hidden?: boolean; locks?: string[] }
+            | undefined;
+        await retype(page, size, '30');
+        await press(page, page.getByLabel('Hidden from the audience'));
+        await expect.poll(body).toMatchObject({ fontSize: 30, hidden: true });
+        await retype(page, size, '32');
+        await press(page, page.locator('[data-lock="content"]'));
+        await expect.poll(body).toMatchObject({ fontSize: 32, locks: ['content'] });
+        await page.locator('[data-lock="content"]').uncheck();
+        await retype(page, size, '34');
+        // Editing on the slide brings the slide into view.
+        await press(page, tool(page, 'edit-text'), false);
+        await expect(page.locator('.ak-de-text')).toBeVisible();
+        await expect.poll(body).toMatchObject({ fontSize: 34 });
+      });
+
+      test('typed notes stay where they are while the slide list follows', async ({ page }) => {
+        await open(page, editable().url);
+        const notes = page.getByLabel('Speaker notes');
+        await notes.click();
+        const before = await scrolled(page);
+        await page.keyboard.type(' and then some', { delay: 60 });
+        await expect
+          .poll(async () => (await spec(page)).slides[0]?.notes)
+          .toContain('and then some');
+        await expect(status(page)).toHaveAttribute('data-draft', 'saved');
+        expect(await scrolled(page)).toBe(before);
+        await expect(notes).toBeInViewport();
+
+        await slide(page, 0).focus();
+        await page.keyboard.press('End');
+        await expect(slide(page, 3)).toBeInViewport({ ratio: 1 });
+        await page.keyboard.press('Home');
+        await expect(slide(page, 0)).toBeInViewport({ ratio: 1 });
+      });
+    });
+  }
 
   test('a button acts on the deck as it is, not as the panel was drawn', async ({ page }) => {
     const { first, rows } = await table(page);

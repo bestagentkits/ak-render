@@ -394,9 +394,9 @@ export function createInspector(app) {
         field(
           key.toUpperCase(),
           number(Math.round(frame[key]), (value) => {
-            if (value !== null) {
-              app.apply((ops, deck) => ops.moveObject(deck, id, { frame: { [key]: value } }));
-            }
+            // An object is always somewhere: an emptied figure shows it again.
+            if (value === null) app.redraw();
+            else app.apply((ops, deck) => ops.moveObject(deck, id, { frame: { [key]: value } }));
           }),
           `frame-${key}`,
         ),

@@ -31,6 +31,8 @@ export function createRail(app) {
 
   const items = new Map();
   let dragged = null;
+  /** The current slide and its place when the list last scrolled to it. */
+  let shown = '';
 
   function item(id) {
     const node = el('li', 'ak-de-slide');
@@ -91,6 +93,16 @@ export function createRail(app) {
     }
   });
 
+  /** Scroll the list, and nothing around it, until `node` is within it. */
+  function reveal(node) {
+    const box = list.getBoundingClientRect();
+    const at = node.getBoundingClientRect();
+    list.scrollBy(
+      Math.min(0, at.left - box.left) + Math.max(0, at.right - box.right),
+      Math.min(0, at.top - box.top) + Math.max(0, at.bottom - box.bottom),
+    );
+  }
+
   function render({ deck, preview, slideId, lang }) {
     const focused = list.contains(document.activeElement);
     const nodes = deck.slides.map((slide, i) => {
@@ -123,7 +135,9 @@ export function createRail(app) {
     for (const [id, entry] of items) if (!entry.node.isConnected) items.delete(id);
     const current = items.get(slideId)?.node;
     if (focused) current?.focus({ preventScroll: true });
-    current?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    const place = `${deck.slides.findIndex((slide) => slide.id === slideId)} ${slideId}`;
+    if (current !== undefined && place !== shown) reveal(current);
+    shown = place;
     const hidden = deck.slides.find((slide) => slide.id === slideId)?.hidden === true;
     hide.parentElement.querySelector('[role="tooltip"]').textContent =
       `${hidden ? t.show : t.hide} · H`;

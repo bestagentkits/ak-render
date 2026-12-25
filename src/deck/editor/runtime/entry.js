@@ -561,6 +561,7 @@ async function boot() {
     nudge,
     resize,
     apply,
+    redraw: draw,
     replaceImage,
     badNumber: () => say(t.refused(t.badNumber)),
     showSlide,
