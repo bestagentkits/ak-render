@@ -452,6 +452,80 @@ describe('a deck in Docs Studio', () => {
     });
   });
 
+  const figureDeck = (block: Record<string, unknown>) => ({
+    kind: 'deck',
+    version: 1,
+    meta: { title: 'Figure' },
+    slides: [{ layout: 'title-content', objects: [{ type: 'block', slot: 'body', block }] }],
+  });
+  const model = (src: string) => figureDeck({ type: 'model-3d', src, summary: 'A model.' });
+  const picture = (src: string) => figureDeck({ type: 'image', src, alt: 'A picture.' });
+
+  it.each(['.hidden-settings', '.vcs/config', '%2ehidden-settings', 'package.json'])(
+    'does not copy %s for a picture, which no figure can draw',
+    (src) => {
+      put('.hidden-settings', 'private');
+      put('.vcs/config', 'private');
+      put('package.json', '{}');
+      const carried = carryDeckFiles(root, '.', 'next', picture(src));
+      expect(carried.copied).toEqual([]);
+      expect(carried.missing).toHaveLength(1);
+      expect(existsSync(join(root, 'next'))).toBe(false);
+    },
+  );
+
+  it('copies only buffers and pictures a .gltf names, not any file beside it', () => {
+    const others = ['.hidden-settings', '.vcs/config', '%2ehidden-settings', 'package.json'];
+    for (const name of ['.hidden-settings', '.vcs/config', 'package.json']) put(`m/${name}`, 'x');
+    put('m/mesh.bin', 'bytes');
+    put('m/skin.png', 'pixels');
+    put(
+      'm/model.gltf',
+      JSON.stringify({
+        buffers: [{ uri: 'mesh.bin' }, ...others.map((uri) => ({ uri })), { uri: 'skin.png' }],
+        images: [{ uri: 'skin.png' }, ...others.map((uri) => ({ uri })), { uri: 'mesh.bin' }],
+      }),
+    );
+    const carried = carryDeckFiles(root, '.', 'next', model('m/model.gltf'));
+    expect(carried.copied).toEqual(['m/mesh.bin', 'm/model.gltf', 'm/skin.png']);
+    expect(carried.missing).toContain('package.json');
+    expect(readdirSync(join(root, 'next/m')).sort()).toEqual([
+      'mesh.bin',
+      'model.gltf',
+      'skin.png',
+    ]);
+  });
+
+  it('does not write into version control when a deck moves to the root', () => {
+    put('a/.vcs/hooks/pre', 'echo');
+    mkdirSync(join(root, '.vcs'));
+    const carried = carryDeckFiles(root, 'a', '.', picture('.vcs/hooks/pre'));
+    expect(carried.copied).toEqual([]);
+    expect(readdirSync(join(root, '.vcs'))).toEqual([]);
+  });
+
+  it.each(['.git', '.GIT', '.hg', '.svn', '.vcs', '.ak-docs'])(
+    'neither reads nor writes a typed file under %s',
+    (folder) => {
+      put(`a/${folder}/p.png`, 'pixels');
+      const spec = picture(`${folder}/p.png`);
+      expect(deckFiles(root, 'a', spec)).toEqual({ found: [], missing: [`${folder}/p.png`] });
+      expect(() => carryDeckFiles(root, 'a', '.', spec)).toThrow(/cannot be copied/u);
+      expect(existsSync(join(root, folder, 'p.png'))).toBe(false);
+    },
+  );
+
+  // A drive letter reads like a URL scheme; it must still be reported, not dropped.
+  it('lists a drive-letter point cloud or .gltf part as missing', () => {
+    const cloud = figureDeck({ type: 'point-cloud-3d', src: 'C:out.csv', summary: 'Points.' });
+    expect(deckFiles(root, '.', cloud)).toEqual({ found: [], missing: ['C:out.csv'] });
+    put('m.gltf', JSON.stringify({ buffers: [{ uri: 'C:out.bin' }] }));
+    expect(deckFiles(root, '.', model('m.gltf'))).toEqual({
+      found: ['m.gltf'],
+      missing: ['C:out.bin'],
+    });
+  });
+
   it('refuses a move whose figure file cannot be carried, writing nothing', async () => {
     put('.ak-docs/kept.csv', POINTS);
     put('talk.yaml', cloudDeck('.ak-docs/kept.csv'));

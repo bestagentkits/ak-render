@@ -141,6 +141,9 @@ exists. History, Preview, Changes and Restore are Studio's own.
   browser installed on this computer. A deck with a widget that needs a file
   beside it has no editable copy, as `--editable` refuses it, and a 3D figure has
   no PowerPoint form.
+- Duplicate or Move to another folder copies the files a deck draws beside
+  itself, of the types that draw them. Any other name is reported as missing, and
+  nothing is copied out of or into saved history or a version-control folder.
 - A deck Studio cannot draw (for example a missing figure file) or cannot save
   (a read-only folder) shows a panel naming the commands that read, change and
   render it. A valid deck that cannot be drawn, in a folder that can be written,

@@ -284,7 +284,6 @@ for (const [width, height] of [
       // As tall as what it says, not stretched between the bar and the bottom.
       expect(box.height).toBeLessThanOrEqual(view.content + 4);
       expect(box.height).toBeLessThanOrEqual(view.height * 0.5);
-      await page.screenshot({ path: `/tmp/s239/draft-${width}.png` });
     });
   });
 }
