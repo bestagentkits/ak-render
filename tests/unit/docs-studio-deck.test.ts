@@ -21,6 +21,7 @@ import { run } from '../../src/cli.js';
 import { DECK_EDITOR_RUNTIME } from '../../src/deck/editor/deck-runtime.generated.js';
 import { deckCompileOptions } from '../../src/deck/html/cli.js';
 import { compileDeck } from '../../src/deck/html/compile.js';
+import { carryDeckFiles, deckFiles } from '../../src/document/project-assets.js';
 import { type DocsStudio, startDocsStudio } from '../../src/studio/docs/docs-studio-server.js';
 
 const fs = createRequire(import.meta.url)('node:fs') as typeof import('node:fs');
@@ -230,6 +231,14 @@ describe('a deck in Docs Studio', () => {
         }
       }
 
+      // The name is taken: what was already copied is removed again.
+      put('q2/talk.yaml', DECK);
+      expect(await post('api/duplicate', { ...deck.head, path: 'q2/talk.yaml' })).toMatchObject({
+        status: 'error',
+        code: 'ALREADY_EXISTS',
+      });
+      expect(readdirSync(join(root, 'q2'))).toEqual(['talk.yaml']);
+
       // A link in the new folder leads nowhere a copy goes.
       symlinkSync(outside, join(root, 'linked'), 'junction');
       expect(await post('api/duplicate', { ...deck.head, path: 'linked/x.yaml' })).toMatchObject({
@@ -365,5 +374,35 @@ describe('a deck in Docs Studio', () => {
     expect(await view.text()).toContain('New heading');
     const old = await download(`api/export?${deck.at}&kind=published&revision=${saved.revision}`);
     expect(old.toString()).toContain('New heading');
+  });
+
+  it('takes the buffers and images a .gltf model names along with it', () => {
+    put(
+      'm/model.gltf',
+      JSON.stringify({ buffers: [{ uri: 'mesh.bin' }], images: [{ uri: '../../outside.png' }] }),
+    );
+    put('m/mesh.bin', 'bytes');
+    const spec = {
+      kind: 'deck',
+      version: 1,
+      meta: { title: 'Model' },
+      slides: [
+        {
+          layout: 'title-content',
+          objects: [
+            {
+              type: 'block',
+              slot: 'body',
+              block: { type: 'model-3d', src: 'm/model.gltf', summary: 'A model.' },
+            },
+          ],
+        },
+      ],
+    };
+    expect(deckFiles(root, '.', spec).found).toEqual(['m/mesh.bin', 'm/model.gltf']);
+    const carried = carryDeckFiles(root, '.', 'next', spec);
+    expect(text('next/m/mesh.bin')).toBe('bytes');
+    carried.undo();
+    expect(existsSync(join(root, 'next'))).toBe(false);
   });
 });

@@ -12,6 +12,7 @@ import {
   mkdirSync,
   openSync,
   readFileSync,
+  rmdirSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
@@ -179,8 +180,16 @@ export function carryDeckFiles(
     }
   }
   const written: string[] = [];
+  const made: string[] = [];
   const undo = () => {
     for (const file of written.splice(0)) rmSync(file, { force: true });
+    for (const folder of made.splice(0).reverse()) {
+      try {
+        rmdirSync(folder);
+      } catch {
+        // Something else is in it now, so it stays.
+      }
+    }
   };
   try {
     for (const { target, bytes } of writes) {
@@ -190,6 +199,7 @@ export function carryDeckFiles(
         folder = join(folder, part);
         try {
           mkdirSync(folder);
+          made.push(folder);
         } catch (error) {
           if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
         }

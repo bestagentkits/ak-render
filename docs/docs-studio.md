@@ -44,8 +44,8 @@ reports/
 - A file that cannot be read (too large, a second YAML document, broken syntax)
   is listed as `unreadable` with the reason. Studio explains it, and a file that
   parses but has never validated, in place of the page, with the next step.
-- A slide deck is listed but not opened: Studio edits pages only, and names the
-  commands that edit and show a deck.
+- A slide deck opens in the deck editor when Studio can draw it and save it
+  back; see [Slide decks](#slide-decks).
 - Only visible `.yaml`, `.yml` and `.json` files under the chosen folder are
   used. Links, hidden names and paths outside the folder are refused.
 
@@ -109,6 +109,37 @@ on the same port to see them again. They follow a file renamed outside it.
 The server answers only its own session URL, checks `Host` and `Origin`,
 requires a session header for writes and loads nothing from the network. Do not
 share the URL while it runs.
+
+## Slide decks
+
+A `kind: deck` file opens in the [deck editor](./slides.md#editing-in-the-browser),
+served over the file itself: **Save** writes the YAML or JSON you have, keeping
+comments, through the same revision checks as a page. No Studio-only format
+exists. History, Preview, Changes and Restore are Studio's own.
+
+- **Create** with New document, Kind **Slide deck**. **Search**, **Rename** and
+  **Duplicate** work as for pages.
+- **Files beside the deck.** A `model-3d` or `point-cloud-3d` block with a local
+  `src` is read from the deck's folder and drawn in the editor; the source keeps
+  the relative path. Moving or duplicating the deck into another folder copies
+  those files (and the buffers and images a `.gltf` names) along. They are
+  copied, not moved, since other documents may use them. A file already there
+  with other content, a link on the way or a path outside the folder refuses the
+  whole action and writes nothing. A copy is at most 32 MiB a file, 128 MiB in
+  all. Moving the whole folder needs nothing.
+- **Locks.** Taking a lock off in the editor and saving is your consent for that
+  lock. A save or restore that overrides one you did not take off is refused.
+- **Export** writes a published copy, an editable copy, a presenter copy
+  (private: it holds notes), PowerPoint, PDF or a ZIP of one PNG per slide. Each
+  is made by the code the command line uses, on the deck's folder, so the same
+  source and compiler version give the same bytes as `ak-render deck.yaml`
+  (with `--editable` or `--presenter`) and `ak-render export`. PDF and PNG need a
+  browser installed on this computer. A deck with a widget that needs a file
+  beside it has no editable copy, as `--editable` refuses it, and a 3D figure has
+  no PowerPoint form.
+- A deck Studio cannot draw (for example a missing figure file) or cannot save
+  (a read-only folder) shows a panel naming the commands that read, change and
+  render it.
 
 ## Backup and recovery
 
