@@ -542,18 +542,19 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
         throw new HttpError(400, `kind is ${DECK_EXPORT_KINDS.join(', ')}`);
       }
       const asked = query.get('revision') === null ? undefined : loaded.document.spec;
+      const name = slug(loaded.path.replace(/\.[^.]+$/u, '')) || 'deck';
       const made = await exportDeck(
         store.root,
         loaded.path,
         deckSource(store.root, loaded.path, asked),
         kind as DeckExportKind,
         {
+          name,
           ...(options.deckCompiler === undefined ? {} : { editorCompiler: options.deckCompiler }),
           ...(options.chromium === undefined ? {} : { chromium: options.chromium }),
         },
       );
-      const name = slug(loaded.path.replace(/\.[^.]+$/u, '')) || 'deck';
-      const suffix = kind === 'published' || kind === 'editable' ? `-${kind}` : '';
+      const suffix = made.extension === 'html' ? `-${kind}` : '';
       return send(response, 200, made.type, made.body, {
         'content-disposition': `attachment; filename="${name}${suffix}.${made.extension}"`,
       });

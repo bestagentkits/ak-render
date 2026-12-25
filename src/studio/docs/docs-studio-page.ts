@@ -105,8 +105,10 @@ export const DOCS_STUDIO_HTML = `<!doctype html>
     <fieldset><legend data-t="what">What</legend>
       <label class="choice"><input type="radio" name="kind" value="published" checked><span><b data-t="publishedCopy">Published copy</b><small data-t="publishedHelp">A clean page to send: no editor, no history.</small></span></label>
       <label class="choice"><input type="radio" name="kind" value="editable"><span><b data-t="editableCopy">Editable copy</b><small data-t="editableHelp">Carries the editor, so it can be changed offline.</small></span></label>
+      <label class="choice" data-deck hidden><input type="radio" name="kind" value="presenter"><span><b data-t="presenterCopy">Presenter copy</b><small data-t="presenterHelp">Speaker view and timing. It holds your notes: keep it to yourself.</small></span></label>
       <label class="choice" data-deck hidden><input type="radio" name="kind" value="pptx"><span><b data-t="pptxCopy">PowerPoint</b><small data-t="pptxHelp">Editable slides for PowerPoint. Not verified in PowerPoint or Keynote.</small></span></label>
       <label class="choice" data-deck hidden><input type="radio" name="kind" value="pdf"><span><b data-t="pdfCopy">PDF</b><small data-t="pdfHelp">One page per slide. Uses a browser installed on this computer.</small></span></label>
+      <label class="choice" data-deck hidden><input type="radio" name="kind" value="png"><span><b data-t="pngCopy">Images</b><small data-t="pngHelp">One PNG per slide, in a ZIP file. Uses a browser installed on this computer.</small></span></label>
     </fieldset>
     <fieldset id="history-choice" disabled><legend data-t="historyInCopy">History in the editable copy</legend>
       <label class="choice"><input type="radio" name="history" value="none" checked><span data-t="historyNone">None</span></label>

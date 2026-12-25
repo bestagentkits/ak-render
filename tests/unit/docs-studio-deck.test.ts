@@ -11,6 +11,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
+import { createRequire, syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -21,6 +22,8 @@ import { DECK_EDITOR_RUNTIME } from '../../src/deck/editor/deck-runtime.generate
 import { deckCompileOptions } from '../../src/deck/html/cli.js';
 import { compileDeck } from '../../src/deck/html/compile.js';
 import { type DocsStudio, startDocsStudio } from '../../src/studio/docs/docs-studio-server.js';
+
+const fs = createRequire(import.meta.url)('node:fs') as typeof import('node:fs');
 
 /** A deck with a comment, notes, a lock and a figure drawn from a file beside it. */
 const DECK = `# kept comment
@@ -134,6 +137,10 @@ describe('a deck in Docs Studio', () => {
     const route = (kind: string) => `api/export?${deck.at}&kind=${kind}`;
     expect(await download(route('published'))).toEqual(await cli(file));
     expect((await download(route('published'))).toString()).not.toContain('SENTINEL-NOTES');
+    // The presenter console is the `--presenter` file, and says what it holds.
+    const console_ = await download(route('presenter'));
+    expect(console_).toEqual(await cli(file, '--presenter'));
+    expect(console_.toString()).toContain('SENTINEL-NOTES');
     // A figure with no PowerPoint form is refused, as the command line refuses it.
     expect((await get(route('pptx'))).status).toBe(422);
     put('plain.yaml', DECK.slice(0, DECK.indexOf('  - id: cloud')));
@@ -275,6 +282,31 @@ describe('a deck in Docs Studio', () => {
     const gone = await json(`api/document?id=${encodeURIComponent(deck.id)}`);
     expect(gone).toMatchObject({ status: 'missing' });
     expect(gone).not.toHaveProperty('editable');
+  });
+
+  it('leaves the deck whole when replacing the file fails', async () => {
+    const deck = await open();
+    const spec = sourceOf(deck.html);
+    const rename = fs.renameSync;
+    // The last step of a save: the new text taking the file's name.
+    fs.renameSync = (from, to) => {
+      if (String(to).endsWith('talk.yaml')) throw new Error('the disk is full');
+      rename(from, to);
+    };
+    syncBuiltinESMExports();
+    try {
+      const failed = await post('api/save', { ...deck.head, spec: retitle(spec, 'Lost?') });
+      expect(failed.status).not.toBe('saved');
+    } finally {
+      fs.renameSync = rename;
+      syncBuiltinESMExports();
+    }
+    expect(text('talk.yaml')).toBe(DECK);
+    expect(readdirSync(root).sort()).toEqual(['.ak-docs', 'data', 'talk.yaml']);
+    const again = await open();
+    const saved = await post('api/save', { ...again.head, spec: retitle(spec, 'Kept') });
+    expect(saved.status).toBe('saved');
+    expect(text('talk.yaml')).toContain('Kept');
   });
 
   it('finishes a save a crash interrupted', async () => {

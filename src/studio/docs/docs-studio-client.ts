@@ -1425,7 +1425,7 @@ function nameDialog(mode, h) {
   nameError('');
   form.reset();
   if (renaming) form.elements.path.value = h.path;
-  if (duplicating) form.elements.path.value = h.path.replace(/(\.[^.\/]+)$/, '-copy$1');
+  if (duplicating) form.elements.path.value = h.path.replace(/(.[^./]+)$/, '-copy$1');
   $('name-dialog').showModal();
   (renaming || duplicating ? form.elements.path : form.elements.title).focus();
 }

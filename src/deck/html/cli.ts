@@ -121,6 +121,22 @@ export function compileDeckContext(context: DeckCliContext): ReturnType<typeof c
   return compileInput(deckInput(context), { ...context, overflowOption: '--allow-overflow' });
 }
 
+/** The presenter console of a deck, as `--presenter` writes it. */
+export function compilePresenter(
+  input: unknown,
+  context: CheckOptions,
+): ReturnType<typeof compileDeck> {
+  return compilePresenterDeck(input, {
+    source: context.source,
+    modelResolver: createModelResolver(context.dir),
+    pointCloudResolver: createPointCloudResolver(context.dir),
+    localAssetCheck: createLocalAssetCheck(context.dir),
+    allowOverflow: context.allowOverflow === true,
+    strict: context.strict === true,
+    overflowOption: '--allow-overflow',
+  });
+}
+
 /** What the person is told about a file that must not be handed out. */
 const PRIVATE_FILE =
   'note: this file holds speaker notes and timing; keep it to yourself and publish the deck without --presenter\n';
@@ -151,15 +167,7 @@ export function renderDeckCommand(context: DeckCliContext): number {
   try {
     result =
       context.presenter === true
-        ? compilePresenterDeck(deckInput(context), {
-            source: context.source,
-            modelResolver: createModelResolver(context.dir),
-            pointCloudResolver: createPointCloudResolver(context.dir),
-            localAssetCheck: createLocalAssetCheck(context.dir),
-            allowOverflow: context.allowOverflow === true,
-            strict: context.strict === true,
-            overflowOption: '--allow-overflow',
-          })
+        ? compilePresenter(deckInput(context), context)
         : compileDeckContext(context);
   } catch (error) {
     if (!isRenderError(error)) throw error;

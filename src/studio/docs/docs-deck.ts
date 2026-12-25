@@ -7,13 +7,14 @@
 
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { DECK_EDITOR_RUNTIME } from '../../deck/editor/deck-runtime.generated.js';
 import { deckEditorOptions } from '../../deck/editor/editable-deck.js';
 import { isEmptyHostFiles, recordingResolvers } from '../../deck/editor/host-files.js';
-import { deckCompileOptions } from '../../deck/html/cli.js';
+import { compilePresenter, deckCompileOptions } from '../../deck/html/cli.js';
 import { compileDeck, everySlide } from '../../deck/html/compile.js';
 import { exportDeckPptx } from '../../deck/pptx/index.js';
+import { zip } from '../../deck/pptx/zip.js';
 import type { DeckDocument } from '../../deck/types.js';
 import { validateDeck } from '../../deck/validate.js';
 import { diffByKind } from '../../document/document-kind.js';
@@ -82,7 +83,14 @@ export function deckPreview(root: string, path: string, spec: unknown): string {
     .html;
 }
 
-export const DECK_EXPORT_KINDS = ['published', 'editable', 'pptx', 'pdf'] as const;
+export const DECK_EXPORT_KINDS = [
+  'published',
+  'editable',
+  'presenter',
+  'pptx',
+  'pdf',
+  'png',
+] as const;
 export type DeckExportKind = (typeof DECK_EXPORT_KINDS)[number];
 
 export interface DeckExport {
@@ -99,7 +107,7 @@ export async function exportDeck(
   path: string,
   text: string,
   kind: DeckExportKind,
-  options: { editorCompiler?: string; chromium?: string } = {},
+  options: { editorCompiler?: string; chromium?: string; name?: string } = {},
 ): Promise<DeckExport> {
   const { dir, context } = at(root, path);
   if (kind === 'pptx') {
@@ -113,6 +121,10 @@ export async function exportDeck(
     }
     return { type: PPTX_TYPE, extension: 'pptx', body: bytes };
   }
+  if (kind === 'presenter') {
+    const { html } = compilePresenter(text, context);
+    return { type: 'text/html; charset=utf-8', extension: 'html', body: html };
+  }
   const editor =
     kind === 'editable'
       ? {
@@ -122,22 +134,31 @@ export async function exportDeck(
         }
       : {};
   const { html } = compileDeck(text, { ...deckCompileOptions(context), ...editor });
-  if (kind !== 'pdf') return { type: 'text/html; charset=utf-8', extension: 'html', body: html };
-  // Captured beside nothing of the folder, then read back and removed.
+  if (kind !== 'pdf' && kind !== 'png')
+    return { type: 'text/html; charset=utf-8', extension: 'html', body: html };
+  // Captured in a folder of its own, then read back and removed.
   const held = mkdtempSync(join(tmpdir(), '.ak-render-'));
   try {
-    const out = join(held, 'deck.pdf');
-    await exportPage({
+    const out = join(held, `${options.name ?? 'deck'}.${kind}`);
+    const receipt = await exportPage({
       html,
       deck: true,
-      format: 'pdf',
+      format: kind,
       out,
       baseDir: dir,
       timeoutMs: DEFAULT_EXPORT_TIMEOUT_MS,
       scale: 2,
       ...(options.chromium === undefined ? {} : { executablePath: options.chromium }),
     });
-    return { type: 'application/pdf', extension: 'pdf', body: readFileSync(out) };
+    if (kind === 'pdf') {
+      return { type: 'application/pdf', extension: 'pdf', body: readFileSync(out) };
+    }
+    // One download for one image a slide, named as the command line names them.
+    const slides = (receipt.deck?.files ?? []).map((file) => ({
+      name: basename(file),
+      data: readFileSync(file),
+    }));
+    return { type: 'application/zip', extension: 'zip', body: zip(slides) };
   } finally {
     rmSync(held, { recursive: true, force: true });
   }
