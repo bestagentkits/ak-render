@@ -33,7 +33,8 @@ export interface DesignFinding {
 export const DESIGN_LIMITS = {
   /** Words on one slide before it is read instead of heard. */
   words: 60,
-  listItems: 7,
+  // The outline composer's agenda holds eight.
+  listItems: 8,
   /** 18 units are 27 px at 1920x1080. */
   textSize: 18,
   smallPrintSize: 14,

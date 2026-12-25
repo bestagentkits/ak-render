@@ -169,7 +169,8 @@ function restyle(deck: DeckDocument, look: Look, options: CompileDeckOptions): D
       return slide;
     }
     const layoutName = look.pick(slide);
-    const background = look.background(slide);
+    // A logo is one picture: it cannot be known to show on an inverted slide.
+    const background = deck.brand?.logos?.length ? slide.background : look.background(slide);
     if (layoutName === undefined && background === slide.background) return slide;
     const next: Slide = {
       ...slide,
