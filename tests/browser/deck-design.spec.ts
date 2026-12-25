@@ -153,6 +153,9 @@ test.describe('deck design', () => {
     });
     expect(found.onTop).toBe(true);
     expect(found.family).toMatch(/^"Source Sans 3",/u);
+    // A phone reads the slide as a column, where a place on the stage means nothing.
+    await page.setViewportSize({ width: 390, height: 800 });
+    await expect(page.locator('.ak-brand-logo')).toBeHidden();
   });
 
   test('HTML, PNG, PDF and PowerPoint hold the same slides and titles', async ({

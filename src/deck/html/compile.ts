@@ -540,6 +540,8 @@ export function compileDeck(input: unknown, options: CompileDeckOptions = {}): C
         `#s-${slide.id} .ak-brand-logo{z-index:${above};pointer-events:none;position:absolute;left:${box.x}px;top:${box.y}px;width:${box.w}px;height:${box.h}px;object-fit:contain;object-position:${logoAlignsRight(box) ? 'right' : 'left'} center}`,
       );
     }
+    // A phone reflows each slide into a column and drops the decoration.
+    ink.push('@media screen and (max-width:600px){.ak-brand-logo{display:none}}');
   }
   let section = 0;
   const shapes: (ShapeText & { path: string; slideId: string; nodeId: string })[] = [];
