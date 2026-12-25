@@ -275,6 +275,98 @@ decks with a 1600 x 900 picture on every fourth slide. One run on Chromium 153:
 100 is the most a deck holds. The growth is the pictures the deck carries: with
 the pictures shrunk to 16 x 9 the same decks peaked at 506 to 637 MiB.
 
+## Brand kits, layouts and design checks
+
+### Deck layouts
+
+A deck may declare `layouts`, and a slide names one in `layout` as it names a
+built-in one. A layout is data: named slots with a stage box, the object types
+it accepts, `column` or `row` flow and a text style. It cannot reuse a built-in
+name, hold code or reach outside the stage. Editing operations, the editor,
+audits and every export place objects in it.
+
+```yaml
+layouts:
+  - name: side-title
+    slots:
+      - { name: title, box: { x: 80, y: 96, w: 340, h: 480 }, accepts: [text], flow: column,
+          textStyle: { font: heading, size: 40, minSize: 28, weight: 700 } }
+      - { name: body, box: { x: 480, y: 96, w: 720, h: 552 }, accepts: [text, chart, table], flow: column }
+```
+
+### Brand kit
+
+A kit is a YAML or JSON file beside its pictures. Its owner approves it.
+
+```yaml
+name: Northwind
+approved: true
+palette:
+  light: { text: '#1c2430', muted: '#4c586b', accent: '#7a2e8e', accent-contrast: '#ffffff', background: '#fdfcf8', surface: '#f1ede2', border: '#d8d0c0', info: '#1f5fbf', success: '#1d6b3c', warning: '#8a5a00', danger: '#a52424' }
+  dark: { text: '#f4f0fa', muted: '#c4bbd4', accent: '#d9a0ea', accent-contrast: '#14101c', background: '#14101c', surface: '#221c2e', border: '#3a3250', info: '#8ab4f8', success: '#7fd6a0', warning: '#e8c06a', danger: '#f19a9a' }
+heading: AK Geist
+body: AK Geist
+logos: [logo.png]
+references: [mood.png]
+```
+
+```sh
+ak-render design brand talk.yaml brand/kit.yaml --out branded.yaml
+```
+
+The pictures are embedded in the deck. Only files inside the kit's folder are
+read (at most 2 MB each); a URL, a path or link that leaves the folder, another
+file type, an unknown field or a kit without `approved: true` is refused.
+Nothing is downloaded.
+
+The palette and faces replace those of the theme, also a theme given with
+`--theme`. The first logo is placed on every slide but `blank` ones. Fonts are
+named, not imported: a face that is not bundled must be on the presenting
+computer. `references` are material for the person or agent composing the deck.
+No compile, audit or export opens them; having a model look at them is a
+separate step that someone has to ask for.
+
+### Three looks
+
+```sh
+ak-render design variants branded.yaml --out looks
+```
+
+This writes `stacked.yaml` (as written), `split.yaml` (titles in a side column)
+and `spotlight.yaml` (centred titles and, without a brand logo, inverted section
+slides). Words, figures, pictures, notes and sources are the same in all three.
+Slides with a hand-placed or locked object stay as they are, as does a slide the
+new layout would fit worse. A deck of covers, quotes and other layouts that have
+no alternative here differs less.
+
+### Design checks and repair
+
+`audit-ui` on a deck adds these warnings to its layout findings. They are
+computed from the deck, without a browser.
+
+| Rule | Reported when |
+| --- | --- |
+| `design/contrast` | text is under 4.5:1 (3:1 when large) in the light or dark palette |
+| `design/distance-readability` | text is under 18 stage units, or 14 for captions and footers |
+| `design/density` | a slide has over 60 words or 8 list items |
+| `design/hierarchy` | a slide has no title, or other text nearly as large |
+| `design/logo-overlap` | content reaches into the logo's place |
+| `design/brand-contrast`, `brand-font`, `brand-logo`, `brand-colour` | the kit is weak or unbundled, has no logo, or status colours decorate |
+| `design/unsourced` | a chart, table, block or KPI slide has no `sources` |
+| `design/pacing` | with timed slides: one is untimed, over 180 s, under 10 s, or its notes need over 170 words a minute |
+
+`sources` is recorded, not verified: check that the figures are in what it
+names. The colours inside a logo are not measured.
+
+```sh
+ak-render design repair talk.yaml --out fixed.yaml --json
+```
+
+Repair removes a hand-set `fontSize` or `color` that causes a finding and
+returns a hand-placed object to its slot. It changes no word, figure or picture,
+leaves locked properties alone, stops after two passes and lists what remains,
+with the reason where a lock refused. The input file is never written over.
+
 ## Fitting content
 
 The stage is 1280 x 720 and scales to the window. Comparison, process and
