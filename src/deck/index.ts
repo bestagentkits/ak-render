@@ -5,6 +5,7 @@ export * from './audience.js';
 export * from './describe.js';
 export * from './design/design-schema.js';
 export * from './diff.js';
+export * from './freeform.js';
 export * from './geometry.js';
 export * from './identity.js';
 export * from './layouts.js';

@@ -9,6 +9,15 @@ Release mechanics and the compatibility contract live in
 
 ## [Unreleased]
 
+### Added
+
+- Freeform editing over deck layouts: resize from any side, turn, snap, sweep
+  selection, space out, group turns, a layer list and collision explanations in
+  the deck editor; `rotateObjects` in the deck API. Hand-placed objects keep
+  their slot, so neighbours do not move and reset returns them; reset leaves free
+  objects where they are. A content lock now also refuses hiding the object. See
+  [docs/slides.md](./docs/slides.md#placing-by-hand). (#236)
+
 ## [0.7.0] - 2026-12-25
 
 This release makes slide decks usable: a `kind: deck` file now compiles to a web

@@ -14,7 +14,9 @@ import type { JsonValue } from '../json.js';
 import { type ResolvedTheme, resolveTheme } from '../theme/load-theme.js';
 import { isRightToLeft } from './direction.js';
 import { CARD_REACH } from './html/box-metrics.js';
+import { CARD_ROWS, cardRow } from './html/card-rows.js';
 import { deckIds } from './identity.js';
+import { holdsProse, LIST_INDENT, lineRoom, PROSE_EM, TEXT_INSET } from './insets.js';
 import { BODY_STYLE, getLayout, type Layout, type Slot, type TextStyle } from './layouts.js';
 import { afterFigures, numericColumns } from './numeric-columns.js';
 import { type Box, type Frame, rotatedBounds, round2, STAGE } from './stage.js';
@@ -37,32 +39,10 @@ import {
   type Slide,
 } from './types.js';
 
-/** Text insets inside a frame; adapters must use the same ones. */
-export const TEXT_INSET = { x: 8, y: 4 } as const;
-/** The widest a line of body text runs, in ems of its size: about 75 characters. */
-export const PROSE_EM = 36;
+export { holdsProse, LIST_INDENT, lineRoom, PROSE_EM, TEXT_INSET };
 
-/**
- * Whether a frame holds prose: the reading measure applies only where there is
- * room for some lines. A caption, footer or label uses the width of its frame.
- */
-export const holdsProse = (height: number, size: number, lineHeight: number): boolean =>
-  height - 2 * TEXT_INSET.y >= 3 * size * lineHeight;
-
-/**
- * The width the words of a line get, as the stylesheet draws it: what is left of
- * `inner` beside the margin of its list level, kept to the reading measure where
- * `capped`, less the space for a bullet or number.
- */
-export const lineRoom = (
-  inner: number,
-  size: number,
-  { margin = 0, pad = 0, capped = false } = {},
-): number => Math.min(inner - margin, capped ? PROSE_EM * size : Number.POSITIVE_INFINITY) - pad;
 /** Gap between objects sharing a slot. */
 export const SLOT_GAP = 16;
-/** Indent of one list level, in multiples of the font size. */
-export const LIST_INDENT = 1.2;
 /** Body text's minimum, 24 px at 1920x1080; a place made for smaller text has its own. */
 const BODY_MIN = 16;
 /** Table cell text: preferred and smallest size. */
@@ -234,6 +214,114 @@ export function slideFrames(
     if (base === undefined && !hasFullFrame(object)) return { slot, frame: undefined };
     const frame = { rotation: 0, ...base, ...object.frame } as Frame;
     return { slot, frame };
+  });
+}
+
+/** A card of a row as it is drawn before anyone moves or resizes it. */
+interface Card {
+  box: Frame;
+  text: NonNullable<ResolvedObject['text']>;
+  /** The box its text is laid out in: the slot's, which the drawn card is cut from. */
+  room: Frame;
+  /** The size the row shares; absent where it is too full to arrange. */
+  size?: number;
+}
+
+/**
+ * The cards of a slide's row, by object index. The row is measured from the
+ * slot boxes alone, so moving, resizing or locking one card changes no other.
+ */
+function cardsOf(
+  layout: Layout,
+  objects: readonly DeckObject[],
+  fonts: DeckFonts,
+): Map<number, Card> {
+  const out = new Map<number, Card>();
+  const names = CARD_ROWS[layout.name];
+  if (names === undefined) return out;
+  const slots = assignSlots(layout, objects);
+  const home = slideFrames(
+    layout,
+    objects.map((object, i) => {
+      const name = slots[i]?.name;
+      if (name === undefined) return object;
+      const { frame: _, ...rest } = object;
+      return { ...rest, slot: name } as DeckObject;
+    }),
+  );
+  const missing = new Set<string>();
+  const index: number[] = [];
+  const cards: ResolvedObject[] = [];
+  objects.forEach((object, i) => {
+    const slot = slots[i];
+    const paragraphs = paragraphsOf(object);
+    if (object.hidden || paragraphs === undefined || !names.includes(slot?.name ?? '')) return;
+    const frame = home[i]?.frame as Frame;
+    const style = styleFor(object, slot);
+    const font = style.font === 'heading' ? fonts.heading : fonts.body;
+    const text = layoutText(paragraphs, frame, style, font, missing);
+    index.push(i);
+    cards.push({ slot: slot?.name, frame, text, source: object, hidden: false } as ResolvedObject);
+  });
+  levelSiblings(
+    cards,
+    index.map((i) => slots[i]),
+    fonts,
+    missing,
+  );
+  const row = cardRow(
+    layout.name,
+    cards.filter((card) => !card.text?.overflow),
+    fonts.heading,
+  );
+  cards.forEach((card, k) => {
+    const { frame } = card;
+    const text = card.text as Card['text'];
+    const arranged = row !== undefined && !text.overflow;
+    out.set(index[k] as number, {
+      room: frame,
+      // A third of the way down the space the row leaves over.
+      box: arranged
+        ? { ...frame, y: Math.round(frame.y + (frame.h - row.height) / 3), h: row.height }
+        : frame,
+      text: arranged ? { ...text, fontSize: row.size } : text,
+      ...(arranged ? { size: row.size } : {}),
+    });
+  });
+  return out;
+}
+
+export interface DeckFonts {
+  heading: FontChoice;
+  body: FontChoice;
+}
+
+function themeFonts(theme: ResolvedTheme): DeckFonts {
+  return {
+    heading: fontFromStack(theme.light['font-heading'] ?? ''),
+    body: fontFromStack(theme.light['font-body'] ?? ''),
+  };
+}
+
+/** The faces a deck is measured with. */
+export const deckFonts = (deck: DeckDocument): DeckFonts =>
+  themeFonts(resolveDeckTheme(deck, new DiagnosticBag()));
+
+/**
+ * Where every object of a slide is drawn: `slideFrames`, with the cards of a
+ * row cut to their content. A frame written by hand lies over the drawn card.
+ * Editing handles, operations and locks use this, as the adapters do.
+ */
+export function drawnFrames(
+  layout: Layout,
+  objects: readonly DeckObject[],
+  fonts: DeckFonts,
+): { slot: Slot | undefined; frame: Frame | undefined; card: boolean }[] {
+  const cards = cardsOf(layout, objects, fonts);
+  return slideFrames(layout, objects).map((placed, i) => {
+    const card = cards.get(i);
+    if (card === undefined) return { ...placed, card: false };
+    return { slot: placed.slot, frame: { ...card.box, ...objects[i]?.frame }, card: true };
   });
 }
 
@@ -428,6 +516,14 @@ function layoutTable(
 export const likelyCutText = (what: 'text' | 'table', usual: number, height: number): string =>
   `the ${what} will likely be cut off by about ${Math.max(1, Math.ceil(usual - height))} of its ${Math.round(height)} units of height with the fonts of common systems; shorten it, enlarge the frame or split the slide`;
 
+/** What a finding about content that does not fit adds where its box is the author's. */
+export const handPlacedNote = (id: string, source: DeckObject): string =>
+  source.frame === undefined
+    ? ''
+    : `. "${id}" has a hand-placed frame: enlarge it, or remove it to return to the layout`;
+
+const CUT_RULES = new Set(['deck/text-overflow', 'deck/text-likely-cut', 'deck/table-overflow']);
+
 /** The text style an object starts from, before fitting. */
 function styleFor(object: DeckObject, slot: Slot | undefined): TextStyle {
   let style = slot?.textStyle ?? BODY_STYLE;
@@ -468,9 +564,14 @@ function resolveSlide(
   if (layout === undefined) throw new Error(`unknown layout "${slide.layout}": validate first`);
   const objects = slide.objects ?? [];
   const placed = slideFrames(layout, objects);
+  const cards = cardsOf(layout, objects, fonts);
   const missing = new Set<string>();
   const resolved = objects.map((object, j): ResolvedObject => {
-    const { slot, frame } = placed[j] as { slot: Slot | undefined; frame: Frame | undefined };
+    const { slot, frame: slotted } = placed[j] as (typeof placed)[number];
+    const card = cards.get(j);
+    const frame = card === undefined ? slotted : { ...card.box, ...object.frame };
+    // A card the size it was drawn at is only moved or turned: its text is the row's.
+    const kept = card !== undefined && frame?.w === card.box.w && frame.h === card.box.h;
     if (frame === undefined) throw new Error(`object ${j} has no position: validate first`);
     const id = objectIds[j] as string;
     const path = `slides[${index}].objects[${j}]`;
@@ -490,14 +591,19 @@ function resolveSlide(
         severity: 'warning',
         path,
         nodeId: id,
-        message,
+        message: CUT_RULES.has(rule) ? `${message}${handPlacedNote(id, object)}` : message,
         details: { rule, slide: slideId, ...details },
       });
     const paragraphs = paragraphsOf(object);
     if (paragraphs !== undefined) {
-      const style = styleFor(object, slot);
+      const own = styleFor(object, slot);
+      const size = kept ? undefined : card?.size;
+      const style =
+        size === undefined ? own : { ...own, size, minSize: Math.min(own.minSize, size) };
       const font = style.font === 'heading' ? fonts.heading : fonts.body;
-      out.text = layoutText(paragraphs, frame, style, font, missing);
+      // What fits and what is reported is judged in the box the text was laid out in.
+      const room = kept ? card.room : frame;
+      out.text = layoutText(paragraphs, room, style, font, missing);
       // An author's size is honoured, but not silently under what the place allows.
       const place = styleFor({ ...object, fontSize: undefined } as unknown as DeckObject, slot);
       const least = Math.min(place.minSize, BODY_MIN);
@@ -509,24 +615,24 @@ function resolveSlide(
         );
       }
       if (out.text.overflow) {
-        const tall = out.text.height > frame.h + 0.5;
+        const tall = out.text.height > room.h + 0.5;
         report(
           'deck/text-overflow',
           tall
-            ? `text needs ${out.text.height} units of height but has ${frame.h} at the smallest size ${out.text.fontSize}; shorten it, enlarge the frame or split the slide`
-            : `text is wider than its frame of ${frame.w} units at the smallest size ${out.text.fontSize}; widen the frame`,
-          tall ? { needed: out.text.height, available: frame.h } : { availableWidth: frame.w },
+            ? `text needs ${out.text.height} units of height but has ${room.h} at the smallest size ${out.text.fontSize}; shorten it, enlarge the frame or split the slide`
+            : `text is wider than its frame of ${room.w} units at the smallest size ${out.text.fontSize}; widen the frame`,
+          tall ? { needed: out.text.height, available: room.h } : { availableWidth: room.w },
         );
       } else if (out.text.usual !== undefined) {
-        report('deck/text-likely-cut', likelyCutText('text', out.text.usual, frame.h), {
+        report('deck/text-likely-cut', likelyCutText('text', out.text.usual, room.h), {
           needed: out.text.usual,
-          available: frame.h,
+          available: room.h,
         });
       } else if (out.text.tight) {
         report(
           'deck/text-tight',
-          `text may need ${out.text.height} units of height and has ${frame.h} at the smallest size ${out.text.fontSize}; look at the slide, and shorten it or split the slide if a line is cut`,
-          { needed: out.text.height, available: frame.h },
+          `text may need ${out.text.height} units of height and has ${room.h} at the smallest size ${out.text.fontSize}; look at the slide, and shorten it or split the slide if a line is cut`,
+          { needed: out.text.height, available: room.h },
         );
       } else if (out.text.fontSize < style.size) {
         report(
@@ -535,6 +641,7 @@ function resolveSlide(
           { from: style.size, to: out.text.fontSize },
         );
       }
+      if (kept) out.text = card.text;
     }
     if (object.type === 'table') {
       out.table = layoutTable(object, frame, fonts.body, missing);
@@ -548,8 +655,8 @@ function resolveSlide(
     return out;
   });
   levelSiblings(
-    resolved,
-    placed.map((p) => p.slot),
+    resolved.filter((_, j) => !cards.has(j)),
+    placed.flatMap((p, j) => (cards.has(j) ? [] : [p.slot])),
     fonts,
     missing,
   );
@@ -580,7 +687,9 @@ function resolveSlide(
 /**
  * Figures, cards and steps that share a repeated slot are read as one row, so
  * all take the smallest size any of them was fitted to. A size the author chose
- * stays.
+ * stays. A figure resized by hand is still one of its row: where its words are
+ * fitted smaller, those of its untouched siblings follow, though no box moves.
+ * Cards are measured from their slot boxes and are not affected.
  */
 function levelSiblings(
   objects: readonly ResolvedObject[],
@@ -624,6 +733,10 @@ function reportOverlaps(
   slideId: string,
   bag: DiagnosticBag,
 ): void {
+  /* The layout never reflows around a frame written by hand. */
+  const manual = new Set(
+    objects.filter((o) => !o.hidden && o.source.frame !== undefined).map((o) => o.id),
+  );
   const boxes = objects
     .filter((o) => !o.hidden && !isConnector(o.source))
     .map((o) => ({ id: o.id, type: o.type, box: rotatedBounds(o.frame) }));
@@ -654,8 +767,17 @@ function reportOverlaps(
     severity: 'warning',
     path: `slides[${index}]`,
     nodeId: slideId,
-    message: `objects "${first[0]}" and "${first[1]}" overlap (${pairs.length} pair${pairs.length === 1 ? '' : 's'} on this slide); move or resize one`,
-    details: { rule: 'deck/overlap', slide: slideId, pairs: pairs.slice(0, 10) },
+    message: `objects "${first[0]}" and "${first[1]}" overlap (${pairs.length} pair${pairs.length === 1 ? '' : 's'} on this slide); ${
+      first.some((id) => manual.has(id))
+        ? 'auto layout does not move around a hand-placed frame: move or resize it, or remove its frame'
+        : 'move or resize one'
+    }`,
+    details: {
+      rule: 'deck/overlap',
+      slide: slideId,
+      pairs: pairs.slice(0, 10),
+      manual: [...new Set(pairs.slice(0, 10).flat())].filter((id) => manual.has(id)),
+    },
   });
 }
 
@@ -709,10 +831,7 @@ function readingOrder(slide: Slide, layout: Layout, objects: ResolvedObject[]): 
 export function resolveDeck(deck: DeckDocument): ResolvedDeck {
   const bag = new DiagnosticBag();
   const theme = resolveDeckTheme(deck, bag);
-  const fonts = {
-    heading: fontFromStack(theme.light['font-heading'] ?? ''),
-    body: fontFromStack(theme.light['font-body'] ?? ''),
-  };
+  const fonts = themeFonts(theme);
   for (const [token, font] of [
     ['font-heading', fonts.heading],
     ['font-body', fonts.body],

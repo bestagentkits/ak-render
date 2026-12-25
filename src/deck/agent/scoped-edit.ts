@@ -8,7 +8,8 @@
 import type { Diagnostic } from '../../diagnostics.js';
 import { canonicalStringify, isPlainObject, type JsonValue } from '../../json.js';
 import { assetReferenceId } from '../../spec/embedded-assets.js';
-import { slideFrames } from '../geometry.js';
+import type { JsonPatchOperation } from '../../spec/patch.js';
+import { deckFonts, drawnFrames, slideFrames } from '../geometry.js';
 import { deckIds } from '../identity.js';
 import { getLayout } from '../layouts.js';
 import type { Frame } from '../stage.js';
@@ -19,7 +20,7 @@ import { successors } from './slide-succession.js';
 
 const GEOMETRY = ['slot', 'frame'];
 const MOTION = ['step', 'animation'];
-const NOT_CONTENT = new Set(['id', 'locks', 'hidden', ...GEOMETRY, ...MOTION]);
+const NOT_CONTENT = new Set(['id', 'locks', ...GEOMETRY, ...MOTION]);
 
 export interface LockOverride {
   object: string;
@@ -31,16 +32,25 @@ interface Placed {
   slide: Slide;
   slideId: string;
   path: string;
+  /** Where it is drawn, and the slot it has. */
   frame?: unknown;
+  slot?: string | undefined;
+  /** Where its layout and its own frame put it, and whether it is drawn as a card. */
+  home?: unknown;
+  card?: boolean;
+  /** The visible objects of its slot, itself included. */
+  sharers?: string[];
 }
 
 function place(deck: DeckDocument): Map<string, Placed> {
   const out = new Map<string, Placed>();
   const ids = deckIds(deck);
+  const fonts = deckFonts(deck);
   deck.slides.forEach((slide, i) => {
     const objects = slide.objects ?? [];
     const layout = getLayout(slide.layout);
-    const frames = layout === undefined ? [] : slideFrames(layout, objects);
+    const frames = layout === undefined ? [] : drawnFrames(layout, objects, fonts);
+    const homes = layout === undefined ? [] : slideFrames(layout, objects);
     objects.forEach((object, j) => {
       out.set(ids.objects[i]?.[j] as string, {
         object,
@@ -48,6 +58,12 @@ function place(deck: DeckDocument): Map<string, Placed> {
         slideId: ids.slides[i] as string,
         path: `slides[${i}].objects[${j}]`,
         frame: frames[j]?.frame,
+        slot: frames[j]?.slot?.name,
+        home: homes[j]?.frame,
+        card: frames[j]?.card === true,
+        sharers: (ids.objects[i] ?? []).filter(
+          (_, k) => !objects[k]?.hidden && frames[k]?.slot === frames[j]?.slot,
+        ),
       });
     });
   });
@@ -65,6 +81,24 @@ function changed(before: object, after: object, keys: Iterable<string>): boolean
   return [...keys].some((key) => !same(a[key], b[key]));
 }
 
+/** A box with no turn written is a box turned by none. */
+const unturned = (frame: unknown): unknown =>
+  isPlainObject(frame) ? { rotation: 0, ...frame } : frame;
+
+/**
+ * Whether the object is still on its slide, in its slot and in the box it is
+ * drawn in, however the deck writes that. A free object may also lose a slot
+ * its new layout does not offer, which is how a change of layout pins it.
+ */
+function keptPlace(was: Placed, now: Placed): boolean {
+  if (was.slideId !== now.slideId || !same(unturned(was.frame), unturned(now.frame))) return false;
+  // Nothing is drawn to compare, so hold the deck to what it says.
+  if (was.frame === undefined) return !changed(was.object, now.object, GEOMETRY);
+  if (was.slot === now.slot) return true;
+  const offered = getLayout(now.slide.layout)?.slots.find((entry) => entry.name === was.slot);
+  return now.slot === undefined && offered?.accepts.includes(now.object.type) !== true;
+}
+
 const assetsOf = (deck: unknown): Record<string, unknown> =>
   isPlainObject(deck) && isPlainObject(deck.assets) ? deck.assets : {};
 
@@ -79,22 +113,38 @@ function assetUses(value: unknown, into = new Set<string>()): Set<string> {
   return into;
 }
 
-/** The locks of `was` whose protection `now` does not honour. */
-function brokenLocks(was: Placed, now: Placed | undefined, newAsset: (id: string) => boolean) {
+/**
+ * The locks of `was` whose protection `now` does not honour. Where the decks do
+ * not validate (`drawn` false), geometry is compared as it is written.
+ */
+function brokenLocks(
+  was: Placed,
+  now: Placed | undefined,
+  newAsset: (id: string) => boolean,
+  drawn: boolean,
+) {
   const locks = locksOf(was.object);
   if (now === undefined) return locks;
   const content = [...Object.keys(was.object), ...Object.keys(now.object)].filter(
-    (key) => !NOT_CONTENT.has(key),
+    (key) => key !== 'hidden' && !NOT_CONTENT.has(key),
   );
+  // Absent and false are the same visibility; a hidden slide hides what it holds.
+  const hidden = (at: Placed) => Boolean(at.object.hidden);
+  const concealed = hidden(was) !== hidden(now) || (!was.slide.hidden && now.slide.hidden);
   return locks.filter((lock) => {
     if (lock === 'content') {
-      return changed(was.object, now.object, content) || [...assetUses(was.object)].some(newAsset);
+      return (
+        concealed ||
+        changed(was.object, now.object, content) ||
+        [...assetUses(was.object)].some(newAsset)
+      );
     }
     if (lock === 'geometry') {
+      if (drawn) return !keptPlace(was, now);
       return (
         was.slideId !== now.slideId ||
-        changed(was.object, now.object, GEOMETRY) ||
-        !same(was.frame, now.frame)
+        !same(was.frame, now.frame) ||
+        changed(was.object, now.object, GEOMETRY)
       );
     }
     return (
@@ -159,6 +209,52 @@ function standIn(from: DeckDocument, to: DeckDocument, next: Map<string, Placed>
   }
 }
 
+/** Whether objects only left the slot of this one, on the same layout. */
+const thinned = (was: Placed, now: Placed): boolean => {
+  const [before, after] = [was.sharers ?? [], now.sharers ?? []];
+  return (
+    was.slide.layout === now.slide.layout &&
+    after.length < before.length &&
+    after.every((id) => before.includes(id))
+  );
+};
+
+/**
+ * A card is as tall as the words and fonts of its row need, so an edit to
+ * either would move a geometry-locked one. Writes its drawn box and slot into
+ * `after`, as the deck operations do, and returns the operations that did it.
+ * Every writer of a whole deck or of operations on one calls this before it
+ * checks locks. A card whose own place the edit changes is left to be refused.
+ */
+export function pinLockedCards(before: unknown, after: JsonValue): JsonPatchOperation[] {
+  const from = validateDeck(before).deck;
+  const to = validateDeck(after).deck;
+  if (from === undefined || to === undefined) return [];
+  const next = place(to);
+  standIn(from, to, next);
+  const ops: JsonPatchOperation[] = [];
+  for (const [id, was] of place(from)) {
+    const now = next.get(id);
+    if (!was.card || now === undefined || now.slideId !== was.slideId) continue;
+    if (![was, now].every((at) => locksOf(at.object).includes('geometry'))) continue;
+    if (!same(unturned(was.object.frame), unturned(now.object.frame))) continue;
+    if (was.slot !== now.slot || same(was.frame, now.frame)) continue;
+    // A layout or a new sharer that moves the slot itself is not the row's doing;
+    // neighbours that leave it are, as when the deck operations remove one.
+    if (!same(was.home, now.home) && !thinned(was, now)) continue;
+    const [, i, j] = /^slides\[(\d+)\]\.objects\[(\d+)\]$/u.exec(now.path) as RegExpExecArray;
+    const slide = (after as unknown as DeckDocument).slides[Number(i)] as Slide;
+    const object = slide.objects?.[Number(j)] as DeckObject;
+    const path = `/slides/${i}/objects/${j}`;
+    const slotted = object.slot !== was.slot;
+    object.frame = { ...(was.frame as Frame) };
+    if (slotted) object.slot = was.slot as string;
+    ops.push({ op: 'add', path: `${path}/frame`, value: { ...(was.frame as Frame) } });
+    if (slotted) ops.push({ op: 'add', path: `${path}/slot`, value: was.slot as string });
+  }
+  return ops;
+}
+
 /** Both decks placed, and what of the second breaks the locks of the first. */
 function compare(before: unknown, after: unknown) {
   const from = validateDeck(before).deck;
@@ -175,7 +271,7 @@ function compare(before: unknown, after: unknown) {
   );
   const found = locked.map(([id, placed]) => {
     const now = next.get(id);
-    const broken = new Set(brokenLocks(placed, now, newAsset));
+    const broken = new Set(brokenLocks(placed, now, newAsset, valid));
     const repaint = repainted.find((pair) => pair.locked === id);
     // Kept as it was by the change itself, not only by what it protects.
     const kept = now === undefined ? [] : locksOf(now.object);

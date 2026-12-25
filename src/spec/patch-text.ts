@@ -60,7 +60,8 @@ export function patchSpecText(
   const idWrites =
     options.stableIds === true && Array.isArray(ops) ? stableIdOperations(text, format) : undefined;
   const edits = idWrites === undefined ? ops : [...idWrites, ...(ops as unknown[])];
-  const result = patchWithIdWrites(text, idWrites, ops, { ...options, format });
+  const pinned: JsonPatchOperation[] = [];
+  const result = patchWithIdWrites(text, idWrites, ops, { ...options, format }, pinned);
   if (!result.applied || result.changes.length === 0) {
     return { ...result, text, format, preserved: true };
   }
@@ -77,7 +78,8 @@ export function patchSpecText(
       preserved: true,
     };
   }
-  const edited = editYaml(text, edits as { op: string; value?: unknown }[], result);
+  const written = [...(edits as unknown[]), ...pinned] as { op: string; value?: unknown }[];
+  const edited = editYaml(text, written, result);
   if (edited !== undefined) return { ...result, text: lines(edited), format, preserved: true };
   return { ...result, text: lines(stringify(result.spec)), format, preserved: false };
 }

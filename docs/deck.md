@@ -35,6 +35,10 @@ workflows](deck-agent.md).
   object without `slot` takes the first empty slot that accepts its type, else
   shares the last one. An object with `x`, `y`, `w` and `h` and no slot is free.
   Hidden objects take no space.
+- **Overrides.** The editing operations keep the `slot` of a hand-placed object
+  (writing it where it was assigned by order), so its neighbours do not move and
+  it can return. Resetting removes `frame`; a free object has no place to return
+  to. A patch that writes `frame` itself is taken as written.
 - **Order.** `objects` paints back to front. Reading order is slot order, then
   free objects, unless `readingOrder` says otherwise.
 - **Steps.** `step: N` appears on the Nth click; `step: 0` or none is visible at
@@ -45,7 +49,7 @@ workflows](deck-agent.md).
   everything inside it ids no earlier revision used.
 - **Locks.** `content`, `geometry` and `motion` make the editing operations
   refuse the matching change. A content lock also covers the bytes of the assets
-  the object shows. A geometry-locked object also keeps its frame and slot when
+  the object shows, and whether it is hidden. A geometry-locked object also keeps its frame and slot when
   its neighbours or the layout change, and stays over or under every object it
   overlaps: `reorderObject`, a patch and a replacement all refuse a change of
   that order, also by removing an object and adding it again elsewhere. Objects
@@ -102,8 +106,9 @@ workflows](deck-agent.md).
 | `moveObject`, `updateObject`, `reorderObject`, `duplicateObject`, `removeObject` | Object edits |
 | `setSlideLayout` | Change layout |
 | `addSlide`, `addObject`, `updateSlide` | Insert content and set slide fields |
-| `groupObjects`, `ungroupObjects`, `nudgeObjects`, `alignObjects`, `distributeObjects` | Arrange objects; a group id stands for its members |
-| `resetObject`, `resetSlide` | Return objects to the layout |
+| `groupObjects`, `ungroupObjects`, `nudgeObjects`, `alignObjects`, `distributeObjects`, `rotateObjects` | Arrange objects; a group id stands for its members |
+| `snapMove`, `resizeFrame`, `snapAngle` | The arithmetic of a drag, in stage units |
+| `resetObject`, `resetSlide` | Return slotted objects to the layout; free and geometry-locked ones keep their frames |
 | `diffDecks(before, after)` | Added, removed, changed and moved slides, groups and objects by id |
 | `describeDeck`, `DECK_JSON_SCHEMA`, `LAYOUTS` | Discovery |
 
