@@ -24,6 +24,7 @@ import { verifyDocument } from '../../render/verify.js';
 import { parseEmbeddedAssets } from '../../spec/embedded-assets.js';
 import { VERSION } from '../../version.js';
 import { audienceDeck } from '../audience.js';
+import { brandLogo, brandTheme, logoAlignsRight, logoBox } from '../design/brand.js';
 import { type EditableDeckOptions, editableParts } from '../editor/editable-page.js';
 import {
   handPlacedNote,
@@ -168,8 +169,17 @@ function slideName(slide: AudienceSlide): string {
   return plain(named?.text?.paragraphs[0]?.text).slice(0, 80);
 }
 
-function decor(slide: AudienceSlide, number: number, section: number, deckTitle: string): string {
+function decor(
+  slide: AudienceSlide,
+  number: number,
+  section: number,
+  deckTitle: string,
+  logo: string | undefined,
+): string {
   const parts: string[] = [];
+  if (logo !== undefined && logoBox(slide.layout) !== undefined) {
+    parts.push(`<img class="ak-brand-logo" src="${logo}" alt="">`);
+  }
   const two = (n: number): string => String(n).padStart(2, '0');
   const bare = ['cover', 'section', 'quote', 'closing', 'blank'].includes(slide.layout);
   if (slide.layout === 'cover' || slide.layout === 'closing')
@@ -398,7 +408,10 @@ export function compileDeck(input: unknown, options: CompileDeckOptions = {}): C
   // A widget is compiled as part of a finished page: `editable` and the editor
   // bundles must never reach it.
   const { modelResolver, pointCloudResolver, localAssetCheck } = options;
-  const rendered = renderSlideBlocks(shared, widgets, {
+  // Widgets take the brand's colours and faces, as the slides do.
+  const themedDeck =
+    deck.brand === undefined ? shared : { ...shared, theme: brandTheme(deck) as never };
+  const rendered = renderSlideBlocks(themedDeck, widgets, {
     ...(modelResolver === undefined ? {} : { modelResolver }),
     ...(pointCloudResolver === undefined ? {} : { pointCloudResolver }),
     ...(localAssetCheck === undefined ? {} : { localAssetCheck }),
@@ -525,6 +538,16 @@ export function compileDeck(input: unknown, options: CompileDeckOptions = {}): C
       return { ...fit.object, paint: object.paint };
     }),
   );
+  const logo = brandLogo(deck);
+  if (logo !== undefined) {
+    for (const slide of slides) {
+      const box = logoBox(slide.layout);
+      if (box === undefined) continue;
+      geometry.push(
+        `#s-${slide.id} .ak-brand-logo{position:absolute;left:${box.x}px;top:${box.y}px;width:${box.w}px;height:${box.h}px;object-fit:contain;object-position:${logoAlignsRight(box) ? 'right' : 'left'} center}`,
+      );
+    }
+  }
   let section = 0;
   const shapes: (ShapeText & { path: string; slideId: string; nodeId: string })[] = [];
   const body = slides.map((slide, i) => {
@@ -557,7 +580,7 @@ export function compileDeck(input: unknown, options: CompileDeckOptions = {}): C
     return [
       `<section class="ak-slide ak-l-${slide.layout}" id="s-${slide.id}" data-ak-slide="${slide.id}" data-ak-step="${slide.stepCount}" aria-roledescription="slide" aria-label="${escapeAttribute(label)}" data-steps="${slide.stepCount}">`,
       `<div class="ak-frame ak-bg-${slide.background}"><div class="ak-stage">`,
-      decor(slide, i + 1, section, deck.meta.title),
+      decor(slide, i + 1, section, deck.meta.title, logo?.uri),
       ...objects.map((object) => objectMarkup(object, context)),
       `</div></div><button type="button" class="ak-pick" aria-label="${escapeAttribute(`Go to ${label}`)}"></button></section>`,
     ].join('');

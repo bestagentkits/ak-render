@@ -18,7 +18,7 @@ import {
 import { diffDecks } from '../diff.js';
 import { resolveDeck } from '../geometry.js';
 import { type CompileDeckOptions, compileDeck, everySlide } from '../html/compile.js';
-import { LAYOUTS } from '../layouts.js';
+import { completeLayout, LAYOUTS } from '../layouts.js';
 import * as operations from '../operations.js';
 import { DECK_LIMITS } from '../schema.js';
 import type { DeckDocument } from '../types.js';
@@ -58,7 +58,7 @@ Object.defineProperty(globalThis, 'akRenderCompiler', {
       problems,
       lockOverrides,
       diff: diffDecks,
-      layouts: LAYOUTS,
+      layoutsOf: (deck: DeckDocument) => [...LAYOUTS, ...(deck.layouts ?? []).map(completeLayout)],
       limits: DECK_LIMITS,
       ops: Object.freeze({
         ...operations,

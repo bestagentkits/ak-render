@@ -14,7 +14,7 @@ import { type ParseOptions, parseSpec } from '../spec/parse.js';
 import { validate } from '../spec/validate.js';
 import { checkDesign } from './design/design-schema.js';
 import { resolveDeck, resolveDeckTheme, slideFrames } from './geometry.js';
-import { getLayout } from './layouts.js';
+import { getLayout, LAYOUT_NAMES } from './layouts.js';
 import { checkMotion } from './motion/motion-schema.js';
 import { DECK_JSON_SCHEMA, DECK_LIMITS, DECK_OBJECT_SCHEMAS, type Schema } from './schema.js';
 import { rotatedBounds, STAGE } from './stage.js';
@@ -299,8 +299,12 @@ function checkSlide(
   deck: DeckDocument,
   bag: DiagnosticBag,
 ): void {
-  const layout = getLayout(slide.layout);
-  if (layout === undefined) return;
+  const layout = getLayout(slide.layout, deck.layouts);
+  if (layout === undefined) {
+    const allowed = [...LAYOUT_NAMES, ...(deck.layouts ?? []).map((entry) => entry.name)];
+    fail(bag, `${path}.layout`, `expected one of ${allowed.join(', ')}`, 'deck/enum', { allowed });
+    return;
+  }
   const objects = slide.objects ?? [];
   const placed = slideFrames(layout, objects);
   objects.forEach((object, j) => {
