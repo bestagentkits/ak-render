@@ -214,10 +214,12 @@ async function boot() {
 
   /** Put what is still being typed, in a field or on a slide, into the deck. */
   function settle() {
-    const said = outcome;
+    const [said, before] = [outcome, deck];
+    outcome = '';
     flushField();
     textEditor?.commit();
-    if (outcome !== said && outcomeDeck === deck && outcome !== '') unsaid = outcome;
+    if (outcome !== '' && outcomeDeck === deck) unsaid = outcome;
+    else if (deck === before) outcome = said;
   }
 
   function stepHistory(from, to) {
@@ -549,6 +551,7 @@ async function boot() {
   const app = {
     strings: t,
     layouts: tools.layouts,
+    limits: tools.limits,
     frames: createFrames(NONCE),
     slideName,
     objectName,
@@ -559,6 +562,7 @@ async function boot() {
     resize,
     apply,
     replaceImage,
+    badNumber: () => say(t.refused(t.badNumber)),
     showSlide,
     stepSlide,
     addSlide,
@@ -781,7 +785,10 @@ async function boot() {
   shell.addEventListener(
     'click',
     (event) => {
-      if (event.target.closest('button') !== null) settle();
+      if (event.target.closest('button') === null) return;
+      // A new action: what an earlier one could not take has been said.
+      unsaid = '';
+      settle();
     },
     true,
   );
@@ -862,6 +869,7 @@ async function boot() {
     const mod = event.ctrlKey || event.metaKey;
     if (mod && key === 's') {
       event.preventDefault();
+      unsaid = '';
       void saveMenu.save();
       return;
     }

@@ -19,6 +19,7 @@ import { resolveDeck } from '../geometry.js';
 import { type CompileDeckOptions, compileDeck, everySlide } from '../html/compile.js';
 import { LAYOUTS } from '../layouts.js';
 import * as operations from '../operations.js';
+import { DECK_LIMITS } from '../schema.js';
 import type { DeckDocument } from '../types.js';
 import { validateDeck } from '../validate.js';
 
@@ -57,6 +58,7 @@ Object.defineProperty(globalThis, 'akRenderCompiler', {
       lockOverrides,
       diff: diffDecks,
       layouts: LAYOUTS,
+      limits: DECK_LIMITS,
       ops: Object.freeze({
         ...operations,
         alignObjects,

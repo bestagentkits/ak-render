@@ -30,9 +30,12 @@ export function createInspector(app) {
     return control;
   };
   const number = (value, onChange, attributes = {}) => {
-    const control = input('number', value, (text) => {
-      onChange(text.trim() === '' ? null : Number(text));
-    });
+    const control = input(
+      'number',
+      value,
+      (text) => onChange(text.trim() === '' ? null : Number(text)),
+      app.badNumber,
+    );
     Object.assign(control, attributes);
     return control;
   };
@@ -98,7 +101,7 @@ export function createInspector(app) {
   }
 
   function cellInput(type, value, label, key, onChange) {
-    const control = input(type, value, onChange);
+    const control = input(type, value, onChange, app.badNumber);
     control.setAttribute('aria-label', label);
     control.dataset.key = key;
     return control;
@@ -112,22 +115,25 @@ export function createInspector(app) {
     return control;
   };
 
+  const without = (list, i) => list.filter((_, k) => k !== i);
+
   function chartData(object, update) {
     const { categories, series } = object;
-    const without = (list, i) => list.filter((_, k) => k !== i);
     const head = [
       el('span', '', t.category),
       ...series.map((entry, s) => {
         const box = el('div', 'ak-de-row');
         box.append(
           cellInput('text', entry.name, `${t.series} ${s + 1}`, `series-${s}`, (name) =>
-            update({ series: series.map((o, k) => (k === s ? { ...o, name } : o)) }),
+            update((now) => ({
+              series: now.series.map((o, k) => (k === s ? { ...o, name } : o)),
+            })),
           ),
         );
         if (series.length > 1) {
           box.append(
             removeButton(`${t.series} ${s + 1}`, `series-x-${s}`, () =>
-              update({ series: without(series, s) }),
+              update((now) => ({ series: without(now.series, s) })),
             ),
           );
         }
@@ -137,7 +143,9 @@ export function createInspector(app) {
     ];
     const rows = categories.map((category, c) => [
       cellInput('text', category, `${t.category} ${c + 1}`, `category-${c}`, (name) =>
-        update({ categories: categories.map((o, k) => (k === c ? name : o)) }),
+        update((now) => ({
+          categories: now.categories.map((o, k) => (k === c ? name : o)),
+        })),
       ),
       ...series.map((entry, s) =>
         cellInput(
@@ -147,21 +155,23 @@ export function createInspector(app) {
           `value-${s}-${c}`,
           (text) => {
             // An emptied cell keeps its figure: a chart has no missing values.
-            const value = text.trim() === '' ? entry.values[c] : Number(text);
-            update({
-              series: series.map((o, k) =>
-                k === s ? { ...o, values: o.values.map((v, i) => (i === c ? value : v)) } : o,
+            const kept = text.trim() === '';
+            update((now) => ({
+              series: now.series.map((o, k) =>
+                k === s
+                  ? { ...o, values: o.values.map((v, i) => (i === c && !kept ? Number(text) : v)) }
+                  : o,
               ),
-            });
+            }));
           },
         ),
       ),
       categories.length > 1
         ? removeButton(`${t.category} ${c + 1}`, `category-x-${c}`, () =>
-            update({
-              categories: without(categories, c),
-              series: series.map((o) => ({ ...o, values: without(o.values, c) })),
-            }),
+            update((now) => ({
+              categories: without(now.categories, c),
+              series: now.series.map((o) => ({ ...o, values: without(o.values, c) })),
+            })),
           )
         : el('span'),
     ]);
@@ -170,18 +180,18 @@ export function createInspector(app) {
       grid(t.data, head, rows),
       actionRow(
         action('add-category', t.addCategory, () =>
-          update({
-            categories: [...categories, `${t.category} ${categories.length + 1}`],
-            series: series.map((o) => ({ ...o, values: [...o.values, 0] })),
-          }),
+          update((now) => ({
+            categories: [...now.categories, `${t.category} ${now.categories.length + 1}`],
+            series: now.series.map((o) => ({ ...o, values: [...o.values, 0] })),
+          })),
         ),
         action('add-series', t.addSeries, () =>
-          update({
+          update((now) => ({
             series: [
-              ...series,
-              { name: `${t.series} ${series.length + 1}`, values: categories.map(() => 0) },
+              ...now.series,
+              { name: `${t.series} ${now.series.length + 1}`, values: now.categories.map(() => 0) },
             ],
-          }),
+          })),
         ),
       ),
     ];
@@ -189,19 +199,21 @@ export function createInspector(app) {
 
   function tableData(object, update) {
     const { columns, rows } = object;
-    const without = (list, i) => list.filter((_, k) => k !== i);
     const head = [
       ...columns.map((name, c) => {
         const box = el('div', 'ak-de-row');
         box.append(
           cellInput('text', name, `${t.column} ${c + 1}`, `column-${c}`, (value) =>
-            update({ columns: columns.map((o, k) => (k === c ? value : o)) }),
+            update((now) => ({ columns: now.columns.map((o, k) => (k === c ? value : o)) })),
           ),
         );
         if (columns.length > 1) {
           box.append(
             removeButton(`${t.column} ${c + 1}`, `column-x-${c}`, () =>
-              update({ columns: without(columns, c), rows: rows.map((row) => without(row, c)) }),
+              update((now) => ({
+                columns: without(now.columns, c),
+                rows: now.rows.map((row) => without(row, c)),
+              })),
             ),
           );
         }
@@ -212,27 +224,36 @@ export function createInspector(app) {
     const body = rows.map((row, r) => [
       ...row.map((value, c) =>
         cellInput('text', value, `${t.row} ${r + 1}, ${columns[c]}`, `cell-${r}-${c}`, (text) => {
-          // A figure stays a number, so its column stays aligned as figures.
-          const kept = typeof value === 'number' && text.trim() !== '' && !Number.isNaN(+text);
-          update({
-            rows: rows.map((o, k) =>
-              k === r ? o.map((v, i) => (i === c ? (kept ? Number(text) : text) : v)) : o,
+          const figure = text.trim() !== '' && !Number.isNaN(+text);
+          update((now) => ({
+            rows: now.rows.map((o, k) =>
+              k === r
+                ? o.map((v, i) => {
+                    if (i !== c) return v;
+                    // A figure stays a number, so its column stays aligned as figures.
+                    return typeof v === 'number' && figure ? Number(text) : text;
+                  })
+                : o,
             ),
-          });
+          }));
         }),
       ),
-      removeButton(`${t.row} ${r + 1}`, `row-x-${r}`, () => update({ rows: without(rows, r) })),
+      removeButton(`${t.row} ${r + 1}`, `row-x-${r}`, () =>
+        update((now) => ({ rows: without(now.rows, r) })),
+      ),
     ]);
     return [
       heading(t.data),
       grid(t.data, head, body),
       actionRow(
-        action('add-row', t.addRow, () => update({ rows: [...rows, columns.map(() => '')] })),
+        action('add-row', t.addRow, () =>
+          update((now) => ({ rows: [...now.rows, now.columns.map(() => '')] })),
+        ),
         action('add-column', t.addColumn, () =>
-          update({
-            columns: [...columns, `${t.column} ${columns.length + 1}`],
-            rows: rows.map((row) => [...row, '']),
-          }),
+          update((now) => ({
+            columns: [...now.columns, `${t.column} ${now.columns.length + 1}`],
+            rows: now.rows.map((row) => [...row, '']),
+          })),
         ),
       ),
     ];
@@ -245,7 +266,8 @@ export function createInspector(app) {
       field(
         t.fontSize,
         number(object.fontSize, (value) => update({ fontSize: value }), {
-          min: '8',
+          min: String(app.limits.minFontSize),
+          max: String(app.limits.maxFontSize),
           placeholder: drawn === undefined ? '' : String(Math.round(drawn)),
         }),
         'font-size',
@@ -353,7 +375,18 @@ export function createInspector(app) {
 
   function objectPanel(slide, object, placed) {
     const { id } = object;
-    const update = (changes) => app.apply((ops, deck) => ops.updateObject(deck, id, changes));
+    const objectsIn = (deck) => deck.slides.find((s) => s.id === slide.id).objects;
+    /** `changes` may be worked out from the object as it is when the edit runs. */
+    const update = (changes) =>
+      app.apply((ops, deck) => {
+        const now = objectsIn(deck).find((entry) => entry.id === id);
+        return ops.updateObject(deck, id, typeof changes === 'function' ? changes(now) : changes);
+      });
+    const reorder = (by) =>
+      app.apply((ops, deck) => {
+        const at = objectsIn(deck).findIndex((entry) => entry.id === id);
+        return ops.reorderObject(deck, id, at + by);
+      });
     const frame = placed.frame;
     const position = el('div', 'ak-de-position');
     for (const key of ['x', 'y', 'w', 'h']) {
@@ -369,16 +402,17 @@ export function createInspector(app) {
         ),
       );
     }
-    const at = slide.objects.findIndex((entry) => entry.id === id);
     const locks = el('fieldset', 'ak-de-locks');
     locks.append(el('legend', 'ak-de-label', t.locks));
     for (const kind of LOCK_KINDS) {
       const label = el('label', 'ak-de-option');
       const box = input('checkbox', object.locks?.includes(kind) === true, (on) => {
-        const next = LOCK_KINDS.filter((k) =>
-          k === kind ? on : object.locks?.includes(k) === true,
-        );
-        update({ locks: next.length > 0 ? next : null });
+        update((now) => {
+          const next = LOCK_KINDS.filter((k) =>
+            k === kind ? on : now.locks?.includes(k) === true,
+          );
+          return { locks: next.length > 0 ? next : null };
+        });
       });
       box.dataset.key = `lock-${kind}`;
       box.dataset.lock = kind;
@@ -402,12 +436,8 @@ export function createInspector(app) {
         action('reset-object', t.resetLayout, () =>
           app.apply((ops, deck) => ops.resetObject(deck, id)),
         ),
-        action('forward', t.forward, () =>
-          app.apply((ops, deck) => ops.reorderObject(deck, id, at + 1)),
-        ),
-        action('backward', t.backward, () =>
-          app.apply((ops, deck) => ops.reorderObject(deck, id, at - 1)),
-        ),
+        action('forward', t.forward, () => reorder(1)),
+        action('backward', t.backward, () => reorder(-1)),
       ),
       field(
         t.step,
@@ -443,7 +473,8 @@ export function createInspector(app) {
       const placed = objects.find((object) => object.id === chosen[0].id);
       nodes = objectPanel(slide, chosen[0], placed);
     } else nodes = manyPanel(selection);
-    redraw(root, nodes);
+    // Another slide or selection gets controls of its own.
+    redraw(root, nodes, JSON.stringify([slide.id, chosen.map((o) => [o.id, o.type])]));
   }
 
   return { root, render };

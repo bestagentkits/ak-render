@@ -1,6 +1,6 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { type Browser, expect, type Page, test } from '@playwright/test';
+import { type Browser, expect, type Locator, type Page, test } from '@playwright/test';
 import { buildDeckEditorCompiler } from '../../scripts/editor-compiler-bundle.mjs';
 import { DECK_EDITOR_RUNTIME } from '../../src/deck/editor/deck-runtime.generated.js';
 import { compileDeck } from '../../src/deck/html/compile.js';
@@ -669,6 +669,134 @@ test.describe('standalone deck editor', () => {
     await expect(page.getByLabel('Hidden from the audience')).toBeEnabled();
     await object(page, 'title').click();
     await expect(page.getByLabel('Hidden from the audience')).toBeDisabled();
+  });
+
+  /** Press and release apart, as a person does: a redraw may run in between. */
+  async function press(page: Page, target: Locator) {
+    await target.scrollIntoViewIfNeeded();
+    const box = await target.boundingBox();
+    if (box === null) throw new Error('nothing to press');
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.waitForTimeout(80);
+    await page.mouse.up();
+  }
+
+  const retype = async (page: Page, target: Locator, text: string) => {
+    await target.click();
+    await page.keyboard.press('ControlOrMeta+a');
+    await page.keyboard.type(text, { delay: 40 });
+  };
+
+  /** A new table with 120 and 450 in its first row, and the cells to type in. */
+  async function table(page: Page) {
+    await open(page, editable().url);
+    await tool(page, 'add-table').click();
+    const first = page.getByLabel('Row 1, Column 1');
+    const second = page.getByLabel('Row 1, Column 2');
+    await first.fill('120');
+    await first.press('Tab');
+    await second.fill('450');
+    await second.press('Tab');
+    const rows = async () => {
+      const made = (await spec(page)).slides[0]?.objects?.find((o) => o.type === 'table');
+      return (made as { rows?: unknown[][] } | undefined)?.rows;
+    };
+    await expect.poll(rows).toEqual([['120', '450']]);
+    return { first, second, rows };
+  }
+
+  test('Tab from a changed table cell leaves the next one to type over', async ({ page }) => {
+    const { first, rows } = await table(page);
+    await retype(page, first, '55');
+    // Past the remove button of the first column is the next cell's row.
+    await page.keyboard.press('Tab');
+    await page.keyboard.type('90', { delay: 40 });
+    await page.keyboard.press('Tab');
+    await expect.poll(rows).toEqual([['55', '90']]);
+  });
+
+  test('Tab from X to Y keeps what is typed in each', async ({ page }) => {
+    await open(page, editable().url);
+    // Another box covers it, so it is chosen from the keyboard.
+    await object(page, 'ghost').press('Enter');
+    await retype(page, page.getByLabel('X', { exact: true }), '100');
+    await page.keyboard.press('Tab');
+    await page.keyboard.type('200', { delay: 40 });
+    await page.keyboard.press('Tab');
+    await expect.poll(() => frameOf(page, 'ghost')).toMatchObject({ x: 100, y: 200 });
+  });
+
+  test('the first click after typing acts, and keeps what was typed', async ({ page }) => {
+    const { first, rows } = await table(page);
+    await retype(page, first, '55');
+    await press(page, tool(page, 'add-row'));
+    await expect.poll(rows).toEqual([
+      ['55', '450'],
+      ['', ''],
+    ]);
+    await retype(page, first, '66');
+    await press(page, page.getByRole('button', { name: 'Remove Row 2' }));
+    await expect.poll(rows).toEqual([['66', '450']]);
+
+    // The new table covers it, so it is chosen from the keyboard.
+    await object(page, 'body').press('Enter');
+    const size = page.getByLabel('Text size');
+    const body = async () =>
+      (await spec(page)).slides[0]?.objects?.find((o) => o.id === 'body') as
+        | { fontSize?: number; hidden?: boolean; locks?: string[] }
+        | undefined;
+    await retype(page, size, '30');
+    await press(page, page.getByLabel('Hidden from the audience'));
+    await expect.poll(body).toMatchObject({ fontSize: 30, hidden: true });
+    await retype(page, size, '32');
+    await press(page, page.locator('[data-lock="content"]'));
+    await expect.poll(body).toMatchObject({ fontSize: 32, locks: ['content'] });
+    await page.locator('[data-lock="content"]').uncheck();
+    await retype(page, size, '34');
+    await press(page, tool(page, 'edit-text'));
+    await expect(page.locator('.ak-de-text')).toBeVisible();
+    await expect.poll(body).toMatchObject({ fontSize: 34 });
+  });
+
+  test('a button acts on the deck as it is, not as the panel was drawn', async ({ page }) => {
+    const { first, rows } = await table(page);
+    await retype(page, first, '55');
+    // Activated with the value still unsent and no redraw in between.
+    await tool(page, 'add-row').dispatchEvent('click');
+    await expect.poll(rows).toEqual([
+      ['55', '450'],
+      ['', ''],
+    ]);
+  });
+
+  test('a refused value is said once, and a half-typed figure is taken back', async ({ page }) => {
+    const file = editable();
+    await fakeFileSystem(page, { 'review.html': file.html });
+    await open(page, file.url);
+    await object(page, 'body').click();
+    const size = page.getByLabel('Text size');
+    await expect(size).toHaveAttribute('min', '12');
+
+    await retype(page, size, '9');
+    await tool(page, 'save').click();
+    await expect(status(page)).toContainText('Saved to review.html', { timeout: 20000 });
+    await expect(status(page)).toContainText('Not changed');
+    await tool(page, 'save').click();
+    await expect(status(page)).toContainText('Saved to review.html', { timeout: 20000 });
+    await expect(status(page)).not.toContainText('Not changed');
+
+    const typed = () => size.evaluate((n: HTMLInputElement) => [n.value, n.validity.badInput]);
+    await retype(page, size, '1e');
+    await page.keyboard.press('Tab');
+    await expect(status(page)).toContainText('Not changed');
+    await expect.poll(typed).toEqual(['', false]);
+
+    await retype(page, size, '1e');
+    await page.keyboard.press('ControlOrMeta+s');
+    await expect(status(page)).toContainText('Saved to review.html', { timeout: 20000 });
+    await expect(status(page)).toContainText('Not changed');
+    await expect.poll(typed).toEqual(['', false]);
   });
 
   for (const lang of ['en', 'vi']) {

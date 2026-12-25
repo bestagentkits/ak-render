@@ -1,12 +1,12 @@
 /** Small DOM helpers of the deck editor. */
 
 let ids = 0;
-/** How each typed field hands over a value it has not reported yet. */
-const unsent = new WeakMap();
+/** For each typed field: how to report what it holds, and how to show a new value. */
+const typed = new WeakMap();
 
 /** Report what is being typed in the focused field, before anything reads the deck. */
 export function flushField() {
-  unsent.get(document.activeElement)?.();
+  typed.get(document.activeElement)?.send();
 }
 
 export function el(tag, className, text) {
@@ -35,7 +35,7 @@ export function field(label, control, key) {
   return wrap;
 }
 
-export function input(type, value, onChange) {
+export function input(type, value, onChange, onBadInput) {
   const control = el('input', 'ak-de-input');
   control.type = type;
   if (type === 'checkbox') {
@@ -46,13 +46,34 @@ export function input(type, value, onChange) {
     control.value = value ?? '';
     let sent = control.value;
     const send = () => {
-      // A half-typed figure such as "1e" reads as empty; it erases nothing.
-      if (control.value === sent || control.validity.badInput) return;
+      // A half-typed figure such as "1e" reads as empty: it erases nothing,
+      // and it does not stay on screen as if it had been taken.
+      if (control.validity.badInput) {
+        // Writing the value it already reports would leave the typed text.
+        control.value = '0';
+        control.value = sent;
+        onBadInput?.();
+        return;
+      }
+      if (control.value === sent) return;
       sent = control.value;
       onChange(control.value);
     };
     control.addEventListener('change', send);
-    unsent.set(control, send);
+    // No change is reported when an empty field is left holding such text.
+    control.addEventListener('blur', () => {
+      if (control.validity.badInput && document.activeElement !== control) send();
+    });
+    typed.set(control, {
+      send,
+      show(next) {
+        const unsent = control.value !== sent || control.validity.badInput;
+        if (unsent && document.activeElement === control) return;
+        // Writing the same text would move the caret and drop the selection.
+        if (control.value !== next) control.value = next;
+        sent = control.value;
+      },
+    });
   }
   return control;
 }
@@ -73,11 +94,51 @@ export function heading(text) {
   return el('h3', 'ak-ed-panel-heading', text);
 }
 
-/** Replace the content of `root`, keeping focus on the control with the same key. */
-export function redraw(root, nodes) {
+const sameControl = (a, b) =>
+  a.nodeName === b.nodeName && a.type === b.type && a.dataset?.key === b.dataset?.key;
+
+/** Make `old` read as `next` does, keeping the element and so its listeners. */
+function update(old, next) {
+  if (old.nodeType === Node.TEXT_NODE) {
+    if (old.data !== next.data) old.data = next.data;
+    return;
+  }
+  // Read before the children move: a select loses its value with its options.
+  const { value, checked } = next;
+  for (const { name } of [...old.attributes]) {
+    if (!next.hasAttribute(name)) old.removeAttribute(name);
+  }
+  for (const { name, value: held } of next.attributes) {
+    if (old.getAttribute(name) !== held) old.setAttribute(name, held);
+  }
+  updateChildren(old, [...next.childNodes]);
+  if (typed.has(old)) typed.get(old).show(value);
+  else if (old.type === 'checkbox') old.checked = checked;
+  else if (old.nodeName === 'SELECT') old.value = value;
+}
+
+function updateChildren(parent, nodes) {
+  nodes.forEach((next, i) => {
+    const old = parent.childNodes[i];
+    if (old === undefined) parent.append(next);
+    else if (sameControl(old, next)) update(old, next);
+    else parent.replaceChild(next, old);
+  });
+  while (parent.childNodes.length > nodes.length) parent.lastChild.remove();
+}
+
+/**
+ * Show `nodes` in `root`. While `scope` names the same thing, controls are
+ * updated where they are, so typing, the selection and a press that is under
+ * way survive the redraw; a control's listeners must therefore read what is
+ * current when they run. Focus stays on the control with the same key.
+ */
+export function redraw(root, nodes, scope) {
   const active = document.activeElement;
   const key = root.contains(active) ? active.dataset.key : undefined;
-  root.replaceChildren(...nodes);
-  if (key === undefined) return;
+  if (root.dataset.scope === scope) updateChildren(root, nodes);
+  else root.replaceChildren(...nodes);
+  root.dataset.scope = scope;
+  if (key === undefined || root.contains(document.activeElement)) return;
   root.querySelector(`[data-key="${CSS.escape(key)}"]`)?.focus({ preventScroll: true });
 }
