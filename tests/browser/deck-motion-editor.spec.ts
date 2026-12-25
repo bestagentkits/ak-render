@@ -76,3 +76,82 @@ test('previews, scrubs, reorders, locks and undoes tracks', async ({ page }) => 
   await expect(panel.locator('[data-track]')).toHaveCount(2);
   expect(problems).toEqual([]);
 });
+
+async function chooseLeft(page: Page) {
+  await page.locator('[data-slide="two"], [data-thumb="two"]').first().click();
+  await page.locator('[data-key="layer-left"]').click();
+  return page.locator('.ak-de-inspector');
+}
+
+test('puts the canvas back when a preview has played', async ({ page }) => {
+  const problems = await open(page);
+  const panel = await chooseLeft(page);
+  await panel.locator('[data-action="motion-play"]').click();
+  await expect.poll(async () => (await drawn(page, 'left')).translate).not.toBe('none');
+  // The last frame has moved the shape and faded it out; a finished preview lets go.
+  await expect
+    .poll(() => drawn(page, 'left'), { timeout: 10_000 })
+    .toEqual({ translate: 'none', opacity: '1' });
+  expect(problems).toEqual([]);
+});
+
+test('keeps focus in the tracks when one is removed', async ({ page }) => {
+  const problems = await open(page);
+  const panel = await chooseLeft(page);
+  await panel.locator('[data-track="l-go"] [data-action="track-remove"]').press('Enter');
+  await expect(
+    panel.locator('[data-track="l-out"] [data-action="track-remove"]'),
+  ).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(panel.locator('[data-action="add-exit"]')).toBeFocused();
+  expect(problems).toEqual([]);
+});
+
+test('acts on the deck as it is now after a redraw', async ({ page }) => {
+  const problems = await open(page);
+  const panel = page.locator('.ak-de-inspector');
+  // Nothing selected shows the slide's own panel.
+  await page.locator('[data-slide="two"], [data-thumb="two"]').first().click();
+  const kind = panel.locator('[data-key="transition"]');
+  await kind.selectOption('fade');
+  const duration = panel.locator('[data-key="transition-duration"]');
+  await duration.fill('800');
+  await duration.press('Enter');
+  await expect(kind).toHaveValue('fade');
+
+  await page.locator('[data-key="layer-left"]').click();
+  const go = panel.locator('[data-track="l-go"]');
+  await go.locator('[data-action="track-earlier"]').click();
+  await expect(go).toContainText('2. Emphasis');
+  await go.locator('[data-action="track-earlier"]').click();
+  await expect(go).toContainText('1. Emphasis');
+
+  const x = go.locator('[data-key="track-l-go-x0"]');
+  await x.fill('910');
+  await x.press('Enter');
+  const y = go.locator('[data-key="track-l-go-y1"]');
+  await y.fill('480');
+  await y.press('Enter');
+  await expect(x).toHaveValue('910');
+
+  expect(problems).toEqual([]);
+});
+
+test('draws track controls as controls, in one column width', async ({ page }) => {
+  await open(page);
+  const panel = await chooseLeft(page);
+  const go = panel.locator('[data-track="l-go"]');
+  for (const action of ['track-earlier', 'track-remove', 'path-add']) {
+    await expect(go.locator(`[data-action="${action}"]`)).not.toHaveCSS(
+      'border-top-color',
+      'rgba(0, 0, 0, 0)',
+    );
+  }
+  const widths = await go
+    .locator(':scope > .ak-de-field')
+    .evaluateAll((fields) => fields.map((f) => Math.round(f.getBoundingClientRect().width)));
+  expect(new Set(widths).size).toBe(1);
+  await expect(go.locator('[data-key="track-l-go-easing"] option:checked')).toHaveText('Smooth');
+  await go.screenshot({ path: test.info().outputPath('track.png') });
+  await panel.screenshot({ path: test.info().outputPath('inspector.png') });
+});

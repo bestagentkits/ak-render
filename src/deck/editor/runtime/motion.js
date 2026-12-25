@@ -2,6 +2,9 @@
  * Animation tracks and the transition of a slide: the controls of the
  * inspector, and a preview on the canvas. The preview runs the same timeline the
  * player runs; every edit is one deck operation, so locks and undo apply.
+ *
+ * A redraw keeps a control and its listeners, so a listener reads what it
+ * changes from the deck it is applied to, never from the render that made it.
  */
 
 import { el, field, heading, input, select, textButton } from './dom.js';
@@ -17,6 +20,15 @@ export function createMotion(app, canvasFrame) {
   function stop() {
     for (const animation of live.splice(0)) animation.cancel();
   }
+
+  const playAll = () => {
+    const playing = [...live];
+    for (const animation of playing) animation.play();
+    // A preview that has played lets the canvas go; one cut short stays cut.
+    Promise.all(playing.map((animation) => animation.finished))
+      .then(stop)
+      .catch(() => {});
+  };
 
   /**
    * Put the slide's cues on the canvas, one build after the other, paused at
@@ -94,7 +106,7 @@ export function createMotion(app, canvasFrame) {
       t.play,
       () => {
         load(slideId);
-        for (const animation of live) animation.play();
+        playAll();
       },
       'ak-de-outline',
     );
@@ -121,13 +133,13 @@ export function createMotion(app, canvasFrame) {
   }
 
   function button(name, label, onClick, key = name) {
-    const control = textButton(label, onClick, 'ak-de-mini');
+    const control = textButton(label, onClick, 'ak-de-mini ak-de-outline');
     control.dataset.action = name;
     control.dataset.key = key;
     return control;
   }
 
-  function pathEditor(track, set, key) {
+  function pathEditor(track, setPath, key) {
     if (track.path === undefined) return [];
     const nodes = [el('p', 'ak-de-label', t.path)];
     track.path.forEach((point, n) => {
@@ -139,11 +151,11 @@ export function createMotion(app, canvasFrame) {
             number(
               point[axis],
               (value) =>
-                set({
-                  path: track.path.map((entry, i) =>
+                setPath((path) =>
+                  path.map((entry, i) =>
                     i === n ? { ...entry, [axis]: whole(value, entry[axis]) } : entry,
                   ),
-                }),
+                ),
               `${key}-${axis}${n}`,
             ),
             `${key}-${axis}${n}`,
@@ -152,19 +164,22 @@ export function createMotion(app, canvasFrame) {
       }
       nodes.push(row);
     });
-    const last = track.path[track.path.length - 1];
     const row = el('div', 'ak-de-row');
     row.append(
       button(
         'path-add',
         t.addPoint,
-        () => set({ path: [...track.path, { x: last.x + 80, y: last.y }] }),
+        () =>
+          setPath((path) => {
+            const last = path[path.length - 1];
+            return [...path, { x: last.x + 80, y: last.y }];
+          }),
         `${key}-add`,
       ),
       button(
         'path-remove',
         t.removePoint,
-        () => set({ path: track.path.length > 2 ? track.path.slice(0, -1) : null }),
+        () => setPath((path) => (path.length > 2 ? path.slice(0, -1) : null)),
         `${key}-remove`,
       ),
     );
@@ -173,7 +188,7 @@ export function createMotion(app, canvasFrame) {
   }
 
   /** The tracks of one object. */
-  function objectSection(slide, object, frame) {
+  function objectSection(slide, object) {
     const { id } = object;
     const { tracks, presets } = app.motion(slide.id);
     const nodes = [heading(t.title)];
@@ -182,8 +197,35 @@ export function createMotion(app, canvasFrame) {
       const key = `track-${track.id}`;
       const set = (changes) =>
         app.apply((ops, deck) => ops.updateTrack(deck, id, track.id, changes));
-      const move = (to) => app.apply((ops, deck) => ops.moveTrack(deck, slide.id, track.id, to));
-      const group = el('fieldset', 'ak-de-locks');
+      const running = () => app.motion(slide.id).tracks;
+      const place = () => running().findIndex((entry) => entry.track.id === track.id);
+      const move = (by) =>
+        app.apply((ops, deck) => ops.moveTrack(deck, slide.id, track.id, place() + by));
+      const setPath = (change) =>
+        app.apply((ops, deck) =>
+          ops.updateTrack(deck, id, track.id, {
+            path: change(running()[place()].track.path),
+          }),
+        );
+      const addPath = () =>
+        app.apply((ops, deck) => {
+          const { x, y } = app.motion(slide.id).frames[id];
+          const entering = track.kind === 'entrance';
+          const from = { x: Math.round(x) - (entering ? 200 : 0), y: Math.round(y) };
+          return ops.updateTrack(deck, id, track.id, {
+            path: [from, { x: from.x + 200, y: from.y }],
+          });
+        });
+      // Focus moves on to a neighbouring track before this one's controls go.
+      const remove = () => {
+        const own = running().filter((entry) => entry.object === id);
+        const n = own.findIndex((entry) => entry.track.id === track.id);
+        const next = (own[n + 1] ?? own[n - 1])?.track.id;
+        if (app.apply((ops, deck) => ops.removeTrack(deck, id, track.id)) === null) return;
+        const to = next === undefined ? `add-${track.kind}` : `track-${next}-drop`;
+        document.querySelector(`[data-key="${to}"]`)?.focus({ preventScroll: true });
+      };
+      const group = el('fieldset', 'ak-de-track');
       group.dataset.track = track.id;
       group.append(el('legend', 'ak-de-label', `${at + 1}. ${t.kinds[track.kind]}`));
       group.append(
@@ -221,7 +263,7 @@ export function createMotion(app, canvasFrame) {
         ),
         field(
           t.easing,
-          select(choice(EASINGS), track.easing, (easing) => set({ easing })),
+          select(choice(EASINGS, t.easings), track.easing, (easing) => set({ easing })),
           `${key}-easing`,
         ),
         field(
@@ -229,40 +271,16 @@ export function createMotion(app, canvasFrame) {
           input('text', track.group, (value) => set({ group: value === '' ? null : value })),
           `${key}-group`,
         ),
-        ...pathEditor(track, set, key),
+        ...pathEditor(track, setPath, key),
       );
       const row = el('div', 'ak-de-row');
       row.append(
-        button('track-earlier', t.earlier, () => move(at - 1), `${key}-earlier`),
-        button('track-later', t.later, () => move(at + 1), `${key}-later`),
+        button('track-earlier', t.earlier, () => move(-1), `${key}-earlier`),
+        button('track-later', t.later, () => move(1), `${key}-later`),
         ...(track.path === undefined
-          ? [
-              button(
-                'path-new',
-                t.addPath,
-                () =>
-                  set({
-                    path: [
-                      {
-                        x: Math.round(frame.x) - (track.kind === 'entrance' ? 200 : 0),
-                        y: Math.round(frame.y),
-                      },
-                      {
-                        x: Math.round(frame.x) + (track.kind === 'entrance' ? 0 : 200),
-                        y: Math.round(frame.y),
-                      },
-                    ],
-                  }),
-                `${key}-path`,
-              ),
-            ]
+          ? [button('path-new', t.addPath, addPath, `${key}-path`)]
           : []),
-        button(
-          'track-remove',
-          t.remove,
-          () => app.apply((ops, deck) => ops.removeTrack(deck, id, track.id)),
-          `${key}-drop`,
-        ),
+        button('track-remove', t.remove, remove, `${key}-drop`),
       );
       group.append(row);
       nodes.push(group);
@@ -282,15 +300,18 @@ export function createMotion(app, canvasFrame) {
   /** The transition into a slide, what grows out of what, and the story beats. */
   function slideSection(slide, previous) {
     const current = slide.transition;
-    const set = (changes) =>
-      app.apply((ops, deck) =>
-        ops.updateSlide(deck, slide.id, {
+    const now = (deck) => deck.slides.find((entry) => entry.id === slide.id);
+    /* `change` is null, or makes the fields to set from the transition held. */
+    const set = (change) =>
+      app.apply((ops, deck) => {
+        const held = now(deck).transition;
+        return ops.updateSlide(deck, slide.id, {
           transition:
-            changes === null
+            change === null
               ? null
-              : { kind: 'fade', durationMs: 500, easing: 'standard', ...current, ...changes },
-        }),
-      );
+              : { kind: 'fade', durationMs: 500, easing: 'standard', ...held, ...change(held) },
+        });
+      });
     const nodes = [
       heading(t.title),
       field(
@@ -303,7 +324,7 @@ export function createMotion(app, canvasFrame) {
             ['morph', t.morph],
           ],
           current?.kind ?? '',
-          (kind) => set(kind === '' ? null : { kind }),
+          (kind) => set(kind === '' ? null : () => ({ kind })),
         ),
         'transition',
       ),
@@ -314,7 +335,7 @@ export function createMotion(app, canvasFrame) {
           t.duration,
           number(
             current.durationMs,
-            (value) => set({ durationMs: whole(value, 500) }),
+            (value) => set(() => ({ durationMs: whole(value, 500) })),
             'transition-duration',
           ),
           'transition-duration',
@@ -328,32 +349,35 @@ export function createMotion(app, canvasFrame) {
         nodes.push(
           field(
             t.growsFrom(app.objectName(object)),
-            select([['', t.fades], ...sources], from, (source) => {
-              const pairs = new Map(
-                (current.map ?? []).map((pair) => [
-                  pair.from,
-                  pair.to.filter((id) => id !== object.id),
-                ]),
-              );
-              if (source !== '') pairs.set(source, [...(pairs.get(source) ?? []), object.id]);
-              const map = [...pairs]
-                .filter(([, to]) => to.length > 0)
-                .map(([key, to]) => ({ from: key, to }));
-              set({ map: map.length > 0 ? map : undefined });
-            }),
+            select([['', t.fades], ...sources], from, (source) =>
+              set((held) => {
+                const pairs = new Map(
+                  (held?.map ?? []).map((pair) => [
+                    pair.from,
+                    pair.to.filter((id) => id !== object.id),
+                  ]),
+                );
+                if (source !== '') pairs.set(source, [...(pairs.get(source) ?? []), object.id]);
+                const map = [...pairs]
+                  .filter(([, to]) => to.length > 0)
+                  .map(([key, to]) => ({ from: key, to }));
+                return { map: map.length > 0 ? map : undefined };
+              }),
+            ),
             `morph-${object.id}`,
           ),
         );
       }
     }
-    const beats = (slide.objects ?? [])
-      .filter((object) => object.hidden !== true && object.slot !== 'title')
-      .map((object) => ({ objects: [object.id] }));
-    if (beats.length > 0) {
+    const beatsOf = (held) =>
+      (held.objects ?? [])
+        .filter((object) => object.hidden !== true && object.slot !== 'title')
+        .map((object) => ({ objects: [object.id] }));
+    if (beatsOf(slide).length > 0) {
       const row = el('div', 'ak-de-row');
       row.append(
         button('choreograph', t.choreograph, () =>
-          app.apply((ops, deck) => ops.choreographSlide(deck, slide.id, beats)),
+          app.apply((ops, deck) => ops.choreographSlide(deck, slide.id, beatsOf(now(deck)))),
         ),
       );
       nodes.push(row);

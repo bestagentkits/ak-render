@@ -478,7 +478,7 @@ export function createInspector(app) {
       ),
       hidden,
       locks,
-      ...app.motionUi.objectSection(slide, object, frame),
+      ...app.motionUi.objectSection(slide, object),
     ];
   }
 

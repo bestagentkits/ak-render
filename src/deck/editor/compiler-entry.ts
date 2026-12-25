@@ -67,6 +67,7 @@ function motion(deck: DeckDocument, slideId: string) {
       object: entry.object.id,
       track: entry.track,
     })),
+    frames: Object.fromEntries(read(at).map((object) => [object.id, object.frame])),
     timeline: slideTimeline(read(at), PREVIEW_EASINGS),
     ...(transition === undefined
       ? {}
