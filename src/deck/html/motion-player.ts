@@ -85,45 +85,93 @@ export const MOTION_PLAYER = `(function (data) {
       animation.reverse();
     });
   }
-  /* \`move\` is the transition between the two slides, \`reversed\` when going back. */
-  function transition(move, old, next, reversed) {
+  /* How an object is drawn now: what a transition starts from or arrives at. */
+  function look(el) {
+    var style = window.getComputedStyle(el);
+    return {
+      opacity: style.opacity,
+      translate: style.translate,
+      scale: style.scale,
+      rotate: style.rotate,
+      clipPath: style.clipPath
+    };
+  }
+  /* The slide being left, read while its animations still hold it, a move or a
+     transition cut short included. What it did not show stays out. */
+  function leftAs(slide, step) {
+    var out = {};
+    Array.prototype.forEach.call(slide.querySelectorAll('.ak-obj'), function (el) {
+      var held = look(el);
+      held.hidden = el.classList.contains('is-exited') || el.classList.contains('is-moved')
+        || Number(el.getAttribute('data-step')) > step || held.opacity === '0';
+      out[el.id] = held;
+    });
+    return out;
+  }
+  function pairOf(value, otherwise) {
+    var parts = value === 'none' ? [] : value.split(' ').map(parseFloat);
+    var x = parts.length ? parts[0] : otherwise;
+    return [x, parts.length > 1 ? parts[1] : (otherwise ? x : otherwise)];
+  }
+  /* \`move\` is the transition between the two slides, \`reversed\` when going back,
+     \`held\` the slide left behind as it was last drawn. */
+  function transition(move, old, next, reversed, held) {
     var timing = { duration: move.duration, easing: move.easing, fill: 'backwards' };
     var frame = next.querySelector('.ak-frame');
     if (move.kind === 'fade') { run(frame, [{ opacity: 0 }, { opacity: 1 }], timing); return; }
     if (move.kind !== 'morph') return;
     var matched = {}, gone = {};
+    function shown(id) { var was = held['ak-o-' + id]; return was && !was.hidden ? was : null; }
+    /* The object grows out of where its source was left, and ends where this
+       slide has it. \`to\` holds the step between the two frames. */
+    function grow(id, sourceId, to) {
+      var el = node(id);
+      var source = shown(sourceId);
+      if (!el || !source) return;
+      var end = look(el);
+      /* What is not on this slide yet has nothing to arrive as. */
+      if (end.opacity === '0' || window.getComputedStyle(el).visibility === 'hidden') return;
+      matched[el.id] = true;
+      gone['ak-o-' + sourceId] = true;
+      var scale = pairOf(to.scale, 1), shift = pairOf(to.translate, 0);
+      if (reversed) { scale = [1 / scale[0], 1 / scale[1]]; shift = [-shift[0], -shift[1]]; }
+      var moved = pairOf(source.translate, 0), sized = pairOf(source.scale, 1);
+      run(el, [
+        {
+          translate: shift[0] + moved[0] + 'px ' + (shift[1] + moved[1]) + 'px',
+          scale: scale[0] * sized[0] + ' ' + scale[1] * sized[1],
+          rotate: source.rotate === 'none' ? '0deg' : source.rotate
+        },
+        { translate: end.translate, scale: end.scale, rotate: end.rotate }
+      ], timing);
+    }
     move.pairs.forEach(function (pair) {
-      pair.to.forEach(function (to, n) {
-        /* Going back, a split merges: the source grows out of its first part. */
-        if (reversed && n > 0) { gone[to.id] = false; return; }
-        var el = node(reversed ? pair.from : to.id);
-        if (!el) return;
-        matched[el.id] = true;
-        (reversed ? pair.to : [{ id: pair.from }]).forEach(function (other) {
-          var source = node(other.id);
-          if (source) gone[source.id] = true;
-        });
-        var scale = to.scale.split(' ');
-        var shift = to.translate.split(' ');
-        run(el, [
-          {
-            translate: reversed ? -parseFloat(shift[0]) + 'px ' + -parseFloat(shift[1]) + 'px' : to.translate,
-            scale: reversed ? 1 / scale[0] + ' ' + 1 / scale[1] : to.scale,
-            rotate: (reversed ? to.to : to.from) + 'deg'
-          },
-          { translate: '0px 0px', scale: '1 1', rotate: (reversed ? to.from : to.to) + 'deg' }
-        ], timing);
-      });
+      if (!reversed) {
+        pair.to.forEach(function (to) { grow(to.id, pair.from, to); });
+        return;
+      }
+      /* Going back, a split merges: the source grows out of its first part. */
+      var part = pair.to.filter(function (to) { return shown(to.id); })[0];
+      if (part) grow(pair.from, part.id, part);
     });
     Array.prototype.forEach.call(next.querySelectorAll('.ak-obj'), function (el) {
-      if (!matched[el.id]) run(el, [{ opacity: 0 }, { opacity: 1 }], timing);
+      if (!matched[el.id]) run(el, [{ opacity: 0 }, { opacity: look(el).opacity }], timing);
     });
     /* What has no partner fades out above the new slide. */
     leaving = old;
     old.classList.add('is-leaving');
     Array.prototype.forEach.call(old.querySelectorAll('.ak-obj'), function (el) {
-      if (gone[el.id]) el.classList.add('is-moved');
-      else run(el, [{ opacity: 1 }, { opacity: 0 }], { duration: move.duration, easing: move.easing, fill: 'forwards' });
+      var was = held[el.id];
+      if (gone[el.id] || was.hidden) { el.classList.add('is-moved'); return; }
+      var out = {
+        opacity: 0,
+        translate: was.translate,
+        scale: was.scale,
+        rotate: was.rotate,
+        clipPath: was.clipPath
+      };
+      delete was.hidden;
+      run(el, [was, out], { duration: move.duration, easing: move.easing, fill: 'forwards' });
     });
     var last = run(old, [{ opacity: 1 }, { opacity: 1 }], { duration: move.duration });
     last.onfinish = function () {
@@ -134,25 +182,21 @@ export const MOTION_PLAYER = `(function (data) {
   function show(state) {
     var from = was;
     was = { slideId: state.slideId, index: state.index, step: state.step };
-    clear();
-    if (covered()) return;
     var id = state.slideId;
     var same = from && from.slideId === id;
     var forward = !from || state.index > from.index;
+    var move, old, held;
+    if (!covered() && !still() && !same && from && Math.abs(state.index - from.index) === 1) {
+      move = (data[forward ? id : from.slideId] || {}).transition;
+      old = slideNode(from.slideId);
+      if (move && old) held = leftAs(old, from.step);
+    }
+    clear();
+    if (covered()) return;
     hide(id, state.step);
     if (still()) return;
-    var wait = 0;
+    var wait = held ? move.duration : 0;
     var mode = 'play';
-    if (!same && from && Math.abs(state.index - from.index) === 1) {
-      var move = (data[forward ? id : from.slideId] || {}).transition;
-      var old = slideNode(from.slideId);
-      if (move && old) {
-        root.classList.add('ak-moving');
-        hide(from.slideId, from.step);
-        transition(move, old, slideNode(id), !forward);
-        wait = move.duration;
-      }
-    }
     if (same && state.step < from.step) mode = 'back';
     else if (!same && !forward) mode = 'end';
     else if (same && state.step === from.step) mode = 'end';
@@ -166,6 +210,11 @@ export const MOTION_PLAYER = `(function (data) {
       });
     }
     cues(id, state.step, mode, wait);
+    /* After the cues, so that it lies over them and can read where they end. */
+    if (held) {
+      root.classList.add('ak-moving');
+      transition(move, old, slideNode(id), !forward, held);
+    }
   }
 
   deck.on('change', show);
@@ -203,6 +252,8 @@ export const MOTION_PLAYER = `(function (data) {
 /**
  * Styles of the motion player. Where nothing may move (print, overview, capture,
  * phone) `!important` outranks a running animation, so every object is at its frame.
+ * On paper that is the whole deck, a transition under way included; `--ak-turn`
+ * is the angle of an object's frame.
  */
 export const MOTION_PLAYER_CSS = `@media screen{
 .ak-play [data-ak-cued]{transition:none}
@@ -215,4 +266,6 @@ export const MOTION_PLAYER_CSS = `@media screen{
 .ak-overview [data-ak-cued],.ak-frozen [data-ak-cued]{opacity:1!important;translate:none!important;scale:none!important;clip-path:none!important}
 }
 @media screen and (max-width:600px){[data-ak-cued]{translate:none!important;scale:none!important;clip-path:none!important}}
-@media print{[data-ak-cued]{opacity:1!important;visibility:visible!important;translate:none!important;scale:none!important;clip-path:none!important}}`;
+@media print{.ak-slide,.ak-frame,.ak-obj{opacity:1!important;translate:none!important;scale:none!important}
+.ak-obj{visibility:visible!important;rotate:var(--ak-turn,none)!important}
+[data-ak-cued]{clip-path:none!important}}`;

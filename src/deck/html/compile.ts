@@ -579,6 +579,10 @@ export function compileDeck(input: unknown, options: CompileDeckOptions = {}): C
     const objects = fitted[i] ?? [];
     for (const object of objects) {
       geometry.push(frameRules(object));
+      // Print resets a turn that motion changed to the angle of the frame.
+      if (played !== undefined && object.frame.rotation !== 0) {
+        geometry.push(`#${objectDomId(object.id)}{--ak-turn:${object.frame.rotation}deg}`);
+      }
       ink.push(textRules(object), shapeRules(object), tableRules(object));
       const shape = object.source;
       if (shape.type === 'shape') {

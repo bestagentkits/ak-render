@@ -234,3 +234,219 @@ test.describe('deck motion', () => {
     await context.close();
   });
 });
+
+/** A morph from a slide left with a chart unrevealed, a shape moved and one gone. */
+const leftSource = {
+  kind: 'deck',
+  version: 1,
+  meta: { title: 'As it was left' },
+  slides: [
+    {
+      id: 'one',
+      layout: 'chart',
+      objects: [
+        { id: 'head', type: 'text', slot: 'title', text: 'Before' },
+        {
+          id: 'mover',
+          type: 'shape',
+          shape: 'rect',
+          frame: { x: 100, y: 200, w: 200, h: 100 },
+          animation: [
+            {
+              id: 'm-go',
+              kind: 'emphasis',
+              trigger: 'click',
+              delayMs: 0,
+              durationMs: 200,
+              easing: 'standard',
+              path: [
+                { x: 100, y: 200 },
+                { x: 100, y: 500 },
+              ],
+            },
+          ],
+        },
+        {
+          id: 'later',
+          type: 'shape',
+          shape: 'rect',
+          step: 2,
+          frame: { x: 500, y: 200, w: 150, h: 80 },
+        },
+      ],
+    },
+    {
+      id: 'two',
+      layout: 'chart',
+      transition: {
+        kind: 'morph',
+        durationMs: 1000,
+        easing: 'standard',
+        map: [{ from: 'mover', to: ['landed'] }],
+      },
+      objects: [
+        { id: 'head2', type: 'text', slot: 'title', text: 'After' },
+        {
+          id: 'landed',
+          type: 'shape',
+          shape: 'rect',
+          frame: { x: 800, y: 200, w: 200, h: 100 },
+          animation: [
+            {
+              id: 'l-go',
+              kind: 'emphasis',
+              trigger: 'click',
+              delayMs: 0,
+              durationMs: 200,
+              easing: 'standard',
+              path: [
+                { x: 800, y: 200 },
+                { x: 800, y: 450 },
+              ],
+            },
+          ],
+        },
+        { id: 'tilted', type: 'shape', shape: 'rect', frame: { x: 500, y: 400, w: 200, h: 100 } },
+      ],
+    },
+  ],
+};
+
+/** Holds every running animation at its first frame. */
+const firstFrame = (page: Page) =>
+  page.evaluate(() => {
+    for (const animation of document.getAnimations()) {
+      animation.pause();
+      animation.currentTime = 0;
+    }
+  });
+
+async function openDeck(page: Page, source: unknown): Promise<void> {
+  const file = test.info().outputPath('deck.html');
+  writeFileSync(file, compileDeck(source as Parameters<typeof compileDeck>[0]).html);
+  await page.goto(pathToFileURL(file).href);
+}
+
+test.describe('the slide left behind', () => {
+  test.use({ viewport: { width: 1280, height: 720 } });
+
+  test('is drawn as it was left, going forward', async ({ page }) => {
+    await openDeck(page, leftSource);
+    await deck(page, 'next()');
+    await finish(page);
+    const moved = await box(page, 'mover');
+    await expect(page.locator('#ak-o-later')).toBeHidden();
+    await deck(page, "goTo('two', 0)");
+    await firstFrame(page);
+    await expect(page.locator('#ak-o-later')).toBeHidden();
+    // The morph grows out of where the path left the shape, not out of its frame.
+    expect(await box(page, 'landed')).toEqual(moved);
+  });
+
+  test('is drawn as it was left, going back', async ({ page }) => {
+    await openDeck(page, leftSource);
+    await deck(page, "goTo('two', 1)");
+    await finish(page);
+    const moved = await box(page, 'landed');
+    await deck(page, "goTo('two', 0)");
+    await finish(page);
+    await deck(page, "goTo('two', 1)");
+    await finish(page);
+    const home = await box(page, 'tilted');
+    await deck(page, "goTo('one', 'final')");
+    await firstFrame(page);
+    expect(await box(page, 'mover')).toEqual(moved);
+    expect(await box(page, 'tilted')).toEqual(home);
+    // And it arrives at where the slide it returns to has its shape.
+    await page.evaluate(() => {
+      for (const animation of document.getAnimations()) animation.currentTime = 999.9;
+    });
+    const arriving = await box(page, 'mover');
+    await finish(page);
+    expect(arriving).toEqual(await box(page, 'mover'));
+    expect(arriving.y).toBeGreaterThan(400);
+  });
+
+  test('keeps what was unrevealed or gone out of the fade', async ({ page }) => {
+    await open(page);
+    await deck(page, "goTo('two', 0)");
+    await finish(page);
+    await deck(page, "goTo('one', 'final')");
+    await firstFrame(page);
+    await expect(page.locator('#ak-o-chart')).toBeHidden();
+    await expect(page.locator('#ak-o-right')).toBeHidden();
+  });
+});
+
+test.describe('printing a deck with motion', () => {
+  test.use({ viewport: { width: 1280, height: 720 } });
+
+  const turning = {
+    kind: 'deck',
+    version: 1,
+    meta: { title: 'Turned' },
+    slides: [
+      leftSource.slides[0],
+      {
+        ...leftSource.slides[1],
+        objects: [
+          ...(leftSource.slides[1]?.objects.slice(0, 2) ?? []),
+          {
+            id: 'tilted',
+            type: 'shape',
+            shape: 'rect',
+            frame: { x: 500, y: 400, w: 200, h: 100, rotation: 10 },
+            animation: [
+              {
+                id: 't-turn',
+                kind: 'emphasis',
+                trigger: 'click',
+                delayMs: 0,
+                durationMs: 200,
+                easing: 'standard',
+                keyframes: [
+                  { offset: 0, rotation: 0 },
+                  { offset: 1, rotation: 45 },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  };
+  const drawn = (page: Page, id: string) =>
+    page.locator(`#ak-o-${id}`).evaluate((el) => {
+      const style = getComputedStyle(el);
+      return [style.rotate, style.translate, style.scale, style.opacity, style.visibility];
+    });
+
+  test('puts a turned object at the angle of its frame', async ({ page }) => {
+    await openDeck(page, turning);
+    await deck(page, "goTo('two', 2)");
+    await finish(page);
+    await expect(page.locator('#ak-o-tilted')).toHaveCSS('rotate', '55deg');
+    await page.emulateMedia({ media: 'print' });
+    await expect(page.locator('#ak-o-tilted')).toHaveCSS('rotate', '10deg');
+  });
+
+  test('prints every object at its frame in the middle of a transition', async ({ page }) => {
+    await openDeck(page, turning);
+    await deck(page, 'next()');
+    await finish(page);
+    await deck(page, "goTo('two', 0)");
+    await page.evaluate(() => {
+      for (const animation of document.getAnimations()) {
+        animation.pause();
+        animation.currentTime = 500;
+      }
+    });
+    await page.emulateMedia({ media: 'print' });
+    for (const id of ['head', 'mover', 'later', 'head2', 'landed']) {
+      expect(await drawn(page, id), id).toEqual(['none', 'none', 'none', '1', 'visible']);
+    }
+    for (const frame of await page.locator('.ak-slide, .ak-frame').all()) {
+      await expect(frame).toHaveCSS('opacity', '1');
+    }
+  });
+});
