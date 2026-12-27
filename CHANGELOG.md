@@ -80,6 +80,15 @@ Release mechanics and the compatibility contract live in
 
 ### Fixed
 
+- Canvas checks large edits against nearby paint first, retaining the same
+  covering limits, lock checks and order of findings. (#413)
+- A line or area chart can label one marker shared by several series on the
+  web and in PowerPoint. In a language that groups digits with spaces, a
+  category such as `T4` no longer turns `0 125` into a grouped number. (#413)
+- Deck frame readability checks now include widget placeholders, skip
+  transparent text and text behind solid rectangles, and quote only the
+  small run. On phones a tall drawing’s panel now fits its contents. (#413)
+
 - A Cloud pull to a pipe no longer suggests pushing the pipe. A closed pipe
   reports one JSON error on stderr. `--profile` keeps joined output streams
   clean, and PDF `--out -` streams the PDF to stdout. (#413)

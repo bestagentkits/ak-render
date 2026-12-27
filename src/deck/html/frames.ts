@@ -192,4 +192,7 @@ ${BOX} :is(.ak-widget,.ak-widget>.ak-canvas){height:100%}
 .ak-obj .ak-canvas>:is(figcaption,.ak-canvas-links){flex:none}
 .ak-canvas-box{flex:0 1 auto;min-height:0;display:grid;place-items:center;container-type:size}
 }
+@media screen and (max-width:600px){
+.ak-frame:not(.ak-bg-background) .ak-obj-block.ak-has-frame{align-self:center;width:fit-content;max-width:100%}
+}
 @media (forced-colors:active){.ak-stage .ak-canvas-art{forced-color-adjust:none}}`;
