@@ -309,7 +309,14 @@ export async function exportVideo(options: VideoOptions): Promise<VideoReceipt> 
     children.stop();
     closing ??= browser?.browser.close().catch(() => undefined);
   };
-  signals.onSignal(stop);
+  // Let an in-flight local navigation finish delivering its response before
+  // closing Chromium. Closing it mid-response can leave unhandled page events.
+  let navigationGrace: ReturnType<typeof setTimeout> | undefined;
+  signals.onSignal(() => {
+    children.stop();
+    // Also stop a stuck page well before the signal guard's cleanup deadline.
+    navigationGrace = setTimeout(stop, 1_000);
+  });
   const watchdog = setTimeout(() => {
     expired = true;
     stop();
@@ -428,7 +435,10 @@ export async function exportVideo(options: VideoOptions): Promise<VideoReceipt> 
     );
     const view = page as unknown as VideoPage;
     await view.addInitScript(holdAnimations);
+    check();
     await page.goto(`${AUDIT_ORIGIN}/`, { waitUntil: 'load', timeout: timeoutMs });
+    signals.onSignal(stop);
+    check();
     await preparePage(view, () => Math.max(1, timeoutMs - (Date.now() - started)));
     await backdrop(view);
     const encoder = startEncoder(
@@ -491,6 +501,7 @@ export async function exportVideo(options: VideoOptions): Promise<VideoReceipt> 
     );
   } finally {
     clearTimeout(watchdog);
+    clearTimeout(navigationGrace);
     stop();
     await closing;
     staged?.discard();

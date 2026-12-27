@@ -29,6 +29,8 @@ Release mechanics and the compatibility contract live in
   rolls back captions if replacing the video fails. It reports damaged images,
   clicks and burned captions that have no frame, and animations cut short by
   another click. (#414, #415)
+- Cancelling a video export during browser startup now gives a pending local
+  response up to one second to finish before closing Chromium. (#417)
 - Motion for decks: entrance, emphasis and exit tracks with click, with-previous
   and after-previous cues, typed presets (chart and diagram objects wipe in),
   keyframes and paths, `order` to arrange cues, and fade or morph transitions

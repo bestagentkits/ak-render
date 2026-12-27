@@ -5,8 +5,9 @@
  * with `DECK_VIDEO_SAMPLE=<folder>` and writes its videos and figures there.
  */
 
-import { execFileSync, spawnSync } from 'node:child_process';
+import { type ChildProcess, execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { channel } from 'node:diagnostics_channel';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { chromium, expect, test } from '@playwright/test';
@@ -355,39 +356,60 @@ test('rejects an image with a valid header but truncated pixels before replacing
   expect(leftovers()).toEqual([]);
 });
 
-test('a cancel stops the encoder and leaves no file', async () => {
-  test.setTimeout(120_000);
-  const deck = deckFile('cancel', fiveMinuteDeck());
-  const out = join(workspace.dir(), 'cancel.webm');
-  const others = process.listeners('SIGINT');
-  process.removeAllListeners('SIGINT');
-  const kill = process.kill;
-  const sent: unknown[] = [];
-  process.kill = ((pid: number, signal?: NodeJS.Signals | number) => {
-    if (pid !== process.pid) return kill.call(process, pid, signal);
-    sent.push(signal);
-    return true;
-  }) as typeof process.kill;
-  try {
-    const running = cli(exportArgs(deck, out));
-    const partial = () => readdirSync(workspace.dir()).filter((name) => name.includes('.partial'));
-    await expect.poll(() => partial().length, { timeout: 60_000 }).toBeGreaterThan(0);
-    await new Promise((resolve) => setTimeout(resolve, 2_000));
-    process.emit('SIGINT', 'SIGINT');
-    const result = await running;
-    expect(result.code).toBe(1);
-    expect(JSON.parse(result.out).message).toBe('the export was interrupted by SIGINT');
-    expect(sent).toEqual(['SIGINT']);
-    expect(existsSync(out)).toBe(false);
-    expect(partial()).toEqual([]);
-    expect(leftovers()).toEqual([]);
-    const running2 = spawnSync('pgrep', ['-f', workspace.dir()]);
-    if (running2.error === undefined) expect(running2.stdout.toString()).toBe('');
-  } finally {
-    process.kill = kill;
-    for (const listener of others) process.on('SIGINT', listener);
-  }
-});
+for (const phase of ['browser startup', 'encoding'] as const) {
+  test(`a cancel during ${phase} stops the export and leaves no file`, async () => {
+    test.setTimeout(120_000);
+    const deck = deckFile('cancel', fiveMinuteDeck());
+    const out = join(workspace.dir(), 'cancel.webm');
+    const others = process.listeners('SIGINT');
+    process.removeAllListeners('SIGINT');
+    const kill = process.kill;
+    const sent: unknown[] = [];
+    process.kill = ((pid: number, signal?: NodeJS.Signals | number) => {
+      if (pid !== process.pid) return kill.call(process, pid, signal);
+      sent.push(signal);
+      return true;
+    }) as typeof process.kill;
+    // The partial file exists before Chromium starts. Wait for a real browser
+    // spawn or for ffmpeg's first frame report, independent of machine speed.
+    const events = channel('child_process');
+    let ready = false;
+    const watch = (message: unknown) => {
+      const child = (message as { process: ChildProcess }).process;
+      child.once('spawn', () => {
+        if (phase === 'browser startup') {
+          if (child.spawnfile === chromium.executablePath()) ready = true;
+        } else if (child.spawnargs.at(-1)?.endsWith('.partial')) {
+          child.stdout?.on('data', (chunk) => {
+            if (/^frame=\s*[1-9]/mu.test(String(chunk))) ready = true;
+          });
+        }
+      });
+    };
+    events.subscribe(watch);
+    try {
+      const running = cli(exportArgs(deck, out));
+      const partial = () =>
+        readdirSync(workspace.dir()).filter((name) => name.includes('.partial'));
+      await expect.poll(() => ready, { timeout: 60_000, intervals: [20] }).toBe(true);
+      expect(partial().length).toBeGreaterThan(0);
+      process.emit('SIGINT', 'SIGINT');
+      const result = await running;
+      expect(result.code).toBe(1);
+      expect(JSON.parse(result.out).message).toBe('the export was interrupted by SIGINT');
+      expect(sent).toEqual(['SIGINT']);
+      expect(existsSync(out)).toBe(false);
+      expect(partial()).toEqual([]);
+      expect(leftovers()).toEqual([]);
+      const running2 = spawnSync('pgrep', ['-f', workspace.dir()]);
+      if (running2.error === undefined) expect(running2.stdout.toString()).toBe('');
+    } finally {
+      events.unsubscribe(watch);
+      process.kill = kill;
+      for (const listener of others) process.on('SIGINT', listener);
+    }
+  });
+}
 
 test('renders the five-minute sample to both containers', async () => {
   const folder = process.env.DECK_VIDEO_SAMPLE;
