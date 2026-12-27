@@ -108,13 +108,40 @@ test.describe('diagram motion governor', () => {
 
   test('only one diagram plays at a time; the next waits its turn', async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 2400 });
-    await open(page, spec(panel('one', 'edge-trace'), panel('two', 'node-activation')), 'two');
-    await expect(page.locator('[data-ak-dm-play]')).toHaveCount(1);
-    await expect(page.locator('[data-ak-id="one"]')).toHaveAttribute('data-ak-dm-play', 'ambient');
-    await expect(page.locator('[data-ak-id="two"]')).toHaveAttribute('data-ak-dm-play', 'ambient', {
-      timeout: 8000,
+    // A whole turn can fit between two Playwright polls. Record every change
+    // in the page, including the handoff, before the first diagram can start.
+    type Turn = [string | null, string | null];
+    await page.addInitScript(() => {
+      const turns: Turn[] = [];
+      Object.assign(window, { turns });
+      new MutationObserver((changes) => {
+        for (const { target } of changes) {
+          const panel = target as Element;
+          turns.push([panel.getAttribute('data-ak-id'), panel.getAttribute('data-ak-dm-play')]);
+        }
+      }).observe(document, {
+        subtree: true,
+        attributes: true,
+        attributeFilter: ['data-ak-dm-play'],
+      });
     });
-    await expect(page.locator('[data-ak-id="one"]')).not.toHaveAttribute('data-ak-dm-play', /.*/u);
+    const errors = await open(
+      page,
+      spec(panel('one', 'edge-trace'), panel('two', 'node-activation')),
+      'two',
+    );
+    await expect
+      .poll(() => page.evaluate(() => (window as unknown as { turns: Turn[] }).turns), {
+        timeout: 8000,
+      })
+      .toEqual([
+        ['one', 'ambient'],
+        ['one', null],
+        ['two', 'ambient'],
+        ['two', null],
+      ]);
+    await expect(page.locator('[data-ak-dm-play]')).toHaveCount(0);
+    expect(errors).toEqual([]);
   });
 
   test('a selection pre-empts ambient playback and plays its own neighbourhood', async ({
