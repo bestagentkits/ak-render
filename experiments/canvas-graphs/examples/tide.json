@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "title": "Tide pool field notes",
+  "type": "general",
+  "dag": false,
+  "groups": [],
+  "nodes": [
+    {"id":"visit","label":"Visit at dawn","shape":"note","color":"sand","x":48,"y":54},
+    {"id":"sketch","label":"Sketch the shore","shape":"note","color":"coral","x":352,"y":54},
+    {"id":"record","label":"Tag each species","shape":"note","color":"iris","x":656,"y":54},
+    {"id":"review","label":"Compare notes","shape":"note","color":"sky","x":656,"y":302},
+    {"id":"share","label":"Share the map","shape":"note","color":"mint","x":352,"y":302},
+    {"id":"again","label":"Plan a return trip","shape":"note","color":"sky","x":48,"y":302}
+  ],
+  "edges": [
+    {"id":"a","from":"visit","to":"sketch","label":"Observe"},
+    {"id":"b","from":"sketch","to":"record","label":"Identify"},
+    {"id":"c","from":"record","to":"review","label":"Sync"},
+    {"id":"d","from":"review","to":"share","label":"Edit"},
+    {"id":"e","from":"share","to":"again","label":"Discuss"},
+    {"id":"f","from":"again","to":"visit","label":"Return"}
+  ]
+}

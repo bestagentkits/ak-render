@@ -22,6 +22,15 @@ Release mechanics and the compatibility contract live in
 
 ### Added
 
+- An [offline graph workspace](./experiments/canvas-graphs/README.md) adds
+  sticky notes, connectors, mind maps, architecture diagrams and optional
+  DAG checks. The editor keeps labels and links through drag, re-layout,
+  undo and export. Word wrapping respects Vietnamese combining marks and
+  the sample keeps connector captions clear of cards. Moving a card updates
+  its position and affected connectors in place. Wide uppercase and mixed
+  labels fit the cards in both the editor and published diagrams.
+  (#273, #483, #484, #485, #489)
+
 - The opt-in [local Canvas registry](./experiments/canvas-registry/README.md)
   supports private and community libraries, independent review, caller-scoped
   discovery, offline pins, rollback and revocation. Each extension release
