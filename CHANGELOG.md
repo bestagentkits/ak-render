@@ -94,6 +94,9 @@ Release mechanics and the compatibility contract live in
 
 - Undo and redo while editing text in an embedded Canvas stay in that draft.
   Host fields and other Canvas instances keep their native undo history. (#447)
+- In Canvas Studio, an empty artboard reappears when it comes into view after
+  clipping is disabled. Empty vector paths leave other layers selectable on
+  repeated clicks. (#454, #455)
 - The cloud pull test now closes its output pipe portably so that macOS
   can check the CLI's JSON error without a second diagnostic. (#443)
 - The deck matrix now leaves the performance baseline untouched when a

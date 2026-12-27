@@ -5,7 +5,12 @@ import { pick } from '../../src/canvas/studio/model/pick.js';
 import { sameTree } from '../../src/canvas/studio/model/redraw.js';
 import { createFontRegistry } from '../../src/canvas/text/fonts.js';
 import { vectorContains } from '../../src/canvas/vector/bounds-hit.js';
-import { applyCommands, emptyDesign } from '../../src/design/index.js';
+import {
+  applyCommands,
+  emptyDesign,
+  parseDesign,
+  serializeDesign,
+} from '../../src/design/index.js';
 
 function board() {
   const doc = emptyDesign('pick');
@@ -81,6 +86,54 @@ describe('Studio scene picking', () => {
     }
     expect(pick(scene, { x: 175, y: 100 })).toBeUndefined();
   });
+  it.each([
+    { name: 'no subpaths', width: 40, subpaths: [] },
+    { name: 'no points', width: 40, subpaths: [{ closed: false, points: [] }] },
+    {
+      name: 'an overflowing scale',
+      width: 1e-310,
+      subpaths: [{ closed: true, points: [{ x: 0, y: 0 }] }],
+    },
+    { name: 'a single point', width: 40, subpaths: [{ closed: true, points: [{ x: 0, y: 0 }] }] },
+  ])('keeps the index usable after reopening a path with $name', ({ subpaths, width }) => {
+    const doc = emptyDesign('reopen');
+    doc.children = ['path'];
+    doc.nodes.path = {
+      id: 'path',
+      type: 'path',
+      x: 0,
+      y: 0,
+      width,
+      height: 40,
+      layoutItem: { minWidth: 40 },
+      subpaths,
+    };
+    // Thirteen entries force a branch in the index on the second query.
+    for (let i = 1; i <= 12; i++) {
+      const id = `box-${i}`;
+      doc.children.push(id);
+      doc.nodes[id] = {
+        id,
+        type: 'shape',
+        shape: 'rectangle',
+        x: i * 80,
+        y: 0,
+        width: 40,
+        height: 40,
+        fills: [{ kind: 'solid', color: '#252525' }],
+      };
+    }
+    const opened = parseDesign(serializeDesign(doc));
+    if (!opened.ok) throw new Error(opened.diagnostics[0]?.message);
+    const scene = resolveScene(opened.document, createFontRegistry());
+    for (const x of [90, 90, 90, 970, 60, 970]) {
+      const point = { x, y: 10 };
+      const direct = hitTest(scene.layout, point, { contains: vectorContains(opened.document) });
+      expect(direct?.key).toBe(x === 60 ? undefined : x === 90 ? 'box-1' : 'box-12');
+      expect(pick(scene, point)).toEqual(direct);
+    }
+  });
+
   it('finds a square cap beyond the path box and drops it on the next revision', () => {
     const doc = board();
     const old = resolveScene(doc, createFontRegistry());

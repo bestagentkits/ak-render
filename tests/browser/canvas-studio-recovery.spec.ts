@@ -3,6 +3,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, type Page } from '@playwright/test';
+import { build } from 'esbuild';
 import { field, layer, ready, row, type Studio, state, test } from './canvas-studio-support.js';
 
 async function editAndSave(page: Page, studio: Studio, duringEdit: () => Promise<void>) {
@@ -105,4 +106,69 @@ test('panning culls only clipped roots and restores them in place', async ({ pag
   await page.locator('.stage').press('0');
   await expect(layer(page, 'screen')).toBeInViewport();
   await expect(far).toBeInViewport();
+});
+
+declare const StageTest: {
+  App: typeof import('../../src/canvas/studio/client/app.js').App;
+  Stage: typeof import('../../src/canvas/studio/client/stage.js').Stage;
+  emptyDesign: typeof import('../../src/design/create.js').emptyDesign;
+};
+
+// The Studio does not expose a switch for clipping in its inspector. Drive the
+// same Stage and App directly, with no test-only API in the shipped bundle.
+test('an empty offscreen artboard reappears after an edit or load removes clipping', async ({
+  page,
+}) => {
+  const bundle = await build({
+    stdin: {
+      contents: `
+      export { App } from './src/canvas/studio/client/app.ts';
+      export { Stage } from './src/canvas/studio/client/stage.ts';
+      export { emptyDesign } from './src/design/create.ts';
+      `,
+      resolveDir: process.cwd(),
+    },
+    bundle: true,
+    write: false,
+    format: 'iife',
+    globalName: 'StageTest',
+  });
+  await page.addScriptTag({ content: bundle.outputFiles[0]?.text ?? '' });
+  const result = await page.evaluate(() => {
+    const { App, Stage, emptyDesign } = StageTest;
+    const app = new App();
+    const stage = new Stage(app);
+    stage.element.setAttribute('width', '800');
+    stage.element.setAttribute('height', '500');
+    document.body.append(stage.element);
+    const fixture = (clip: boolean) => {
+      const doc = emptyDesign('demo');
+      doc.children = ['far'];
+      doc.nodes.far = {
+        id: 'far',
+        type: 'artboard',
+        x: 4000,
+        y: 45,
+        width: 250,
+        height: 125,
+        children: [],
+        clip,
+        fills: [{ kind: 'solid', color: '#cc3366' }],
+      };
+      return doc;
+    };
+    const width = () => stage.layer('far')?.getBoundingClientRect().width;
+    app.load('demo.akdesign', fixture(true), []);
+    const hidden = width();
+    const changed = app.run([{ type: 'set', id: 'far', props: { clip: false } }]);
+    stage.pan(-3900, 0);
+    const edited = width();
+    stage.pan(3900, 0);
+    app.load('demo.akdesign', fixture(true), []);
+    const hiddenAgain = width();
+    app.load('open.akdesign', fixture(false), []);
+    stage.pan(-3900, 0);
+    return { hidden, changed, edited, hiddenAgain, reopened: width() };
+  });
+  expect(result).toEqual({ hidden: 0, changed: true, edited: 250, hiddenAgain: 0, reopened: 250 });
 });

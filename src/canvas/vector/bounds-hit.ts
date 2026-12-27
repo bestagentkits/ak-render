@@ -449,6 +449,9 @@ function controlBox(subpaths: readonly Subpath[], sx: number, sy: number) {
         right = Math.max(right, q.x);
         bottom = Math.max(bottom, q.y);
       }
+  // An empty path has no hull. Its initial infinities must never reach the
+  // transform or the spatial index, even when it has a non-empty layer box.
+  if (left > right) return;
   return { left: left * sx, right: right * sx, top: top * sy, bottom: bottom * sy };
 }
 
@@ -464,6 +467,7 @@ function strokeBox(resolved: ResolvedNode, strokes: LayerPaint['strokes'], toler
           drawnScale(node.height, height),
         )
       : { left: 0, top: 0, right: width, bottom: height };
+  if (!hull) return;
   return {
     left: hull.left - reach,
     top: hull.top - reach,
@@ -488,7 +492,9 @@ export function vectorContains(
     const { node } = resolved;
     if (node.type !== 'shape' && node.type !== 'path') return undefined;
     const paint = layerPaint(doc, node);
-    const { left, right, top, bottom } = strokeBox(resolved, paint.strokes, tolerance);
+    const box = strokeBox(resolved, paint.strokes, tolerance);
+    if (!box) return false;
+    const { left, right, top, bottom } = box;
     if (!(local.x >= left && local.x <= right && local.y >= top && local.y <= bottom)) return false;
     const outline = nodeOutline(doc, node, resolved);
     return outline ? hitOutline(outline, paint, local, tolerance) : undefined;

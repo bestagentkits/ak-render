@@ -132,6 +132,9 @@ export class Stage {
         : was
           ? patch(was.element, this.parse(markup))
           : this.parse(markup);
+      // An empty frame has identical SVG with and without clipping. A reused
+      // root that left the culling set will no longer be shown by cull().
+      if (clean && !this.clipped.has(key)) element.removeAttribute('display');
       next.set(key, { markup, element });
     }
     this.rendered = scene.document;

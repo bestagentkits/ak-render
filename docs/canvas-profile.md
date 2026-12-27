@@ -53,6 +53,8 @@ The [before run](artifacts/canvas-profile-before.json) used `562cf3e` and the
 on the same Linux x64 6.18.64 container with an Intel Xeon Platinum 8573C and a four-CPU
 quota. Node was 22.24.0, Chromium 153.0.8010.12 headless, ANGLE SwiftShader, 1280 × 720,
 device scale factor 1. The final PNG for each size matched byte for byte across revisions.
+Both runs predate the fixes for toggling clipping on empty artboards (#454) and indexing
+empty or unbounded paths (#455). The timed fixture contains neither case.
 The last three sizes have the same final viewport. These images check the visible region
 at the end of the gesture only.
 
