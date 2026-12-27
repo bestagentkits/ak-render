@@ -379,7 +379,8 @@ async function boot() {
       const old = held?.src?.replace(/^asset:/u, '');
       // The replaced picture goes when nothing else shows it; undo brings it back.
       const rest = result.ok ? JSON.stringify({ ...result.deck, assets: undefined }) : '';
-      if (result.ok && old !== undefined && !rest.includes(`"asset:${old}"`)) {
+      const branded = result.ok && result.deck.brand?.logos?.includes(old);
+      if (result.ok && old !== undefined && !branded && !rest.includes(`"asset:${old}"`)) {
         delete result.deck.assets?.[old];
       }
       return result;
@@ -601,7 +602,9 @@ async function boot() {
   // --- the page --------------------------------------------------------------
   const app = {
     strings: t,
-    layouts: tools.layouts,
+    get layouts() {
+      return tools.layoutsOf(deck);
+    },
     limits: tools.limits,
     frames: createFrames(NONCE),
     slideName,

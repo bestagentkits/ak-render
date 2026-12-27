@@ -315,6 +315,213 @@ decks with a 1600 x 900 picture on every fourth slide. One run on Chromium 153:
 100 is the most a deck holds. The growth is the pictures the deck carries: with
 the pictures shrunk to 16 x 9 the same decks peaked at 506 to 637 MiB.
 
+## Video export
+
+`ak-render export talk.yaml --format mp4 --out talk.mp4` (or `webm`) writes a
+narrated video of the visible slides: 30 frames a second, 1920x1080 (`--scale 1`
+for 1280x720, `2` for 2560x1440), with the deck's animations, transitions and
+reveal steps. A local browser draws the frames and a local ffmpeg encodes them;
+nothing is uploaded and neither is downloaded.
+
+### Audio, timing and captions
+
+A recording is an embedded asset, named by a slide's `narration.audio` or by the
+document's `audio.src`. The data is the file as base64 (`base64 -w0 intro.mp3`),
+at most 8 MB a file and 24 MB a deck. For this example, use a recording at
+least four seconds long and replace each `<base64>` with the corresponding
+file's data. The second line appears 2.4 seconds into the trimmed recording.
+
+```yaml
+kind: deck
+version: 1
+meta: {title: Quarterly changes, lang: en}
+assets:
+  intro: {type: audio/mpeg, data: <base64>}
+  bed: {type: audio/mpeg, data: <base64>}
+audio: {src: asset:bed, gainDb: -18}   # optional soundtrack, played once
+captions: {mode: sidecar}              # off, sidecar (default) or burned-in
+slides:
+  - layout: title-content
+    narration:
+      audio: asset:intro
+      trimStartMs: 500
+      cues: [{cueId: "step:1", atMs: 2400}]
+      captions: [{startMs: 0, endMs: 2300, text: Three things changed.}]
+    objects:
+      - {type: text, slot: title, text: Three things changed.}
+      - {type: text, slot: body, step: 1, text: Orders rose. Delivery got faster. Returns fell.}
+```
+
+- **Slide length** is the longest of the trimmed narration and the stated time:
+  the slide's seconds from `--rehearsal <file>` (saved by the
+  [presenter view](#presenter-view-and-rehearsal)), else `duration`. Narration is
+  never cut.
+- **Clicks.** On a narrated slide every click needs a cue: `cueId` is `step:N`
+  (the Nth click) or the id of an animation that a click starts. On a slide
+  without narration the clicks are spread evenly over its time, and the receipt
+  says so.
+- **Times** of cues and captions count from the start of the slide, which is the
+  start of the trimmed narration. Each slide starts on a whole frame, so sound
+  and picture do not drift over a long talk. A click starts on the nearest frame
+  at 30 fps. Leave at least one frame for the opening state and for each click.
+  The transition and any animations on entry must finish before the first click.
+  Each later animation must finish before the next click or the end of the slide.
+- **Refused**, with the JSON path and the fix: a slide with no time, a narrated
+  click without a cue, a cue for no click, clicks out of order or past the
+  slide, motion or a caption that would be cut off, a trim past the recording,
+  a rehearsal of another deck, audio that does not decode, and a video over one
+  hour. Nothing is written.
+- **Captions** are written to `<name>.vtt` beside the video, or drawn into the
+  picture with `--captions burned-in`. A burned caption needs at least one frame.
+  WebVTT keeps the millisecond times even for shorter captions.
+- **Output files.** Choose separate regular files for the video and captions,
+  distinct from the deck and rehearsal file. Links, directories and pipes are
+  refused. An unreadable image stops the export. Both files are staged before
+  replacing either one, and a failed video rename rolls back the captions.
+
+The video carries the narration, so share it as you would a recording of the
+talk. Speaker notes, hidden slides and hidden objects are not in it. 3D figures
+are still pictures. Reduced motion does not apply to the file; a theme with
+`motion-policy` `reduced` or `none` gives a video without movement.
+
+### ffmpeg, codecs and licenses
+
+| `--format` | Video | Audio |
+| --- | --- | --- |
+| `mp4` | H.264 (`libx264`) | AAC (`aac`) |
+| `webm` | VP9 (`libvpx-vp9`) | Opus (`libopus`) |
+
+ffmpeg is found on `PATH` or named with `--ffmpeg <path>`; `ak-render export
+doctor` says which formats it can write. A missing program or encoder ends the
+export with `encoder-unavailable` before anything is written.
+
+AK Render ships no codec and downloads none, so it distributes nothing under a
+codec license. The ffmpeg you install carries its own: builds with `libx264` are
+GPL; `libvpx` and `libopus` are BSD licensed. H.264 and AAC are also covered by
+patents in some countries. Whether your use or distribution of an MP4 needs a
+license is for you to check; WebM avoids those two codecs.
+
+### Cost, cancelling and reproducibility
+
+A picture that does not change is captured once and repeated to the encoder, one
+frame at a time, so memory does not grow with the length. For the
+[five-minute sample](artifacts/deck-video-sample.md) on 4 cores: MP4 in under
+3 minutes and WebM in under 6, with ffmpeg peaking near 580 and 400 MiB and the
+browser near 950 MiB. The default `--timeout` is 30 minutes, at most 2 hours.
+
+Ctrl+C stops ffmpeg and the browser and removes the unfinished files. The same
+deck, options, browser and ffmpeg build give the same bytes; another build of
+either may not.
+
+## Brand kits, layouts and design checks
+
+### Deck layouts
+
+A deck may declare `layouts`, and a slide names one in `layout` as it names a
+built-in one. A layout is data: named slots with a stage box, the object types
+it accepts, `column` or `row` flow and a text style. It cannot reuse a built-in
+name, hold code or reach outside the stage. Editing operations, the editor,
+audits and every export place objects in it.
+
+```yaml
+layouts:
+  - name: side-title
+    slots:
+      - { name: title, box: { x: 80, y: 96, w: 340, h: 480 }, accepts: [text], flow: column,
+          textStyle: { font: heading, size: 40, minSize: 28, weight: 700 } }
+      - { name: body, box: { x: 480, y: 96, w: 720, h: 552 }, accepts: [text, chart, table], flow: column }
+```
+
+### Brand kit
+
+A kit is a YAML or JSON file beside its pictures. Its owner approves it.
+
+```yaml
+name: Northwind
+approved: true
+palette:
+  light: { text: '#1c2430', muted: '#4c586b', accent: '#7a2e8e', accent-contrast: '#ffffff', background: '#fdfcf8', surface: '#f1ede2', border: '#d8d0c0', info: '#1f5fbf', success: '#1d6b3c', warning: '#8a5a00', danger: '#a52424' }
+  dark: { text: '#f4f0fa', muted: '#c4bbd4', accent: '#d9a0ea', accent-contrast: '#14101c', background: '#14101c', surface: '#221c2e', border: '#3a3250', info: '#8ab4f8', success: '#7fd6a0', warning: '#e8c06a', danger: '#f19a9a' }
+heading: AK Geist
+body: AK Geist
+logos: [logo.png]
+references: [mood.png]
+```
+
+```sh
+ak-render design brand talk.yaml brand/kit.yaml --out branded.yaml
+```
+
+Pictures are PNG, JPEG, GIF or WebP (SVG is refused; PowerPoint draws no WebP
+logo) and are embedded in the deck. Only files inside the kit's folder are
+read (at most 2 MB each); a URL, a path or link that leaves the folder, another
+file type, an unknown field or a kit without `approved: true` is refused.
+Nothing is downloaded.
+
+The palette and faces replace those of the theme, also a theme given with
+`--theme`. The first logo is placed on every slide but `blank` ones, over the
+slide's objects. `heading` and `body` are family names, several separated by
+commas; a name with a stray quote or a control character is refused. Fonts are
+named, not imported: a face that is not bundled must be on the presenting
+computer. `references` are material for the person or agent composing the deck.
+No compile, audit or export opens them; having a model look at them is a
+separate step that someone has to ask for.
+
+### Three looks
+
+```sh
+ak-render design variants branded.yaml --out looks
+```
+
+This writes `stacked.yaml` (as written), `split.yaml` (titles in a side column)
+and `spotlight.yaml` (centred titles and, without a brand logo, inverted section
+slides). Words, figures, pictures, notes and sources are the same in all three.
+Slides with a hand-placed or locked object stay as they are, as does a slide the
+new layout would fit worse. A deck of covers, quotes and other layouts that have
+no alternative here differs less.
+
+### Design checks and repair
+
+`audit-ui` on a deck adds these warnings to its layout findings. They are
+computed from the deck, without a browser.
+
+| Rule | Reported when |
+| --- | --- |
+| `design/contrast` | text is under 4.5:1 (3:1 when large) on the fill under it, in the light or dark palette |
+| `design/distance-readability` | text is under 18 stage units, or 14 for captions and footers |
+| `design/density` | a slide has over 60 words or 8 list items |
+| `design/hierarchy` | a slide has no title, or other text nearly as large |
+| `design/logo-overlap` | anything, pictures and shapes included, lies in the logo's place |
+| `design/brand-contrast`, `brand-font`, `brand-logo`, `brand-colour` | the kit is weak or unbundled, has no logo, or status colours decorate |
+| `design/unsourced` | a chart, table, block or KPI slide has no `sources` |
+| `design/pacing` | with timed slides: one is untimed, over 180 s, under 10 s, or its notes need over 170 words a minute |
+
+`sources` is recorded, not verified: check that the figures are in what it
+names. The colours inside a logo are not measured. Over a picture, a drawing or
+a shape that only partly covers the text, no contrast is claimed and repair
+leaves the colour as it is.
+
+```sh
+ak-render design repair talk.yaml --out fixed.yaml --json
+```
+
+Repair removes a hand-set `fontSize` or `color` that causes a finding and
+returns a hand-placed object to its slot, only where that clears the finding or
+lessens it: a colour that reads better than the theme's own stays. It changes no
+word, figure or picture, leaves locked properties alone, stops after two passes
+and lists what remains, with the reason where a lock or such a change was
+refused. It also never worsens how any object fits: a change that would cut a
+text, table, chart or block worse than before, on the object itself or on a
+neighbour, as `validate` or the drawn slide judges it, is refused even where it
+would clear another finding.
+
+Repair checks the contrast of all visible text objects on the edited slide in
+both palettes, including text that inherits its colour. It refuses changes that
+introduce or worsen low contrast, even when the other palette improves. A
+smaller font can raise the required ratio from 3:1 to 4.5:1. If a move would
+make a previously measurable background uncertain, the object stays in place.
+No `design` command writes over the input, the kit or its pictures.
+
 ## Fitting content
 
 The stage is 1280 x 720 and scales to the window. Comparison, process and

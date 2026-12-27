@@ -36,6 +36,7 @@ import {
   themedDeckText,
   unusedDeckFlag,
 } from './cli-deck.js';
+import { DESIGN_USAGE, runDesign } from './cli-deck-design.js';
 import {
   DECK_EXPORT_FLAGS,
   deckOmissions,
@@ -51,6 +52,15 @@ import {
   repairRefusal,
   validateStep,
 } from './cli-deck-steps.js';
+import {
+  isVideoFormat,
+  runVideoExport,
+  VIDEO_EXPORT_FLAGS,
+  VIDEO_ONLY_FLAGS,
+  VIDEO_USAGE,
+  videoDoctor,
+  videoDoctorLine,
+} from './cli-deck-video.js';
 import { DESTINATION_USAGE, runDestinationCommand } from './cli-destination.js';
 import { DOCS_USAGE, runDocsCommand } from './cli-docs.js';
 import { DOCUMENT_SUMMARY, DOCUMENT_USAGE, runDocumentCommand } from './cli-document.js';
@@ -186,6 +196,10 @@ interface Flags {
   evidenceDir?: string;
   timeout?: string;
   chromium?: string;
+  /** Video export only. */
+  rehearsal?: string;
+  captions?: string;
+  ffmpeg?: string;
   baseHash?: string;
   quality?: string;
   idempotencyKey?: string;
@@ -289,6 +303,30 @@ function reportFixes(io: CliIo, diagnostics: readonly Diagnostic[]): void {
  */
 function receiptStream(io: CliIo, ...outputs: (string | undefined)[]): CliIo['stdout'] {
   return outputs.some((out) => out !== undefined && isStandardOutput(out)) ? io.stderr : io.stdout;
+}
+
+function designCommand(args: string[], io: CliIo, flags: Flags): number {
+  const [action, file, ...rest] = args;
+  const unused = unusedDeckFlag(flags, ['out', 'json']);
+  if (unused !== undefined) return refuseOutput(unused, flags, io);
+  if (file === undefined) {
+    io.stderr(`ak-render: design needs an action and a deck\n  ${DESIGN_USAGE}\n`);
+    return 2;
+  }
+  // The input is never written over, so a repair can always be compared.
+  const clash = inputOverwrite(file, { '--out': flags.out });
+  if (clash !== undefined) return refuseOutput(clash, flags, io);
+  const text = readSpecFile(file, io);
+  if (text === undefined) return 2;
+  return runDesign(action, rest, {
+    io,
+    json: flags.json,
+    ...(flags.out === undefined ? {} : { out: flags.out }),
+    input: file,
+    text,
+    dir: file === '-' ? process.cwd() : dirname(resolve(file)),
+    write: (path, data) => writeOutput(path, data, io),
+  });
 }
 
 function repairCommand(args: string[], io: CliIo, flags: Flags): number {
@@ -1015,7 +1053,9 @@ async function exportCommand(args: string[], io: CliIo, flags: Flags): Promise<n
     else io.stderr(`ak-render: ${message}\n`);
     return 2;
   };
-  const timeoutMs = flags.timeout === undefined ? DEFAULT_EXPORT_TIMEOUT_MS : Number(flags.timeout);
+  const video = isVideoFormat(flags.format);
+  const timeoutMs =
+    video || flags.timeout === undefined ? DEFAULT_EXPORT_TIMEOUT_MS : Number(flags.timeout);
   if (!Number.isInteger(timeoutMs) || timeoutMs <= 0 || timeoutMs > MAX_EXPORT_TIMEOUT_MS) {
     return bad(
       `--timeout must be a whole number of milliseconds from 1 to ${MAX_EXPORT_TIMEOUT_MS}`,
@@ -1023,7 +1063,8 @@ async function exportCommand(args: string[], io: CliIo, flags: Flags): Promise<n
   }
   if (args[0] === 'doctor' && args.length === 1) {
     const report = await exportDoctor(flags.chromium, timeoutMs);
-    if (flags.json) io.stdout(`${JSON.stringify(report, null, 2)}\n`);
+    const videos = await videoDoctor(flags.ffmpeg);
+    if (flags.json) io.stdout(`${JSON.stringify({ ...report, video: videos }, null, 2)}\n`);
     else {
       for (const c of report.candidates)
         io.stdout(`${c.exists ? 'found  ' : 'missing'} ${c.source}: ${c.path}\n`);
@@ -1035,6 +1076,7 @@ async function exportCommand(args: string[], io: CliIo, flags: Flags): Promise<n
           ? `no usable browser: ${report.problem ?? 'unknown'}\n`
           : `export uses ${report.chosen.path} ${report.version ?? ''}; WebGL 2: ${report.webgl2 ? report.renderer : `no (${report.problem ?? 'unknown'})`}\n`,
       );
+      io.stdout(videoDoctorLine(videos));
     }
     return report.webgl2 ? 0 : 1;
   }
@@ -1045,8 +1087,12 @@ async function exportCommand(args: string[], io: CliIo, flags: Flags): Promise<n
   }
   const clash = inputOverwrite(file, { '--out': flags.out });
   if (clash !== undefined) return bad(clash);
-  if (format !== 'pptx' && !(EXPORT_FORMATS as readonly string[]).includes(format)) {
-    return bad(`--format must be one of ${EXPORT_FORMATS.join(', ')}, pptx`);
+  if (format !== 'pptx' && !video && !(EXPORT_FORMATS as readonly string[]).includes(format)) {
+    return bad(`--format must be one of ${EXPORT_FORMATS.join(', ')}, pptx, mp4, webm`);
+  }
+  const videoOnly = Object.entries(VIDEO_ONLY_FLAGS).find(([, key]) => flags[key] !== undefined);
+  if (!video && videoOnly !== undefined) {
+    return bad(`${videoOnly[0]} only applies to export --format mp4 or webm`);
   }
   if (format === 'pptx') {
     const ignored = flags.given.filter((flag) => !PPTX_FLAGS.has(flag));
@@ -1095,6 +1141,9 @@ async function exportCommand(args: string[], io: CliIo, flags: Flags): Promise<n
       ...(flags.theme === undefined ? {} : { theme: flags.theme }),
     };
     return runPptxExport(text, flags.out, options, flags.json, io);
+  }
+  if (video && !isDeckSource(text)) {
+    return bad(`--format ${format} exports a deck (kind: deck); a page has no video export`);
   }
   if (isDeckSource(text)) {
     return exportDeckCommand(file, flags.out, format as ExportFormat, text, io, flags, {
@@ -1200,7 +1249,13 @@ async function exportDeckCommand(
 ): Promise<number> {
   const { fail } = given;
   // --scale sizes pixels, so a PDF has no use for it.
-  const allowed = format === 'png' ? [...DECK_EXPORT_FLAGS, 'scale'] : DECK_EXPORT_FLAGS;
+  const video = isVideoFormat(format) ? format : undefined;
+  const allowed =
+    video !== undefined
+      ? VIDEO_EXPORT_FLAGS
+      : format === 'png'
+        ? [...DECK_EXPORT_FLAGS, 'scale']
+        : DECK_EXPORT_FLAGS;
   const unused = unusedDeckFlag(flags, allowed);
   if (unused !== undefined) return refuseOutput(unused, flags, io);
   if (format === 'png' && (target === STDIN_PATH || isPipeOrDevice(target))) {
@@ -1228,6 +1283,26 @@ async function exportDeckCommand(
     return 1;
   }
   if (!flags.json) reportDiagnostics(warn, compiled.diagnostics);
+  if (video !== undefined) {
+    if (target === STDIN_PATH) return refuseOutput('a video needs a file for --out', flags, io);
+    return runVideoExport({
+      inputFile: file,
+      html: compiled.html,
+      text: themed.text,
+      format: video,
+      out,
+      baseDir: specDir(file),
+      ...(flags.rehearsal === undefined ? {} : { rehearsalFile: flags.rehearsal }),
+      ...(flags.captions === undefined ? {} : { captions: flags.captions }),
+      ...(flags.ffmpeg === undefined ? {} : { ffmpeg: flags.ffmpeg }),
+      ...(flags.chromium === undefined ? {} : { chromium: flags.chromium }),
+      ...(flags.timeout === undefined ? {} : { timeout: flags.timeout }),
+      ...(flags.scale === undefined ? {} : { scale: flags.scale }),
+      ...(flags.scheme === undefined ? {} : { scheme: flags.scheme as 'light' | 'dark' }),
+      json: flags.json,
+      io,
+    });
+  }
   const omitted = deckOmissions(text);
   const say = merged ? () => {} : receiptStream(io, out);
   try {
@@ -1610,6 +1685,12 @@ const COMMANDS: Record<string, Command> = {
     usage: PRESENT_USAGE,
     run: runPresentCommand,
   },
+  design: {
+    summary:
+      'Three looks of one deck, an approved brand kit from local files, and bounded repairs. Review a deck with `audit-ui`.',
+    usage: DESIGN_USAGE,
+    run: designCommand,
+  },
   compose: {
     summary:
       'Build a page from a typed intent and content slots; writes the expanded spec on request. `compose intents` lists them, deck-outline (a slide deck) among them.',
@@ -1842,8 +1923,8 @@ const COMMANDS: Record<string, Command> = {
   },
   export: {
     summary:
-      'Export a spec or a deck to PNG or PDF through a local Chrome, Edge or Playwright Chromium (never downloaded); 3D scenes on a page must draw a live WebGL frame. A deck gives one PDF page, or one numbered PNG, per visible slide. `export doctor` reports the browser and its WebGL 2 support.',
-    usage: `ak-render export <spec|-> --format <png|pdf> --out <file> [--scheme <light|dark>] [--width <px>] [--scale <1-3>] [--chromium <path>] [--timeout <ms>] [--theme <preset>] [--json]\n  ${PPTX_USAGE}\n  ak-render export doctor [--chromium <path>] [--json]`,
+      'Export a spec or a deck to PNG or PDF through a local Chrome, Edge or Playwright Chromium (never downloaded); 3D scenes on a page must draw a live WebGL frame. A deck gives one PDF page, or one numbered PNG, per visible slide, or a narrated MP4 or WebM video through a local ffmpeg. `export doctor` reports the browser and its WebGL 2 support.',
+    usage: `ak-render export <spec|-> --format <png|pdf> --out <file> [--scheme <light|dark>] [--width <px>] [--scale <1-3>] [--chromium <path>] [--timeout <ms>] [--theme <preset>] [--json]\n  ${PPTX_USAGE}\n  ${VIDEO_USAGE}\n  ak-render export doctor [--chromium <path>] [--ffmpeg <path>] [--json]`,
     run: exportCommand,
   },
   'resolve-post': {
@@ -1953,6 +2034,9 @@ const VALUE_FLAGS = [
   '--evidence-dir',
   '--timeout',
   '--chromium',
+  '--rehearsal',
+  '--captions',
+  '--ffmpeg',
   '--base-hash',
   '--quality',
   '--idempotency-key',
@@ -2085,6 +2169,9 @@ function parseArgs(args: string[]): ParsedArgs | { error: string } {
       else if (valueFlag === '--evidence-dir') flags.evidenceDir = value;
       else if (valueFlag === '--timeout') flags.timeout = value;
       else if (valueFlag === '--chromium') flags.chromium = value;
+      else if (valueFlag === '--rehearsal') flags.rehearsal = value;
+      else if (valueFlag === '--captions') flags.captions = value;
+      else if (valueFlag === '--ffmpeg') flags.ffmpeg = value;
       else if (valueFlag === '--base-hash') flags.baseHash = value;
       else if (valueFlag === '--quality') flags.quality = value;
       else if (valueFlag === '--idempotency-key') flags.idempotencyKey = value;

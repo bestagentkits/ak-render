@@ -18,6 +18,7 @@ import { designText, PAGE } from '../unit/canvas-bridge-fixtures.js';
 import { board } from '../unit/canvas-export-fixtures.js';
 import { browserWorkspace } from './browser-workspace.js';
 import { decodePng, type Picture } from './deck-matrix-paint.js';
+import { drawnPictures, half } from './deck-pictures.js';
 
 const fixture = fileURLToPath(new URL('../../fixtures/decks/keynote-en.yaml', import.meta.url));
 const workspace = browserWorkspace('deck-export');
@@ -74,26 +75,6 @@ async function reference(path: string): Promise<Buffer[]> {
   return shots;
 }
 
-/** A PNG and a JPEG with enough detail that half a file is plainly not the picture. */
-async function drawnPictures(): Promise<Record<'image/png' | 'image/jpeg', string>> {
-  const browser = await chromium.launch({ executablePath: deckOptions.executablePath });
-  const page = await browser.newPage();
-  const made = await page.evaluate(() => {
-    const canvas = document.createElement('canvas');
-    canvas.width = 400;
-    canvas.height = 300;
-    const ink = canvas.getContext('2d') as CanvasRenderingContext2D;
-    for (let i = 0; i < 400; i += 3) {
-      ink.fillStyle = `hsl(${i}, 70%, 50%)`;
-      ink.fillRect(i, (i * 7) % 200, 20, 100);
-    }
-    return ['image/png', 'image/jpeg'].map((type) => canvas.toDataURL(type).split(',')[1] ?? '');
-  });
-  await browser.close();
-  return { 'image/png': made[0] as string, 'image/jpeg': made[1] as string };
-}
-
-const half = (bytes: Buffer): Buffer => bytes.subarray(0, bytes.length >> 1);
 const DAMAGE = [
   ['a cut PNG', 'image/png', half],
   [

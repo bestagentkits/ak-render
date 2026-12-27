@@ -23,6 +23,27 @@ Release mechanics and the compatibility contract live in
   laptop. One phone can move through reveals, jump to a slide and control
   timing. Sharing speaker notes is optional. Standalone playback is unchanged.
   Physical iOS and Android checks are pending. (#242, #420)
+- Narrated video of a deck: `ak-render export talk.yaml --format mp4|webm` plays
+  its animations and clicks to the recorded narration, soundtrack and cue times,
+  or to `duration` and rehearsal timing (`--rehearsal`), and writes captions as
+  WebVTT or into the picture (`--captions`). A deck whose timing is unresolved is
+  refused with the field to fill. Needs a local ffmpeg (`--ffmpeg`), which is
+  never bundled or downloaded; `export doctor` reports it. See
+  [docs/slides.md](./docs/slides.md#video-export). (#244)
+- Video export protects the deck and rehearsal file from both outputs and
+  rolls back captions if replacing the video fails. It reports damaged images,
+  clicks and burned captions that have no frame, and animations cut short by
+  another click. (#414, #415)
+- Cancelling a video export during browser startup now gives a pending local
+  response up to one second to finish before closing Chromium. (#417)
+- Brand-aware deck design: decks now draw the `brand` palette, fonts and logo
+  and the deck-local `layouts` a slide names; `ak-render design brand` imports an
+  approved kit from local files, `design variants` writes three looks with the
+  same facts, `design repair` makes at most two passes without overriding locks,
+  and `audit-ui` on a deck reports contrast, density, reading distance,
+  hierarchy, brand, pacing and unsourced-figure warnings. A deck that uses
+  neither `brand` nor `layouts` compiles as before. See
+  [docs/slides.md](./docs/slides.md#brand-kits-layouts-and-design-checks). (#240)
 - Slide decks in Docs Studio: create, search, edit in the deck editor, rename,
   duplicate, restore versions and export (published, editable and presenter
   copies, PowerPoint, PDF, PNG), with the same bytes the command line writes.
@@ -55,6 +76,11 @@ Release mechanics and the compatibility contract live in
 - The rehearsal clock now counts whole seconds accurately across repeated
   timer ticks. This changes the private presenter file only. Published
   audience decks retain the same bytes. (#422, #423)
+- Deck design repair checks every text object on the edited slide in both
+  palettes. It keeps the original placement, size or colour and explains why
+  when a change would introduce or worsen low contrast. (#416)
+- `deck-outline`: a report with several top-level headings and no `title` names
+  the deck after its first one instead of "Untitled". (#409)
 
 ## [0.7.0] - 2026-12-25
 

@@ -141,6 +141,13 @@ metal metalness 0.85 roughness 0.32.
   points in level-of-detail order at radius 0.0085 x focal / depth draws
   roofs, crowns and lane lines; fewer reads as noise.
 
+## Deck video
+
+Before a long render, export two or three slides and tile chosen frames with
+ffmpeg (`select` and `tile`) to look at every transition, click and caption.
+Look for a dark flash between slides (the fade must lie over the slide's own
+colour) and for an earlier click replaying when the next one lands.
+
 ## Done means
 
 - Screenshots at 1440, 768 and 375 in light and dark, plus a rasterised PDF
