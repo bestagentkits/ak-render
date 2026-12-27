@@ -17,7 +17,7 @@ const corners = ({ x, y, width, height }: Rect): Point[] => [
 
 /** Intersect with each inward half-plane of a clockwise convex boundary.
  * For text and hotspots even one cut corner is a refusal. */
-function clip(points: Point[], boundary: Point[], whole: boolean): Point[] {
+function clip(points: Point[], boundary: Point[], whole: boolean, tolerance = 1e-7): Point[] {
   let a = boundary.at(-1);
   if (!a) return [];
   for (const b of boundary) {
@@ -28,7 +28,7 @@ function clip(points: Point[], boundary: Point[], whole: boolean): Point[] {
     if (!length) continue;
     const depth = (p: Point) => (dx * (p.y - b.y) - dy * (p.x - b.x)) / length;
     if (whole) {
-      if (points.some((p) => depth(p) < -1e-7)) return [];
+      if (points.some((p) => depth(p) < -tolerance)) return [];
       continue;
     }
     let prev = points.at(-1);
@@ -59,7 +59,9 @@ function visible(frame: PreparedFrame, item: SceneItem, box: Rect, whole: boolea
     const matrix = itemMatrix(current);
     polygon = polygon.map((p) => apply(matrix, p));
     if (!current.shown.parent) {
-      polygon = clip(polygon, corners(current.shown.bounds), whole);
+      // atOrigin rounds the viewport's origin and size independently to
+      // four decimals. Only its outer edge can accumulate both half units.
+      polygon = clip(polygon, corners(current.shown.bounds), whole, 1e-4);
       break;
     }
     const parent = frame.layers.get(current.shown.parent)?.item;
