@@ -89,6 +89,7 @@
     "qgp:generate": "node scripts/generate-qgp-fixtures.mjs",
     "qgp:check": "node scripts/generate-qgp-fixtures.mjs --check",
     "release:readiness": "node scripts/release-readiness.mjs",
+    "canvas:matrix": "node scripts/canvas-matrix.mjs",
     "deck:matrix": "node scripts/deck-matrix.mjs",
     "snapshots:generate": "node scripts/generate-theme-snapshots.mjs",
     "snapshots:check": "node scripts/generate-theme-snapshots.mjs --check",

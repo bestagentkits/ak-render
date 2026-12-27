@@ -82,6 +82,10 @@ replace it.
 
 ## Release procedure
 
+Before announcing the first stable Canvas Design and Graphics release, run
+`pnpm canvas:matrix` on the exact candidate. Follow the [Canvas release
+matrix](./canvas-matrix.md) and stop on any failed or blocked row.
+
 Before a release announces a deck milestone, run
 `pnpm deck:matrix --require <P1|P2|P3>`; see
 [deck support](./deck-support.md#before-declaring-a-milestone).

@@ -75,6 +75,82 @@ describe('canvas over MCP and the command line', () => {
     expect(isError).toBe(true);
   });
 
+  it('keeps a locked mixed batch atomic through both CLI and MCP', async () => {
+    const original = readFileSync(file());
+    const grant = await cli('grant', file(), '--ids', 'card', '--allow', 'content,geometry');
+    expect(grant.code).toBe(0);
+    const revision = ws.revision();
+    const ops = [
+      { type: 'set', id: 'title', props: { text: 'Updated' } },
+      { type: 'set', id: 'rule', props: { width: 10 } },
+    ];
+    const refused = await cli(
+      'preview',
+      file(),
+      '--revision',
+      revision,
+      '--args',
+      JSON.stringify({ ops }),
+    );
+    expect(refused.code).toBe(1);
+    expect(refused.answer).toMatchObject({
+      ok: false,
+      code: 'DOC_FORBIDDEN',
+      rejected: [{ objectId: 'rule', reason: 'locked', aspect: 'geometry' }],
+    });
+    expect(refused.answer).not.toHaveProperty('proposalId');
+    expect(readFileSync(file())).toEqual(original);
+    const viaMcp = await call({
+      action: 'preview',
+      file: 'cards.akdesign',
+      baseRevision: revision,
+      ops,
+    });
+    expect(viaMcp.answer).toEqual(refused.answer);
+    expect(readFileSync(file())).toEqual(original);
+  });
+
+  it('rejects a confirmed proposal after the designer adds a lock', async () => {
+    const grant = await cli('grant', file(), '--ids', 'card', '--allow', 'content');
+    expect(grant.code).toBe(0);
+    const baseRevision = ws.revision();
+    const preview = await call({
+      action: 'preview',
+      file: 'cards.akdesign',
+      baseRevision,
+      ops: [{ type: 'set', id: 'title', props: { text: 'Updated' } }],
+    });
+    expect(preview.answer.ok).toBe(true);
+    const proposalId = preview.answer.proposalId as string;
+    const doc = ws.read();
+    const title = doc.nodes.title;
+    if (!title) throw new Error('Missing fixture title');
+    ws.write({ ...doc, nodes: { ...doc.nodes, title: { ...title, locks: { content: true } } } });
+    const locked = ws.text();
+    const conflict = { ok: false, code: 'DOC_CONFLICT', head: ws.revision() };
+    const result = await cli(
+      'apply',
+      file(),
+      '--proposal',
+      proposalId,
+      '--revision',
+      baseRevision,
+      '--yes',
+    );
+    expect(result.code).toBe(1);
+    expect(result.answer).toMatchObject(conflict);
+    expect(ws.text()).toBe(locked);
+    const viaMcp = await call({
+      action: 'apply',
+      file: 'cards.akdesign',
+      proposalId,
+      baseRevision,
+      confirm: true,
+    });
+    expect(viaMcp.answer).toMatchObject(conflict);
+    expect(ws.text()).toBe(locked);
+  });
+
   it('gives the same answers, from grant to apply', async () => {
     const granted = await cli('grant', file(), '--ids', 'card', '--allow', 'content');
     expect(granted).toMatchObject({ code: 0, answer: { ok: true } });
