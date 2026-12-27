@@ -73,8 +73,12 @@ remain available to the editor. Retry after reconnecting. Browser drafts use
 a separate namespace per Cloud origin, credential, Workspace and document.
 Reopen in the same browser profile on the same loopback origin to retrieve
 them. A draft from an older revision stays in conflict even if the current
-design has identical content. Drafts depend on browser storage and can be
-lost. Keep a local file for durable recovery.
+design has identical content. When a new lock stops **Restore**, the current
+revision stays intact. Choose **Download draft** in the draft notice for a
+separate `-draft.akdesign` file. **Download my copy** still saves the design
+currently open on the canvas. Access to a stored Cloud draft requires a fresh
+check of editor or manager access. Reconnect to recover it. Drafts depend on
+browser storage and can be lost. Keep a local file for durable recovery.
 
 Use **Snapshot** to download a revision. With no unsaved changes, **Restore**
 asks before making an earlier snapshot the new head and retains intervening

@@ -5,6 +5,23 @@ const messages = {
     'Only editors and managers can change this design.',
     'Chỉ người chỉnh sửa và người quản lý được sửa thiết kế này.',
   ],
+  cloudDraftDownload: ['Download draft', 'Tải bản nháp'],
+  cloudDraftLocked: [
+    'A lock prevents restoring this draft. The current revision is unchanged. Download the draft to keep your edits.',
+    'Một lớp đang bị khóa nên không thể khôi phục bản nháp. Phiên bản hiện tại vẫn nguyên vẹn. Hãy tải bản nháp để giữ các thay đổi.',
+  ],
+  cloudDraftStale: [
+    'The Cloud revision has changed since that draft. Download the draft to compare both versions.',
+    'Phiên bản trên Cloud đã thay đổi sau khi lưu bản nháp. Hãy tải bản nháp để so sánh hai phiên bản.',
+  ],
+  cloudDraftOffline: [
+    'Reconnect to verify access to this draft. Your edits are still stored in this browser.',
+    'Hãy kết nối lại để kiểm tra quyền truy cập bản nháp. Các thay đổi vẫn được lưu trong trình duyệt này.',
+  ],
+  draftUnavailable: [
+    'This draft could not be restored. The open design is unchanged.',
+    'Không thể khôi phục bản nháp. Thiết kế đang mở vẫn nguyên vẹn.',
+  ],
   cloudUnlock: [
     'Remove protection from {count} layer(s)? Save this separately before changing protected content.',
     'Bỏ bảo vệ {count} lớp? Lưu riêng bước này trước khi thay đổi nội dung được bảo vệ.',

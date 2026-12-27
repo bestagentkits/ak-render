@@ -188,6 +188,8 @@ export class Files {
   truncated = false;
   /** A draft the person may take back. */
   offered: RecoverableDraft | undefined;
+  /** A refused recovery changes neither the open file nor its save status. */
+  draftProblem: 'locked' | 'unavailable' | 'offline' | undefined;
   private folder = '';
   draftsUnavailable = false;
   /** Set once the first file has been tried, so it is known whether one is open. */
@@ -530,6 +532,7 @@ export class Files {
     this.frameChanged = false;
     this.app.readOnly = this.remote && !['manager', 'editor'].includes(this.cloud?.role ?? '');
     this.offered = undefined;
+    this.draftProblem = undefined;
     this.state = 'saved';
     this.problem = undefined;
     this.back();
@@ -564,13 +567,15 @@ export class Files {
     const at = this.at;
     // Whether it is older than the file is only known once a save has ended.
     while (this.inFlight) await this.inFlight;
-    if (!draft || draft !== this.offered || at !== this.at || this.app.busy) return;
+    if (!draft || draft !== this.offered || at !== this.at || this.app.busy || this.app.readOnly)
+      return;
     const copied = this.offeredFrom !== undefined;
     const stale = this.offeredStale;
     const before = this.dirty ? this.app.document : undefined;
     const result = this.app.session.restore(draft.document, { overrideLocks: !this.remote });
     if (!result.ok) {
-      this.show(this.state, { code: result.code, detail: result.message, file: this.app.file });
+      this.draftProblem = result.code === 'LOCKED' ? 'locked' : 'unavailable';
+      this.app.emit('selection');
       return;
     }
     const mark = result.changes.length ? result.changes : undefined;
@@ -592,6 +597,7 @@ export class Files {
       keep: copied,
     });
     this.offered = undefined;
+    this.draftProblem = undefined;
     this.app.stored();
     if (stale) this.show('conflict');
   }
@@ -654,6 +660,7 @@ export class Files {
     else await this.drop([draft], at.base);
     if (at !== this.at) return;
     this.offered = undefined;
+    this.draftProblem = undefined;
     await this.offerDraft();
   }
 

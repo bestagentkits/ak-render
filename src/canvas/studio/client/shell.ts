@@ -880,20 +880,33 @@ export class Shell {
         ),
       );
     const draft = files.offered;
-    if (draft) {
+    if (draft && !app.readOnly) {
       const time = new Date(draft.savedAt).toLocaleString(currentLanguage());
       const from = files.offeredFrom;
       const text =
-        from === undefined
-          ? `${t('draftFound', { time })}${files.offeredStale ? ` ${t('draftStale')}` : ''}`
-          : t('draftOfCopy', { file: from, time });
+        files.draftProblem === 'locked'
+          ? t('cloudDraftLocked')
+          : files.draftProblem === 'offline'
+            ? t('cloudDraftOffline')
+            : files.draftProblem === 'unavailable'
+              ? t('draftUnavailable')
+              : from === undefined
+                ? `${t('draftFound', { time })}${files.offeredStale ? ` ${t(files.remote ? 'cloudDraftStale' : 'draftStale')}` : ''}`
+                : t('draftOfCopy', { file: from, time });
       out.push(
         this.notice(
           'draft',
           'warn',
           text,
-          button(t(from === undefined ? 'restore' : 'copyHere'), () => files.restore()),
-          button(t(from === undefined ? 'discard' : 'notHere'), () => void files.discard()),
+          button(t(from === undefined ? 'restore' : 'copyHere'), () =>
+            files.remote ? this.cloud.recover('restore') : files.restore(),
+          ),
+          ...(files.cloud?.canExport
+            ? [button(t('cloudDraftDownload'), () => void this.cloud.recover('download'))]
+            : []),
+          button(t(from === undefined ? 'discard' : 'notHere'), () =>
+            files.remote ? this.cloud.recover('discard') : files.discard(),
+          ),
         ),
       );
     }

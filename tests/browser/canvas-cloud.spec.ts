@@ -221,3 +221,83 @@ test('reviewer sees the design and comments, revocation clears remote panels', a
     await finish();
   }
 });
+
+async function conflictedDraft(page: Page, studio: Awaited<ReturnType<typeof launch>>) {
+  await nudge(page);
+  await expect(state(page)).toHaveText('Unsaved changes');
+  const newer = structuredClone(studio.spec());
+  newer.nodes.title.locks = { geometry: true };
+  newer.nodes.title.x = 200;
+  studio.history.push(newer);
+  await page.keyboard.press('Control+s');
+  const conflict = page.locator('[data-about=conflict]');
+  await expect(conflict).toContainText('Cloud has a different revision');
+  page.once('dialog', (dialog) => void dialog.accept());
+  await conflict.getByText('Load latest revision').click();
+  await expect(studio.button).toContainText('r2');
+  const draft = page.locator('[data-about=draft]');
+  await expect(draft).toContainText('has changed since that draft');
+  return draft;
+}
+
+test('a locked revision keeps the draft downloadable without overwriting either version', async ({
+  page,
+}, info) => {
+  const studio = await launch(page);
+  const { button, modal, remote, finish, spec } = studio;
+  try {
+    const draft = await conflictedDraft(page, studio);
+    await draft.getByRole('button', { name: 'Restore' }).click();
+    await expect(draft).toContainText('A lock prevents restoring this draft.');
+    await expect(state(page)).toHaveText('Saved');
+    await page.screenshot({ path: info.outputPath('blocked-draft.png') });
+    const local = page.waitForEvent('download');
+    await draft.getByRole('button', { name: 'Download draft' }).click();
+    const copy = await local;
+    expect(copy.suggestedFilename()).toMatch(/-draft\.akdesign$/u);
+    expect(JSON.parse(readFileSync(await copy.path(), 'utf8')).nodes.title.x).toBe(41);
+    await button.click();
+    const current = page.waitForEvent('download');
+    await modal.getByText('Download my copy').click();
+    expect(
+      JSON.parse(readFileSync(await (await current).path(), 'utf8')).nodes.title,
+    ).toMatchObject({ x: 200, locks: { geometry: true } });
+    await modal.getByText('Close').click();
+    await draft.getByRole('button', { name: 'Discard' }).click();
+    await expect(draft).toHaveCount(0);
+    await page.keyboard.press('Control+s');
+    expect(remote.saves).toBe(0);
+    expect(spec().nodes.title).toMatchObject({ x: 200, locks: { geometry: true } });
+  } finally {
+    await finish();
+  }
+});
+
+for (const action of ['Download draft', 'Restore']) {
+  test(`recheck Cloud access before using a draft through ${action}`, async ({ page }) => {
+    const studio = await launch(page);
+    try {
+      const draft = await conflictedDraft(page, studio);
+      let downloads = 0;
+      page.on('download', () => {
+        downloads++;
+      });
+      studio.remote.offline = true;
+      await draft.getByRole('button', { name: action }).click();
+      await expect(studio.button).toContainText('Offline');
+      await expect(draft).toContainText('Reconnect to verify access');
+      studio.remote.offline = false;
+      if (action === 'Restore') studio.remote.role = 'reviewer';
+      else studio.remote.revoked = true;
+      await draft.getByRole('button', { name: action }).click();
+      await expect(studio.button).toContainText(action === 'Restore' ? 'Reviewer' : 'Access ended');
+      await expect(draft).toHaveCount(0);
+      await expect(page.locator('[data-action=save]')).toBeDisabled();
+      await expect(state(page)).toHaveText('Saved');
+      expect(downloads).toBe(0);
+      expect(studio.remote.saves).toBe(0);
+    } finally {
+      await studio.finish();
+    }
+  });
+}

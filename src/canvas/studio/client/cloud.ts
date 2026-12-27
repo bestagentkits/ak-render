@@ -36,6 +36,7 @@ export class CloudPanel {
   private offline = false;
   private refused = false;
   private running = false;
+  private probe = 0;
   private started = false;
   private action = 0;
   private trigger: HTMLButtonElement | undefined;
@@ -111,14 +112,16 @@ export class CloudPanel {
     if (this.signal.textContent !== status) this.signal.textContent = status;
   }
 
-  private async pulse() {
+  private async pulse(fresh = false) {
     const info = this.files.cloud;
-    if (!info || this.running) return;
+    if (!info || (this.running && !fresh)) return false;
+    // An explicit permission check supersedes any earlier background poll.
+    const probe = ++this.probe;
     this.running = true;
     const was = this.app.readOnly;
     try {
       const value = await api<CloudPresence>('api/presence', {});
-      if (info !== this.files.cloud) return;
+      if (info !== this.files.cloud || probe !== this.probe) return false;
       const changed =
         this.refused || info.role !== value.role || info.canExport !== value.canExport;
       this.offline = false;
@@ -128,8 +131,9 @@ export class CloudPanel {
       info.canExport = value.canExport;
       this.app.readOnly = !editable(info.role);
       if (changed && this.dialog.open) this.open();
+      return !this.app.readOnly;
     } catch (error) {
-      if (info !== this.files.cloud) return;
+      if (info !== this.files.cloud || probe !== this.probe) return false;
       if (
         error instanceof ApiError &&
         ['DOC_NOT_FOUND', 'DOC_FORBIDDEN', 'UNAUTHENTICATED'].includes(error.code)
@@ -142,11 +146,41 @@ export class CloudPanel {
         this.history.replaceChildren();
         this.conversation.replaceChildren();
       } else this.offline = true;
+      return false;
     } finally {
-      this.running = false;
-      if (this.app.readOnly !== was) this.app.emit('selection');
-      this.refreshLabel();
+      if (probe === this.probe) {
+        this.running = false;
+        if (this.app.readOnly !== was) this.app.emit('selection');
+        this.refreshLabel();
+      }
     }
+  }
+
+  /** Keep an old browser draft distinct from the current (possibly locked)
+   * revision. A cached editor role alone cannot reopen stored work. */
+  async recover(action: 'download' | 'restore' | 'discard') {
+    const draft = this.files.offered;
+    if (!draft || this.app.readOnly || this.app.busy) return;
+    const allowed = await this.pulse(true);
+    if (draft !== this.files.offered || this.app.readOnly || this.app.busy) return;
+    if (!allowed) {
+      if (this.offline) {
+        this.files.draftProblem = 'offline';
+        this.app.emit('selection');
+      }
+      return;
+    }
+    if (this.files.draftProblem === 'offline') {
+      this.files.draftProblem = undefined;
+      this.app.emit('selection');
+    }
+    if (action === 'restore') await this.files.restore();
+    else if (action === 'discard') await this.files.discard();
+    else if (this.files.cloud?.canExport)
+      download(
+        serializeDesign(draft.document),
+        this.app.file.replace(/\.akdesign$/u, '-draft.akdesign'),
+      );
   }
 
   copy() {
