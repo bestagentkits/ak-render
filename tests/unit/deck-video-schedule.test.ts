@@ -1,5 +1,14 @@
 import { spawnSync } from 'node:child_process';
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  linkSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
@@ -154,6 +163,60 @@ describe('the playback schedule', () => {
     if ('diagnostics' in result) expect(result.diagnostics[0]?.path).toMatch(/^slides\[\d\]/u);
   });
 
+  it.each([
+    [1, 2500],
+    [1000, 1001],
+    [1000, 4499],
+  ])('requires a frame for each build with cues at %i and %i ms', (first, last) => {
+    const input = edit((slides) => {
+      slides[1].narration.cues[0].atMs = first;
+      slides[1].narration.cues[1].atMs = last;
+    });
+    expect(rules(videoSchedule(input, lengths))).toContain('deck/video-cue-frame');
+  });
+
+  it('refuses a plain reveal rounded past the last frame', () => {
+    const input = edit((slides) => {
+      slides[0].objects[0].step = 1;
+      slides[0].narration.trimEndMs = 1000;
+      slides[0].narration.cues = [{ cueId: 'step:1', atMs: 999 }];
+      delete slides[0].narration.captions;
+    });
+    expect(rules(videoSchedule(input, lengths))).toContain('deck/video-cue-frame');
+  });
+
+  it('lets the transition and entry animation finish before the first click', () => {
+    const input = edit((slides) => {
+      slides[1].objects[0].animation = [
+        { ...slides[1].objects[2].animation[0], id: 'on-entry', trigger: 'after' },
+      ];
+    });
+    expect(rules(videoSchedule(input, lengths))).toContain('deck/video-motion-cut');
+  });
+
+  it('gives an intermediate animation enough whole frames before the next click', () => {
+    const input = edit((slides) => {
+      slides[1].objects[1].animation = [
+        { ...slides[1].objects[2].animation[0], id: 'first', durationMs: 601 },
+      ];
+      slides[1].narration.cues[1].atMs = 1601;
+    });
+    // 601 ms fits the authored gap but not the 18 captured frames.
+    expect(rules(videoSchedule(input, lengths))).toContain('deck/video-motion-cut');
+  });
+
+  it('requires a visible frame for burned captions but preserves sub-frame VTT timing', () => {
+    const input = edit((slides) => {
+      slides[0].narration.captions[0].endMs = 501;
+    });
+    expect(rules(videoSchedule(input, lengths, undefined, 'burned-in'))).toContain(
+      'deck/video-caption-frame',
+    );
+    expect(webVtt(planned(videoSchedule(input, lengths)))).toContain(
+      '00:00:00.500 --> 00:00:00.501',
+    );
+  });
+
   it('refuses a rehearsal of another deck and a file that is not one', () => {
     const other = parseRehearsal(record([{ id: 'elsewhere', seconds: 2 }]));
     if ('refused' in other) throw new Error(other.refused);
@@ -282,6 +345,38 @@ describe('export --format mp4 and webm', () => {
       ]);
       expect(other.code).toBe(2);
       expect(other.out).toContain('--captions');
+    }
+  });
+
+  it('keeps the rehearsal file intact when the sidecar would replace it', async () => {
+    const file = join(dir, 'captions.json');
+    writeFileSync(file, JSON.stringify(shortDeck()));
+    const recordText = record([{ id: 'open', seconds: 3 }]);
+    const timing = join(dir, 'timing.vtt');
+    writeFileSync(timing, recordText);
+    linkSync(timing, join(dir, 'alias.vtt'));
+    const stems = ['timing', 'alias'];
+    if (process.platform !== 'win32') {
+      symlinkSync(timing, join(dir, 'link.vtt'));
+      stems.push('link');
+    }
+    for (const stem of stems) {
+      const out = join(dir, `${stem}.mp4`);
+      const result = await cli([
+        'export',
+        file,
+        '--format',
+        'mp4',
+        '--out',
+        out,
+        '--rehearsal',
+        timing,
+        '--json',
+      ]);
+      expect(result.code).toBe(2);
+      expect(JSON.parse(result.out).message).toContain('input file');
+      expect(readFileSync(timing, 'utf8')).toBe(recordText);
+      expect(existsSync(out)).toBe(false);
     }
   });
 

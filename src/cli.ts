@@ -87,7 +87,6 @@ import {
   exportPage,
   MAX_EXPORT_TIMEOUT_MS,
 } from './export/page-export.js';
-import { captionPath } from './export/video-export.js';
 import {
   describeIcon,
   iconPackSummaries,
@@ -1259,13 +1258,9 @@ async function exportDeckCommand(
   }
   if (!flags.json) reportDiagnostics(warn, compiled.diagnostics);
   if (video !== undefined) {
-    const clash =
-      inputOverwrite(file, { '--out': captionPath(out) }) ??
-      (flags.rehearsal === undefined
-        ? undefined
-        : inputOverwrite(flags.rehearsal, { '--out': out }));
-    if (clash !== undefined) return refuseOutput(clash, flags, io);
+    if (target === STDIN_PATH) return refuseOutput('a video needs a file for --out', flags, io);
     return runVideoExport({
+      inputFile: file,
       html: compiled.html,
       text: themed.text,
       format: video,

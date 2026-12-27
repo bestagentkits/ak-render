@@ -3,17 +3,18 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type { CliIo } from './cli.js';
+import { inputOverwrite } from './cli-output-guard.js';
 import { validateDeck } from './deck/validate.js';
 import { parseRehearsal, type Rehearsal } from './deck/video/schedule.js';
 import { ExportError } from './export/export-errors.js';
 import {
   CAPTION_CHOICES,
   type CaptionChoice,
-  captionPath,
   exportVideo,
   MAX_VIDEO_TIMEOUT_MS,
   ScheduleError,
 } from './export/video-export.js';
+import { captionPath, videoSidecar } from './export/video-files.js';
 import {
   Children,
   CODECS,
@@ -51,6 +52,7 @@ export const isVideoFormat = (format: string | undefined): format is VideoFormat
   (VIDEO_FORMATS as readonly string[]).includes(format ?? '');
 
 export interface VideoCommand {
+  inputFile: string;
   html: string;
   /** The deck text the html was compiled from. */
   text: string;
@@ -94,6 +96,15 @@ export async function runVideoExport(command: VideoCommand): Promise<number> {
       `--timeout must be a whole number of milliseconds from 1 to ${MAX_VIDEO_TIMEOUT_MS}`,
     );
   }
+  const deck = validateDeck(command.text).deck;
+  if (deck === undefined) return bad('the deck is not valid');
+  const out = resolve(command.out);
+  const outputs = { '--out': out, 'caption file': videoSidecar(out, deck, captions) };
+  for (const input of [command.inputFile, command.rehearsalFile]) {
+    if (input === undefined) continue;
+    const clash = inputOverwrite(input, outputs);
+    if (clash !== undefined) return bad(clash);
+  }
   let rehearsal: Rehearsal | undefined;
   if (command.rehearsalFile !== undefined) {
     let parsed: ReturnType<typeof parseRehearsal>;
@@ -105,9 +116,6 @@ export async function runVideoExport(command: VideoCommand): Promise<number> {
     if ('refused' in parsed) return bad(`${command.rehearsalFile} ${parsed.refused}`);
     rehearsal = parsed;
   }
-  const deck = validateDeck(command.text).deck;
-  if (deck === undefined) return bad('the deck is not valid');
-  const out = resolve(command.out);
   const scale = command.scale === undefined ? undefined : Number(command.scale);
   if (scale !== undefined && !(scale >= 1 && scale <= 3)) {
     return bad('--scale must be a number from 1 to 3');

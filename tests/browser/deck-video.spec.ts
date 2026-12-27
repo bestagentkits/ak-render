@@ -13,6 +13,7 @@ import { chromium, expect, test } from '@playwright/test';
 import { run } from '../../src/cli.js';
 import { fiveMinuteDeck, shortDeck } from '../unit/deck-video-fixtures.js';
 import { browserWorkspace } from './browser-workspace.js';
+import { drawnPictures, half } from './deck-pictures.js';
 
 const workspace = browserWorkspace('deck-video');
 const tools = ['ffmpeg', 'ffprobe'].every((tool) => spawnSync(tool, ['-version']).status === 0);
@@ -323,6 +324,34 @@ test('refuses what it cannot time, hear or encode, and writes nothing', async ()
   expect(missing.code).toBe(1);
   expect(JSON.parse(missing.out).code).toBe('encoder-unavailable');
   expect(existsSync(out)).toBe(false);
+  expect(leftovers()).toEqual([]);
+});
+
+test('rejects an image with a valid header but truncated pixels before replacing a video', async () => {
+  const picture = (await drawnPictures())['image/png'];
+  const data = half(Buffer.from(picture, 'base64')).toString('base64');
+  const deck = deckFile('broken-image', {
+    kind: 'deck',
+    version: 1,
+    meta: { title: 'Damaged picture' },
+    assets: { shot: { type: 'image/png', data } },
+    slides: [
+      {
+        layout: 'title-content',
+        duration: 1,
+        objects: [
+          { type: 'text', slot: 'title', text: 'This would mask the missing picture' },
+          { type: 'image', src: 'asset:shot', alt: 'Bars' },
+        ],
+      },
+    ],
+  });
+  const out = join(workspace.dir(), 'broken-image.mp4');
+  writeFileSync(out, 'previous video');
+  const result = await cli(exportArgs(deck, out, '--scale', '1'));
+  expect(result.code, result.errors + result.out).toBe(1);
+  expect(JSON.parse(result.out).code).toBe('load-failed');
+  expect(readFileSync(out, 'utf8')).toBe('previous video');
   expect(leftovers()).toEqual([]);
 });
 

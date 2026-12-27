@@ -78,7 +78,10 @@ async function withDeadline<T>(work: Promise<T>, ms: number): Promise<T> {
  * Waits for the player, its fonts and its pictures, and refuses a deck that
  * would be captured with a fallback face or a hole where a picture belongs.
  */
-async function settleDeck(page: DeckPage, remaining: () => number): Promise<Settled> {
+export async function settleDeck(
+  page: Pick<DeckPage, 'evaluate'>,
+  remaining: () => number,
+): Promise<Settled> {
   const settled = await withDeadline(
     page.evaluate(async (): Promise<Settled> => {
       const api = (window as unknown as PlayerWindow).akDeck;

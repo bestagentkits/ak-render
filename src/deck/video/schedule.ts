@@ -15,6 +15,7 @@ import { resolveDeck, resolveDeckTheme } from '../geometry.js';
 import { audienceSlides } from '../html/audience.js';
 import { slideTimeline } from '../motion/timeline.js';
 import type { DeckDocument } from '../types.js';
+import type { CaptionSettings } from './narration-schema.js';
 
 export const VIDEO_FPS = 30;
 export const AUDIO_RATE = 48_000;
@@ -103,6 +104,7 @@ export function videoSchedule(
   deck: DeckDocument,
   lengths: AudioLengths,
   rehearsal?: Rehearsal,
+  captionMode: CaptionSettings['mode'] = deck.captions?.mode ?? 'sidecar',
 ): ScheduleResult {
   const resolved = resolveDeck(deck);
   const theme = resolveDeckTheme(deck, new DiagnosticBag());
@@ -231,25 +233,51 @@ export function videoSchedule(
       );
       return;
     }
-    /* What is started last must have played out when the slide ends. */
-    const transition =
-      index > 0 && authored.transition !== undefined && authored.transition.kind !== 'none'
-        ? authored.transition.durationMs
-        : 0;
-    const clickAt = builds === 0 ? transition : (times[builds - 1] as number);
-    const settles = Math.max(
-      transition,
-      ...timeline.cues
-        .filter((entry) => entry.build === builds)
-        .map((entry) => clickAt + entry.start + entry.duration),
+    // Every build, including the opening state, needs a frame of its own.
+    const frameAt = (ms: number) => start + Math.round((ms * VIDEO_FPS) / 1000);
+    const clicks = times.map(frameAt);
+    const lost = clicks.findIndex(
+      (frame, k) => frame <= (clicks[k - 1] ?? start) || frame >= start + frames,
     );
-    if (settles > lasts + 1) {
+    if (lost >= 0) {
       report(
-        path,
-        `the motion of slide "${slide.id}" ends ${seconds(settles)} in, after the slide ends at ${seconds(lasts)}; give the slide at least that long or move its cues earlier`,
-        'deck/video-motion-cut',
+        clip ? `${path}.narration.cues` : path,
+        `click ${lost + 1} on slide "${slide.id}" leaves a build with no frame at ${VIDEO_FPS} fps; spread clicks apart and leave at least one frame before the first and after the last, or lengthen the slide`,
+        'deck/video-cue-frame',
       );
       return;
+    }
+    // The player finishes earlier animations when advancing. Check every
+    // build against its next click, including the transition before build 0.
+    if (theme.motionPolicy === 'full') {
+      const transition =
+        index > 0 && authored.transition !== undefined && authored.transition.kind !== 'none'
+          ? authored.transition.durationMs
+          : 0;
+      const motion = new Array<number>(builds + 1).fill(0);
+      motion[0] = transition;
+      for (const entry of timeline.cues) {
+        const wait = entry.build === 0 ? transition : 0;
+        motion[entry.build] = Math.max(
+          motion[entry.build] ?? 0,
+          wait + entry.start + entry.duration,
+        );
+      }
+      const cut = motion.findIndex((duration, build) => {
+        const available = (times[build] ?? lasts) - (times[build - 1] ?? 0);
+        const count = (clicks[build] ?? start + frames) - (clicks[build - 1] ?? start);
+        return duration > available + 1 || duration * VIDEO_FPS > count * 1000;
+      });
+      if (cut >= 0) {
+        const when = cut === 0 ? 'on entry' : `after click ${cut}`;
+        const until = cut === builds ? 'the slide ends' : `click ${cut + 1}`;
+        report(
+          path,
+          `motion ${when} on slide "${slide.id}" needs ${seconds(motion[cut] as number)} before ${until}; shorten the motion or allow more time`,
+          'deck/video-motion-cut',
+        );
+        return;
+      }
     }
     const late = (narration?.captions ?? []).findIndex((caption) => caption.endMs > lasts + 1);
     if (late >= 0) {
@@ -260,7 +288,6 @@ export function videoSchedule(
       );
       return;
     }
-    const frameAt = (ms: number) => start + Math.round((ms * VIDEO_FPS) / 1000);
     const captions = (narration?.captions ?? []).map((caption) => ({
       start: frameAt(caption.startMs),
       end: frameAt(caption.endMs),
@@ -268,6 +295,17 @@ export function videoSchedule(
       endMs: (start * 1000) / VIDEO_FPS + caption.endMs,
       text: caption.text,
     }));
+    if (captionMode === 'burned-in') {
+      const empty = captions.findIndex((caption) => caption.start >= caption.end);
+      if (empty >= 0) {
+        report(
+          `${path}.narration.captions[${empty}]`,
+          `this caption has no frame at ${VIDEO_FPS} fps; lengthen it or choose --captions sidecar`,
+          'deck/video-caption-frame',
+        );
+        return;
+      }
+    }
     /* The last entrance or exit of an object says whether it stays. */
     const gone = new Map<string, boolean>();
     for (const entry of timeline.cues) {
@@ -279,7 +317,7 @@ export function videoSchedule(
       objects: slide.objects.length - [...gone.values()].filter(Boolean).length,
       start,
       frames,
-      clicks: times.map(frameAt),
+      clicks,
       ...(clip === undefined ? {} : { narration: clip }),
       captions,
       timedBy,

@@ -352,14 +352,22 @@ slides:
   says so.
 - **Times** of cues and captions count from the start of the slide, which is the
   start of the trimmed narration. Each slide starts on a whole frame, so sound
-  and picture do not drift over a long talk.
+  and picture do not drift over a long talk. A click starts on the nearest frame
+  at 30 fps. Leave at least one frame for the opening state and for each click.
+  The transition and any animations on entry must finish before the first click.
+  Each later animation must finish before the next click or the end of the slide.
 - **Refused**, with the JSON path and the fix: a slide with no time, a narrated
   click without a cue, a cue for no click, clicks out of order or past the
   slide, motion or a caption that would be cut off, a trim past the recording,
   a rehearsal of another deck, audio that does not decode, and a video over one
   hour. Nothing is written.
 - **Captions** are written to `<name>.vtt` beside the video, or drawn into the
-  picture with `--captions burned-in`.
+  picture with `--captions burned-in`. A burned caption needs at least one frame.
+  WebVTT keeps the millisecond times even for shorter captions.
+- **Output files.** Choose separate regular files for the video and captions,
+  distinct from the deck and rehearsal file. Links, directories and pipes are
+  refused. An unreadable image stops the export. Both files are staged before
+  replacing either one, and a failed video rename rolls back the captions.
 
 The video carries the narration, so share it as you would a recording of the
 talk. Speaker notes, hidden slides and hidden objects are not in it. 3D figures

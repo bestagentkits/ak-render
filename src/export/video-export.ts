@@ -25,11 +25,12 @@ import {
 } from '../deck/video/schedule.js';
 import type { Diagnostic } from '../diagnostics.js';
 import { assetReferenceId, decodeBase64, parseEmbeddedAssets } from '../spec/embedded-assets.js';
-import { isPipeOrDevice, type StagedOutput, stageOutput } from '../write-whole.js';
+import { settleDeck } from './deck-export.js';
 import { ExportError } from './export-errors.js';
 import { type BrowserCandidate, launchExportBrowser } from './page-export.js';
 import { isOneColour, readPngTile } from './png-stitch.js';
 import { guardSignals } from './signal-guard.js';
+import { stageVideoFiles, videoSidecar } from './video-files.js';
 import {
   Children,
   CODECS,
@@ -98,9 +99,6 @@ export class ScheduleError extends Error {
   }
 }
 
-/** `talk.mp4` to `talk.vtt`. */
-export const captionPath = (out: string): string => `${out.replace(/\.(mp4|webm)$/iu, '')}.vtt`;
-
 interface VideoPage {
   evaluate<R, A>(fn: (arg: A) => R | Promise<R>, arg?: A): Promise<R>;
   screenshot(options: { type: 'png' }): Promise<Buffer>;
@@ -124,13 +122,10 @@ function holdAnimations(): void {
 }
 
 /** Waits for the player, and takes its toolbar and pointer out of the picture. */
-async function preparePage(page: VideoPage): Promise<void> {
-  const ready = await page.evaluate(async () => {
+async function preparePage(page: VideoPage, remaining: () => number): Promise<void> {
+  await settleDeck(page, remaining);
+  const box = await page.evaluate(() => {
     const view = window as unknown as CaptureWindow;
-    if (view.akDeck === undefined) return { player: false, fonts: 0, images: 0, box: '' };
-    await view.akDeck.ready;
-    await Promise.all([...document.fonts].map((face) => face.load().catch(() => undefined)));
-    await Promise.all([...document.images].map((image) => image.decode().catch(() => undefined)));
     const sheet = document.styleSheets[0] as CSSStyleSheet;
     for (const rule of [
       'body>.ak-bar,.ak-toast,.ak-progress{display:none!important}',
@@ -146,22 +141,10 @@ async function preparePage(page: VideoPage): Promise<void> {
     const rect = document
       .querySelector('.ak-doc > .ak-slide.is-current .ak-frame')
       ?.getBoundingClientRect();
-    return {
-      player: true,
-      fonts: [...document.fonts].filter((face) => face.status === 'error').length,
-      images: [...document.images].filter((image) => image.naturalWidth === 0).length,
-      box: rect ? [rect.width, rect.height].map(Math.round).join('x') : '',
-    };
+    return rect ? [rect.width, rect.height].map(Math.round).join('x') : '';
   });
-  if (!ready.player) throw new ExportError('load-failed', 'the deck player did not start');
-  if (ready.fonts > 0 || ready.images > 0) {
-    throw new ExportError(
-      'load-failed',
-      'a font or a picture did not load; a video with a hole in it is not exported as success',
-    );
-  }
-  if (ready.box !== `${STAGE.width}x${STAGE.height}`) {
-    throw new ExportError('capture-failed', `the slide is drawn at ${ready.box}, not the stage`);
+  if (box !== `${STAGE.width}x${STAGE.height}`) {
+    throw new ExportError('capture-failed', `the slide is drawn at ${box}, not the stage`);
   }
 }
 
@@ -314,9 +297,6 @@ export async function exportVideo(options: VideoOptions): Promise<VideoReceipt> 
   if (![width, height].every((side) => Number.isInteger(side) && side % 2 === 0)) {
     throw new ExportError('usage', `--scale ${scale} gives ${width}x${height}; try 1, 1.5 or 2`);
   }
-  if (isPipeOrDevice(options.out)) {
-    throw new ExportError('write-failed', 'a video is written to a file, not a pipe or a device');
-  }
   const signals = guardSignals();
   const children = new Children();
   const work = mkdtempSync(join(tmpdir(), '.ak-render-video-'));
@@ -339,7 +319,7 @@ export async function exportVideo(options: VideoOptions): Promise<VideoReceipt> 
       throw new ExportError('capture-failed', 'the export was interrupted');
     }
   };
-  const staged: StagedOutput[] = [];
+  let staged: ReturnType<typeof stageVideoFiles> | undefined;
   try {
     const ffmpeg = await findFfmpeg(children, options.ffmpeg);
     const deck = options.deck;
@@ -372,10 +352,12 @@ export async function exportVideo(options: VideoOptions): Promise<VideoReceipt> 
       pcm.set(id, { file, samples });
     }
 
+    const captions = options.captions ?? deck.captions?.mode ?? 'sidecar';
     const planned = videoSchedule(
       deck,
       new Map([...pcm].map(([id, decoded]) => [id, decoded.samples])),
       options.rehearsal,
+      captions,
     );
     if ('diagnostics' in planned) throw new ScheduleError(planned.diagnostics);
     const { schedule } = planned;
@@ -420,11 +402,11 @@ export async function exportVideo(options: VideoOptions): Promise<VideoReceipt> 
     }
 
     const hasCaptions = schedule.slides.some((slide) => slide.captions.length > 0);
-    const captions = options.captions ?? deck.captions?.mode ?? 'sidecar';
     if (captions === 'off' && hasCaptions) notes.push('captions are turned off and left out');
 
-    const target = stageOutput(options.out, '.partial');
-    staged.push(target);
+    const captionFile = videoSidecar(options.out, deck, captions);
+    staged = stageVideoFiles(options.out, captionFile);
+    if (staged.sidecar) writeFileSync(staged.sidecar.partial, webVtt(schedule));
     check();
     browser = await launchExportBrowser(options.executablePath, timeoutMs);
     check();
@@ -447,12 +429,12 @@ export async function exportVideo(options: VideoOptions): Promise<VideoReceipt> 
     const view = page as unknown as VideoPage;
     await view.addInitScript(holdAnimations);
     await page.goto(`${AUDIT_ORIGIN}/`, { waitUntil: 'load', timeout: timeoutMs });
-    await preparePage(view);
+    await preparePage(view, () => Math.max(1, timeoutMs - (Date.now() - started)));
     await backdrop(view);
     const encoder = startEncoder(
       children,
       ffmpeg,
-      encodeArgs(options.format, schedule.fps, audio, target.partial),
+      encodeArgs(options.format, schedule.fps, audio, staged.target.partial),
     );
     const captured = await captureFrames(view, schedule, captions === 'burned-in', encoder, check);
     const encoded = await encoder.finish();
@@ -463,16 +445,7 @@ export async function exportVideo(options: VideoOptions): Promise<VideoReceipt> 
         `ffmpeg wrote ${encoded} frames of ${schedule.frames}; the file is not kept`,
       );
     }
-    let captionFile: string | undefined;
-    let sidecar: StagedOutput | undefined;
-    if (captions === 'sidecar' && hasCaptions) {
-      captionFile = captionPath(options.out);
-      sidecar = stageOutput(captionFile, '.partial');
-      staged.push(sidecar);
-      writeFileSync(sidecar.partial, webVtt(schedule));
-    }
-    const bytes = target.commit();
-    sidecar?.commit();
+    const bytes = staged.commit();
     return {
       format: options.format,
       out: options.out,
@@ -520,7 +493,7 @@ export async function exportVideo(options: VideoOptions): Promise<VideoReceipt> 
     clearTimeout(watchdog);
     stop();
     await closing;
-    for (const target of staged) target.discard();
+    staged?.discard();
     drop();
     process.off('exit', drop);
     await signals.end();
