@@ -22,6 +22,13 @@ Release mechanics and the compatibility contract live in
 
 ### Added
 
+- [Canvas prototypes](./docs/canvas-prototype.md) connect screens with typed
+  links, transitions, overlays and Back. The optional local command writes a
+  standalone keyboard-accessible HTML preview with static routes for print and
+  script-free viewing. The additional .fig check runs only on pinned test files
+  outside the package. Handoff refuses offscreen layers and clipped text or
+  hotspots even inside rotated, rounded and nested frames. Full-screen hotspots
+  still fit when a rotated viewport rounds to four decimals. (#272, #488, #490)
 - An [offline graph workspace](./experiments/canvas-graphs/README.md) adds
   sticky notes, connectors, mind maps, architecture diagrams and optional
   DAG checks. The editor keeps labels and links through drag, re-layout,
@@ -150,6 +157,10 @@ Release mechanics and the compatibility contract live in
   [docs/slides.md](./docs/slides.md#placing-by-hand). (#236)
 
 ### Fixed
+
+- Frame exports now judge clipping against the artboard’s position on the canvas.
+  An artboard far from the origin could incorrectly report its visible layers as
+  outside the frame. (#482)
 
 - Canvas command help lists local commands first again and includes the
   optional Cloud commands at the end. (#470)

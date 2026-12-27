@@ -370,8 +370,8 @@ function projectLayer(n, parent, id, set, raw, tokens) {
 }
 
 // A direct navigation can be represented as an AK click. SDK reactions alone
-// miss these records. Overlays, transitions, swaps and other triggers stay raw.
-function links(layer, ids) {
+// miss these records. Only the P4 probe reads overlay and dissolve semantics.
+function links(layer, ids, prototypeNodes) {
   const { raw, node, add, warn } = layer;
   for (const edge of raw?.prototypeInteractions ?? []) {
     const action = edge.actions?.[0];
@@ -381,18 +381,36 @@ function links(layer, ids) {
       edge.event?.interactionType === 'ON_CLICK' &&
       edge.actions.length === 1 &&
       action.connectionType === 'INTERNAL_NODE' &&
-      action.navigationType === 'NAVIGATE' &&
+      (action.navigationType === 'NAVIGATE' ||
+        (prototypeNodes && action.navigationType === 'OVERLAY')) &&
       to &&
       !node.links
     ) {
-      node.links = [{ on: 'click', to }];
+      const link = { on: 'click', to };
       add.add('click');
-    }
+      if (prototypeNodes) {
+        // The import keeps page groups and component targets intact. These
+        // edges express structure, not a runnable collection of AK screens.
+        warn.add('grouped-page-target');
+        if (prototypeNodes[to].type !== 'frame') warn.add('not-a-screen');
+        if (action.navigationType === 'OVERLAY') {
+          link.action = 'overlay';
+          add.add('overlay');
+          warn.add('overlay-position-and-dismissal');
+        }
+        if (action.transitionType === 'DISSOLVE') {
+          link.transition = 'dissolve';
+          add.add('dissolve');
+          warn.add('transition-timing');
+        } else if (action.transitionType) warn.add('transition-kind');
+      }
+      node.links = [link];
+    } else if (prototypeNodes) warn.add('interaction-source-only');
     warn.add('prototype-behaviour');
   }
 }
 
-export function project(archive, lineage, viewports = new Map()) {
+export function project(archive, lineage, viewports = new Map(), prototype = false) {
   const { graph, sources } = materializeDocument(archive.nodeChanges, archive.blobs);
   const records = new Map(archive.nodeChanges.map((r, i) => [guid(r.guid), { raw: r, index: i }]));
   if (records.size !== archive.nodeChanges.length) throw new Error('Ambiguous record IDs');
@@ -496,7 +514,7 @@ export function project(archive, lineage, viewports = new Map()) {
     visit(p, page, p.locked, origin);
     offset += page.width + 100;
   }
-  for (const layer of layers) links(layer, ids);
+  for (const layer of layers) links(layer, ids, prototype ? doc.nodes : undefined);
   const design = serializeDesign(doc);
   const parsed = parseDesign(design);
   if (!parsed.ok)
@@ -504,6 +522,7 @@ export function project(archive, lineage, viewports = new Map()) {
   return {
     design,
     document: parsed.document,
+    prototype,
     layers,
     viewports,
     sourceOnly: [...records.entries()]

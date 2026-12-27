@@ -10,7 +10,12 @@ import {
   zipEntryContents,
 } from '@open-pencil/fig';
 import { loadFigDataCompressor, loadFigDataDecompressor } from '@open-pencil/kiwi/fig/container';
-import { applyCommands, parseDesign, serializeDesign } from '../../../dist/design/index.js';
+import {
+  applyCommands,
+  parentIndex,
+  parseDesign,
+  serializeDesign,
+} from '../../../dist/design/index.js';
 import selfRoundtrip from '../results/fig-roundtrip.json' with { type: 'json' };
 import { project } from './project.mjs';
 import sources from './sources.json' with { type: 'json' };
@@ -72,6 +77,32 @@ function allowed(layer) {
   return fields;
 }
 
+// The P4 probe can only redirect an existing click to another top-level
+// frame on the same page. No generated interaction IDs or guessed fallbacks.
+function redirect(original, layer, links) {
+  const { node, raw } = layer;
+  if (
+    !original.prototype ||
+    !node.links ||
+    node.locks ||
+    layer.lockedBelow ||
+    raw?.prototypeInteractions?.length !== 1 ||
+    links?.length !== 1 ||
+    !isDeepStrictEqual(links[0], { ...node.links[0], to: links[0].to })
+  )
+    return;
+  const target = original.layers.find((l) => l.node.id === links[0].to);
+  if (target?.raw?.type !== 'FRAME' || !target.origin || target.node.locks) return;
+  const parents = parentIndex(original.document);
+  const board = original.document.nodes[parents.get(node.id)];
+  if (board?.type !== 'frame' || parents.get(board.id) !== parents.get(target.node.id)) return;
+  if (node.links[0].action === 'overlay' && board.id === target.node.id) return;
+  const [edge] = raw.prototypeInteractions;
+  const [action] = edge.actions;
+  if (action.overlayRelativePosition || action.transitionType) return;
+  return [{ ...edge, actions: [{ ...action, transitionNodeID: target.raw.guid }] }];
+}
+
 // Infer an allowlisted command batch, then replay it against the original under
 // the AK lock rules. Exact equality catches additions, deletions and extra edits.
 function edits(original, text) {
@@ -110,6 +141,12 @@ function edits(original, text) {
       }
       props[key] = value;
     }
+    if (!isDeepStrictEqual(node.links, next.links)) {
+      const redirected = redirect(original, layer, next.links);
+      if (!redirected) return refuse('unsupported-edit');
+      set.prototypeInteractions = redirected;
+      props.links = next.links;
+    }
     if (!Object.keys(set).length) continue;
     commands.push({ type: 'set', id: node.id, props });
     fields.push({ guid: raw.guid, set, unset: [] });
@@ -139,12 +176,12 @@ async function encode(original, change) {
     !isDeepStrictEqual(assets(bytes), assets(copy))
   )
     return refuse('archive-drift');
-  const projection = project(reopened, document.id, original.viewports);
+  const projection = project(reopened, document.id, original.viewports, original.prototype);
   if (projection.design !== change.design) return refuse('projection-drift');
   return { ok: true, copy, design: projection.design };
 }
 
-export async function openFixture(input) {
+export async function openFixture(input, { prototype = false } = {}) {
   if (!(input instanceof Uint8Array) || input.byteLength > 128 * 1024)
     throw new Error('Expected a pinned fixture');
   const bytes = Uint8Array.from(input),
@@ -152,7 +189,11 @@ export async function openFixture(input) {
   if (!trusted.has(digest)) throw new Error('Unverified fixture SHA-256');
   await loadFigDataDecompressor();
   const archive = parseFigBuffer(bytes.buffer);
-  const original = { bytes, archive, ...project(archive, 'fig-' + digest.slice(0, 48)) };
+  const original = {
+    bytes,
+    archive,
+    ...project(archive, 'fig-' + digest.slice(0, 48), new Map(), prototype),
+  };
   // This particular historical writer had already discarded a reaction.
   // Report it even though there is no corresponding field left in the bytes.
   const row = selfRoundtrip.find((r) => sources.ak.files[r.sample + '.fig'] === digest);
@@ -171,13 +212,31 @@ export async function openFixture(input) {
       mapped: [...l.add],
       limitations: [...l.warn],
       editable: allowed(l),
+      ...(prototype &&
+        l.node.links && {
+          redirectTo: original.layers
+            .filter(
+              (target) =>
+                target.node.id !== l.node.links[0].to &&
+                redirect(original, l, [{ ...l.node.links[0], to: target.node.id }]),
+            )
+            .map((target) => target.node.id),
+        }),
     })),
     plan(text) {
       const change = edits(original, text);
       if (!change.ok) return change;
       return {
         ok: true,
-        risks: [...risks, ...lost.map((key) => 'Already lost before import: ' + key)],
+        risks: [
+          ...risks,
+          ...(prototype
+            ? [
+                'Only direct clicks are projected. Grouped pages and component targets are not playable screens. Swap and close remain in the source. Overlay presentation, timing and easing can differ.',
+              ]
+            : []),
+          ...lost.map((key) => 'Already lost before import: ' + key),
+        ],
         edits: change.commands.map((c) => ({ id: c.id, fields: Object.keys(c.props) })),
         async write(choice) {
           if (choice !== 'fallback-copy') return refuse('cancelled');

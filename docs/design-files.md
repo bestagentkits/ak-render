@@ -17,7 +17,8 @@ also writes one of its frames as SVG, PNG, JPEG, PDF or HTML. Why AK owns this m
   `path`, `image`, `instance`, `widget` (a reference into a Page Spec, document or slide deck).
 - Coordinates are relative to the parent; rotation and flips are about the box centre.
 - Values may name a token (`{"token": "brand"}`). Tokens and component definitions must not form a
-  cycle. Prototype `links` may.
+  cycle. [Prototype `links`](canvas-prototype.md) may. The optional player follows them only
+  when you run `canvas prototype`.
 - Assets are embedded or referenced by SHA-256. SVG is not an asset type; import it as paths.
 - Strokes may set `cap` and `join`, a `star` its inner `ratio`, and a path point its handle `kind`.
   What these and the other paint fields draw: [canvas vector and image layers](canvas-vector.md).
