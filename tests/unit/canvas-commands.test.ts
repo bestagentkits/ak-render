@@ -62,6 +62,8 @@ it('lists both among the canvas commands', async () => {
   const help = await ak();
   expect(help.code).toBe(2);
   expect(help.err).toContain('known: studio, import, export');
+  expect(help.err).toMatch(/known: [^\n]*, cloud\b/u);
+  expect(help.err).toContain('canvas cloud push <file.akdesign>');
   expect(help.err).toContain('canvas export <design.akdesign|package.zip|design.yaml|design.json>');
 });
 
