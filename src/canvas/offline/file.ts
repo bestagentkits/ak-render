@@ -78,6 +78,7 @@ export function assemble(payload: Payload, runtime: string) {
 <main>
 <header><div class="brand"><svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="currentColor"/><path d="M8 23 16 8l8 15h-5l-3-6-3 6Z" fill="var(--paper)"/></svg>Canvas</div><span>Editable copy</span></header>
 <p id="notice">This file includes the full design, hidden layers and assets. Share a published frame instead.</p>
+<p id="print-note"></p>
 <img id="preview" src="data:image/svg+xml;base64,${base64(preview)}" alt="Design preview">
 <div id="editor" hidden></div>
 <section aria-label="Files" hidden id="files">

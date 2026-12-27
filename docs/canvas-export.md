@@ -136,7 +136,8 @@ The file contains the [Canvas SDK](canvas-sdk.md), fonts, embedded assets and a
 preview for reading without JavaScript. In a current browser with JavaScript,
 select a layer, drag or nudge a free layer with the arrow keys, or change plain
 text and press **Apply**. Lock checks still apply. Use **Undo** and **Redo**
-within this tab. For styled runs, new layers and asset changes, download the
+within this tab. Printing uses the last applied design. If you are still typing,
+the printout notes that pending text is excluded. For styled runs, new layers and asset changes, download the
 native source and open it in [Canvas Studio](canvas-studio.md).
 
 - **Save a copy** builds an independent file with a fresh file identity. It

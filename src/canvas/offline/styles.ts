@@ -22,11 +22,12 @@ button:disabled{opacity:.55;cursor:default}
 #copy{color:var(--button);background:var(--accent);border-color:var(--accent)}
 select{min-width:0;max-width:min(160px,100%);text-overflow:ellipsis}
 :focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+#print-note{display:none}
 #status{font-size:14px;overflow-wrap:anywhere}
 details{padding-top:14px;border-top:1px solid var(--line);font-size:14px;color:var(--muted)}
 summary{cursor:pointer;color:var(--ink);font-weight:600}
 details p{margin:8px 0}
 li{overflow-wrap:anywhere}
 @media(max-width:550px){section,.controls{width:100%}.controls>*{flex:auto}#copy{flex-basis:100%}select{max-width:40%}#notice{font-size:14px}}
-@media print{main{padding:0}header,#notice,#editor,section,#status,details{display:none!important}#preview{display:block!important;max-height:100vh}}
+@media print{main{padding:0}header,#notice,#editor,section,#status,details{display:none!important}#preview[src]{display:block!important;max-height:92vh}#print-note:not(:empty){display:block;margin:0 0 6px;color:#222;font-size:11px}}
 `;

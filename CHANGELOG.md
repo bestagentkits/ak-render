@@ -104,6 +104,8 @@ Release mechanics and the compatibility contract live in
 - Cancelling a Canvas frame export now waits for the original browser shutdown
   before reporting cancellation and leaving the output folder clean. (#450)
 
+- Printing an editable Canvas while typing now shows the latest applied
+  version and indicates that the pending draft was excluded. (#457)
 - Canvas export rejects a nested frame inside a hidden or fully transparent
   ancestor, even when selected directly in the CLI or SDK. (#452)
 - Undo and redo while editing text in an embedded Canvas stay in that draft.

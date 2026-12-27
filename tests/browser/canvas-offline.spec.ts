@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
@@ -280,5 +281,38 @@ test('without a required picture decoder the preview and complete source remain 
   await expect(page.getByRole('button', { name: 'Save a copy' })).toBeDisabled();
   const native = await take(page, 'Download .akdesign', 'photo.akdesign');
   expect(readFileSync(native, 'utf8')).toBe(serializeDesign(design));
+  expect(errors).toEqual([]);
+});
+
+test('print uses the last applied state across draft, cancel, undo and redo', async ({ page }) => {
+  const errors = await offline(page);
+  await page.goto(fixture());
+  const print = async (name: string, expected: string, absent: string, pending: boolean) => {
+    const file = test.info().outputPath(`${name}.pdf`);
+    await page.pdf({ path: file, printBackground: true });
+    const text = execFileSync('pdftotext', ['-layout', file, '-'], { encoding: 'utf8' })
+      .normalize('NFC')
+      .replace(/\s+/gu, ' ');
+    expect(text).toContain(expected);
+    expect(text).not.toContain(absent);
+    expect(text.includes('Pending text is excluded')).toBe(pending);
+    expect(text).not.toMatch(/DRAFTONLY|PRIVATE PRESS NOTE|press-private|akdesign|Save a copy/);
+  };
+  await edit(page, 'GOOD');
+  await draft(page).fill('DRAFTONLY');
+  await print('pending', 'GOOD', 'Mùa vàng', true);
+  await expect(draft(page)).toHaveValue('DRAFTONLY');
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  await print('cancel', 'GOOD', 'Mùa vàng', false);
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect(draft(page)).toHaveValue('Mùa vàng');
+  await draft(page).fill('DRAFTONLY');
+  await print('undo', 'Mùa vàng', 'GOOD', true);
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  await page.getByRole('button', { name: 'Redo' }).click();
+  await expect(draft(page)).toHaveValue('GOOD');
+  await draft(page).fill('DRAFTONLY');
+  await print('redo', 'GOOD', 'Mùa vàng', true);
+  await expect(draft(page)).toHaveValue('DRAFTONLY');
   expect(errors).toEqual([]);
 });

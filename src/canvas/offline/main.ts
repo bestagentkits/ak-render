@@ -3,7 +3,7 @@ import { serializeDesign } from '../../design/serialize.js';
 import { ancestorIds, parentIndex } from '../../design/tree.js';
 import { documentIdFrom } from '../../document/document-identity.js';
 import { prepareDrawing, read } from '../sdk/drawing.js';
-import { type CanvasEmbed, mount } from '../sdk/index.js';
+import { type CanvasEmbed, CanvasError, mount } from '../sdk/index.js';
 import { assemble, localDesign, nativeSource, type Payload } from './file.js';
 import { canPick, download, saveCopy, stem } from './save-copy.js';
 
@@ -89,17 +89,41 @@ async function open() {
       ? 'Editing offline. Save a copy to keep your changes.'
       : 'File picker unavailable. Save a copy uses downloads.',
   );
+  // A pending draft correctly blocks save(). Remember the last successful
+  // revision after each transaction, outside the SDK's notification guard.
+  let applied = canvas.save();
   canvas.subscribe((event) => {
     if (['change', 'undo', 'redo'].includes(event.type)) {
       notify('Unsaved changes. Save a copy to keep this version.');
       warnings(event.state.warnings);
+      queueMicrotask(() => {
+        try {
+          applied = canvas.save();
+        } catch {
+          // An interrupted update cannot authorize printing an older revision.
+        }
+      });
     }
   });
   window.addEventListener('beforeprint', () => {
+    const note = get('print-note');
+    note.textContent = '';
     try {
-      const { svg } = prepareDrawing(read(canvas.save().source).document);
+      try {
+        applied = canvas.save();
+      } catch (error) {
+        if (
+          !(error instanceof CanvasError && error.code === 'PENDING_TEXT') ||
+          canvas.state().revision !== applied.revision
+        )
+          throw error;
+        note.textContent = 'Pending text is excluded. Showing the last applied design.';
+      }
+      const { svg } = prepareDrawing(read(applied.source).document);
       preview.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
     } catch (error) {
+      preview.removeAttribute('src');
+      note.textContent = 'Print unavailable. Finish the current edit and try again.';
       notify(reason(error));
     }
   });
