@@ -35,9 +35,10 @@ describes what is implemented (#297 and #298) and what is not.
   purge after it, quotas.
 - Personal and Workspace ownership, restricted and Workspace visibility, roles
   and grants, transfer, authenticated link shares and a per-document audit
-  chain ([Access](#access)). Workspace ownership needs AgentKit's membership
-  lookup ([contract](document-membership-contract.md)), which no deployment
-  configures yet, so it is off everywhere.
+  chain ([Access](#access)). Staging has the required
+  [Workspace membership lookup](document-membership-contract.md) configured.
+  Verification with a real member is still pending (#298). Production keeps
+  documents disabled.
 - The same document operations over REST and the remote MCP `document` tool,
   behind one policy function (`authorizeDocument` in
   [`document-policy.ts`](../apps/cloud/src/document-policy.ts)).
