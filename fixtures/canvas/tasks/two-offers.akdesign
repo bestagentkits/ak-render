@@ -1,0 +1,174 @@
+{
+  "children": [
+    "board-a",
+    "board-b",
+    "badge",
+    "chip"
+  ],
+  "format": "akdesign",
+  "id": "task-cards",
+  "name": "Two offers",
+  "nodes": {
+    "badge": {
+      "children": [
+        "inner-chip"
+      ],
+      "height": 40,
+      "id": "badge",
+      "type": "component",
+      "width": 140,
+      "x": 860,
+      "y": 0
+    },
+    "badge-a": {
+      "component": "badge",
+      "height": 40,
+      "id": "badge-a",
+      "type": "instance",
+      "width": 140,
+      "x": 24,
+      "y": 110
+    },
+    "badge-b": {
+      "component": "badge",
+      "height": 40,
+      "id": "badge-b",
+      "type": "instance",
+      "width": 140,
+      "x": 24,
+      "y": 110
+    },
+    "board-a": {
+      "children": [
+        "title-a",
+        "badge-a"
+      ],
+      "fills": [
+        {
+          "color": "#ffffff",
+          "kind": "solid"
+        }
+      ],
+      "height": 220,
+      "id": "board-a",
+      "type": "artboard",
+      "width": 400,
+      "x": 0,
+      "y": 0
+    },
+    "board-b": {
+      "children": [
+        "title-b",
+        "badge-b"
+      ],
+      "fills": [
+        {
+          "color": "#ffffff",
+          "kind": "solid"
+        }
+      ],
+      "height": 220,
+      "id": "board-b",
+      "type": "artboard",
+      "width": 400,
+      "x": 420,
+      "y": 0
+    },
+    "chip": {
+      "children": [
+        "chip-label"
+      ],
+      "fills": [
+        {
+          "color": {
+            "token": "accent"
+          },
+          "kind": "solid"
+        }
+      ],
+      "height": 40,
+      "id": "chip",
+      "type": "component",
+      "width": 140,
+      "x": 1030,
+      "y": 0
+    },
+    "chip-label": {
+      "height": 28,
+      "id": "chip-label",
+      "locks": {
+        "content": true
+      },
+      "text": "Offer",
+      "textStyle": {
+        "color": "#ffffff",
+        "fontSize": 16
+      },
+      "type": "text",
+      "width": 120,
+      "x": 10,
+      "y": 6
+    },
+    "inner-chip": {
+      "component": "chip",
+      "height": 40,
+      "id": "inner-chip",
+      "type": "instance",
+      "width": 140,
+      "x": 0,
+      "y": 0
+    },
+    "title-a": {
+      "height": 48,
+      "id": "title-a",
+      "text": "Title A",
+      "textStyle": {
+        "color": "#111827",
+        "fontSize": 24
+      },
+      "type": "text",
+      "width": 350,
+      "x": 24,
+      "y": 24
+    },
+    "title-b": {
+      "height": 48,
+      "id": "title-b",
+      "text": "Title B",
+      "textStyle": {
+        "color": "#111827",
+        "fontSize": 24
+      },
+      "type": "text",
+      "width": 350,
+      "x": 24,
+      "y": 24
+    }
+  },
+  "tokens": {
+    "accent": {
+      "modes": {
+        "dark": {
+          "token": "night"
+        }
+      },
+      "type": "color",
+      "value": {
+        "token": "brand"
+      }
+    },
+    "brand": {
+      "type": "color",
+      "value": "#1d4ed8"
+    },
+    "night": {
+      "type": "color",
+      "value": "#1f2937"
+    },
+    "unused": {
+      "type": "color",
+      "value": "#374151"
+    }
+  },
+  "version": 1
+}

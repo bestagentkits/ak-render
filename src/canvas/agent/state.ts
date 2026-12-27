@@ -18,9 +18,9 @@ import { join } from 'node:path';
 import { withLock } from '../../document/file-store-fs.js';
 import { stableHash } from '../../hash.js';
 
-export type StateKind = 'grants' | 'proposals' | 'keys';
+export type StateKind = 'grants' | 'tasks' | 'proposals' | 'keys';
 
-/** Old proposals and keys are dropped, oldest first. Grants are never dropped. */
+/** Old proposals and keys are dropped, oldest first. Ordinary and task grants persist. */
 const KEPT = 200;
 const ID = /^[a-z0-9-]{1,80}$/u;
 
@@ -98,7 +98,7 @@ export function createAgentState(home: string): AgentState {
     }
   };
   const prune = (kind: StateKind) => {
-    if (kind === 'grants') return;
+    if (kind === 'grants' || kind === 'tasks') return;
     const all = ids(kind);
     if (all.length <= KEPT) return;
     const age = (id: string) =>

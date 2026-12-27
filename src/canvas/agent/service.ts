@@ -134,26 +134,8 @@ function parsed(source: string): DesignDocument {
   );
 }
 
-export function createCanvasService(options: CanvasServiceOptions): CanvasService {
-  const root = realpathSync(options.root);
-  const io = options.io ?? nodeIo;
-  const state: AgentState = createAgentState(options.home);
-
-  const load = (file: unknown): Loaded => {
-    const path = confine(root, file);
-    const document = parsed(readDesignFile(path));
-    return { path, document, revision: designHash(document) };
-  };
-
-  const atRevision = (loaded: Loaded, args: Record<string, unknown>): void => {
-    if (typeof args.baseRevision !== 'string') badRequest('give baseRevision, from inspect');
-    if (args.baseRevision !== loaded.revision)
-      refuse('DOC_CONFLICT', 'the file changed; read it again and propose your change anew', {
-        head: loaded.revision,
-        next: { action: 'inspect', file: args.file },
-      });
-  };
-
+// Normal previews, task branches and their inverses use exactly the same checks.
+function editChecks() {
   const shownIn = ({ mode: _, ...document }: DesignDocument, mode: string | undefined) =>
     mode === undefined ? document : { ...document, mode };
 
@@ -392,6 +374,31 @@ export function createCanvasService(options: CanvasServiceOptions): CanvasServic
     }
   }
 
+  return evaluate;
+}
+
+export const evaluateAgentEdit = editChecks();
+
+export function createCanvasService(options: CanvasServiceOptions): CanvasService {
+  const root = realpathSync(options.root);
+  const io = options.io ?? nodeIo;
+  const state: AgentState = createAgentState(options.home);
+
+  const load = (file: unknown): Loaded => {
+    const path = confine(root, file);
+    const document = parsed(readDesignFile(path));
+    return { path, document, revision: designHash(document) };
+  };
+
+  const atRevision = (loaded: Loaded, args: Record<string, unknown>): void => {
+    if (typeof args.baseRevision !== 'string') badRequest('give baseRevision, from inspect');
+    if (args.baseRevision !== loaded.revision)
+      refuse('DOC_CONFLICT', 'the file changed; read it again and propose your change anew', {
+        head: loaded.revision,
+        next: { action: 'inspect', file: args.file },
+      });
+  };
+
   function propose(
     loaded: Loaded,
     args: Record<string, unknown>,
@@ -407,7 +414,7 @@ export function createCanvasService(options: CanvasServiceOptions): CanvasServic
     if (list.some((op) => typeof op !== 'object' || op === null || Array.isArray(op)))
       badRequest('each op is a design command object');
     const grant = grantFor(state, loaded.path, loaded.document, args.grantId);
-    const { next, changes, also, hidden, scenes } = evaluate(
+    const { next, changes, also, hidden, scenes } = evaluateAgentEdit(
       loaded.document,
       list,
       grant,
@@ -531,7 +538,7 @@ export function createCanvasService(options: CanvasServiceOptions): CanvasServic
     atRevision(loaded, args);
     const check = (current: DesignDocument) => {
       const grant = grantFor(state, loaded.path, current, proposal.grantId);
-      const { next } = evaluate(current, proposal.commands, grant, proposal.variants);
+      const { next } = evaluateAgentEdit(current, proposal.commands, grant, proposal.variants);
       if (designHash(next) !== proposal.nextRevision)
         refuse('DOC_CONFLICT', 'the change no longer gives what was previewed; preview it again', {
           head: loaded.revision,

@@ -22,6 +22,10 @@ Release mechanics and the compatibility contract live in
 
 ### Added
 
+- Optional local [Canvas task branches](./docs/canvas-tasks.md) let a human
+  review each agent's proposed artboard edits, detect changes to shared tokens
+  and components, cancel work, approve a merge or undo it. (#266)
+
 - Optional Canvas Cloud collaboration keeps Studio on the user's machine.
   Explicit uploads, document grants, layer comments, recent activity, revision
   checks and local copies let people compare concurrent edits before choosing
