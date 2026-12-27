@@ -2079,6 +2079,7 @@ for (const language of ['en', 'vi'] as const) {
           writeFileSync(file, original);
           folder = folderThatRefuses(root);
           await page.reload();
+          await expect(editor(page).locator('.ProseMirror')).toContainText('First.', soon);
           const banner = page.locator('#banner-text');
           await expect(banner).toHaveText(said(words.bannerUnrecorded));
           await expect(page.locator('#reload')).toBeHidden();
@@ -2142,6 +2143,7 @@ test('an unrecorded file that is really changed offers Reload', async ({ page })
         writeFileSync(file, JSON.stringify(report('First.')));
         folder = folderThatRefuses(root);
         await page.reload();
+        await expect(editor(page).locator('.ProseMirror')).toContainText('First.', soon);
         await expect(page.locator('#banner-text')).toHaveText(
           shell.bannerUnrecorded.replace('{0}', 'a.yaml'),
         );
@@ -2194,6 +2196,7 @@ async function inRefusingFolder(
         }
         folder = folderThatRefuses(root);
         await page.reload();
+        await expect(editor(page).locator('.ProseMirror')).toContainText('First.', soon);
         await steps({
           file,
           original,
