@@ -1,0 +1,212 @@
+{
+  "fixtureSha256": "1e6868e6cd61b786b0bacc68b44163cce4c0cba2471f65ff6ea9ca80d288ce6f",
+  "mapSha256": "918654285b1a27caaea42b9351bbc980b2203557a56eebd82baf8c9f9afd80a9",
+  "node": "v22.24.0",
+  "chromium": "153.0.8010.12",
+  "versions": {
+    "@types/react": "19.2.14",
+    "@vue/compiler-sfc": "3.5.41",
+    "postcss": "8.5.8",
+    "react": "19.2.4",
+    "react-dom": "19.2.4",
+    "tailwindcss": "3.4.19",
+    "tsx": "4.21.0",
+    "typescript": "5.9.3",
+    "vue": "3.5.41",
+    "vue-tsc": "3.2.5"
+  },
+  "checks": [
+    {
+      "mode": "light",
+      "width": 375,
+      "render": "react-ssr",
+      "layers": 24,
+      "maxBoxDeltaPx": 0.0438,
+      "sha256": "5f95d8ae10f5a895cfd2c57b70e64805cb5837deddf45a2a60e79991cfdfce39"
+    },
+    {
+      "mode": "light",
+      "width": 768,
+      "render": "react-ssr",
+      "layers": 24,
+      "maxBoxDeltaPx": 0.0313,
+      "sha256": "d932345c11cf17f9449c22e51d5b0801992252d7923a784c1c80b1324b3e8268"
+    },
+    {
+      "mode": "light",
+      "width": 1440,
+      "render": "react-ssr",
+      "layers": 24,
+      "maxBoxDeltaPx": 0.0313,
+      "sha256": "ac5d401c8dd50ffcc192f40d53b44b1e755a08a89a9bfc50cfc87d2ce269e529"
+    },
+    {
+      "mode": "light",
+      "width": 375,
+      "render": "react-mounted",
+      "layers": 24,
+      "maxBoxDeltaPx": 0.0438,
+      "sha256": "5f95d8ae10f5a895cfd2c57b70e64805cb5837deddf45a2a60e79991cfdfce39"
+    },
+    {
+      "mode": "light",
+      "width": 768,
+      "render": "react-mounted",
+      "layers": 24,
+      "maxBoxDeltaPx": 0.0313,
+      "sha256": "d932345c11cf17f9449c22e51d5b0801992252d7923a784c1c80b1324b3e8268"
+    },
+    {
+      "mode": "light",
+      "width": 1440,
+      "render": "react-mounted",
+      "layers": 24,
+      "maxBoxDeltaPx": 0.0313,
+      "sha256": "ac5d401c8dd50ffcc192f40d53b44b1e755a08a89a9bfc50cfc87d2ce269e529"
+    },
+    {
+      "mode": "light",
+      "width": 375,
+      "render": "vue-ssr",
+      "layers": 24,
+      "maxBoxDeltaPx": 0.0438,
+      "sha256": "5f95d8ae10f5a895cfd2c57b70e64805cb5837deddf45a2a60e79991cfdfce39"
+    },
+    {
+      "mode": "light",
+      "width": 768,
+      "render": "vue-ssr",
+      "layers": 24,
+      "maxBoxDeltaPx": 0.0313,
+      "sha256": "d932345c11cf17f9449c22e51d5b0801992252d7923a784c1c80b1324b3e8268"
+    },
+    {
+      "mode": "light",
+      "width": 1440,
+      "render": "vue-ssr",
+      "layers": 24,
+      "maxBoxDeltaPx": 0.0313,
+      "sha256": "ac5d401c8dd50ffcc192f40d53b44b1e755a08a89a9bfc50cfc87d2ce269e529"
+    },
+    {
+      "mode": "light",
+      "width": 375,
+      "render": "vue-mounted",
+      "layers": 24,
+      "maxBoxDeltaPx": 0.0438,
+      "sha256": "5f95d8ae10f5a895cfd2c57b70e64805cb5837deddf45a2a60e79991cfdfce39"
+    },
+    {
+      "mode": "light",
+      "width": 768,
+      "render": "vue-mounted",
+      "layers": 24,
+      "maxBoxDeltaPx": 0.0313,
+      "sha256": "d932345c11cf17f9449c22e51d5b0801992252d7923a784c1c80b1324b3e8268"
+    },
+    {
+      "mode": "light",
+      "width": 1440,
+      "render": "vue-mounted",
+      "layers": 24,
+      "maxBoxDeltaPx": 0.0313,
+      "sha256": "ac5d401c8dd50ffcc192f40d53b44b1e755a08a89a9bfc50cfc87d2ce269e529"
+    },
+    {
+      "mode": "dark",
+      "width": 375,
+      "render": "react-ssr",
+      "layers": 24,
+      "maxBoxDeltaPx": 0.0438,
+      "sha256": "6b8b3ff3038a41617e963adb599cd138322d36980c4a9e1cf7462188029dbceb"
+    },
+    {
+      "mode": "dark",
+      "width": 768,
+      "render": "react-ssr",
+      "layers": 24,
+      "maxBoxDeltaPx": 0.0313,
+      "sha256": "7292822642d2ef7ccb9349c06cd08172f5f8889d927ad6283541568aa0ef7dad"
+    },
+    {
+      "mode": "dark",
+      "width": 1440,
+      "render": "react-ssr",
+      "layers": 24,
+      "maxBoxDeltaPx": 0.0313,
+      "sha256": "e5f6ec37dcaca83f024c53b94ab572abb4d7edbcb050f7976f71f4c6907be1ce"
+    },
+    {
+      "mode": "dark",
+      "width": 375,
+      "render": "react-mounted",
+      "layers": 24,
+      "maxBoxDeltaPx": 0.0438,
+      "sha256": "6b8b3ff3038a41617e963adb599cd138322d36980c4a9e1cf7462188029dbceb"
+    },
+    {
+      "mode": "dark",
+      "width": 768,
+      "render": "react-mounted",
+      "layers": 24,
+      "maxBoxDeltaPx": 0.0313,
+      "sha256": "7292822642d2ef7ccb9349c06cd08172f5f8889d927ad6283541568aa0ef7dad"
+    },
+    {
+      "mode": "dark",
+      "width": 1440,
+      "render": "react-mounted",
+      "layers": 24,
+      "maxBoxDeltaPx": 0.0313,
+      "sha256": "e5f6ec37dcaca83f024c53b94ab572abb4d7edbcb050f7976f71f4c6907be1ce"
+    },
+    {
+      "mode": "dark",
+      "width": 375,
+      "render": "vue-ssr",
+      "layers": 24,
+      "maxBoxDeltaPx": 0.0438,
+      "sha256": "6b8b3ff3038a41617e963adb599cd138322d36980c4a9e1cf7462188029dbceb"
+    },
+    {
+      "mode": "dark",
+      "width": 768,
+      "render": "vue-ssr",
+      "layers": 24,
+      "maxBoxDeltaPx": 0.0313,
+      "sha256": "7292822642d2ef7ccb9349c06cd08172f5f8889d927ad6283541568aa0ef7dad"
+    },
+    {
+      "mode": "dark",
+      "width": 1440,
+      "render": "vue-ssr",
+      "layers": 24,
+      "maxBoxDeltaPx": 0.0313,
+      "sha256": "e5f6ec37dcaca83f024c53b94ab572abb4d7edbcb050f7976f71f4c6907be1ce"
+    },
+    {
+      "mode": "dark",
+      "width": 375,
+      "render": "vue-mounted",
+      "layers": 24,
+      "maxBoxDeltaPx": 0.0438,
+      "sha256": "6b8b3ff3038a41617e963adb599cd138322d36980c4a9e1cf7462188029dbceb"
+    },
+    {
+      "mode": "dark",
+      "width": 768,
+      "render": "vue-mounted",
+      "layers": 24,
+      "maxBoxDeltaPx": 0.0313,
+      "sha256": "7292822642d2ef7ccb9349c06cd08172f5f8889d927ad6283541568aa0ef7dad"
+    },
+    {
+      "mode": "dark",
+      "width": 1440,
+      "render": "vue-mounted",
+      "layers": 24,
+      "maxBoxDeltaPx": 0.0313,
+      "sha256": "e5f6ec37dcaca83f024c53b94ab572abb4d7edbcb050f7976f71f4c6907be1ce"
+    }
+  ]
+}

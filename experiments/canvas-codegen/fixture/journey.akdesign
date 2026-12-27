@@ -1,0 +1,536 @@
+{
+  "format": "akdesign",
+  "version": 1,
+  "id": "riverside",
+  "children": [
+    "journey",
+    "moment"
+  ],
+  "tokens": {
+    "paper": {
+      "type": "color",
+      "value": "#f8f5ed",
+      "modes": {
+        "dark": "#10262a"
+      }
+    },
+    "ink": {
+      "type": "color",
+      "value": "#15383a",
+      "modes": {
+        "dark": "#f9f3e5"
+      }
+    },
+    "secondary": {
+      "type": "color",
+      "value": "#38565c",
+      "modes": {
+        "dark": "#c1d3ce"
+      }
+    },
+    "accent": {
+      "type": "color",
+      "value": "#a53e1a",
+      "modes": {
+        "dark": "#ffb56f"
+      }
+    },
+    "plate": {
+      "type": "color",
+      "value": "#143d40",
+      "modes": {
+        "dark": "#1b4043"
+      }
+    },
+    "cream": {
+      "type": "color",
+      "value": "#fffaed",
+      "modes": {
+        "dark": "#fffaed"
+      }
+    },
+    "gold": {
+      "type": "color",
+      "value": "#ffc67f",
+      "modes": {
+        "dark": "#ffc67f"
+      }
+    },
+    "mint": {
+      "type": "color",
+      "value": "#d6e5dd",
+      "modes": {
+        "dark": "#d6e5dd"
+      }
+    },
+    "line": {
+      "type": "color",
+      "value": "#c9d5cc",
+      "modes": {
+        "dark": "#527270"
+      }
+    },
+    "unused-private": {
+      "type": "color",
+      "value": "#FF00FF",
+      "modes": {
+        "dark": "#FF00FF"
+      }
+    },
+    "gutter": {
+      "type": "number",
+      "value": 24
+    },
+    "radius": {
+      "type": "number",
+      "value": 18
+    },
+    "title-size": {
+      "type": "number",
+      "value": 42
+    },
+    "gap": {
+      "type": "number",
+      "value": 16
+    },
+    "face": {
+      "type": "font",
+      "value": "AK Geist"
+    }
+  },
+  "nodes": {
+    "journey": {
+      "id": "journey",
+      "type": "artboard",
+      "x": 0,
+      "y": 0,
+      "width": 1024,
+      "height": 680,
+      "layoutItem": {
+        "height": "hug"
+      },
+      "fills": [
+        {
+          "kind": "solid",
+          "color": {
+            "token": "paper"
+          }
+        }
+      ],
+      "children": [
+        "mast",
+        "lead",
+        "rule",
+        "dawn",
+        "noon",
+        "sunset",
+        "draft"
+      ],
+      "layout": {
+        "mode": "column",
+        "gap": {
+          "token": "gutter"
+        },
+        "padding": {
+          "token": "gutter"
+        }
+      }
+    },
+    "mast": {
+      "id": "mast",
+      "type": "frame",
+      "x": 0,
+      "y": 0,
+      "width": 400,
+      "height": 40,
+      "layoutItem": {
+        "width": "fill",
+        "height": "hug"
+      },
+      "children": [
+        "sun",
+        "series",
+        "edition"
+      ],
+      "layout": {
+        "mode": "row",
+        "gap": 10,
+        "padding": 0,
+        "align": "center"
+      }
+    },
+    "sun": {
+      "id": "sun",
+      "type": "shape",
+      "x": 0,
+      "y": 0,
+      "width": 14,
+      "height": 14,
+      "layoutItem": {
+        "width": "fixed",
+        "height": "fixed"
+      },
+      "shape": "ellipse",
+      "fills": [
+        {
+          "kind": "solid",
+          "color": {
+            "token": "accent"
+          }
+        }
+      ]
+    },
+    "series": {
+      "id": "series",
+      "type": "text",
+      "x": 0,
+      "y": 0,
+      "width": 400,
+      "height": 40,
+      "layoutItem": {
+        "width": "fill",
+        "height": "hug"
+      },
+      "text": "SỔ TAY ĐƯỜNG PHỐ",
+      "textStyle": {
+        "fontFamily": {
+          "token": "face"
+        },
+        "fontSize": 12,
+        "lineHeight": 1.5,
+        "fontWeight": 700,
+        "letterSpacing": 1,
+        "color": {
+          "token": "accent"
+        }
+      }
+    },
+    "edition": {
+      "id": "edition",
+      "type": "text",
+      "x": 0,
+      "y": 0,
+      "width": 400,
+      "height": 40,
+      "layoutItem": {
+        "width": "hug",
+        "height": "hug"
+      },
+      "text": "HỘI AN    /    01",
+      "textStyle": {
+        "fontFamily": {
+          "token": "face"
+        },
+        "fontSize": 12,
+        "lineHeight": 1.5,
+        "fontWeight": 600,
+        "letterSpacing": 0.4,
+        "color": {
+          "token": "secondary"
+        }
+      }
+    },
+    "lead": {
+      "id": "lead",
+      "type": "frame",
+      "x": 0,
+      "y": 0,
+      "width": 400,
+      "height": 40,
+      "layoutItem": {
+        "width": "fill",
+        "height": "hug"
+      },
+      "children": [
+        "headline",
+        "dek"
+      ],
+      "layout": {
+        "mode": "column",
+        "gap": 10,
+        "padding": 0
+      }
+    },
+    "headline": {
+      "id": "headline",
+      "type": "text",
+      "x": 0,
+      "y": 0,
+      "width": 400,
+      "height": 40,
+      "layoutItem": {
+        "width": "fill",
+        "height": "hug"
+      },
+      "text": "Một ngày bên sông Hoài",
+      "textStyle": {
+        "fontFamily": {
+          "token": "face"
+        },
+        "fontSize": {
+          "token": "title-size"
+        },
+        "lineHeight": 1.4,
+        "fontWeight": 700,
+        "letterSpacing": -1.25,
+        "color": {
+          "token": "ink"
+        }
+      },
+      "locks": {
+        "content": true
+      }
+    },
+    "dek": {
+      "id": "dek",
+      "type": "text",
+      "x": 0,
+      "y": 0,
+      "width": 400,
+      "height": 40,
+      "layoutItem": {
+        "width": "fill",
+        "height": "hug"
+      },
+      "text": "Đi bộ từ chợ sớm đến bến thuyền, qua những ngôi nhà mặt tiền màu vàng. Dành một buổi chiều cho những con hẻm nhỏ bên sông và ghé quán chè khi phố vừa lên đèn.",
+      "textStyle": {
+        "fontFamily": {
+          "token": "face"
+        },
+        "fontSize": 17,
+        "lineHeight": 1.5,
+        "fontWeight": 400,
+        "letterSpacing": 0,
+        "color": {
+          "token": "secondary"
+        }
+      }
+    },
+    "rule": {
+      "id": "rule",
+      "type": "shape",
+      "x": 0,
+      "y": 0,
+      "width": 400,
+      "height": 1,
+      "layoutItem": {
+        "width": "fill",
+        "height": "fixed"
+      },
+      "shape": "rectangle",
+      "fills": [
+        {
+          "kind": "solid",
+          "color": {
+            "token": "line"
+          }
+        }
+      ]
+    },
+    "dawn": {
+      "id": "dawn",
+      "type": "instance",
+      "x": 0,
+      "y": 0,
+      "width": 400,
+      "height": 40,
+      "layoutItem": {
+        "width": "fill",
+        "height": "hug"
+      },
+      "component": "moment"
+    },
+    "noon": {
+      "id": "noon",
+      "type": "instance",
+      "x": 0,
+      "y": 0,
+      "width": 400,
+      "height": 40,
+      "layoutItem": {
+        "width": "fill",
+        "height": "hug"
+      },
+      "component": "moment",
+      "overrides": {
+        "hour": {
+          "text": "11:30"
+        },
+        "name": {
+          "text": "Bữa trưa trong hẻm"
+        },
+        "description": {
+          "text": "Theo mùi thơm của thịt xá xíu đến quán cao lầu trong hẻm. Trộn đều mì với rau Trà Quế và chút nước dùng."
+        }
+      }
+    },
+    "sunset": {
+      "id": "sunset",
+      "type": "instance",
+      "x": 0,
+      "y": 0,
+      "width": 400,
+      "height": 40,
+      "layoutItem": {
+        "width": "fill",
+        "height": "hug"
+      },
+      "component": "moment",
+      "overrides": {
+        "hour": {
+          "text": "17:30"
+        },
+        "name": {
+          "text": "Dạo bờ sông lúc chiều buông"
+        },
+        "description": {
+          "text": "Từ Chùa Cầu, rẽ sang đường Bạch Đằng. Khi nắng dịu, ngồi bên bờ kè nhìn những chiếc thuyền đón khách."
+        }
+      }
+    },
+    "draft": {
+      "id": "draft",
+      "type": "text",
+      "x": 0,
+      "y": 0,
+      "width": 400,
+      "height": 40,
+      "layoutItem": {
+        "width": "fill",
+        "height": "hug"
+      },
+      "text": "HIDDEN_LOCAL_NOTE",
+      "hidden": true
+    },
+    "moment": {
+      "id": "moment",
+      "type": "component",
+      "x": 1200,
+      "y": 0,
+      "width": 976,
+      "height": 128,
+      "layoutItem": {
+        "height": "hug"
+      },
+      "children": [
+        "hour",
+        "story"
+      ],
+      "layout": {
+        "mode": "row",
+        "gap": {
+          "token": "gap"
+        },
+        "padding": 20,
+        "align": "start"
+      },
+      "fills": [
+        {
+          "kind": "solid",
+          "color": {
+            "token": "plate"
+          }
+        }
+      ],
+      "radius": {
+        "token": "radius"
+      }
+    },
+    "hour": {
+      "id": "hour",
+      "type": "text",
+      "x": 0,
+      "y": 0,
+      "width": 50,
+      "height": 40,
+      "layoutItem": {
+        "width": "fixed",
+        "height": "hug"
+      },
+      "text": "06:30",
+      "textStyle": {
+        "fontFamily": {
+          "token": "face"
+        },
+        "fontSize": 16,
+        "lineHeight": 1.75,
+        "fontWeight": 700,
+        "letterSpacing": 0,
+        "color": {
+          "token": "gold"
+        }
+      }
+    },
+    "story": {
+      "id": "story",
+      "type": "frame",
+      "x": 0,
+      "y": 0,
+      "width": 400,
+      "height": 40,
+      "layoutItem": {
+        "width": "fill",
+        "height": "hug"
+      },
+      "children": [
+        "name",
+        "description"
+      ],
+      "layout": {
+        "mode": "column",
+        "gap": 6,
+        "padding": 0
+      }
+    },
+    "name": {
+      "id": "name",
+      "type": "text",
+      "x": 0,
+      "y": 0,
+      "width": 400,
+      "height": 40,
+      "layoutItem": {
+        "width": "fill",
+        "height": "hug"
+      },
+      "text": "Nắng sớm ở chợ",
+      "textStyle": {
+        "fontFamily": {
+          "token": "face"
+        },
+        "fontSize": 22,
+        "lineHeight": 1.45,
+        "fontWeight": 600,
+        "letterSpacing": -0.4,
+        "color": {
+          "token": "cream"
+        }
+      }
+    },
+    "description": {
+      "id": "description",
+      "type": "text",
+      "x": 0,
+      "y": 0,
+      "width": 400,
+      "height": 40,
+      "layoutItem": {
+        "width": "fill",
+        "height": "hug"
+      },
+      "text": "Ghé hàng bánh ướt gần cổng chợ, rồi men theo lối bán rau thơm để ra bờ sông. Thử một ly nước đậu nành ấm.",
+      "textStyle": {
+        "fontFamily": {
+          "token": "face"
+        },
+        "fontSize": 16,
+        "lineHeight": 1.5,
+        "fontWeight": 400,
+        "letterSpacing": 0,
+        "color": {
+          "token": "mint"
+        }
+      }
+    }
+  }
+}

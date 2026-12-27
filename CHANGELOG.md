@@ -22,6 +22,10 @@ Release mechanics and the compatibility contract live in
 
 ### Added
 
+- A [repository-only Canvas experiment](./experiments/canvas-codegen/README.md)
+  proposes React and Vue components with Tailwind utilities from a reviewed
+  local component map. It reports unsupported layers and leaves existing
+  project files untouched. (#267)
 - `pnpm canvas:matrix` checks native design files, scoped edits, local and
   embedded editing, offline handoff and reader output before a Canvas
   release. The [release matrix](./docs/canvas-matrix.md) records the open
