@@ -14,6 +14,7 @@ import {
   slideFile,
   withoutPrintDates,
 } from '../../src/export/deck-export.js';
+import { stableDeckPdf } from '../../src/export/deck-pdf.js';
 import { isOneColour, readPngTile } from '../../src/export/png-stitch.js';
 
 let dir: string;
@@ -133,18 +134,21 @@ describe('a deck as one PNG per slide', () => {
 });
 
 function PAGES(count: number, title = 'Test') {
-  let pdf = '%PDF-1.4\n';
-  const objects = [
+  return classicPdf([
     `<</Title (${title})\n/CreationDate (D:20261224101112+00'00')>>`,
     '<</Type /Pages>>',
     ...Array.from({ length: count }, () => '<</Type /Page\n>>'),
-  ];
+  ]);
+}
+
+function classicPdf(objects: string[]) {
+  let pdf = '%PDF-1.4\n';
   const rows = objects.map((text, i) => {
     const offset = pdf.length;
     pdf += `${i + 1} 0 obj\n${text}\nendobj\n`;
     return `${String(offset).padStart(10, '0')} 00000 n \n`;
   });
-  return `${pdf}xref\n0 ${rows.length + 1}\n0000000000 65535 f \n${rows.join('')}trailer\n<<>>\nstartxref\n${pdf.length}\n%%EOF\n`;
+  return `${pdf}xref\n0 ${rows.length + 1}\n0000000000 65535 f \n${rows.join('')}trailer\n<</Info 1 0 R>>\nstartxref\n${pdf.length}\n%%EOF\n`;
 }
 
 describe('a deck as a PDF', () => {
@@ -154,6 +158,63 @@ describe('a deck as a PDF', () => {
     const fixed = withoutPrintDates(pdf);
     expect(fixed).toHaveLength(pdf.length);
     expect(fixed.toString()).toContain("/CreationDate (D:19700101000000+00'00')");
+  });
+
+  it('changes only the table IDs, references and real print dates, with the same object offsets', () => {
+    const literal = String.raw`literal \) (node00000433) /ID (node00000433) /Headers [(node00000434)] /CreationDate (D:20261224101112)`;
+    const stream = `stream\n${literal}\0\n/ModDate (D:20261224101112)\nendstream`;
+    const tagged = (first: string, second: string, stamp: string, ref = 4) =>
+      Buffer.from(
+        classicPdf([
+          `<</Title (${literal})\n/CreationDate (D:${stamp})\n/ModDate (D:${stamp})>>`,
+          '<</Type /StructTreeRoot\n/K 3 0 R\n/IDTree 6 0 R>>',
+          `<</Type /StructElem\n/S /TH\n/Alt (${literal})\n/ID (${first})>>`,
+          `<</Type /StructElem\n/S /TH\n/ID (${second})>>`,
+          `<</Type /StructElem\n/S /TD\n/A [<</O /Table\n/Headers [(${second}) (${first})]>>]>>`,
+          '<</Kids [7 0 R]>>',
+          `<</Limits [(${first}) (${second})]\n/Names [(${first}) 3 0 R (${second}) ${ref} 0 R]>>`,
+          `<</Length ${stream.length}>>\n${stream}`,
+          '<</Type /Page\n>>',
+        ]),
+      );
+    const raw = tagged('node00000433', 'node00000434', '20261224101112');
+    const fixed = stableDeckPdf(raw);
+    expect(fixed.equals(tagged('node00000001', 'node00000002', '19700101000000'))).toBe(true);
+    expect(pdfPageCount(fixed)).toBe(1);
+    expect(fixed).toHaveLength(raw.length);
+    expect(stableDeckPdf(fixed).equals(fixed)).toBe(true);
+    // An inconsistent ID tree cannot be updated in part.
+    const broken = tagged('node00000433', 'node00000434', '19700101000000', 3);
+    expect(stableDeckPdf(broken).equals(broken)).toBe(true);
+  });
+
+  it('renumbers headers seen backwards and reorders name pairs of different widths', () => {
+    const tagged = (first: string, second: string, names: string) =>
+      Buffer.from(
+        classicPdf([
+          '<</Title (Test)>>',
+          '<</Type /StructTreeRoot\n/K 3 0 R\n/IDTree 5 0 R>>',
+          `<</Type /StructElem\n/S /TH\n/ID (${first})>>`,
+          `<</Type /StructElem\n/S /TD\n/A [<</O /Table\n/Headers [(${second}) (${first})]>>]>>`,
+          '<</Kids [6 0 R]>>',
+          `<</Limits [(node00000001) (node00000002)]\n/Names [${names}]>>`,
+          '<</Type /Page\n>>',
+          '<</Type /Page\n>>',
+          '<</Type /Page\n>>',
+          `<</Type /StructElem\n/S /TH\n/ID (${second})>>`,
+        ]),
+      );
+    const reverse = tagged(
+      'node00000002',
+      'node00000001',
+      '(node00000001) 10 0 R (node00000002) 3 0 R',
+    );
+    const expected = tagged(
+      'node00000001',
+      'node00000002',
+      '(node00000001) 3 0 R (node00000002) 10 0 R',
+    );
+    expect(stableDeckPdf(reverse).equals(expected)).toBe(true);
   });
 
   it('counts page objects only, not the words in a title', () => {

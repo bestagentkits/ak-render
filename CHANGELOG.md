@@ -9,12 +9,20 @@ Release mechanics and the compatibility contract live in
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-27
+
+This release adds presenter view, a phone remote, brand tools, motion and
+video export to slide decks. Edit a deck in Docs Studio, locally or with an
+enabled Cloud staging server. Cloud documents remain disabled in production.
+Desktop playback in PowerPoint and Keynote and physical phone checks remain
+unverified. See [deck support](./docs/deck-support.md) for the release matrix.
+
 ### Changed
 
 - The web deck now plays the `animation` tracks and slide `transition` that 0.7.0
-  accepted and ignored, so a deck that carries either compiles to a different
-  file and may take more clicks. A deck without them compiles to the same bytes
-  as before. (#241)
+  accepted and ignored. Such decks may take more clicks. Shared player CSS
+  changes the HTML bytes of all web decks, even those without motion, a brand
+  kit or custom layouts. (#241, #438)
 
 ### Added
 
@@ -48,8 +56,7 @@ Release mechanics and the compatibility contract live in
   approved kit from local files, `design variants` writes three looks with the
   same facts, `design repair` makes at most two passes without overriding locks,
   and `audit-ui` on a deck reports contrast, density, reading distance,
-  hierarchy, brand, pacing and unsourced-figure warnings. A deck that uses
-  neither `brand` nor `layouts` compiles as before. See
+  hierarchy, brand, pacing and unsourced-figure warnings. See
   [docs/slides.md](./docs/slides.md#brand-kits-layouts-and-design-checks). (#240)
 - Slide decks in Docs Studio: create, search, edit in the deck editor, rename,
   duplicate, restore versions and export (published, editable and presenter
@@ -80,6 +87,15 @@ Release mechanics and the compatibility contract live in
 
 ### Fixed
 
+- The Claude plugin guide now explains when phone pairing and Cloud Docs
+  send data and where Docs Studio keeps drafts. (#495)
+- Tagged deck PDFs now keep table header IDs and references stable across
+  browser inspections. The ID bytes change once. Page content stays intact.
+  (#449)
+- Cancelling a Canvas frame export now waits for the original browser shutdown
+  before reporting cancellation and leaving the output folder clean. (#450)
+- Canvas export rejects a nested frame inside a hidden or fully transparent
+  ancestor, even when selected directly by ID or name. (#452)
 - The cloud pull test now closes its output pipe portably so that macOS
   can check the CLI's JSON error without a second diagnostic. (#443)
 - The deck matrix now leaves the performance baseline untouched when a
@@ -95,13 +111,11 @@ Release mechanics and the compatibility contract live in
   small run. On phones a tall drawing's panel now fits its contents. (#413)
 - A cover over one line no longer triggers a small-text warning for that
   line. A placeholder label extending past a cover still gets checked. (#440)
-
 - The Turn field uses the angle you enter after earlier turns or Undo.
   Scrubbing a motion preview leaves Undo and Redo alone. (#434, #436)
 - Presentation controls leave room for captions on short screens. Chart
-  labels stay in place when the window changes size. The shared player CSS
-  changes the HTML bytes of published decks, including those without charts.
-  Saving the audience window no longer embeds the presenter's file address.
+  labels stay in place when the window changes size. Saving the audience
+  window no longer embeds the presenter's file address.
   (#413, #438)
 - The deck editor names the lock that stopped an edit and clears that notice
   when you move on. Incomplete required numbers keep their old values and
@@ -130,8 +144,7 @@ Release mechanics and the compatibility contract live in
 - Studio browser tests wait for the document to open before checking the
   banner for an unwritable folder. (#418)
 - The rehearsal clock now counts whole seconds accurately across repeated
-  timer ticks. This changes the private presenter file only. Published
-  audience decks retain the same bytes. (#422, #423)
+  timer ticks in the private presenter file. (#422, #423)
 - Deck design repair checks every text object on the edited slide in both
   palettes. It keeps the original placement, size or colour and explains why
   when a change would introduce or worsen low contrast. (#416)

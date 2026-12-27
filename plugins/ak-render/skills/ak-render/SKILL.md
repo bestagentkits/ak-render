@@ -1,6 +1,6 @@
 ---
 name: ak-render
-description: Build a polished offline HTML report, dashboard or architecture review page with AK Render. Write a short YAML Page Spec, validate it, and compile it to one self-contained HTML file instead of hand-writing HTML, CSS or JavaScript. Use when the user asks for an HTML report, a status or incident report, a KPI dashboard, an architecture or design review page, a slide deck, or a shareable page that presents results already in the conversation. Needs Node.js 20.11+ on the machine running Claude; not for images, video or audio.
+description: Build a polished offline HTML report, dashboard or architecture review page with AK Render. Write a short YAML Page Spec, validate it, and compile it to one self-contained HTML file instead of hand-writing HTML, CSS or JavaScript. Use when the user asks for an HTML report, a status or incident report, a KPI dashboard, an architecture or design review page, a slide deck, or a shareable page that presents results already in the conversation. Also export an existing slide deck as video. Requires Node.js 20.11+ on the machine running Claude.
 ---
 
 # AK Render
@@ -10,7 +10,7 @@ self-contained HTML file. The page opens from `file://` and makes no network
 request. You describe what the page says; the compiler owns layout, colour,
 typography, accessibility and security.
 
-This plugin pins `@bestagentkits/render@0.7.0`. Everything below works with
+This plugin pins `@bestagentkits/render@0.8.0`. Everything below works with
 that version; don't use commands that it does not list in `--help`.
 
 ## Tools
@@ -20,11 +20,11 @@ When the `ak-render` MCP tools are available (`catalog`, `search-catalog`,
 `spec` may be YAML or JSON text. `render` writes the HTML to `out` and returns
 only a summary.
 
-Otherwise use the CLI with the same pinned version. Every command except
-`mcp` accepts `--json`, and none of them prompts:
+For commands outside these tools, use the CLI with the same pinned version.
+Check it before starting.
 
 ```bash
-npx -y @bestagentkits/render@0.7.0 --version
+npx -y @bestagentkits/render@0.8.0 --version
 ```
 
 If `npx` is missing or Node is older than 20.11, stop and tell the user to
@@ -42,8 +42,8 @@ install Node.js 20.11 or later. Don't fall back to hand-written HTML.
    | Architecture or design review | `architecture-review`, `decision-memo` | `examples/architecture.yaml` |
 
    ```bash
-   npx -y @bestagentkits/render@0.7.0 recipes
-   npx -y @bestagentkits/render@0.7.0 recipe dashboard > page.yaml
+   npx -y @bestagentkits/render@0.8.0 recipes
+   npx -y @bestagentkits/render@0.8.0 recipe dashboard > page.yaml
    ```
 
    The examples sit in the `examples/` folder next to this file. Their numbers
@@ -52,8 +52,8 @@ install Node.js 20.11 or later. Don't fall back to hand-written HTML.
 2. **Find and describe only the blocks you need.**
 
    ```bash
-   npx -y @bestagentkits/render@0.7.0 search-catalog sortable table
-   npx -y @bestagentkits/render@0.7.0 describe kpi chart data-table --compact
+   npx -y @bestagentkits/render@0.8.0 search-catalog sortable table
+   npx -y @bestagentkits/render@0.8.0 describe kpi chart data-table --compact
    ```
 
 3. **Write the spec** to a `.yaml` file. Every number, date, name and finding
@@ -63,7 +63,7 @@ install Node.js 20.11 or later. Don't fall back to hand-written HTML.
 4. **Validate and fix.** Exit code 1 means fix and retry:
 
    ```bash
-   npx -y @bestagentkits/render@0.7.0 validate page.yaml --json
+   npx -y @bestagentkits/render@0.8.0 validate page.yaml --json
    ```
 
    The result is `{ ok, diagnostics[] }`. Each diagnostic has a stable `code`
@@ -74,7 +74,7 @@ install Node.js 20.11 or later. Don't fall back to hand-written HTML.
 5. **Render** to an `.html` file:
 
    ```bash
-   npx -y @bestagentkits/render@0.7.0 page.yaml --out page.html --json
+   npx -y @bestagentkits/render@0.8.0 page.yaml --out page.html --json
    ```
 
    Exit code 1 means the spec is invalid and nothing was written; exit code 2
@@ -90,7 +90,7 @@ install Node.js 20.11 or later. Don't fall back to hand-written HTML.
 ## Documents and design files
 
 Use these only when the user wants a document they keep editing, or a design
-file. Prefix each command with `npx -y @bestagentkits/render@0.7.0`, and run
+file. Prefix each command with `npx -y @bestagentkits/render@0.8.0`, and run
 `document --help`, `docs --help`, `docs cloud --help` or `canvas --help` for the
 full arguments.
 
@@ -127,14 +127,47 @@ Page Spec. Draft one from a report with
 prefix:
 
 ```bash
-npx -y @bestagentkits/render@0.7.0 validate deck.yaml --strict --json
-npx -y @bestagentkits/render@0.7.0 deck.yaml --out deck.html
-npx -y @bestagentkits/render@0.7.0 export deck.yaml --format pptx --out deck.pptx
+npx -y @bestagentkits/render@0.8.0 validate deck.yaml --strict --json
+npx -y @bestagentkits/render@0.8.0 audit-ui deck.yaml --json
+npx -y @bestagentkits/render@0.8.0 deck.yaml --out deck.html
+npx -y @bestagentkits/render@0.8.0 export deck.yaml --format pptx --out deck.pptx
 ```
 
 `export` also takes `--format pdf` or `png` with a local browser, and `deck.yaml
 --editable --out edit.html` writes an offline editor. PowerPoint output has not
 been verified in PowerPoint or Keynote; say so when you hand one over.
+
+Use the offline editor for placement and motion. Keep editable and presenter
+copies private. Share the published `deck.html` with the audience.
+
+- **Design.** Import only an approved brand kit. Never give approval yourself.
+  Try `design variants branded.yaml --out looks` for three alternatives. Use
+  `design repair` on a copy and report unresolved findings after its two-pass
+  limit.
+- **Present.** Use `--presenter` for notes, the clock and rehearsal. Only start
+  a phone remote when requested on a trusted private LAN. The `present`
+  command needs a private IPv4 address, matching TLS certificate and key. The
+  presenter scans a one-use QR code and confirms the digits on both screens.
+- **Edit together.** Open the local Studio for a folder of decks. On an enabled
+  staging server, `docs cloud push deck.yaml` uploads a chosen deck and
+  `docs cloud studio` opens the local editor with review and history. Ask
+  before uploading. Keep the draft and ask which revision to use on conflict.
+- **Video.** Use a local browser and ffmpeg for MP4 or WebM. Give each slide
+  narration, a duration or a time from `--rehearsal`. Narrated slides need a
+  cue for every click. Clicks on silent slides are evenly spaced. Share the
+  VTT captions alongside the recording or use `--captions burned-in`.
+
+Run only the requested commands, substituting the user's file paths.
+
+```bash
+npx -y @bestagentkits/render@0.8.0 design brand deck.yaml kit.yaml --out branded.yaml
+npx -y @bestagentkits/render@0.8.0 design repair deck.yaml --out fixed.yaml --json
+npx -y @bestagentkits/render@0.8.0 deck.yaml --presenter --out speaker.html
+npx -y @bestagentkits/render@0.8.0 present --help
+npx -y @bestagentkits/render@0.8.0 docs studio ./decks
+npx -y @bestagentkits/render@0.8.0 export doctor
+npx -y @bestagentkits/render@0.8.0 export deck.yaml --format mp4 --out deck.mp4
+```
 
 ## Rules
 
@@ -145,9 +178,8 @@ been verified in PowerPoint or Keynote; say so when you hand one over.
   when the user asks for remote media.
 - **Choose a theme by name.** List them with `themes` and set
   `theme.preset`; don't restyle the page.
-- **Not for generated media.** AK Render lays out text, tables, charts and
-  diagrams from data you already have. It does not create images, video or
-  audio.
+- **Use supplied media.** Video export records the slides and supplied audio.
+  Use only assets the user can distribute.
 
 ## Minimal spec
 

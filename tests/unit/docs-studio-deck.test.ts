@@ -74,7 +74,10 @@ afterEach(async () => {
 });
 
 type Reply = Record<string, any>;
-const get = (route: string) => fetch(new URL(route, studio.url));
+// The server and test share an event loop. Do not reuse a connection whose
+// idle timeout may have elapsed while the CLI compiled a large deck.
+const get = (route: string) =>
+  fetch(new URL(route, studio.url), { headers: { connection: 'close' } });
 const json = async (route: string) => (await (await get(route)).json()) as Reply;
 async function post(route: string, body: Reply) {
   const session = new URL(studio.url).pathname.split('/')[2] as string;
@@ -108,7 +111,19 @@ const retitle = (spec: Reply, words: string) => {
   next.slides[0].objects[1].text = words;
   return next;
 };
-const download = async (route: string) => Buffer.from(await (await get(route)).arrayBuffer());
+async function download(route: string): Promise<Buffer> {
+  const response = await get(route);
+  expect(response.status, route).toBe(200);
+  return Buffer.from(await response.arrayBuffer());
+}
+
+// Deep equality enumerates every byte of multi-megabyte decks as an object
+// property. Compare the complete buffers directly, including their lengths.
+function expectBytes(actual: Buffer, expected: Buffer, label: string) {
+  expect(actual.length, label).toBe(expected.length);
+  expect(actual.equals(expected), label).toBe(true);
+}
+
 /** The same file through the command line. */
 async function cli(...argv: string[]): Promise<Buffer> {
   const out = join(mkdtempSync(join(tmpdir(), 'ak-studio-cli-')), 'out');
@@ -136,19 +151,21 @@ describe('a deck in Docs Studio', () => {
     const deck = await open();
     const file = join(root, 'talk.yaml');
     const route = (kind: string) => `api/export?${deck.at}&kind=${kind}`;
-    expect(await download(route('published'))).toEqual(await cli(file));
+    expectBytes(await download(route('published')), await cli(file), 'published deck');
     expect((await download(route('published'))).toString()).not.toContain('SENTINEL-NOTES');
     // The presenter console is the `--presenter` file, and says what it holds.
     const console_ = await download(route('presenter'));
-    expect(console_).toEqual(await cli(file, '--presenter'));
+    expectBytes(console_, await cli(file, '--presenter'), 'presenter console');
     expect(console_.toString()).toContain('SENTINEL-NOTES');
     // A figure with no PowerPoint form is refused, as the command line refuses it.
     expect((await get(route('pptx'))).status).toBe(422);
     put('plain.yaml', DECK.slice(0, DECK.indexOf('  - id: cloud')));
     const plain = await open('plain.yaml');
     const other = join(root, 'plain.yaml');
-    expect(await download(`api/export?${plain.at}&kind=pptx`)).toEqual(
+    expectBytes(
+      await download(`api/export?${plain.at}&kind=pptx`),
       await cli('export', other, '--format', 'pptx'),
+      'PowerPoint deck',
     );
     // The editable copy is what `--editable` compiles with the same bundle.
     const editable = compileDeck(readFileSync(other, 'utf8'), {
@@ -165,7 +182,7 @@ describe('a deck in Docs Studio', () => {
     });
     expect(saved).toMatchObject({ status: 'saved', preserved: true });
     expect(text('talk.yaml')).toContain('# kept comment');
-    expect(await download(route('published'))).toEqual(await cli(file));
+    expectBytes(await download(route('published')), await cli(file), 'published deck after save');
   }, 60_000);
 
   it('creates, finds, duplicates, renames and reopens decks', async () => {
@@ -194,7 +211,7 @@ describe('a deck in Docs Studio', () => {
     expect(text('data/points.csv')).toBe(POINTS);
     const reopened = await open('q3/review.yaml');
     expect(reopened.info.editable).toBe(true);
-    expect(await download(`api/export?${reopened.at}&kind=published`)).toEqual(before);
+    expectBytes(await download(`api/export?${reopened.at}&kind=published`), before, 'moved deck');
     const history = await json(`api/history?id=${encodeURIComponent(reopened.id)}`);
     expect(history.revisions.length).toBeGreaterThan(0);
   });
@@ -209,7 +226,11 @@ describe('a deck in Docs Studio', () => {
     studio = await startDocsStudio({ root, deckCompiler: compiler });
     const again = await open();
     expect(again.info.editable).toBe(true);
-    expect(await download(`api/export?${again.at}&kind=published`)).toEqual(before);
+    expectBytes(
+      await download(`api/export?${again.at}&kind=published`),
+      before,
+      'relocated folder',
+    );
   });
 
   it('writes nothing over another file, outside the folder or through a link', async () => {
