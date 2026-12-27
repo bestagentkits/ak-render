@@ -69,6 +69,19 @@ describe('a link into a layer the release removes', () => {
     expect(rolled.nodes.go?.links).toEqual([{ on: 'click', to: 'ui:pip' }]);
   });
 
+  it('retains a later prototype transition even when its trigger and destination match', () => {
+    const revised = {
+      on: 'hover',
+      to: 'board',
+      transition: 'dissolve',
+      action: 'overlay',
+      label: 'Details',
+    };
+    const rolled = back(updatedThen([revised]), release(1));
+    valid(rolled);
+    expect(rolled.nodes.go?.links).toEqual([both[0], revised]);
+  });
+
   it('comes back beside a link the person added since', () => {
     const added = [
       { on: 'hover', to: 'board' },

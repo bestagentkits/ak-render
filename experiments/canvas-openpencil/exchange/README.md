@@ -136,3 +136,38 @@ AK ignores a group's own shadow, so layer 2 of `structure` reports `group-shadow
 as a limitation. The runner checks each layer's solid colours, tokens, gradient
 stops, solid strokes and shadows against the serialized projection, including the
 paths created for a split vector.
+
+## Prototype probe
+
+After the same install and build, run this from `experiments/canvas-openpencil`
+with the pinned Sketch fixtures and licence above.
+
+```sh
+node exchange/prototype.mjs --sketch /local/sketch --fallback-copy
+```
+
+Only this opt-in probe projects overlay and dissolve interactions into
+[typed AK links](../../../docs/canvas-prototype.md). Its inputs are the pinned
+test hashes in `sources.json`. It checks the licence and file hashes locally.
+The baseline probe remains unchanged.
+
+| Sketch fixture | Interactions | Click navigation | Click overlay | Of these, dissolve | Source only |
+| --- | ---: | ---: | ---: | ---: | --- |
+| prototyping.fig | 19 | 1 | 14 | 0 | 1 swap, 3 close |
+| prototyping_components.fig | 2 | 0 | 2 | 2 | — |
+| prototyping_swaps_and_instances.fig | 4 | 0 | 3 | 2 | 1 swap |
+
+The projection keeps page groups. Two links lead to component definitions.
+These are structural checks, not standalone playable screens. See the per-layer
+warnings for grouped targets, timing, overlay placement, dismissal and the five
+source-only actions. Native hover and Back are outside this probe.
+
+On `prototyping.fig`, the runner redirects the overlay in record 49 and navigation
+in record 61 to frame 36. Only the destination of an existing direct click on an
+eligible child can change, to a frame on the same page. The adapter lists eligible
+targets in `redirectTo`. It refuses a new trigger, action or transition. Cancellation
+is the default. With explicit consent the runner generates copies of all three
+archives in memory and decodes them again. It checks the whole archive against
+the expected two ID edits in the first copy, no changes in the others, exact AK
+reprojection and unchanged original bytes. It never opens a Figma client. Native
+playback, authoring and clipboard fidelity are still unverified.

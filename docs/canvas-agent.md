@@ -35,6 +35,12 @@ bring one with it. The MCP tool cannot make or widen a grant.
 run `canvas grant` itself, or write the file directly. Where that matters, give the agent the MCP
 tool without a shell, or run it in an environment that cannot reach the folder or your home.
 
+[Prototype](canvas-prototype.md) labels and instant links use the content permission.
+Motion is outside every grant, including a task grant. An agent cannot change a moving
+route by changing its trigger, inserting a competing link, replacing an instance or
+removing the layer. A content or motion lock also applies to the corresponding changes
+through design commands.
+
 ## Actions
 
 | Action | What it does |

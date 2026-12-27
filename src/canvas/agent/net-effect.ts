@@ -5,6 +5,7 @@
  * covers is in `covering.ts`.
  */
 import { applyChanges } from '../../design/commands/apply.js';
+import { movingLinks } from '../../design/commands/aspects.js';
 import type { Change } from '../../design/commands/types.js';
 import { parentIndex, subtreeIds } from '../../design/tree.js';
 import type { DesignDocument, DesignNode } from '../../design/types.js';
@@ -174,7 +175,22 @@ export function checkShifts(
   let alone: ResolvedScene | undefined;
   const rejected: Rejection[] = [];
   const also: string[] = [];
-  for (const key of new Set([...was.items.keys(), ...now.items.keys()])) {
+  const keys = new Set([...was.items.keys(), ...now.items.keys()]);
+  // Include modified native records even if layout did not place them.
+  for (const change of changes) if (change.section === 'nodes') keys.add(change.key);
+  for (const key of keys) {
+    // No agent grant includes motion. Check the final expanded layers too:
+    // an instance swap, insert or delete can change links without setting them.
+    const old = was.items.get(key)?.node ?? before.nodes[key];
+    const next = now.items.get(key)?.node ?? after.nodes[key];
+    if ((old?.links || next?.links) && !same(movingLinks(old), movingLinks(next))) {
+      collect(rejected, {
+        objectId: clip(key),
+        reason: 'not-allowed',
+        message: 'only a person can change a moving prototype transition',
+      });
+      continue;
+    }
     const owner = key.split('/')[0] as string;
     // A layer the commands made, which was judged when they were.
     if (!Object.hasOwn(before.nodes, owner) || scope.covers(owner)) continue;

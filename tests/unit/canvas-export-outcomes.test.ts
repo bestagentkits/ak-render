@@ -65,6 +65,33 @@ const warned = (): Array<{ code: string; path: string; message: string }> =>
   JSON.parse(out).warnings;
 
 describe('what reaches into a frame', () => {
+  it('keeps clipping in canvas coordinates when the exported board is far from the origin', () => {
+    const doc = board([
+      box('visible'),
+      box('outside', { x: 220 }),
+      {
+        id: 'clip',
+        type: 'frame',
+        x: 60,
+        y: 10,
+        width: 60,
+        height: 60,
+        clip: true,
+        children: ['visible-in', 'clipped'],
+      },
+      box('visible-in'),
+      box('clipped', { x: 70 }),
+    ]);
+    Object.assign(doc.nodes.board as object, { x: 445, y: -300, clip: true });
+    for (const format of FORMATS) {
+      const frame = prepareFrame(doc, 'board', format);
+      for (const id of ['visible', 'clip', 'visible-in'])
+        expect(frame.layers.get(id)?.unseen).toBeUndefined();
+      for (const id of ['outside', 'clipped'])
+        expect(frame.layers.get(id)?.unseen).toContain('outside');
+    }
+  });
+
   const reaching = () =>
     board(
       [

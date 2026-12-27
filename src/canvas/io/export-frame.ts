@@ -249,7 +249,9 @@ export function prepareFrame(
     } else if (key !== frameId && apart(painted.get(key) ?? item.shown.bounds, window))
       layer.unseen = 'it lies outside what the frame shows, but its content is in the file';
     layers.set(key, layer);
-    const inner = item.shown.clip ? overlap(window, item.shown.bounds) : window;
+    // The window already starts at the root's canvas bounds. Its drawing
+    // alone moved to the origin. Descendant bounds are still in canvas space.
+    const inner = key !== frameId && item.shown.clip ? overlap(window, item.shown.bounds) : window;
     for (let i = item.shown.children.length - 1; i >= 0; i -= 1) {
       const why =
         left &&

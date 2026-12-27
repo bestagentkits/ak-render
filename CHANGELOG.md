@@ -22,6 +22,12 @@ Release mechanics and the compatibility contract live in
 
 ### Added
 
+- [Canvas prototypes](./docs/canvas-prototype.md) connect screens with typed
+  links, transitions, overlays and Back. The optional local command writes a
+  standalone keyboard-accessible HTML preview with static routes for print and
+  script-free viewing. The additional .fig check runs only on pinned test files
+  outside the package. (#272)
+
 - Optional local [Canvas task branches](./docs/canvas-tasks.md) let a human
   review each agent's proposed artboard edits, detect changes to shared tokens
   and components, cancel work, approve a merge or undo it. (#266)
@@ -125,6 +131,10 @@ Release mechanics and the compatibility contract live in
   [docs/slides.md](./docs/slides.md#placing-by-hand). (#236)
 
 ### Fixed
+
+- Frame exports now judge clipping against the artboard’s position on the canvas.
+  An artboard far from the origin could incorrectly report its visible layers as
+  outside the frame. (#482)
 
 - Canvas command help lists local commands first again and includes the
   optional Cloud commands at the end. (#470)
