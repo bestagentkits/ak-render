@@ -146,6 +146,33 @@ describe('typed prototype navigation', () => {
     expect(compilePrototype(doc, 'screen').html.includes('PRIVATE')).toBe(true);
   });
 
+  it('allows a full-screen hotspot despite viewport rounding but refuses real overhang', () => {
+    const doc = clipped(45, 0);
+    const panel = doc.nodes.screen;
+    if (panel?.type !== 'artboard') throw new Error('missing screen');
+    Object.assign(panel, { x: 124, y: 130, children: [], links: [{ on: 'click', to: 'screen' }] });
+    delete doc.nodes.sample;
+    for (const rotation of [5, 27, 45, 225]) {
+      panel.rotation = rotation;
+      expect(compilePrototype(doc, 'screen').screens[0]?.actions).toBe(1);
+    }
+    // Without an ancestor clip, only the viewport can catch this overhang.
+    panel.rotation = 0;
+    panel.clip = false;
+    panel.children = ['sample'];
+    doc.nodes.sample = {
+      id: 'sample',
+      type: 'shape',
+      shape: 'rectangle',
+      x: 0.005,
+      y: 0,
+      width: 384,
+      height: 480,
+      links: [{ on: 'click', to: 'screen' }],
+    };
+    expect(() => compilePrototype(doc, 'screen')).toThrow(/clipped/);
+  });
+
   it('requires common area across nested clips and the whole box for links', () => {
     const doc = clipped(0, 0);
     Object.assign(doc.nodes.screen as object, { children: ['nested'] });
@@ -180,8 +207,11 @@ describe('typed prototype navigation', () => {
     expect(() => compilePrototype(doc, 'screen')).toThrow(/clipped/);
     doc.nodes.sample.y = 40;
     expect(compilePrototype(doc, 'screen').screens[0]?.actions).toBe(1);
-    doc.nodes.sample.y = 40.005;
-    expect(() => compilePrototype(doc, 'screen')).toThrow(/clipped/);
+    // Inner clip boxes are not rounded to the precision of the viewport.
+    for (const y of [40.00005, 40.005]) {
+      doc.nodes.sample.y = y;
+      expect(() => compilePrototype(doc, 'screen')).toThrow(/clipped/);
+    }
   });
 
   it('publishes only reachable screens, visible content and escaped public labels', () => {

@@ -27,7 +27,8 @@ Release mechanics and the compatibility contract live in
   standalone keyboard-accessible HTML preview with static routes for print and
   script-free viewing. The additional .fig check runs only on pinned test files
   outside the package. Handoff refuses offscreen layers and clipped text or
-  hotspots even inside rotated, rounded and nested frames. (#272, #488)
+  hotspots even inside rotated, rounded and nested frames. Full-screen hotspots
+  still fit when a rotated viewport rounds to four decimals. (#272, #488, #490)
 
 - Optional local [Canvas task branches](./docs/canvas-tasks.md) let a human
   review each agent's proposed artboard edits, detect changes to shared tokens
