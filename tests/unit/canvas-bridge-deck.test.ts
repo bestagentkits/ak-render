@@ -378,6 +378,55 @@ describe('which text of a design frame counts as too small', () => {
     expect(warning?.message).toContain('"revenue"');
     expect(warning?.message).toContain('is 10 units on the slide');
   });
+  it('keeps a placeholder whose label reaches past a covered widget', () => {
+    const narrow = {
+      id: 'sales',
+      type: 'widget',
+      x: 120,
+      y: 60,
+      width: 20,
+      height: 40,
+      ref: { kind: 'page-spec', document: 'plan', block: 'very-long-widget-name' },
+    };
+    const cover = {
+      id: 'cover',
+      type: 'shape',
+      shape: 'rectangle',
+      x: 119,
+      y: 58,
+      width: 22,
+      height: 44,
+      fills: [{ kind: 'solid', color: '#000000' }],
+    };
+    expect(smallText(drawingWith(narrow, cover))[0]?.message).toContain('"very-long-widget-name"');
+    expect(smallText(drawingWith(narrow, { ...cover, x: 0, width: 300 }))).toEqual([]);
+  });
+
+  it('checks each run at its own baseline when a layer covers only part of a text box', () => {
+    const twoLines = sized('note', 'tiny\nBIG', 8, {
+      height: 160,
+      runs: [{ start: 5, end: 8, textStyle: { fontSize: 32 } }],
+    });
+    const cover = {
+      id: 'cover',
+      type: 'shape',
+      shape: 'rectangle',
+      x: 0,
+      y: 0,
+      width: 130,
+      height: 30,
+      fills: [{ kind: 'solid', color: '#000000' }],
+    };
+    const hidden = drawingWith(twoLines, cover);
+    expect(smallText(hidden)).toEqual([]);
+    expect(() => compileDeck(hidden, { strict: true })).not.toThrow();
+    const aligned = { ...twoLines, verticalAlign: 'bottom' };
+    expect(smallText(drawingWith(aligned, cover))[0]?.message).toContain('"tiny"');
+    expect(smallText(drawingWith(twoLines, { ...cover, height: 1 }))[0]?.message).toContain(
+      '"tiny"',
+    );
+  });
+
   it('quotes only a contiguous small run on a line', () => {
     const value = drawingWith(
       sized('mixed', 'Tiny middle last', 10, {

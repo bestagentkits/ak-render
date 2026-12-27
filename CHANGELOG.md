@@ -87,7 +87,9 @@ Release mechanics and the compatibility contract live in
   category such as `T4` no longer turns `0 125` into a grouped number. (#413)
 - Deck frame readability checks now include widget placeholders, skip
   transparent text and text behind solid rectangles, and quote only the
-  small run. On phones a tall drawing’s panel now fits its contents. (#413)
+  small run. On phones a tall drawing's panel now fits its contents. (#413)
+- A cover over one line no longer triggers a small-text warning for that
+  line. A placeholder label extending past a cover still gets checked. (#440)
 
 - The Turn field uses the angle you enter after earlier turns or Undo.
   Scrubbing a motion preview leaves Undo and Redo alone. (#434, #436)
