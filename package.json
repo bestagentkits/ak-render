@@ -36,6 +36,10 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
+    "./canvas-editable": {
+      "types": "./dist/canvas/offline/compile.d.ts",
+      "import": "./dist/canvas/offline/compile.js"
+    },
     "./canvas-sdk": {
       "types": "./dist/canvas/sdk/index.d.ts",
       "import": "./dist/canvas/sdk/index.js"

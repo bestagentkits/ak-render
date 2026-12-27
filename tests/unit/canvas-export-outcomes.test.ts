@@ -398,7 +398,9 @@ describe('a refusal', () => {
     expect(await run(board([]), { format: 'yaml', scale: '2' })).toBe(2);
     expect(err).toContain('--scale goes with png and jpeg\n');
     expect(await run(board([]), { format: 'gif', out: at('a.png') })).toBe(2);
-    expect(err).toContain('--format must be package, yaml, json, svg, png, jpeg, pdf or html');
+    expect(err).toContain(
+      '--format must be package, yaml, json, svg, png, jpeg, pdf, html or editable-html',
+    );
     for (const format of ['svg', 'png']) {
       expect(await run(board([]), { format }, ['--include-history'])).toBe(2);
       expect(err).toContain('--include-history goes with a package');

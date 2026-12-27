@@ -9,11 +9,16 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { buildDeckEditorCompiler, buildEditorCompiler } from './editor-compiler-bundle.mjs';
+import {
+  buildCanvasEditor,
+  buildDeckEditorCompiler,
+  buildEditorCompiler,
+} from './editor-compiler-bundle.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 for (const [name, build] of [
   ['dist/editor/editor-compiler.bundle.js', buildEditorCompiler],
+  ['dist/canvas/offline/runtime.bundle.js', buildCanvasEditor],
   ['dist/deck/editor/deck-compiler.bundle.js', buildDeckEditorCompiler],
 ]) {
   const target = join(root, name);
