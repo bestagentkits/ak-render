@@ -212,3 +212,5 @@ tests are `tests/browser/canvas-studio-*.spec.ts`, over
 [`fixtures/canvas/studio/`](../fixtures/canvas/studio). `CANVAS_TIMINGS=1` also runs the pan and
 drag timings, last recorded in
 [`artifacts/canvas-studio-timings.json`](artifacts/canvas-studio-timings.json).
+The separate [stage profile](canvas-profile.md) measures layout, drawing, selection, pan, zoom
+and retained JavaScript heap at 100, 1k, 5k and 20k layers.
