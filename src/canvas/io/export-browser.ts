@@ -140,7 +140,13 @@ export async function withDrawnPage<T>(
       `${choice.path} did not start: ${(error as Error).message.split('\n')[0]}; name a Chromium with --chromium`,
     );
   }
-  const close = () => void browser.close().catch(() => undefined);
+  // Only the first Playwright close waits for the browser process to exit.
+  // A second call can resolve as soon as its transport disconnects.
+  let closing: Promise<void> | undefined;
+  const close = (): Promise<void> => {
+    closing ??= browser.close().catch(() => undefined);
+    return closing;
+  };
   const watchdog = setTimeout(close, remaining());
   signal?.addEventListener('abort', close);
   try {
@@ -173,6 +179,6 @@ export async function withDrawnPage<T>(
   } finally {
     clearTimeout(watchdog);
     signal?.removeEventListener('abort', close);
-    await browser.close().catch(() => undefined);
+    await close();
   }
 }

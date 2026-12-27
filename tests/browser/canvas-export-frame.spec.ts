@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { inflateSync } from 'node:zlib';
-import { type Browser, expect, test } from '@playwright/test';
+import { type Browser, chromium, expect, test } from '@playwright/test';
 import { runExport } from '../../src/canvas/cli/export.js';
 import { prepareFrame } from '../../src/canvas/io/export-frame.js';
 import { frameHtml } from '../../src/canvas/io/export-html.js';
@@ -22,7 +22,7 @@ import {
 // The exporter draws in its own Chromium; the specs give it the one Playwright runs.
 let executablePath: string;
 test.beforeEach(({ browser: _ }, info) => {
-  executablePath = info.project.use.launchOptions?.executablePath ?? '';
+  executablePath = info.project.use.launchOptions?.executablePath ?? chromium.executablePath();
 });
 const chosen = () => (executablePath ? { executablePath } : {});
 
@@ -208,21 +208,30 @@ test('a font the browser cannot load stops the export and leaves nothing', async
   expect(readdirSync(folder)).toEqual(['a.akdesign']);
 });
 
-/** The processes started by this one, Linux only. */
-function descendants(of = process.pid): number[] {
-  let children: number[] = [];
-  try {
-    for (const task of readdirSync(`/proc/${of}/task`))
-      children.push(
-        ...readFileSync(`/proc/${of}/task/${task}/children`, 'utf8')
-          .split(' ')
-          .filter(Boolean)
-          .map(Number),
-      );
-  } catch {
-    children = [];
+// Linux can omit /proc/<pid>/task/<tid>/children. Build the parent map
+// once per observation, inspecting arguments only for our own descendants.
+function processTree(): (of?: number) => number[] {
+  if (process.platform !== 'linux') return () => [];
+  const children = new Map<number, number[]>();
+  for (const entry of readdirSync('/proc')) {
+    if (!/^\d+$/u.test(entry)) continue;
+    try {
+      const status = readFileSync(`/proc/${entry}/status`, 'utf8');
+      const parent = Number(/^PPid:\s*(\d+)/mu.exec(status)?.[1]);
+      if (parent > 0) {
+        const list = children.get(parent) ?? [];
+        list.push(Number(entry));
+        children.set(parent, list);
+      }
+    } catch {
+      // Exited during the scan.
+    }
   }
-  return children.flatMap((child) => [child, ...descendants(child)]);
+  return (of = process.pid) => {
+    const found = new Set(children.get(of));
+    for (const pid of found) for (const child of children.get(pid) ?? []) found.add(child);
+    return [...found];
+  };
 }
 
 const command = (pid: number): string => {
@@ -232,8 +241,10 @@ const command = (pid: number): string => {
     return '';
   }
 };
-/** Running browsers of the exporter, known by the name it gives itself. */
-const exporters = () => descendants().filter((pid) => command(pid).includes('ak-render'));
+// Match the exporter's exact Chromium argument. A working directory or an
+// unrelated browser executable can also have "ak-render" in its path.
+const isExporter = (pid: number) => command(pid).split('\0').includes('--user-agent=ak-render');
+const exporters = (descendants = processTree()) => descendants().filter(isExporter);
 
 /** A design large enough that its bands take a while to capture. */
 function tall() {
@@ -256,6 +267,7 @@ function tall() {
 
 test('a cancelled export leaves no file, no staging folder and no browser', async () => {
   const controller = new AbortController();
+  const existing = new Set(process.platform === 'linux' ? exporters() : []);
   const frame = prepareFrame(tall(), 'board', 'png');
   const staged = at('picture');
   const running = drawRaster(frame, {
@@ -273,11 +285,18 @@ test('a cancelled export leaves no file, no staging folder and no browser', asyn
         name.endsWith('.partial') && (statSync(at(name), { throwIfNoEntry: false })?.size ?? 0) > 0,
     );
   await expect.poll(bandsStaged, { timeout: 60_000 }).toBe(true);
-  if (process.platform === 'linux') expect(exporters().length).toBeGreaterThan(0);
+  const started = () => exporters().filter((pid) => !existing.has(pid));
+  const tracked = process.platform === 'linux' ? started() : [];
+  if (process.platform === 'linux') expect(tracked.length).toBeGreaterThan(0);
   controller.abort();
   await expect(running).rejects.toMatchObject({ code: 'CANCELLED' });
   expect(readdirSync(folder)).toEqual([]);
-  if (process.platform === 'linux') await expect.poll(() => exporters()).toEqual([]);
+  if (process.platform === 'linux') {
+    // Check the original PIDs too, even if a process was reparented on exit.
+    await expect
+      .poll(() => [...new Set([...tracked.filter(isExporter), ...started()])])
+      .toEqual([]);
+  }
 });
 
 test('a picture larger than one capture is written whole', async ({ browserName: _ }, info) => {
@@ -294,7 +313,8 @@ test('a picture larger than one capture is written whole', async ({ browserName:
     }
   };
   const sample = setInterval(() => {
-    const exporter = exporters();
+    const descendants = processTree();
+    const exporter = exporters(descendants);
     const all = new Set(exporter.flatMap((pid) => [pid, ...descendants(pid)]));
     let total = 0;
     for (const pid of all) total += proportional(pid);

@@ -92,6 +92,15 @@ Release mechanics and the compatibility contract live in
 
 ### Fixed
 
+- Tagged deck PDFs now keep table header IDs and references stable across
+  browser inspections. The ID bytes change once. Page content stays intact.
+  (#449)
+
+- Cancelling a Canvas frame export now waits for the original browser shutdown
+  before reporting cancellation and leaving the output folder clean. (#450)
+
+- Canvas export rejects a nested frame inside a hidden or fully transparent
+  ancestor, even when selected directly in the CLI or SDK. (#452)
 - Undo and redo while editing text in an embedded Canvas stay in that draft.
   Host fields and other Canvas instances keep their native undo history. (#447)
 - In Canvas Studio, an empty artboard reappears when it comes into view after
