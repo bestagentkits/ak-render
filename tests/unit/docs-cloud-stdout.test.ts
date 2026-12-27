@@ -102,11 +102,12 @@ describe.skipIf(process.platform === 'win32')('docs cloud to standard output', (
   });
 
   it('reports a broken pipe once as JSON on stderr and exits 2', async () => {
+    // The POSIX shell's `:` closes the pipe without reading or adding a diagnostic.
     const child = spawn(
       'sh',
       [
         '-c',
-        `{ "${process.execPath}" "${built}" docs cloud pull ${id} --out /dev/stdout --json; echo $? > status; } | head -n 0`,
+        `{ "${process.execPath}" "${built}" docs cloud pull ${id} --out /dev/stdout --json; echo $? > status; } | :`,
       ],
       {
         cwd: dir,

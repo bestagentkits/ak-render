@@ -1,10 +1,10 @@
 {
   "schema": "ak-render.deck-matrix/v1",
-  "commit": "286ecb4449e91599c095901eb4a8ced66e9212ff",
-  "machine": "linux x64, Intel(R) Xeon(R) Processor @ 2.10GHz, 4 CPUs",
+  "commit": "0b08732350f9d05d8d7485369fd1b9b10994c70c",
+  "machine": "linux x64, INTEL(R) XEON(R) PLATINUM 8573C, 5 CPUs",
   "files": {
-    "matrix-en.html": "sha256:9ec1d2e87d9d21318b66ad18d012f8c7f3319414f193a2e33ccc367cc92e5d77",
-    "matrix-vi.html": "sha256:4fb0a8c157d10fa301e4eb48f6f4a4ea9478ece2089506e0f54acdb07e5cc015",
+    "matrix-en.html": "sha256:dbcaf9ca4f78de7f186bd40a449255db652f1c6f9a39096da4984edb3f6027a8",
+    "matrix-vi.html": "sha256:c04dcf9153affb956bfd6121d29fe84485e79f0dc24675d6883bb2f0935af28e",
     "matrix-en.pptx": "sha256:a4dda8563710dd0b5f5db1d813c9c37e1d87a0eb6091b2e77cd91623a9d95655",
     "matrix-en-notes.pptx": "sha256:e7b95668c8b724a6c20b43b6f364a7cfcd4c7b03f03b0571fc6b3e3e6ea70948",
     "matrix-vi.pptx": "sha256:fa7adc079f930c1ea683b3ac23a3a6881feeacaca5c2602e1031d97bc8638f89",
@@ -227,22 +227,21 @@
       "milestone": "P1",
       "mode": "smoke",
       "status": "pass",
-      "evidence": "smoke only, LibreOffice 24.2.7.2 420(Build:2): en and vi convert with one page per slide"
+      "evidence": "smoke only, LibreOfficeDev 26.8.0.0.alpha0 2c87e51eeaa2b413ff4ae097b2705eea1995d8e5: en and vi convert with one page per slide"
     },
     {
       "id": "perf.measured",
       "milestone": "P1",
       "mode": "browser",
       "status": "pass",
-      "evidence": "headless Chromium, vi deck: median of 5 loads and 20 key presses; CDP heap"
+      "evidence": "Headless Chromium measured the vi deck over 5 loads and 20 key presses with CDP heap sampling. Repair restored agenda-body from size 12 in 1 pass."
     },
     {
       "id": "perf.baseline",
       "milestone": "P1",
       "mode": "node",
-      "status": "blocked",
-      "evidence": "",
-      "reason": "no committed baseline to compare with"
+      "status": "pass",
+      "evidence": "htmlBytes 404078 -> 404078, pptxBytes 448753 -> 448753, repairPasses 1 -> 1, heapBytes 906640 -> 909988, startupMs 80 -> 91, inputLatencyMs 13 -> 11"
     },
     {
       "id": "suite.completed",
@@ -317,11 +316,11 @@
     }
   ],
   "metrics": {
-    "startupMs": 39,
-    "inputLatencyMs": 13,
-    "heapBytes": 909956,
-    "repairPasses": null,
-    "htmlBytes": 403240,
+    "startupMs": 91,
+    "inputLatencyMs": 11,
+    "heapBytes": 909988,
+    "repairPasses": 1,
+    "htmlBytes": 404078,
     "pptxBytes": 448753
   }
 }

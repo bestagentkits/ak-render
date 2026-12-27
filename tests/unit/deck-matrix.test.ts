@@ -308,6 +308,7 @@ describe('milestone rules', () => {
 const METRIC_VALUES = {
   htmlBytes: 1000,
   pptxBytes: 2000,
+  repairPasses: 1,
   heapBytes: 100,
   startupMs: 100,
   inputLatencyMs: 10,
@@ -324,6 +325,25 @@ describe('baseline', () => {
     expect(compare({ heapBytes: 151 }).status).toBe('fail');
     expect(compare({ startupMs: 300 }).status).toBe('pass');
     expect(compare({ startupMs: 301 }).status).toBe('fail');
+  });
+
+  it('judges repair passes on every machine, including a different processor', () => {
+    for (const machine of ['here', 'there']) {
+      expect(compare({}, machine).evidence).toContain('repairPasses 1 -> 1');
+      expect(compare({ repairPasses: 2 }, machine)).toMatchObject({
+        status: 'fail',
+        reason: 'regressed: repairPasses 1 -> 2',
+      });
+    }
+  });
+
+  it('needs a positive whole pass count from both runs', () => {
+    const blocked = { status: 'blocked', reason: 'not comparable: repairPasses' };
+    for (const repairPasses of [null, undefined, 0, 0.5, '1']) {
+      expect(compare({ repairPasses })).toMatchObject(blocked);
+      const prior = { ...METRIC_VALUES, repairPasses };
+      expect(compare({}, 'here', { machine: 'here', metrics: prior })).toMatchObject(blocked);
+    }
   });
 
   it('is blocked without a baseline or with a metric missing', () => {
@@ -491,6 +511,27 @@ describe('command line', () => {
     expect(matrix([], worse).code).toBe(0);
   });
 
+  it.each(['missing', 'blocked', 'fail'])(
+    'does not create or replace a baseline when an automated result is %s',
+    (outcome) => {
+      const [first, ...rest] = measuredRows();
+      const records =
+        outcome === 'missing' ? rest : [...rest, { ...first, status: outcome, reason: 'test' }];
+      const update = () => matrix(['--update-baseline'], METRIC_VALUES, 0, records);
+      expect(update().code).toBe(1);
+      expect(existsSync(baselineFile())).toBe(false);
+
+      // A complete run can set a baseline while manual sign-off is pending.
+      expect(matrix(['--update-baseline'], { ...METRIC_VALUES, htmlBytes: 900 }).code).toBe(0);
+      commitBaseline();
+      const before = written();
+      // The comparison now fails too. Only the comparison may be set aside.
+      expect(update().code).toBe(1);
+      expect(written()).toBe(before);
+      expect(messages.join('\n')).toContain('baseline not updated');
+    },
+  );
+
   it('has no baseline until one is committed', () => {
     matrix(['--update-baseline']);
     matrix([]);
@@ -548,6 +589,9 @@ describe('command line', () => {
   it('does not write a baseline from a failed or partial run', () => {
     expect(matrix(['--update-baseline'], METRIC_VALUES, 1).code).toBe(1);
     expect(matrix(['--update-baseline'], { htmlBytes: 1 }).code).toBe(1);
+    for (const repairPasses of [null, 0, 0.5, '1']) {
+      expect(matrix(['--update-baseline'], { ...METRIC_VALUES, repairPasses }).code).toBe(1);
+    }
     expect(() => written()).toThrow();
   });
 });
