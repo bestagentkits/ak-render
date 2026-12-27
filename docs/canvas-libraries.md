@@ -6,6 +6,10 @@ with the library file gone. The code is in [`src/canvas/library/`](../src/canvas
 and [`src/canvas/cli/library.ts`](../src/canvas/cli/library.ts). None of it needs a browser or the
 network.
 
+The [local registry experiment](../experiments/canvas-registry/README.md) adds
+organization review, community discovery and offline package pins in a source checkout.
+A document keeps its existing library records and stays portable.
+
 ## Commands
 
 ```

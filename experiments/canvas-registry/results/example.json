@@ -1,0 +1,122 @@
+{
+  "reader": [
+    "mai.palette@1",
+    "studio.shop@2",
+    "studio.shop@1"
+  ],
+  "outsider": [
+    "mai.palette@1"
+  ],
+  "reviewed": [
+    {
+      "ref": "studio.shop@1",
+      "id": "studio.shop",
+      "release": 1,
+      "kind": "ak-library",
+      "visibility": "private",
+      "publisher": "mai",
+      "reviewer": "lan",
+      "status": "approved",
+      "digest": "894591da0a155d087d5093cefa0ebb28cad031a8dc2361053a9361ecd29a64e6",
+      "name": "Shop kit",
+      "license": {
+        "spdx": "MIT",
+        "holder": "Example Shop"
+      },
+      "provenance": {
+        "author": "Example Shop",
+        "source": "fixtures/canvas/libraries/shop/shop-1.aklib.json"
+      },
+      "libraryHash": "01a314592e8f2262353479884061778a80680883ae56b5a5dcc8b479c0060521",
+      "components": [
+        "button",
+        "card"
+      ],
+      "notices": [],
+      "requires": []
+    },
+    {
+      "ref": "studio.shop@2",
+      "id": "studio.shop",
+      "release": 2,
+      "kind": "ak-library",
+      "visibility": "private",
+      "publisher": "mai",
+      "reviewer": "lan",
+      "status": "approved",
+      "digest": "1f0bb50b14d6df4626dfe163315a10d8cfcd131901dacc17bf4c73eea9a9b8df",
+      "name": "Shop kit",
+      "license": {
+        "spdx": "MIT",
+        "holder": "Example Shop"
+      },
+      "provenance": {
+        "author": "Example Shop",
+        "source": "fixtures/canvas/libraries/shop/shop-2.aklib.json"
+      },
+      "libraryHash": "e7b9b51d1a27295b85dc989f38703eb523e7e13f28891738295df25bcf561a97",
+      "components": [
+        "button",
+        "card"
+      ],
+      "notices": [],
+      "requires": []
+    },
+    {
+      "ref": "mai.palette@1",
+      "id": "mai.palette",
+      "release": 1,
+      "kind": "ak-extension",
+      "visibility": "community",
+      "publisher": "mai",
+      "reviewer": "hue",
+      "status": "approved",
+      "digest": "da8197d87cd9b9e9886b04d5d13f7325091320d14901294cb3b021a02bfe9a0b",
+      "name": "Màu của tôi",
+      "license": {
+        "spdx": "MIT",
+        "holder": "Example Shop"
+      },
+      "provenance": {
+        "author": "Mai",
+        "source": "fixture/extension.json"
+      },
+      "capabilities": [
+        "shape.recolor"
+      ]
+    }
+  ],
+  "offline": {
+    "added": [
+      "Gói gia đình",
+      "Mua ngay"
+    ],
+    "updated": [
+      "Gói gia đình",
+      "99.000đ",
+      "Mua ngay"
+    ],
+    "affected": [
+      "family"
+    ],
+    "recolor": {
+      "operation": "shape.recolor",
+      "id": "accent",
+      "from": "#ecb151",
+      "to": "#128879"
+    },
+    "rollback": [
+      "Gói gia đình",
+      "Mua ngay"
+    ],
+    "output": "7a636c994002f31698373b9951141186c79ab02102431ab53dd39ce5ee3f7251"
+  },
+  "denied": {
+    "ungranted": "Grant required for this exact release",
+    "undeclared": "Undeclared capability",
+    "revoked": "Not available"
+  },
+  "afterRemoval": [
+    "mai.palette@1"
+  ]
+}
