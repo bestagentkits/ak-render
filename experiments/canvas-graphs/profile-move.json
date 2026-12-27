@@ -1,0 +1,206 @@
+[
+  {
+    "run": "after-1",
+    "source": "incremental move",
+    "fixture": {
+      "nodes": 400,
+      "edges": 760,
+      "sha256": "0f61eb485c7f6eabf588f208aaf8fd3d4667ad52d68cdd652d722141651f590a"
+    },
+    "environment": {
+      "platform": "linux",
+      "arch": "x64",
+      "kernel": "6.18.64",
+      "cpu": "INTEL(R) XEON(R) PLATINUM 8573C",
+      "cpuMax": "400000 100000",
+      "memoryMax": "17179869184",
+      "node": "v22.24.0",
+      "chromium": "153.0.8010.12",
+      "width": 1440,
+      "height": 960,
+      "scale": 1.0991935483870967,
+      "dpr": 1,
+      "renderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)"
+    },
+    "loadMs": 1201,
+    "summary": {
+      "pointerdown": {
+        "events": 8,
+        "handlerMs": {
+          "median": 2.3,
+          "p95": 23.6,
+          "max": 23.6
+        },
+        "nextFrameMs": {
+          "median": 12,
+          "p95": 25.7,
+          "max": 25.7
+        }
+      },
+      "pointermove": {
+        "events": 128,
+        "handlerMs": {
+          "median": 0.2,
+          "p95": 1.7,
+          "max": 5.3
+        },
+        "nextFrameMs": {
+          "median": 0.3,
+          "p95": 2.9,
+          "max": 5.8
+        }
+      },
+      "pointerup": {
+        "events": 8,
+        "handlerMs": {
+          "median": 43.5,
+          "p95": 170,
+          "max": 170
+        },
+        "nextFrameMs": {
+          "median": 46.3,
+          "p95": 178.2,
+          "max": 178.2
+        }
+      }
+    },
+    "layoutMs": 837.5,
+    "edgesAfterRoundTrip": 760
+  },
+  {
+    "run": "before-quiet",
+    "source": "f07bd13",
+    "fixture": {
+      "nodes": 400,
+      "edges": 760,
+      "sha256": "0f61eb485c7f6eabf588f208aaf8fd3d4667ad52d68cdd652d722141651f590a"
+    },
+    "environment": {
+      "platform": "linux",
+      "arch": "x64",
+      "kernel": "6.18.64",
+      "cpu": "INTEL(R) XEON(R) PLATINUM 8573C",
+      "cpuMax": "400000 100000",
+      "memoryMax": "17179869184",
+      "node": "v22.24.0",
+      "chromium": "153.0.8010.12",
+      "width": 1440,
+      "height": 960,
+      "scale": 1.0991935483870967,
+      "dpr": 1,
+      "renderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)"
+    },
+    "loadMs": 913.4,
+    "summary": {
+      "pointerdown": {
+        "events": 8,
+        "handlerMs": {
+          "median": 2.7,
+          "p95": 4.7,
+          "max": 4.7
+        },
+        "nextFrameMs": {
+          "median": 12.6,
+          "p95": 17.6,
+          "max": 17.6
+        }
+      },
+      "pointermove": {
+        "events": 128,
+        "handlerMs": {
+          "median": 0.2,
+          "p95": 1.4,
+          "max": 3.1
+        },
+        "nextFrameMs": {
+          "median": 0.4,
+          "p95": 3,
+          "max": 7.1
+        }
+      },
+      "pointerup": {
+        "events": 8,
+        "handlerMs": {
+          "median": 346.4,
+          "p95": 733.4,
+          "max": 733.4
+        },
+        "nextFrameMs": {
+          "median": 382.9,
+          "p95": 746.3,
+          "max": 746.3
+        }
+      }
+    },
+    "layoutMs": 1549.2,
+    "edgesAfterRoundTrip": 760
+  },
+  {
+    "run": "after-2",
+    "source": "incremental move",
+    "fixture": {
+      "nodes": 400,
+      "edges": 760,
+      "sha256": "0f61eb485c7f6eabf588f208aaf8fd3d4667ad52d68cdd652d722141651f590a"
+    },
+    "environment": {
+      "platform": "linux",
+      "arch": "x64",
+      "kernel": "6.18.64",
+      "cpu": "INTEL(R) XEON(R) PLATINUM 8573C",
+      "cpuMax": "400000 100000",
+      "memoryMax": "17179869184",
+      "node": "v22.24.0",
+      "chromium": "153.0.8010.12",
+      "width": 1440,
+      "height": 960,
+      "scale": 1.0991935483870967,
+      "dpr": 1,
+      "renderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)"
+    },
+    "loadMs": 580.9,
+    "summary": {
+      "pointerdown": {
+        "events": 8,
+        "handlerMs": {
+          "median": 3.5,
+          "p95": 14.7,
+          "max": 14.7
+        },
+        "nextFrameMs": {
+          "median": 10.3,
+          "p95": 23.7,
+          "max": 23.7
+        }
+      },
+      "pointermove": {
+        "events": 128,
+        "handlerMs": {
+          "median": 0.3,
+          "p95": 1.2,
+          "max": 7.9
+        },
+        "nextFrameMs": {
+          "median": 0.4,
+          "p95": 2.4,
+          "max": 24.9
+        }
+      },
+      "pointerup": {
+        "events": 8,
+        "handlerMs": {
+          "median": 50.2,
+          "p95": 83.2,
+          "max": 83.2
+        },
+        "nextFrameMs": {
+          "median": 53.2,
+          "p95": 86.4,
+          "max": 86.4
+        }
+      }
+    },
+    "layoutMs": 1105.8,
+    "edgesAfterRoundTrip": 760
+  }
+]

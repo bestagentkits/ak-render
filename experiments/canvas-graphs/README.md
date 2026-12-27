@@ -117,11 +117,32 @@ from capture to the next animation frame callback. The latter includes
 scheduling delay and does not establish display latency. Percentiles use
 the nearest rank and include the first interaction. Re-layout includes
 worker startup, validation, rendering and two animation frame callbacks.
-This is one local run on a shared machine, with no hardware performance
-claim or release threshold.
 
-The captured pointer-move handler took 0.3 ms at the median and 2.9 ms at
-p95. Releasing a drag takes substantially longer because the editor
-validates and redraws the whole graph. The median pointer-up handler took
-518.2 ms and p95 was 1,466.3 ms. Re-layout took 1,467 ms. All 760 links
-survived. Large graphs can pause noticeably on commit.
+### Card movement before and after #485
+
+The [first run](./profile.json) exposed a full redraw whenever a card was
+dropped or nudged. The editor now updates the moved card, attached wires
+and any connector whose caption needs to bend around a different obstacle.
+It recalculates drawing bounds and still validates the whole document.
+Undo and redo of individual moves reuse the same path. Structural changes
+and automatic layout still redraw the graph.
+
+The [repeat measurements](./profile-move.json) ran sequentially on the same
+shared Linux machine with other heavy jobs paused. We used the same script,
+fixture and installed packages for each version. Run `nice -n 12 node
+measure.mjs` on the current editor, on the previous editor at `f07bd13`,
+then on the current editor again. The table reports milliseconds.
+
+| Version | Move median / p95 | Drop median / p95 | Drop to next frame median | Re-layout |
+| --- | ---: | ---: | ---: | ---: |
+| Original baseline | 0.3 / 2.9 | 518.2 / 1466.3 | 561.9 | 1467.0 |
+| Updated, first run | 0.2 / 1.7 | 43.5 / 170.0 | 46.3 | 837.5 |
+| Previous, repeat | 0.2 / 1.4 | 346.4 / 733.4 | 382.9 | 1549.2 |
+| Updated, second run | 0.3 / 1.2 | 50.2 / 83.2 | 53.2 | 1105.8 |
+
+Each run retained all 760 links. The two updated drop medians were about
+seven to eight times faster than the earlier editor measured in the same
+sequence. A drop can still take several display frames. With only eight
+drops per run, p95 equals the slowest drop. The spread on repeated runs
+also reflects machine load and browser scheduling. These numbers describe
+the local software-rendered runs and set no release threshold.
