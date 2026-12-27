@@ -26,6 +26,7 @@ export class Refusal extends Error {
     readonly rule: string,
     message: string,
     readonly path = '$',
+    readonly protection?: { lock: LockKind; object: string | undefined },
   ) {
     super(message);
   }
@@ -61,7 +62,7 @@ export function edit(input: DeckDocument, change: (draft: Draft) => void): DeckE
         severity: 'error',
         message: error.message,
         path: error.path,
-        details: { rule: error.rule },
+        details: { rule: error.rule, ...error.protection },
       },
     ]);
   }
@@ -97,6 +98,7 @@ export function guard(object: DeckObject, lock: LockKind, path: string): void {
     'deck/locked',
     `object "${object.id}" has a ${lock} lock; remove it from locks first`,
     path,
+    { lock, object: object.id },
   );
 }
 

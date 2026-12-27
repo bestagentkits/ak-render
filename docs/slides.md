@@ -93,8 +93,10 @@ Typed digits are dropped after two seconds or any other move. An address ending
 in `#<slide id>` or `#s-<slide id>` opens that slide, over the remembered
 position. Links inside the deck also work when it is framed with `srcdoc`. On a
 narrow screen a newly revealed step is scrolled into view, clear of the toolbar,
-and a new slide starts at the top. If the browser refuses
-fullscreen, the deck hides its own chrome and says so.
+and a new slide starts at the top. On a wider screen under 720 px high, the
+stage leaves room below for the controls so captions stay visible. A frozen
+capture still uses the full frame. If the browser refuses fullscreen, the deck
+hides its own chrome and says so.
 
 ## Other views
 
@@ -147,8 +149,10 @@ changes the theme of the presenter's previews:
 | The presenter crashes | Its tab is still open, so its ink and black screen stay until the tab is closed; `B` lifts the black screen, and leaving the slide removes the ink |
 | The browser blocks the window | A warning; allow pop-ups and press `W`, or use one screen |
 
-To share a talk, send the published file, not a copy saved from the audience
-window: that copy holds the presenter file's address, folder names included.
+To share a talk, send the published file. The audience window keeps a listener
+for the presenter. Its HTML and messages omit the presenter's file address and
+folder names. When the presenter runs on a website, the audience window uses
+the web address in memory to resolve relative links.
 
 **One screen.** `S` shows only the slides, filling the window, with the same keys
 and position; `S` or Escape brings the console back.
@@ -198,6 +202,14 @@ text, Delete removes, Ctrl or Command with C, X, V, D, G, Z and S copy, cut,
 paste, duplicate, group, undo and save. The editor speaks English, or Vietnamese
 for a deck with `meta.lang: vi`.
 
+When you leave a required number empty or partly typed, the editor restores
+the last value and leaves Undo intact. This applies to positions, chart
+values, click steps, motion timing and path points. Clear an optional override
+such as text size to use the layout again. The Turn field sets an absolute
+angle. Scrubbing the motion preview leaves the undo history intact. After a
+refused edit, choosing another object or slide clears the refusal while
+preserving any save confirmation.
+
 ### Placing by hand
 
 A layout gives each object its box. Moving, resizing or turning one writes a
@@ -209,8 +221,9 @@ all of it, and the other cards of the row stay as they are. A geometry lock is
 about the slide, the slot and the drawn box, not about how they are written: a
 patch, a whole replacement or a Docs Studio save that changes a row's words or the
 theme writes the drawn box of a locked card, so the lock holds and the edit goes
-through, and undoing it names no lock. A patch may also hide or remove a neighbour
-in the row.
+through, and undoing it names no lock. When a neighbour is hidden or removed
+from a shared slot, the same rule preserves the drawn box of any
+position-locked object in that slot, including a figure.
 
 - **Drag** an object to move it, a square handle to resize it (Shift keeps the
   ratio; the opposite side stays put, also when turned) and the round knob to
@@ -236,9 +249,10 @@ and reports it. Phones show a column in reading order, without positions or
 turns.
 
 Every change goes through the deck operations, so a lock refuses typing,
-moving, deleting and restoring over it. Unlock the object first. Restoring a
-draft of the open file keeps the unlocks its author made, but not over a lock
-set since.
+moving, deleting and restoring over it. A content lock also prevents hiding
+the slide containing the object. Clear the named lock in the inspector before
+editing. Restoring a draft keeps the unlocks its author made on that file,
+unless a new lock has been set since.
 
 The editor rebuilds every slide from the file alone. A deck with a widget that
 needs a file beside the source (a `model-3d` or `point-cloud-3d` block with a

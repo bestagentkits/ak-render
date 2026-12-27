@@ -48,7 +48,7 @@ export function input(type, value, onChange, onBadInput) {
     const send = () => {
       // A half-typed figure such as "1e" reads as empty: it erases nothing,
       // and it does not stay on screen as if it had been taken.
-      if (control.validity.badInput) {
+      if (control.validity.badInput || control.validity.valueMissing) {
         // Writing the value it already reports would leave the typed text.
         control.value = '0';
         control.value = sent;

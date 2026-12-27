@@ -215,19 +215,27 @@ function standIn(from: DeckDocument, to: DeckDocument, next: Map<string, Placed>
 /** Whether objects only left the slot of this one, on the same layout. */
 const thinned = (was: Placed, now: Placed): boolean => {
   const [before, after] = [was.sharers ?? [], now.sharers ?? []];
+  const slot = (at: Placed) => at.layout?.slots.find((s) => s.name === at.slot);
   return (
     was.slide.layout === now.slide.layout &&
+    was.slot !== undefined &&
     after.length < before.length &&
-    after.every((id) => before.includes(id))
+    slot(was)?.flow === slot(now)?.flow &&
+    same(slot(was)?.box, slot(now)?.box) &&
+    same(
+      before.filter((other) => after.includes(other)),
+      after,
+    )
   );
 };
 
 /**
  * A card is as tall as the words and fonts of its row need, so an edit to
- * either would move a geometry-locked one. Writes its drawn box and slot into
+ * either would move a geometry-locked one. Objects of any kind can also lose
+ * neighbours in a shared slot. Writes their drawn boxes and slots into
  * `after`, as the deck operations do, and returns the operations that did it.
  * Every writer of a whole deck or of operations on one calls this before it
- * checks locks. A card whose own place the edit changes is left to be refused.
+ * checks locks. An edit to the locked object's own place is left to be refused.
  */
 export function pinLockedCards(before: unknown, after: JsonValue): JsonPatchOperation[] {
   const from = validateDeck(before).deck;
@@ -238,13 +246,13 @@ export function pinLockedCards(before: unknown, after: JsonValue): JsonPatchOper
   const ops: JsonPatchOperation[] = [];
   for (const [id, was] of place(from)) {
     const now = next.get(id);
-    if (!was.card || now === undefined || now.slideId !== was.slideId) continue;
+    if (now === undefined || now.slideId !== was.slideId) continue;
     if (![was, now].every((at) => locksOf(at.object).includes('geometry'))) continue;
     if (!same(unturned(was.object.frame), unturned(now.object.frame))) continue;
     if (was.slot !== now.slot || same(was.frame, now.frame)) continue;
-    // A layout or a new sharer that moves the slot itself is not the row's doing;
-    // neighbours that leave it are, as when the deck operations remove one.
-    if (!same(was.home, now.home) && !thinned(was, now)) continue;
+    // Reflowing card text leaves its layout box intact. In every other
+    // case pin only when neighbours left the slot, in the same layout.
+    if (!(was.card && same(was.home, now.home)) && !thinned(was, now)) continue;
     const [, i, j] = /^slides\[(\d+)\]\.objects\[(\d+)\]$/u.exec(now.path) as RegExpExecArray;
     const slide = (after as unknown as DeckDocument).slides[Number(i)] as Slide;
     const object = slide.objects?.[Number(j)] as DeckObject;

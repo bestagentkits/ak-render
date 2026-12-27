@@ -165,6 +165,7 @@ const EN = {
   lastSlide: 'A deck needs one slide the audience sees; this is the only one.',
   badNumber: 'That is not a complete number.',
   refused: (why) => `Not changed: ${why}`,
+  unlockFirst: (lock, name) => `Unlock ${lock} on “${name}” first.`,
   lockedRestore: (names) =>
     `Not restored: it would override a lock on ${names}. Unlock it first, then restore.`,
   pasted: (n) => `Pasted ${count(n, 'item')}`,
@@ -368,6 +369,7 @@ const VI = {
   lastSlide: 'Cần ít nhất một trang người xem thấy được; đây là trang duy nhất.',
   badNumber: 'Đó chưa phải là một số hoàn chỉnh.',
   refused: (why) => `Không thay đổi: ${why}`,
+  unlockFirst: (lock, name) => `Hãy mở khóa ${lock} của “${name}” trước.`,
   lockedRestore: (names) =>
     `Chưa khôi phục: thao tác sẽ ghi đè khóa của ${names}. Hãy mở khóa trước rồi khôi phục.`,
   pasted: (n) => `Đã dán ${n} mục`,

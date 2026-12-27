@@ -8,7 +8,7 @@
  * timing file is written when asked.
  */
 
-import { BASE_SLOT, INK_PAINTER } from './presenter-bridge.js';
+import { INK_PAINTER } from './presenter-bridge.js';
 
 /** Only a loopback presenter has a phone bridge and a move counter. */
 export function presenterRuntime(phone = ''): string {
@@ -211,17 +211,9 @@ export function presenterRuntime(phone = ''): string {
      moved to another screen at any time, and it answers again when it is back.
      It shows the published bytes and nothing else of this file. */
   var audienceUrl = '', boot = '', asked = 0, left = false;
-  /* This file's address, as a browser writes it: with no raw angle bracket
-     that could end the audience window's script. */
-  function here() {
-    return location.href.split('#')[0];
-  }
   function address() {
     if (!audienceUrl) {
-      /* The listener ends the page, so a slide quoting the slot is not taken for it. */
-      var slot = ${JSON.stringify(BASE_SLOT)}, found = deck.audience.lastIndexOf(slot);
-      var bytes = deck.audience.slice(0, found) + JSON.stringify(here()) + deck.audience.slice(found + slot.length);
-      audienceUrl = URL.createObjectURL(new Blob([bytes], { type: 'text/html;charset=utf-8' }));
+      audienceUrl = URL.createObjectURL(new Blob([deck.audience], { type: 'text/html;charset=utf-8' }));
     }
     return audienceUrl + '#s-' + slides[at].id;
   }
@@ -271,7 +263,7 @@ export function presenterRuntime(phone = ''): string {
     hello();
   }
   function hello() {
-    send({ type: 'hello', base: here() });
+    send({ type: 'hello' });
   }
   function indexOf(slideId) {
     for (var i = 0; i < slides.length; i += 1) if (slides[i].id === slideId) return i;

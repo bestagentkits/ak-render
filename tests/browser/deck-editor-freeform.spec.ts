@@ -266,7 +266,7 @@ for (const [width, height] of [
       const { at, scale } = await onScreen(page);
       const before = await frameOf(page, 'held');
       await drag(page, at(1060, 560), at(1060 - 90 / Math.max(scale, 0.5), 500));
-      await expect(status(page)).toContainText('geometry lock');
+      await expect(status(page)).toContainText('Unlock Position');
       await object(page, 'held').focus();
       await page.keyboard.press('ArrowLeft');
       expect(await frameOf(page, 'held')).toEqual(before);
@@ -305,6 +305,33 @@ for (const [width, height] of [
     });
   });
 }
+
+test('successive turn entries are absolute across redraws, undo and locks', async ({ page }) => {
+  const problems = await open(page);
+  const turn = page.getByLabel('Turn (°)');
+  const angle = async () => (await frameOf(page, 'note'))?.rotation;
+  await object(page, 'note').click();
+  for (const value of [15, 45]) {
+    await turn.fill(String(value));
+    await turn.press('Tab');
+    await expect.poll(angle).toBe(value);
+    await expect(turn).toHaveValue(String(value));
+  }
+  await action(page, 'undo').click();
+  await expect.poll(angle).toBe(15);
+  await expect(turn).toHaveValue('15');
+  await turn.fill('-30');
+  await turn.press('Tab');
+  await expect.poll(angle).toBe(330);
+  await expect(turn).toHaveValue('330');
+  await page.locator('[data-lock="geometry"]').check();
+  await turn.fill('90');
+  await turn.press('Tab');
+  await expect(status(page)).toContainText('Unlock Position');
+  await expect(turn).toHaveValue('330');
+  expect(await angle()).toBe(330);
+  expect(problems).toEqual([]);
+});
 
 test('the overlap badge of a turned box stays upright and clear of it', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });

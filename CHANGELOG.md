@@ -80,6 +80,17 @@ Release mechanics and the compatibility contract live in
 
 ### Fixed
 
+- The Turn field uses the angle you enter after earlier turns or Undo.
+  Scrubbing a motion preview leaves Undo and Redo alone. (#434, #436)
+- Presentation controls leave room for captions on short screens. Chart
+  labels stay in place when the window changes size. The shared player CSS
+  changes the HTML bytes of published decks, including those without charts.
+  Saving the audience window no longer embeds the presenter's file address.
+  (#413, #438)
+- The deck editor names the lock that stopped an edit and clears that notice
+  when you move on. Incomplete required numbers keep their old values and
+  leave Undo intact. Hiding or removing a neighbour in a shared slot preserves
+  a locked figure's position. (#413)
 - A Cloud pull to a pipe no longer suggests pushing the pipe. A closed pipe
   reports one JSON error on stderr. `--profile` keeps joined output streams
   clean, and PDF `--out -` streams the PDF to stdout. (#413)

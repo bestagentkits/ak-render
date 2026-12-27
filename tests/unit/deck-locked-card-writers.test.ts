@@ -206,12 +206,16 @@ describe('taking back an edit that did not move a locked card', () => {
   });
 });
 
-describe('a patch that takes a neighbour out of a locked card\u2019s row', () => {
+describe('a patch that takes a card out of a shared row', () => {
   for (const layout of ['process', 'roadmap'] as const) {
     it.each([
-      ['hides', { op: 'add', path: '/slides/0/objects/1/hidden', value: true }],
-      ['removes', { op: 'remove', path: '/slides/0/objects/1' }],
-    ])(`%s it and keeps the box on a ${layout} slide`, (_, op) => {
+      ['hides a neighbour', { op: 'add', path: '/slides/0/objects/1/hidden', value: true }],
+      [
+        'hides a position-locked card',
+        { op: 'add', path: '/slides/0/objects/0/hidden', value: true },
+      ],
+      ['removes a neighbour', { op: 'remove', path: '/slides/0/objects/1' }],
+    ])(`%s and keeps the box on a ${layout} slide`, (_, op) => {
       const before = rowDeck(layout);
       const out = patch(before, [op]);
       expect(out.ok).toBe(true);
@@ -219,4 +223,49 @@ describe('a patch that takes a neighbour out of a locked card\u2019s row', () =>
       expect(lockViolations(before, out.spec)).toEqual([]);
     });
   }
+});
+
+describe('a locked figure that shares a slot', () => {
+  const figures = (): DeckDocument => ({
+    kind: 'deck',
+    version: 1,
+    meta: { title: 'Figures' },
+    slides: [
+      {
+        id: 's',
+        layout: 'title-content',
+        objects: [
+          { id: 'other', type: 'shape', slot: 'body', shape: 'rect' },
+          { id: 'held', type: 'shape', shape: 'ellipse', locks: ['geometry'] },
+        ],
+      },
+    ],
+  });
+  it.each([
+    ['hides', { op: 'add', path: '/slides/0/objects/0/hidden', value: true }],
+    ['removes', { op: 'remove', path: '/slides/0/objects/0' }],
+  ])('%s a neighbour and keeps the drawn box and slot', (_, op) => {
+    const before = figures();
+    const out = patch(before, [op]);
+    expect(out.ok).toBe(true);
+    expect(object(out.spec, 'held')).toMatchObject({ frame: box(before, 'held'), slot: 'body' });
+    expect(lockViolations(before, out.spec)).toEqual([]);
+    expect(lockOverrides(out.spec, before)).toEqual([]);
+  });
+
+  it('keeps the box on whole document replacement without accepting a deliberate move', async () => {
+    const before = figures();
+    const { run, current } = await service(before);
+    const spec = edited(before, (d) => d.slides[0].objects.shift());
+    const moved = edited(spec, (d) => (object(d, 'held').frame = { x: 0 }));
+    for (const candidate of [moved, edited(spec, (d) => (d.slides[0].layout = 'architecture'))]) {
+      expect(await run('patch', { baseRevision: 1, spec: candidate, confirm: true })).toMatchObject(
+        { ok: false, code: 'DOC_REJECTED' },
+      );
+    }
+    expect(await run('patch', { baseRevision: 1, spec, confirm: true })).toMatchObject({
+      ok: true,
+    });
+    expect(box(await current(), 'held')).toEqual(box(before, 'held'));
+  });
 });
