@@ -80,6 +80,15 @@ Release mechanics and the compatibility contract live in
 
 ### Fixed
 
+- Tagged deck PDFs now keep table header IDs and references stable across
+  browser inspections. The ID bytes change once. Page content stays intact.
+  (#449)
+
+- Cancelling a Canvas frame export now waits for the original browser shutdown
+  before reporting cancellation and leaving the output folder clean. (#450)
+
+- Canvas export rejects a nested frame inside a hidden or fully transparent
+  ancestor, even when selected directly in the CLI or SDK. (#452)
 - The cloud pull test now closes its output pipe portably so that macOS
   can check the CLI's JSON error without a second diagnostic. (#443)
 - The deck matrix now leaves the performance baseline untouched when a

@@ -8,6 +8,7 @@
 import { statSync, writeFileSync } from 'node:fs';
 import { STAGE } from '../deck/stage.js';
 import { isPipeOrDevice, type StagedOutput, stageOutput } from '../write-whole.js';
+import { stableDeckPdf } from './deck-pdf.js';
 import { ExportError } from './export-errors.js';
 import { isOneColour, readPngTile } from './png-stitch.js';
 
@@ -305,17 +306,7 @@ export async function captureDeckPng(page: DeckPage, capture: DeckCapture): Prom
 const reason = (error: unknown): string =>
   (error instanceof Error ? error.message : String(error)).split('\n')[0] ?? 'unknown error';
 
-/** Chromium stamps the time of printing; a fixed one of the same length keeps the offsets. */
-export function withoutPrintDates(pdf: Buffer): Buffer {
-  const text = pdf.toString('latin1');
-  return Buffer.from(
-    text.replace(
-      /\/(CreationDate|ModDate) \(D:\d{14}/gu,
-      (_all, key: string) => `/${key} (D:19700101000000`,
-    ),
-    'latin1',
-  );
-}
+export { withoutPrintDates } from './deck-pdf.js';
 
 /**
  * Chromium writes a classic, uncompressed cross-reference table. Only the
@@ -381,7 +372,7 @@ export async function captureDeckPdf(
     );
   }
   capture.progress.captured = slides.length;
-  const pdf = withoutPrintDates(printed);
+  const pdf = stableDeckPdf(printed);
   return {
     pdf,
     bytes: pdf.length,
