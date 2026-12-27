@@ -24,6 +24,7 @@ export type AuditAction =
   | 'import'
   | 'write'
   | 'restore'
+  | 'review'
   | 'export'
   | 'delete'
   | 'undelete'

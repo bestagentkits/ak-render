@@ -1,5 +1,5 @@
 /**
- * Playback of animation tracks and slide transitions, appended to the player of
+ * Playback of animation tracks and slide transitions, included in the player of
  * a deck that has any; other decks carry none of it. It drives the Web
  * Animations API from compile-time numbers and follows the player through
  * `akDeck.on('change')`. What each step shows is a function of the slide and
@@ -140,9 +140,10 @@ export const MOTION_PLAYER = `(function (data) {
         {
           translate: shift[0] + moved[0] + 'px ' + (shift[1] + moved[1]) + 'px',
           scale: scale[0] * sized[0] + ' ' + scale[1] * sized[1],
-          rotate: source.rotate === 'none' ? '0deg' : source.rotate
+          rotate: source.rotate === 'none' ? '0deg' : source.rotate,
+          opacity: source.opacity
         },
-        { translate: end.translate, scale: end.scale, rotate: end.rotate }
+        { translate: end.translate, scale: end.scale, rotate: end.rotate, opacity: end.opacity }
       ], timing);
     }
     move.pairs.forEach(function (pair) {
@@ -179,23 +180,28 @@ export const MOTION_PLAYER = `(function (data) {
       if (leaving === old) leaving = null;
     };
   }
+  /* Hiding the old slide cancels any CSS reveal still in progress. Read
+     its frame before the player changes the current slide. */
+  var outgoing = null;
+  function beforeLeave(state) {
+    if (covered() || still() || !was || Math.abs(state.index - was.index) !== 1) return;
+    var move = (data[state.index > was.index ? state.slideId : was.slideId] || {}).transition;
+    var old = slideNode(was.slideId);
+    if (move && old) outgoing = { move: move, old: old, held: leftAs(old, was.step) };
+  }
   function show(state) {
     var from = was;
+    var out = outgoing;
+    outgoing = null;
     was = { slideId: state.slideId, index: state.index, step: state.step };
     var id = state.slideId;
     var same = from && from.slideId === id;
     var forward = !from || state.index > from.index;
-    var move, old, held;
-    if (!covered() && !still() && !same && from && Math.abs(state.index - from.index) === 1) {
-      move = (data[forward ? id : from.slideId] || {}).transition;
-      old = slideNode(from.slideId);
-      if (move && old) held = leftAs(old, from.step);
-    }
     clear();
     if (covered()) return;
     hide(id, state.step);
     if (still()) return;
-    var wait = held ? move.duration : 0;
+    var wait = out ? out.move.duration : 0;
     var mode = 'play';
     if (same && state.step < from.step) mode = 'back';
     else if (!same && !forward) mode = 'end';
@@ -211,9 +217,9 @@ export const MOTION_PLAYER = `(function (data) {
     }
     cues(id, state.step, mode, wait);
     /* After the cues, so that it lies over them and can read where they end. */
-    if (held) {
+    if (out) {
       root.classList.add('ak-moving');
-      transition(move, old, slideNode(id), !forward, held);
+      transition(out.move, out.old, slideNode(id), !forward, out.held);
     }
   }
 
@@ -247,6 +253,7 @@ export const MOTION_PLAYER = `(function (data) {
   }).observe(root, { attributes: true, attributeFilter: ['class'] });
   [reduce, narrow].forEach(function (query) { if (query.addEventListener) query.addEventListener('change', refresh); });
   show(deck.state());
+  return beforeLeave;
 }(AK_MOTION));`;
 
 /**

@@ -48,9 +48,9 @@ slides. A deck with neither carries none of this code.
 - **Cues** run by `order` (default 0), then `step`, then reading order. `click`
   takes the next click, `with` starts with the cue before it and `after` when
   that one ends; `delayMs` is added. An entrance on an object with `step: N`
-  belongs to click N. Cues before the first click play on entering the slide. No
-  cue runs before its object is revealed: an exit or emphasis takes the reveal's
-  click or a later one.
+  belongs to click N. Cues before the first click play on entering the slide.
+  An exit or emphasis takes the reveal's click or a later one. On the same
+  click it waits at least until the entrance starts, including any delay.
 - **Presets.** Entrance and exit: `fade` (default), `rise`, `slide-left`,
   `slide-right`, `pop`, `wipe` (a left to right reveal, for a chart or diagram
   as a whole; its bars and nodes are not built one by one). Emphasis: `pulse`

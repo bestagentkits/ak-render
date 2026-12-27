@@ -183,9 +183,7 @@ function restingPlace(frames: readonly MotionFrame[]): [number, number] | undefi
 export function slideTimeline(objects: readonly TimelineObject[], easings: Easings): Timeline {
   const cues: Cue[] = [];
   const rest = new Map<string, [number, number]>();
-  const revealedAt = new Map<string, number>(
-    objects.filter((object) => object.step > 0).map((object) => [object.id, object.step]),
-  );
+  const revealedAt = new Map<string, { build: number; start: number }>();
   let build = 0;
   let start = 0;
   let end = 0;
@@ -196,16 +194,24 @@ export function slideTimeline(objects: readonly TimelineObject[], easings: Easin
     const reveal = revealedAt.get(object.id);
     if (track.kind === 'entrance') {
       if (object.step > 0) next = object.step;
-    } else if (reveal !== undefined) {
-      next = Math.max(next, click ? reveal + 1 : reveal);
+    } else {
+      const first = reveal?.build ?? object.step;
+      next = Math.max(next, click ? first + 1 : first);
     }
     if (next !== build) [start, end] = [0, 0];
-    const at = (click ? 0 : track.trigger === 'with' ? start : end) + track.delayMs;
+    const requested = (click ? 0 : track.trigger === 'with' ? start : end) + track.delayMs;
+    // Another entrance on this click may start earlier than this object's.
+    const at =
+      track.kind !== 'entrance' && reveal?.build === next
+        ? Math.max(requested, reveal.start)
+        : requested;
     build = next;
     start = at;
     end = Math.max(end, at + track.durationMs);
     last = Math.max(last, build);
-    if (track.kind === 'entrance' && !revealedAt.has(object.id)) revealedAt.set(object.id, build);
+    if (track.kind === 'entrance' && reveal === undefined) {
+      revealedAt.set(object.id, { build, start });
+    }
     // A preset moves about the place the object is in, which a path may have changed.
     const preset = track.keyframes === undefined && track.path === undefined;
     const [x, y] = rest.get(object.id) ?? [0, 0];

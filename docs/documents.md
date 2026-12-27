@@ -64,17 +64,22 @@ Revision  { revision, baseRevision, actor: { via: user | agent, client: rest | m
 - A write that produces the same spec as the head appends nothing and answers
   `unchanged: true`, so Undo always undoes a real change.
 
-Every write is validated and compiled with the same compiler and budgets as
-`POST /v1/render` before it commits; a write that does not compile never
-becomes a revision.
+Every write is validated and compiled before it commits. Page Specs use the
+same compiler and budgets as `POST /v1/render`. Decks use the offline deck
+compiler, including hidden slides, with the same output and node limits. For a
+deck, `changedBlocks` names slide and object ids. Use explicit ids so a comment
+can follow a slide that moves. A whole-deck save names any objects explicitly
+unlocked in `unlocked`, an array of ids. Changes to the protected content need
+a subsequent save. See [Cloud Studio](./cloud-docs-editing.md#slide-decks).
 
 ## Access
 
 | Role | May |
 | --- | --- |
 | Viewer | read, history, diff, export (unless Workspace policy forbids) |
+| Reviewer | Viewer access plus posting slide comments on a deck |
 | Editor | also write, restore, Undo |
-| Manager | also delete, grant viewer or editor, list grants, change visibility, transfer, share, read the audit chain |
+| Manager | also delete, grant viewer, reviewer or editor, list grants, change visibility, transfer, share, read the audit chain |
 
 - The Personal owner is Manager. A Workspace document's managers are whoever
   created it or transferred it in. A grant never makes a manager.
@@ -132,6 +137,15 @@ share also stops when its creator stops being a manager or, for a Workspace
 document, when policy no longer allows links. These are not the public render
 shares.
 
+For a **deck**, an authenticated link returns the rendered audience HTML and
+expiry only. It grants no access to the source, other revisions or comments.
+A document role grants source access. Reviewer is a deck-only grant and follows
+the viewer export policy. Each comment is kept in the same document object and
+names its revision, slide id, author, time and text. Only the revision number
+is recorded as the audit target. The document holds at most 200 comments,
+1,000 characters per comment and 96 KiB in total. The document purge removes
+the discussion. Export, copy, restore and sharing do not copy comments.
+
 In a Workspace, a share made or last confirmed before its creator's current
 membership began stays dead until a manager confirms it, even if the creator is
 appointed manager again.
@@ -162,6 +176,8 @@ limit, writes against `render`, per subject. Bodies are JSON, at most 1 MiB.
 | `GET /v1/documents/:id?revision=&spec=1` | Metadata, the revision (head by default), its outline; the spec with `spec=1` |
 | `POST /v1/documents/:id/revisions` | Write: `{ baseRevision, ops \| spec, summary?, idempotencyKey? }` → `201 { ok, document, revision }` |
 | `GET /v1/documents/:id/revisions?limit=&cursor=` | History, newest first |
+| `GET /v1/documents/:id/reviews` | Read the slide discussion with a document grant |
+| `POST /v1/documents/:id/reviews` | `{ baseRevision, slideId, text, idempotencyKey? }` → `201`, no new revision |
 | `GET /v1/documents/:id/diff?from=&to=` | `{ from, to, ops, changedBlocks, changedFrame }`; defaults to head−1 → head |
 | `POST /v1/documents/:id/restore` | `{ baseRevision, revision, summary?, idempotencyKey? }`: append a revision whose body is `revision`'s |
 | `GET /v1/documents/:id/export` | `{ ok, bundle }`, an `ak-render.document-export/v1` bundle |
@@ -170,12 +186,12 @@ limit, writes against `render`, per subject. Bodies are JSON, at most 1 MiB.
 | `POST /v1/documents/:id/transfer` | `{ owner: { kind: personal \| workspace, workspaceId? }, confirm: true }` |
 | `POST /v1/documents/:id/visibility` | `{ visibility, confirm: true }`, Workspace documents only |
 | `GET /v1/documents/:id/grants` | `{ grants, managers }` |
-| `POST /v1/documents/:id/grants` | `{ userId, role: viewer \| editor, confirm: true }` |
+| `POST /v1/documents/:id/grants` | `{ userId, role: viewer \| reviewer \| editor, confirm: true }` |
 | `DELETE /v1/documents/:id/grants/:userId` | Revoke a grant |
 | `POST /v1/documents/:id/managers` | `{ userId, confirm: true }`: a Workspace Admin appoints a manager, where policy allows |
 | `GET /v1/documents/:id/shares` | List link shares |
 | `POST /v1/documents/:id/shares` | `{ revision?, expiresInDays?, confirm: true }` → `201 { share }` |
-| `GET /v1/documents/:id/shares/:shareId` | Open a share: spec and outline of its one revision |
+| `GET /v1/documents/:id/shares/:shareId` | Open a share for one revision. A page returns spec and outline. A deck returns audience HTML |
 | `POST /v1/documents/:id/shares/:shareId/confirm` | `{ confirm: true }`, after a transfer or after its creator rejoined |
 | `DELETE /v1/documents/:id/shares/:shareId` | Revoke a share |
 | `GET /v1/documents/:id/audit?limit=&cursor=` | Audit events, newest first |

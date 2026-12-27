@@ -34,7 +34,18 @@ import type {
 } from './cloud-documents-client.js';
 import { CloudDocumentError } from './cloud-errors.js';
 
-export interface CloudDocumentInfo {
+export interface CloudPermissions {
+  deck?: boolean;
+  role?: string;
+  canExport?: boolean;
+}
+
+const permissions = (answer: CloudDocumentAnswer): CloudPermissions =>
+  answer.deck === true
+    ? { deck: true, role: answer.role ?? 'viewer', canExport: answer.canExport === true }
+    : {};
+
+export interface CloudDocumentInfo extends CloudPermissions {
   id: string;
   title: string;
   head: number;
@@ -117,9 +128,10 @@ const revisionNumber = (value: string): number | undefined =>
   /^[1-9]\d{0,8}$/u.test(value) ? Number(value) : undefined;
 
 export function createCloudDocumentStore(
-  client: CloudDocumentsClient,
+  source: CloudDocumentsClient,
   options: CloudStoreOptions = {},
 ) {
+  const client = source.scoped(options.workspaceId);
   const newKey = options.newKey ?? (() => crypto.randomUUID());
   /** Keys of actions whose outcome is unknown. */
   const pending = new Map<string, string>();
@@ -297,7 +309,7 @@ export function createCloudDocumentStore(
     async find(id: string): Promise<CloudDocumentInfo | undefined> {
       try {
         const answer = await client.get(cloudId(id));
-        return info(answer.document);
+        return { ...info(answer.document), ...permissions(answer) };
       } catch (error) {
         if (error instanceof CloudDocumentError && error.code === 'DOC_NOT_FOUND') {
           titles.delete(id);
@@ -307,7 +319,10 @@ export function createCloudDocumentStore(
       }
     },
 
-    async load(id: string, loadOptions: { revision?: string } = {}): Promise<LoadResult> {
+    async load(
+      id: string,
+      loadOptions: { revision?: string } = {},
+    ): Promise<LoadResult & CloudPermissions> {
       let revision: number | undefined;
       if (loadOptions.revision !== undefined) {
         revision = revisionNumber(loadOptions.revision);
@@ -318,7 +333,7 @@ export function createCloudDocumentStore(
           );
         }
       }
-      const loaded = await answered(id, async (): Promise<LoadResult> => {
+      const loaded = await answered(id, async (): Promise<LoadResult & CloudPermissions> => {
         const answer = await client.get(cloudId(id), {
           spec: true,
           ...(revision === undefined ? {} : { revision }),
@@ -339,6 +354,7 @@ export function createCloudDocumentStore(
         return {
           ok: true,
           document: { id: meta.documentId, spec: answer.spec, revision: meta },
+          ...permissions(answer),
           hash: meta.hash,
           migrated: [],
         };
@@ -352,7 +368,7 @@ export function createCloudDocumentStore(
      */
     async save(
       request: SaveRequest,
-      saveOptions: { idempotencyKey?: string } = {},
+      saveOptions: { idempotencyKey?: string; unlocked?: string[] } = {},
     ): Promise<SaveResult> {
       const base = request.baseRevision === null ? undefined : revisionNumber(request.baseRevision);
       if (base === undefined) {
@@ -369,6 +385,7 @@ export function createCloudDocumentStore(
       const send = async (idempotencyKey: string) => {
         const answer = await client.write(cloudId(request.id), {
           baseRevision: base,
+          ...(saveOptions.unlocked?.length ? { unlocked: saveOptions.unlocked } : {}),
           spec,
           idempotencyKey,
           ...(request.message === undefined ? {} : { summary: request.message.slice(0, 200) }),
@@ -378,7 +395,10 @@ export function createCloudDocumentStore(
       const { idempotencyKey } = saveOptions;
       return answered(request.id, () =>
         idempotencyKey === undefined
-          ? once(`save\n${request.id}\n${base}\n${prepared.hash}`, send)
+          ? once(
+              `save\n${request.id}\n${base}\n${prepared.hash}\n${JSON.stringify(saveOptions.unlocked)}`,
+              send,
+            )
           : send(idempotencyKey),
       );
     },
@@ -451,8 +471,26 @@ export function createCloudDocumentStore(
     async copy(sourceId: string, spec: unknown): Promise<SaveResult> {
       return answered(sourceId, async (): Promise<SaveResult> => {
         const source = await client.get(cloudId(sourceId));
+        if (source.deck && source.role !== 'manager' && source.role !== 'editor') {
+          throw new CloudDocumentError('DOC_FORBIDDEN', 'only editors can save a copy', {
+            status: 403,
+          });
+        }
         return createIn(spec, source.document.owner?.workspaceId, 'saved as a copy');
       });
+    },
+
+    reviews: (id: string) => client.reviews(cloudId(id)),
+    async review(id: string, base: string, slideId: string, text: string) {
+      const baseRevision = revisionNumber(base);
+      if (baseRevision === undefined) {
+        throw new CloudDocumentError('DOC_BAD_REQUEST', 'a review needs a revision', {
+          status: 400,
+        });
+      }
+      await once(JSON.stringify(['review', id, base, slideId, text]), (idempotencyKey) =>
+        client.review(cloudId(id), { baseRevision, slideId, text, idempotencyKey }),
+      );
     },
 
     exportBundle: (id: string): Promise<CloudBundle> => client.export(cloudId(id)),

@@ -49,7 +49,17 @@ export interface CloudDocumentRow {
   deletedAt?: string;
 }
 
+export interface CloudSlideReview {
+  revision: number;
+  slideId: string;
+  text: string;
+  author: string;
+  at: string;
+}
+
 export interface CloudDocumentAnswer {
+  deck?: boolean;
+  canExport?: boolean;
   access?: 'content' | 'metadata';
   document: CloudDocumentRow;
   revision?: CloudRevision;
@@ -280,43 +290,81 @@ export function createCloudDocumentsClient(options: CloudClientOptions) {
     return value as unknown as CloudDocumentAnswer;
   }
 
-  return {
-    async list(
-      args: { workspaceId?: string; cursor?: string; deleted?: boolean } = {},
-    ): Promise<{ documents: CloudDocumentRow[]; nextCursor?: string }> {
-      const value = await call('GET', `/v1/documents${query({ limit: 100, ...args })}`);
-      expect(Array.isArray(value.documents) && value.documents.every(isRow));
-      return value as unknown as { documents: CloudDocumentRow[]; nextCursor?: string };
-    },
-    get: (id: string, args: { revision?: number; spec?: boolean } = {}) =>
-      documentAnswer('GET', `${documentPath(id)}${query(args)}`),
-    async history(
+  // Include the selected Workspace on every operation, even if someone
+  // supplies a different document id directly to the local Studio.
+  function scoped(workspaceId?: string) {
+    const path = (
       id: string,
-      args: { cursor?: string; limit?: number } = {},
-    ): Promise<{ revisions: CloudRevision[]; nextCursor?: string }> {
-      const value = await call('GET', `${documentPath(id)}/revisions${query(args)}`);
-      expect(Array.isArray(value.revisions) && value.revisions.every(isRevision));
-      return value as unknown as { revisions: CloudRevision[]; nextCursor?: string };
-    },
-    write: (
-      id: string,
-      body: { baseRevision: number; spec: JsonValue; summary?: string; idempotencyKey: string },
-    ) => documentAnswer('POST', `${documentPath(id)}/revisions`, body),
-    restore: (
-      id: string,
-      body: { baseRevision: number; revision: number; summary?: string; idempotencyKey: string },
-    ) => documentAnswer('POST', `${documentPath(id)}/restore`, body),
-    create: (body: {
-      spec: JsonValue;
-      summary?: string;
-      workspaceId?: string;
-      idempotencyKey: string;
-    }) => documentAnswer('POST', '/v1/documents', body),
-    async export(id: string): Promise<CloudBundle> {
-      const value = await call('GET', `${documentPath(id)}/export`);
-      const bundle = value.bundle;
-      expect(record(bundle) && Array.isArray(bundle.revisions) && record(bundle.bodies));
-      return bundle as unknown as CloudBundle;
-    },
-  };
+      suffix = '',
+      args: Record<string, number | string | boolean | undefined> = {},
+    ) => documentPath(id) + suffix + query({ ...args, workspaceId });
+    return {
+      async list(
+        args: { workspaceId?: string; cursor?: string; deleted?: boolean } = {},
+      ): Promise<{ documents: CloudDocumentRow[]; nextCursor?: string }> {
+        const value = await call('GET', `/v1/documents${query({ limit: 100, ...args })}`);
+        expect(Array.isArray(value.documents) && value.documents.every(isRow));
+        return value as unknown as { documents: CloudDocumentRow[]; nextCursor?: string };
+      },
+      get: (id: string, args: { revision?: number; spec?: boolean } = {}) =>
+        documentAnswer('GET', path(id, '', args)),
+      async history(
+        id: string,
+        args: { cursor?: string; limit?: number } = {},
+      ): Promise<{ revisions: CloudRevision[]; nextCursor?: string }> {
+        const value = await call('GET', path(id, '/revisions', args));
+        expect(Array.isArray(value.revisions) && value.revisions.every(isRevision));
+        return value as unknown as { revisions: CloudRevision[]; nextCursor?: string };
+      },
+      write: (
+        id: string,
+        body: {
+          baseRevision: number;
+          unlocked?: string[];
+          spec: JsonValue;
+          summary?: string;
+          idempotencyKey: string;
+        },
+      ) => documentAnswer('POST', path(id, '/revisions'), body),
+      restore: (
+        id: string,
+        body: { baseRevision: number; revision: number; summary?: string; idempotencyKey: string },
+      ) => documentAnswer('POST', path(id, '/restore'), body),
+      create: (body: {
+        spec: JsonValue;
+        summary?: string;
+        workspaceId?: string;
+        idempotencyKey: string;
+      }) => documentAnswer('POST', '/v1/documents', body),
+      async reviews(id: string): Promise<CloudSlideReview[]> {
+        const result = await call('GET', path(id, '/reviews'));
+        expect(
+          Array.isArray(result.reviews) &&
+            result.reviews.every(
+              (item) =>
+                record(item) &&
+                Number.isInteger(item.revision) &&
+                typeof item.slideId === 'string' &&
+                typeof item.text === 'string' &&
+                typeof item.at === 'string' &&
+                typeof item.author === 'string',
+            ),
+        );
+        return result.reviews as CloudSlideReview[];
+      },
+      async review(
+        id: string,
+        body: { baseRevision: number; slideId: string; text: string; idempotencyKey: string },
+      ) {
+        await call('POST', path(id, '/reviews'), body);
+      },
+      async export(id: string): Promise<CloudBundle> {
+        const value = await call('GET', path(id, '/export'));
+        const bundle = value.bundle;
+        expect(record(bundle) && Array.isArray(bundle.revisions) && record(bundle.bodies));
+        return bundle as unknown as CloudBundle;
+      },
+    };
+  }
+  return { ...scoped(), scoped };
 }

@@ -9,21 +9,18 @@ import { createHash, createHmac, randomUUID } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import type { CliIo } from './cli.js';
 import { CLOUD_DOCS_USAGE, cloudDocsForm, DEFAULT_DOCS_PORT } from './cli-docs.js';
+import { unportableReferences } from './cloud/cloud-assets.js';
 import { cloudConfigFromEnv } from './cloud/cloud-config.js';
 import { createCloudDocumentStore, localId } from './cloud/cloud-document-store.js';
 import { type CloudFetch, createCloudDocumentsClient } from './cloud/cloud-documents-client.js';
 import { CloudDocumentError } from './cloud/cloud-errors.js';
-import { diffSpecs } from './document/block-diff.js';
 import { identifiedPair } from './document/block-ids.js';
+import { diffByKind, isDeckSpec } from './document/document-kind.js';
 import { prepareDocumentSpec } from './document/document-spec.js';
 import type { StoreError } from './document/document-types.js';
 import { isRenderError } from './errors.js';
 import type { JsonValue } from './json.js';
-import { DEFAULT_REGISTRY } from './registry/registry.js';
 import { quote, shellField, shellNote } from './shell-quote.js';
-import { assetReferences } from './spec/asset-references.js';
-import { isLocalAssetReference } from './spec/local-asset-references.js';
-import { normalizeSpec } from './spec/normalize.js';
 import { cloudPages, createCloudBackend } from './studio/docs/docs-cloud-backend.js';
 import { startDocsStudio } from './studio/docs/docs-studio-server.js';
 import { isPipeOrDevice, isStandardOutput, takesStandardError, writeNamed } from './write-whole.js';
@@ -157,24 +154,6 @@ function write(path: string, content: string, overwrite: boolean, io: CliIo): Cl
   return { ...io, stdout: merged ? () => {} : io.stderr };
 }
 
-/** The local files a spec loads from beside itself; Cloud has nowhere to put them. */
-function localReferences(spec: unknown): string[] {
-  const found = new Set<string>();
-  for (const node of normalizeSpec(spec).ir.nodes) {
-    const definition = DEFAULT_REGISTRY.byType.get(node.type);
-    if (definition === undefined) continue;
-    const loaded = assetReferences(definition.props, node.props, node.path)
-      .filter((asset) => asset.linkOnly !== true)
-      .map((asset) => asset.reference);
-    // A point cloud's file is read by the compiler and not declared as an asset.
-    if (node.type === 'point-cloud-3d' && typeof node.props.src === 'string') {
-      loaded.push(node.props.src);
-    }
-    for (const reference of loaded) if (isLocalAssetReference(reference)) found.add(reference);
-  }
-  return [...found];
-}
-
 async function push(args: Args, io: CliIo, context: Context): Promise<number> {
   const file = required(args, 0, 'a spec file');
   const { to, base } = args.values;
@@ -200,11 +179,11 @@ async function push(args: Args, io: CliIo, context: Context): Promise<number> {
       check,
     );
   }
-  const local = localReferences(prepared.spec);
+  const local = unportableReferences(prepared.spec);
   if (local.length > 0) {
     throw new Refusal(
       'LOCAL_ASSETS',
-      `${file} refers to files that would not be uploaded: ${local.join(', ')}. Put them in the spec as data: URLs, or use https addresses`,
+      `${file} refers to files that would not be uploaded: ${local.join(', ')}. Put them in the spec as data: URLs, ${isDeckSpec(prepared.spec) ? 'or use embedded deck assets' : 'or use https addresses'}`,
       check,
     );
   }
@@ -399,7 +378,12 @@ async function diff(args: Args, io: CliIo, context: Context): Promise<number> {
   if (!before.ok) throw refusal(before, await next());
   const after = await store.load(id, to === undefined ? {} : { revision: to });
   if (!after.ok) throw refusal(after, await next());
-  const changes = diffSpecs(...identifiedPair(before.document.spec, after.document.spec));
+  const left = before.document.spec;
+  const right = after.document.spec;
+  const changes =
+    isDeckSpec(left) || isDeckSpec(right)
+      ? diffByKind(left, right)
+      : diffByKind(...identifiedPair(left, right));
   const lines = [
     ...changes.blocks.map((item) => `${item.kind} ${item.type} ${item.id}`),
     ...(changes.document.length > 0 ? [`document: ${changes.document.join(', ')}`] : []),

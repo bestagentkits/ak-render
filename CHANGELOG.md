@@ -18,6 +18,13 @@ Release mechanics and the compatibility contract live in
 
 ### Added
 
+- Cloud Docs accepts slide decks through an explicit `docs cloud push`. Local
+  Studio shows the caller's role, comments on the current slide, revision
+  comparisons and restore. It keeps drafts separate by account and asks before
+  replacing a newer revision. Download an editable deck for offline work or a
+  published copy for the audience. See
+  [Cloud decks](./docs/cloud-docs-editing.md#slide-decks). Cloud refuses a
+  deck without a visible slide before storing a revision. (#243, #424)
 - A [phone remote](./docs/deck-phone.md) for slide decks. `ak-render present`
   uses an explicit HTTPS LAN address, a one-use QR code and approval on the
   laptop. One phone can move through reveals, jump to a slide and control
@@ -82,6 +89,19 @@ Release mechanics and the compatibility contract live in
   Picture-heavy decks get 120 seconds by default for PDF export. A full-slide
   solid fill can be saved as PNG. Canvas and deck export reports warn when
   joined letters use estimated widths. (#413)
+- The motion catalog now explains that visible `edge-flow` diagrams can run
+  together and that selecting a route keeps the flow running. (#427)
+- Slide morphs preserve a reveal in progress, and a delayed entrance holds
+  back emphasis on the same click. The deck editor keeps keyboard focus when
+  adding or removing a path and skips empty undo steps at the ends of the
+  track list. (#411)
+- Cloud Studio hides the folder-only Duplicate command. Use Save as new in
+  the editor to create a Cloud copy. Deck review and export controls also
+  follow changes to access and Workspace policy in an open tab. After saving
+  a directly shared deck, the revision label updates even when the deck is
+  absent from the current list. (#421, #425, #426)
+- Studio browser tests wait for the document to open before checking the
+  banner for an unwritable folder. (#418)
 - The rehearsal clock now counts whole seconds accurately across repeated
   timer ticks. This changes the private presenter file only. Published
   audience decks retain the same bytes. (#422, #423)

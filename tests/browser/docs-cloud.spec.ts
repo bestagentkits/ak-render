@@ -6,6 +6,7 @@
 
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import {
   type Browser,
   expect,
@@ -18,12 +19,16 @@ import type { Env } from '../../apps/cloud/src/bindings.js';
 import { DocumentObject } from '../../apps/cloud/src/document-object.js';
 import { DocumentOwnerObject } from '../../apps/cloud/src/document-owner-object.js';
 import { handleRequest } from '../../apps/cloud/src/index.js';
-import { buildEditorCompiler } from '../../scripts/editor-compiler-bundle.mjs';
+import {
+  buildDeckEditorCompiler,
+  buildEditorCompiler,
+} from '../../scripts/editor-compiler-bundle.mjs';
 import { createCloudDocumentStore } from '../../src/cloud/cloud-document-store.js';
 import { createCloudDocumentsClient } from '../../src/cloud/cloud-documents-client.js';
 import { createCloudBackend } from '../../src/studio/docs/docs-cloud-backend.js';
 import { type DocsStudio, startDocsStudio } from '../../src/studio/docs/docs-studio-server.js';
 import { STUDIO_STRINGS } from '../../src/studio/docs/docs-studio-strings.js';
+import { cloudDeck, PRIVATE_DOT, PUBLIC_DOT } from '../unit/support/cloud-deck.js';
 
 const ORIGIN = 'https://render.example.test';
 const TOKEN = 'browser-test-bearer';
@@ -106,11 +111,14 @@ function cloudEnv(): Env {
 let bundle: string;
 test.beforeAll(async () => {
   bundle = await buildEditorCompiler();
-  globalThis.fetch = async () =>
+  globalThis.fetch = async (_url, init) =>
     Response.json({
       schemaVersion: 1,
       status: 'active',
-      userId: 'user-1',
+      userId:
+        new Headers(init?.headers).get('authorization') === `Bearer ${TOKEN}-reader`
+          ? 'reader'
+          : 'user-1',
       authMethod: 'license_key',
       licenseId: 'lic-1',
       activationId: 'act-1',
@@ -179,6 +187,16 @@ async function reachable(page: Page, locator: Locator): Promise<void> {
   expect(fits).toBe(true);
 }
 
+/** Studio lists once to choose and again when the document is on screen. */
+async function openCloudPage(page: Page, url: string) {
+  let lists = 0;
+  const listed = page.waitForResponse(
+    (response) => /api\/documents\?/.test(response.url()) && ++lists === 2,
+  );
+  await page.goto(url);
+  await (await listed).finished();
+}
+
 for (const lang of ['en', 'vi'] as const) {
   for (const width of [390, 1440]) {
     test(`a stale save keeps both versions, ${lang} at ${width}`, async ({ browser }, info) => {
@@ -219,7 +237,7 @@ for (const lang of ['en', 'vi'] as const) {
         const page = await context.newPage();
         page.on('pageerror', (error) => errors.push(error.message));
         page.on('request', (request) => seen.push(request.url()));
-        await page.goto(`${studio.url}#${id}`);
+        await openCloudPage(page, `${studio.url}#${id}`);
         await expect(page.locator('#path')).toHaveText(words.path(1));
         return page;
       };
@@ -242,7 +260,9 @@ for (const lang of ['en', 'vi'] as const) {
       try {
         const a = await open();
         const b = await open();
-        await expect(a.locator('#new, #import, #rename').filter({ visible: true })).toHaveCount(0);
+        await expect(
+          a.locator('#new, #import, #rename, #duplicate').filter({ visible: true }),
+        ).toHaveCount(0);
 
         await remove(b, 'extra');
         await save(b);
@@ -481,14 +501,7 @@ async function onOneDocument(browser: Browser, lang: Lang, width = 1440) {
     async open(revision = 1) {
       // The same address again would not load the page afresh.
       await page.goto('about:blank');
-      // Studio lists once to choose and again once the page is shown. A change made
-      // elsewhere must come after both, or the list may already have it.
-      let lists = 0;
-      const listed = page.waitForResponse(
-        (response) => /api\/documents\?/.test(response.url()) && ++lists === 2,
-      );
-      await page.goto(url());
-      await (await listed).finished();
+      await openCloudPage(page, url());
       await expect(page.locator('#path')).toHaveText(SAID[lang].path(revision));
       await expect(page.locator('#write')).toBeVisible();
     },
@@ -3109,4 +3122,253 @@ test('a restore is shown at once while an earlier look is unanswered', async ({ 
   } finally {
     await two.it.close();
   }
+});
+
+test.describe('Cloud slide decks', () => {
+  let deckCompiler: string;
+  test.beforeAll(async () => {
+    deckCompiler = await buildDeckEditorCompiler();
+  });
+
+  async function fixture(browser: Browser) {
+    const env = cloudEnv();
+    const network = { offline: false };
+    const send = (url: string, init: RequestInit) => {
+      if (network.offline) throw new TypeError('offline');
+      return handleRequest(new Request(url, init), env, new Date());
+    };
+    const device = (token = TOKEN) =>
+      createCloudDocumentStore(createCloudDocumentsClient({ baseUrl: ORIGIN, token, fetch: send }));
+    const owner = device();
+    const made = await owner.create(cloudDeck());
+    if (!made.ok) throw new Error(made.message);
+    const id = made.document.id;
+    const { context, page, errors } = await browserFor(browser, 'en');
+    let server: DocsStudio | undefined;
+    const open = async (scope = 'one', token = TOKEN) => {
+      const port = server?.port ?? 0;
+      await page.goto('about:blank');
+      await server?.close();
+      server = await startDocsStudio({
+        port,
+        backend: createCloudBackend({
+          draftScope: scope,
+          store: device(token),
+          deckCompiler,
+        }),
+      });
+      await page.goto(`${server.url}#${id}`);
+      await expect(page.locator('#review-toggle')).toBeVisible({ timeout: 30_000 });
+    };
+    const revoke = async () => {
+      const response = await send(
+        `${ORIGIN}/v1/documents/${id.replace('doc-', 'doc_')}/grants/reader`,
+        {
+          method: 'DELETE',
+          headers: { authorization: `Bearer ${TOKEN}` },
+        },
+      );
+      expect(response.ok).toBe(true);
+    };
+    const grant = async (role: string) => {
+      const response = await send(`${ORIGIN}/v1/documents/${id.replace('doc-', 'doc_')}/grants`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${TOKEN}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ role, userId: 'reader', confirm: true }),
+      });
+      expect(response.ok).toBe(true);
+    };
+    const close = async () => {
+      await context.close();
+      await server?.close();
+    };
+    return { open, page, owner, network, errors, id, close, grant, revoke };
+  }
+
+  test('review follows the current slide and a viewer cannot post or restore', async ({
+    browser,
+  }) => {
+    test.setTimeout(120_000);
+    const it = await fixture(browser);
+    const { page, owner, id } = it;
+    try {
+      await it.grant('reviewer');
+      await it.open('reader', `${TOKEN}-reader`);
+      await expect(page.locator('#path')).toContainText('Reviewer');
+      await expect(editor(page).getByLabel('Speaker notes')).toHaveCount(0);
+      await expect(page.locator('#duplicate')).toBeHidden();
+      await page.locator('#review-toggle').click();
+      await expect(page.locator('#review-slide')).toContainText('start');
+      await page.locator('#review-text').fill('PRIVATE-COMMENT <b>here</b>');
+      await page.locator('#review-form button').click();
+      await expect(page.locator('#review-list')).toContainText('PRIVATE-COMMENT <b>here</b>');
+      await expect(page.locator('#review-list b')).toHaveCount(0);
+      await editor(page)
+        .locator('body')
+        .evaluate(() => {
+          const deck = (window as Window & typeof globalThis & { akDeck: { next(): boolean } })
+            .akDeck;
+          return deck.next();
+        });
+      await expect(page.locator('#review-slide')).toContainText('end');
+      await expect(page.locator('#review-list')).toBeEmpty();
+      await it.revoke();
+      await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+      await expect(page.locator('#review-toggle')).toBeHidden();
+      await expect(page.locator('#history-toggle')).toBeDisabled();
+      await expect(page.locator('#export')).toBeDisabled();
+      await it.grant('reviewer');
+      await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+      await expect(page.locator('#review-toggle')).toBeVisible();
+      await expect(page.locator('#history-toggle')).toBeEnabled();
+      await expect(page.locator('#export')).toBeEnabled();
+      expect(await owner.find(id)).toMatchObject({ head: 1 });
+      await it.grant('editor');
+      await it.open('reader', `${TOKEN}-reader`);
+      await expect(page.locator('#path')).toContainText('Editor');
+      await expect(page.locator('#docs button')).toHaveCount(0);
+      await page.locator('#review-toggle').click();
+      await expect(page.locator('#review-list')).toContainText('PRIVATE-COMMENT');
+      await expect(editor(page).getByLabel('Speaker notes')).toHaveValue('PRIVATE-SPEAKER-NOTES');
+      await editor(page).getByLabel('Speaker notes').fill('New notes');
+      await pressSave(page, 'en');
+      await expect(page.locator('#path')).toContainText('revision 2');
+      await it.grant('viewer');
+      await it.open('reader', `${TOKEN}-reader`);
+      await expect(page.locator('#path')).toContainText('Viewer');
+      await page.locator('#review-toggle').click();
+      await expect(page.locator('#review-form')).toBeHidden();
+      await page.locator('#history-toggle').click();
+      await expect(page.locator('#revisions li')).toHaveCount(2);
+      await expect(page.locator('#revisions').getByRole('button', { name: 'Restore' })).toHaveCount(
+        0,
+      );
+      expect(it.errors).toEqual([]);
+    } finally {
+      await it.close();
+    }
+  });
+
+  test('reconnect restores only this account’s draft and asks before overwriting a newer revision', async ({
+    browser,
+  }) => {
+    test.setTimeout(150_000);
+    const it = await fixture(browser);
+    const { page, owner, id } = it;
+    const notes = editor(page).getByLabel('Speaker notes');
+    try {
+      await it.open();
+      await notes.fill('Work kept offline');
+      it.network.offline = true;
+      await pressSave(page, 'en');
+      await expect(page.locator('#banner')).toContainText('AK Cloud cannot be reached');
+      await expect(editor(page).locator('.ak-de-head .ak-ed-status')).toHaveAttribute(
+        'data-draft',
+        'saved',
+      );
+      it.network.offline = false;
+      expect(
+        await owner.save({
+          id,
+          baseRevision: '1',
+          spec: cloudDeck('Saved elsewhere'),
+          actor: { kind: 'person' },
+        }),
+      ).toMatchObject({ ok: true });
+      await it.open('two');
+      await expect(notes).toHaveValue('Saved elsewhere');
+      await expect(editor(page).getByText('Unsaved draft found')).toHaveCount(0);
+      await it.open();
+      await restoreDraft(page, 'en');
+      await expect(notes).toHaveValue('Work kept offline');
+      await pressSave(page, 'en');
+      const question = editor(page).getByRole('alertdialog');
+      await expect(question).toContainText('newer revision');
+      await expect(page.locator('#conflict-mine')).toContainText('Work kept offline');
+      await expect(page.locator('#conflict-theirs')).toContainText('Saved elsewhere');
+      expect(await owner.find(id)).toMatchObject({ head: 2 });
+      await question.getByRole('button', { name: 'Overwrite' }).click();
+      await expect(page.locator('#path')).toContainText('revision 3');
+      await page.locator('#history-toggle').click();
+      const prior = page.locator('#revisions > li').nth(1);
+      await prior.getByRole('button', { name: 'Changes' }).click();
+      await expect(prior.locator('.changes')).toContainText('Work kept offline');
+      await prior.getByRole('button', { name: 'Restore' }).click();
+      await page.locator('#confirm-yes').click();
+      await expect(page.locator('#path')).toContainText('revision 4', { timeout: 15_000 });
+      await expect(notes).toHaveValue('Saved elsewhere');
+      expect(it.errors).toEqual([]);
+    } finally {
+      await it.close();
+    }
+  });
+
+  test('editable and public downloads reopen without a network, source or assets from another deck', async ({
+    browser,
+  }, info) => {
+    test.setTimeout(120_000);
+    const it = await fixture(browser);
+    const { page, owner, id } = it;
+    try {
+      await owner.review(id, '1', 'start', 'PRIVATE-COMMENT');
+      const other = cloudDeck('OTHER-DECK-NOTES');
+      const otherDot =
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+      other.assets.dot.data = otherDot;
+      const second = await owner.create(other);
+      if (!second.ok) throw new Error(second.message);
+      expect(second.document.id).not.toBe(id);
+      await it.open();
+      const copies: string[] = [];
+      for (const kind of ['editable', 'published']) {
+        await page.locator('#export').click();
+        await page.locator(`#export-form [value="${kind}"]`).check();
+        await expect(page.locator('#history-choice')).toBeHidden();
+        const [download] = await Promise.all([
+          page.waitForEvent('download'),
+          page.locator('#export-form button[type=submit]').click(),
+        ]);
+        const file = info.outputPath(`${kind}.html`);
+        await download.saveAs(file);
+        const html = readFileSync(file, 'utf8');
+        copies.push(pathToFileURL(file).href);
+        expect(html).toContain(PUBLIC_DOT);
+        for (const forbidden of [id, TOKEN, 'PRIVATE-COMMENT', 'OTHER-DECK-NOTES', otherDot]) {
+          expect(html).not.toContain(forbidden);
+        }
+        for (const secret of ['PRIVATE-SPEAKER-NOTES', 'PRIVATE-SLIDE', PRIVATE_DOT]) {
+          expect(html.includes(secret)).toBe(kind === 'editable');
+        }
+      }
+      const outside: string[] = [];
+      page.on('request', (request) => {
+        if (/^https?:/u.test(request.url())) outside.push(request.url());
+      });
+      await page.context().setOffline(true);
+      await page.goto(copies[0] as string);
+      await expect(page.getByLabel('Speaker notes')).toHaveValue('PRIVATE-SPEAKER-NOTES');
+      await page.getByLabel('Speaker notes').fill('Changed offline');
+      await expect(page.getByLabel('Speaker notes')).toHaveValue('Changed offline');
+      await page.goto(copies[1] as string);
+      await expect(page.getByRole('heading', { name: 'Hello harbor' })).toBeVisible();
+      await expect(page.locator('#ak-edit-host, #ak-edit-source')).toHaveCount(0);
+      expect(
+        await page.evaluate(
+          () =>
+            (
+              window as Window & typeof globalThis & { akDeck: { state(): { count: number } } }
+            ).akDeck.state().count,
+        ),
+      ).toBe(2);
+      expect(
+        await page.evaluate(() =>
+          Array.from(document.images).every((image) => image.naturalWidth > 0),
+        ),
+      ).toBe(true);
+      expect(outside).toEqual([]);
+      expect(it.errors).toEqual([]);
+    } finally {
+      await it.close();
+    }
+  });
 });
