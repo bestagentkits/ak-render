@@ -129,11 +129,15 @@ describe('Claude plugin folder', () => {
   // the installed package rejects.
   it('names only commands the pinned release ships', () => {
     const shipped = new Set([
+      'audit-ui',
       'catalog',
       'compose',
       'describe',
+      'design',
+      'docs',
       'export',
       'mcp',
+      'present',
       'recipe',
       'recipes',
       'search-catalog',
@@ -150,7 +154,9 @@ describe('Claude plugin folder', () => {
         if (word.startsWith('-') || /\.(?:ya?ml|json)$/u.test(word)) continue;
         expect(shipped, `${file}: ${word}`).toContain(word);
       }
-      for (const later of ['repair', 'patch', 'audit-ui', 'motions', 'search-icons']) {
+      // Deck repair is the design subcommand, separate from page repair.
+      expect(text, file).not.toMatch(/(?<!design )\brepair\b/u);
+      for (const later of ['patch', 'motions', 'search-icons']) {
         expect(text, file).not.toMatch(new RegExp(`\\b${later}\\b`, 'u'));
       }
     }
