@@ -11,6 +11,10 @@ Release mechanics and the compatibility contract live in
 
 ### Changed
 
+- Canvas Studio keeps offscreen clipped artboards out of the browser's paint
+  work, reuses unchanged SVG roots and narrows pointer picks before checking
+  geometry and locks. [Stage measurements](./docs/canvas-profile.md) cover
+  100 to 20,000 layers on software rendering. Hardware checks remain open. (#263)
 - The web deck now plays the `animation` tracks and slide `transition` that 0.7.0
   accepted and ignored, so a deck that carries either compiles to a different
   file and may take more clicks. A deck without them compiles to the same bytes
@@ -104,6 +108,9 @@ Release mechanics and the compatibility contract live in
   ancestor, even when selected directly in the CLI or SDK. (#452)
 - Undo and redo while editing text in an embedded Canvas stay in that draft.
   Host fields and other Canvas instances keep their native undo history. (#447)
+- In Canvas Studio, an empty artboard reappears when it comes into view after
+  clipping is disabled. Empty vector paths leave other layers selectable on
+  repeated clicks. (#454, #455)
 - The cloud pull test now closes its output pipe portably so that macOS
   can check the CLI's JSON error without a second diagnostic. (#443)
 - The deck matrix now leaves the performance baseline untouched when a
