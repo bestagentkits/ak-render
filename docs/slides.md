@@ -274,6 +274,7 @@ Fixture and browser checks: `tests/browser/deck-editor-fixture.ts` and
 
 ```sh
 ak-render export talk.yaml --format pdf --out talk.pdf
+ak-render export talk.yaml --format pdf --out - > talk.pdf   # stream to stdout
 ak-render export talk.yaml --format png --out talk.png   # talk-001.png, talk-002.png, …
 ```
 
@@ -285,17 +286,24 @@ command prints a `note:` line for each of these that applies (`omitted` and
 `deck.stills` under `--json`).
 
 - **PDF** is one 13.333 x 7.5 in page per visible slide, printed by the deck's
-  print stylesheet as text and vectors. It is one print job; the export fails
+  print stylesheet as text and vectors. Chromium includes structure tags for
+  assistive technology. This does not certify PDF/UA conformance. With
+  `--out -` the receipt goes to stderr, or is omitted if stderr is joined to
+  stdout. It is one print job; the export fails
   when the page count is not the slide count. Print dates are fixed, so the same
   deck and browser give the same bytes.
 - **PNG** is one file per visible slide, 1280 x 720 times `--scale` (default 2),
   numbered after `--out`. Slides are captured one at a time into staged files,
   which appear only when every slide is good. Numbered files left by an earlier,
-  longer export are named in a note and never removed. Standard output and pipes
+  longer export are named in a note and never removed. A single solid rectangle
+  or image covering the stage may produce a one-colour frame. Standard output and pipes
   are refused.
 - A font or picture that does not load, a blank or clipped frame, or a deck that
-  would not render fails the export and writes nothing. `--timeout` (default
-  60000 ms) covers the whole export.
+  would not render fails the export and writes nothing. `--timeout` covers the
+  whole export. The default for deck PDF is 120000 ms, and for PNG it is 60000 ms.
+- A pinned drawing with estimated widths for joined letters reports
+  `joined-width-estimated` in the slide's warnings. Check that the letters
+  fit as intended, especially on a slide with Arabic text.
 - Options: `--scheme`, `--theme` (a built-in preset), `--scale` (PNG),
   `--allow-overflow`, `--chromium`, `--timeout`, `--json`. `--width`, `--strict`
   and `--editable` are refused. The MCP tools and cloud export do not take a

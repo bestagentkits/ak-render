@@ -6,6 +6,7 @@ import type { CliIo } from './cli.js';
 import { inputOverwrite } from './cli-output-guard.js';
 import { validateDeck } from './deck/validate.js';
 import { parseRehearsal, type Rehearsal } from './deck/video/schedule.js';
+import type { Diagnostic } from './diagnostics.js';
 import { ExportError } from './export/export-errors.js';
 import {
   CAPTION_CHOICES,
@@ -54,6 +55,7 @@ export const isVideoFormat = (format: string | undefined): format is VideoFormat
 export interface VideoCommand {
   inputFile: string;
   html: string;
+  warnings?: readonly Diagnostic[];
   /** The deck text the html was compiled from. */
   text: string;
   format: VideoFormat;
@@ -142,7 +144,13 @@ export async function runVideoExport(command: VideoCommand): Promise<number> {
         ? [`${vtt} from an earlier export was not removed`]
         : []),
     ];
-    if (json) say({ ok: true, ...receipt, notes });
+    if (json)
+      say({
+        ok: true,
+        ...receipt,
+        notes,
+        ...(command.warnings?.length ? { warnings: command.warnings } : {}),
+      });
     else {
       for (const note of notes) io.stderr(`note: ${note}\n`);
       const beside = receipt.captionFile === undefined ? '' : `, captions ${receipt.captionFile}`;

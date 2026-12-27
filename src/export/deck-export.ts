@@ -23,7 +23,11 @@ export interface DeckPage {
     timeout: number;
     clip: { x: number; y: number; width: number; height: number };
   }): Promise<Buffer>;
-  pdf(options: { printBackground: boolean; preferCSSPageSize: boolean }): Promise<Buffer>;
+  pdf(options: {
+    printBackground: boolean;
+    preferCSSPageSize: boolean;
+    tagged: boolean;
+  }): Promise<Buffer>;
 }
 
 export interface DeckCapture {
@@ -110,7 +114,15 @@ export async function settleDeck(
         if (data === null) continue;
         try {
           // Not `fetch`: the deck's policy refuses every connection.
-          const bytes = Uint8Array.from(atob(data[2] ?? ''), (char) => char.charCodeAt(0));
+          // Native decoding avoids creating a JS string and an array entry
+          // per byte of a large picture. Keep older local Chromium usable.
+          const encoded = data[2] ?? '';
+          const native = Uint8Array as typeof Uint8Array & {
+            fromBase64?(s: string): Uint8Array<ArrayBuffer>;
+          };
+          const bytes =
+            native.fromBase64?.(encoded) ??
+            Uint8Array.from(atob(encoded), (char) => char.charCodeAt(0));
           const bitmap = await createImageBitmap(new Blob([bytes], { type: data[1] ?? '' }));
           bitmap.close();
         } catch {
@@ -176,6 +188,50 @@ async function showSlide(page: DeckPage, id: string, remaining: () => number): P
   }
 }
 
+/** A uniform capture can be intentional. Check the colour against the actual
+ * full-stage paint, so a missing picture or a white screenshot of text still
+ * fails. Only take this extra trip to the browser for a one-colour frame. */
+async function frameHasContent(
+  page: DeckPage,
+  shot: Buffer,
+  remaining: () => number,
+): Promise<boolean> {
+  const tile = readPngTile(shot);
+  if (!isOneColour(tile)) return true;
+  // The first pixel has no neighbours, so every PNG filter leaves it intact.
+  const rgb = [...tile.scanlines.subarray(1, 4)];
+  const matched = await withDeadline(
+    page.evaluate((colour: number[]) => {
+      const frame = document.querySelector('.ak-doc > .ak-slide.is-current .ak-frame');
+      const objects = frame?.querySelectorAll('.ak-obj');
+      if (objects?.length !== 1) return false;
+      const paint = objects[0]?.querySelector('.ak-shape-body:not(.ak-round), img');
+      if (!(paint instanceof HTMLImageElement || paint instanceof SVGRectElement)) return false;
+      if (objects[0]?.querySelector('.ak-shape-text')) return false;
+      const box = paint.getBoundingClientRect();
+      if (box.left > 0 || box.top > 0 || box.right < innerWidth || box.bottom < innerHeight)
+        return false;
+      const style = getComputedStyle(paint);
+      if (style.visibility !== 'visible' || style.opacity !== '1') return false;
+      const canvas = document.createElement('canvas');
+      const size = paint instanceof HTMLImageElement ? 32 : 1;
+      canvas.width = canvas.height = size;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return false;
+      if (paint instanceof HTMLImageElement) ctx.drawImage(paint, 0, 0, size, size);
+      else {
+        if (style.fill === 'none') return false;
+        ctx.fillStyle = style.fill;
+        ctx.fillRect(0, 0, 1, 1);
+      }
+      const pixels = ctx.getImageData(0, 0, size, size).data;
+      return pixels.every((value, i) => value === (i % 4 === 3 ? 255 : colour[i % 4]));
+    }, rgb),
+    remaining(),
+  );
+  return matched === true;
+}
+
 /** `talk.png` to `talk-001.png`, `talk-002.png` and so on. */
 export function slideFile(out: string, number: number): string {
   const stem = out.replace(/\.png$/iu, '');
@@ -213,7 +269,7 @@ export async function captureDeckPng(page: DeckPage, capture: DeckCapture): Prom
         clip: { x: 0, y: 0, ...DECK_VIEWPORT },
       });
       capture.check();
-      if (slide.objects > 0 && isOneColour(readPngTile(shot))) {
+      if (slide.objects > 0 && !(await frameHasContent(page, shot, capture.remaining))) {
         throw new ExportError(
           'capture-failed',
           `slide ${index + 1} (${slide.id}) has ${slide.objects} object(s) but its frame is blank`,
@@ -261,9 +317,22 @@ export function withoutPrintDates(pdf: Buffer): Buffer {
   );
 }
 
-/** Counts page objects; the same words in a title or other string are not one. */
-export const pdfPageCount = (pdf: Buffer): number =>
-  pdf.toString('latin1').match(/\d+ 0 obj\s*<<\s*\/Type\s*\/Page(?![A-Za-z])/gu)?.length ?? 0;
+/**
+ * Chromium writes a classic, uncompressed cross-reference table. Only the
+ * offsets it lists start objects: even a whole object header inside a title,
+ * alternate text or image cannot add a page.
+ */
+export function pdfPageCount(pdf: Buffer): number {
+  const start = pdf.lastIndexOf('\nxref\n');
+  if (start < 0) return 0;
+  let count = 0;
+  for (const row of pdf.toString('latin1', start).matchAll(/^(\d{10}) \d{5} n\b/gmu)) {
+    const at = Number(row[1]);
+    const header = pdf.toString('latin1', at, at + 64);
+    if (/^\d+ 0 obj\s*<<\s*\/Type\s*\/Page\b/u.test(header)) count++;
+  }
+  return count;
+}
 
 /**
  * One page per slide, printed by the deck's own print stylesheet. The pages are
@@ -300,7 +369,7 @@ export async function captureDeckPdf(
     );
   }
   const printed = await withDeadline(
-    page.pdf({ printBackground: true, preferCSSPageSize: true }),
+    page.pdf({ printBackground: true, preferCSSPageSize: true, tagged: true }),
     capture.remaining(),
   );
   capture.check();

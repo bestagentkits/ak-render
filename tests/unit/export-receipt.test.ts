@@ -60,7 +60,25 @@ describe.skipIf(process.platform === 'win32')('a PNG or PDF written to standard 
       expect(said.stdout).toBe('');
       expect(said.stderr).toContain('/dev/stdout');
       expect(said.stderr).toContain('careful');
+      if (extra.includes('--json')) {
+        expect(JSON.parse(said.stderr).warnings).toEqual([{ path: '$', message: 'careful' }]);
+      }
     }
+  });
+
+  it('puts the warning in a named PDF receipt on a joined stream', async () => {
+    let joined = '';
+    const append = (text: string) => {
+      joined += text;
+    };
+    const code = await run(['export', '-', '--format', 'pdf', '--out', 'named.pdf', '--json'], {
+      merged: true,
+      stdout: append,
+      stderr: append,
+      stdin: () => '{"version":1,"meta":{"title":"T"},"blocks":[{"type":"text","text":"a"}]}',
+    });
+    expect(code).toBe(0);
+    expect(JSON.parse(joined).warnings).toEqual([{ path: '$', message: 'careful' }]);
   });
 
   it.each(['png', 'pdf'])('%s: says nothing where standard error joins it', async (format) => {

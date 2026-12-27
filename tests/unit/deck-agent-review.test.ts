@@ -326,6 +326,13 @@ describe('options that a deck cannot use', () => {
   it('refuses a validate option it does not apply', async () => {
     const { file } = deckFile();
     expect((await cli(['validate', file, '--suggest'])).code).toBe(2);
+    const refused = await cli(['validate', file, '--suggest', '--json']);
+    expect(refused.code).toBe(2);
+    expect(JSON.parse(refused.stdout)).toMatchObject({
+      ok: false,
+      code: 'usage',
+      message: expect.stringContaining('--suggest has no effect on a deck'),
+    });
     const spec = readFileSync(file, 'utf8');
     expect((await tool('validate', { spec, suggest: true })).isError).toBe(true);
   });
