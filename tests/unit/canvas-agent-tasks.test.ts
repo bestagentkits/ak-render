@@ -220,6 +220,54 @@ describe('opt-in canvas task branches', () => {
     });
   });
 
+  it('permanently expires ordinary one-time grants on task merge and rollback', async () => {
+    const once = async () =>
+      (await cli('grant', path, '--ids', 'board-b', '--allow', 'content', '--once')).grant.id;
+    const old = await once();
+    const permanent = ws.grant(['board-b'], { classes: ['content'] });
+    const state = createAgentState(ws.home);
+    const held = (id: string) => state.get<Grant>('grants', id);
+    const a = await assign('a');
+    expect((await propose(a)).ok).toBe(true);
+    const { review } = await task(a, 'review');
+    expect(held(old)?.ended).toBeUndefined();
+    const merged = await merge(a, review);
+    expect(merged.ok).toBe(true);
+    // Check raw state before any grant lookup can itself expire it.
+    expect(held(old)?.ended).toBe(true);
+    const fresh = await once();
+    expect((await task(a, 'status')).head).toBe(merged.head);
+    expect(held(fresh)?.ended).toBeUndefined();
+    expect((await rollback(a, merged.head)).ok).toBe(true);
+    expect(held(fresh)?.ended).toBe(true);
+    expect(ws.text()).toBe(fixture);
+    const listed = (await cli('grants', path)).grants.map((grant: Grant) => grant.id);
+    expect(listed).not.toContain(old);
+    expect(listed).toContain(permanent);
+    const preview = (grantId: string) =>
+      ws.run({
+        action: 'preview',
+        file: 'cards.akdesign',
+        baseRevision: a.base,
+        ops: [title('b')],
+        grantId,
+      });
+    expect(await preview(old)).toMatchObject({ ok: false, code: 'DOC_FORBIDDEN' });
+    expect((await preview(permanent)).ok).toBe(true);
+  });
+
+  it('expires a one-time grant even if task status is the only observer before a human undo', async () => {
+    const old = ws.grant(['board-b'], { once: true });
+    const a = await assign('a');
+    const initial = ws.read();
+    ws.write({ ...initial, name: 'Human edit' });
+    expect((await task(a, 'status')).head).not.toBe(a.base);
+    ws.write(initial);
+    expect((await cli('grants', path)).grants).not.toContainEqual(
+      expect.objectContaining({ id: old }),
+    );
+  });
+
   it('keeps cancellation terminal and respects revocation even after review', async () => {
     const a = await assign('a');
     await propose(a);
@@ -252,6 +300,8 @@ describe('opt-in canvas task branches', () => {
     expect(pair.filter((result) => result.replay)).toHaveLength(1);
     expect(pair.every((result) => result.ok)).toBe(true);
     const merged = ws.revision();
+    expect((await task(a, 'rollback', '--revision', merged)).code).toBe('DOC_BAD_REQUEST');
+    expect(ws.revision()).toBe(merged);
     expect((await rollback(a, a.base)).code).toBe('DOC_CONFLICT');
     expect((await rollback(a, merged)).ok).toBe(true);
     expect((await rollback(a, merged)).replay).toBe(true);

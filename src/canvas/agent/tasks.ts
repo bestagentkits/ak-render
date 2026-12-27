@@ -12,7 +12,7 @@ import { scanForbiddenKeys } from '../../spec/forbidden.js';
 import { nodeIo, readDesignFile, StudioFileError } from '../studio/studio-files.js';
 import { saveDesignFile } from '../studio/studio-save.js';
 import { badRequest, bounded, type CanvasAnswer, Refused, refuse } from './answers.js';
-import type { Grant } from './grants.js';
+import { type Grant, grantsFor } from './grants.js';
 import { CANVAS_AGENT_LIMITS } from './limits.js';
 import { evaluateAgentEdit } from './service.js';
 import type { AgentState } from './state.js';
@@ -87,7 +87,14 @@ function inverse(doc: DesignDocument, ops: Edit[]): Edit[] {
 
 function run(state: AgentState, path: string, request: Request): CanvasAnswer {
   const { action, values, grantId, confirm } = request;
-  const current = parse(readDesignFile(path));
+  // Observe every actual revision, including status and save-time rereads,
+  // under the file lock. An undo must never revive an ordinary one-time grant.
+  const observe = (source: string) => {
+    const document = parse(source);
+    grantsFor(state, path, document);
+    return document;
+  };
+  const current = observe(readDesignFile(path));
   const head = designHash(current);
   const grant = state.get<Grant>('tasks', grantId);
   if (
@@ -131,7 +138,7 @@ function run(state: AgentState, path: string, request: Request): CanvasAnswer {
   }
   if (action === 'status') return reply();
   if (['merge', 'cancel', 'rollback'].includes(action) && !confirm)
-    badRequest('a person must confirm this action with --yes');
+    badRequest('a person must explicitly confirm this action before it can proceed');
   if (action === 'cancel') {
     if (task.phase === 'cancelled') return reply({ replay: true });
     if (task.phase === 'merged' || task.phase === 'rolled-back')
@@ -187,7 +194,7 @@ function run(state: AgentState, path: string, request: Request): CanvasAnswer {
   }
   if (action !== 'review' && action !== 'merge') return badRequest('unknown task command');
   if (action === 'merge' && (!work.review || values.review !== work.review))
-    return conflict('give the current review digest and --yes to approve exactly that review');
+    return conflict('inspect the current review and use its digest to approve that result');
   if (task.phase === 'merged' && action === 'merge' && head === task.resultRevision)
     return reply({ replay: true });
   if (task.phase !== 'proposed' && task.phase !== 'reviewed')
@@ -261,7 +268,12 @@ function run(state: AgentState, path: string, request: Request): CanvasAnswer {
     record({ phase: undo ? 'rolling-back' : 'merging' });
     let outcome: ReturnType<typeof saveDesignFile>;
     try {
-      outcome = saveDesignFile(nodeIo, { path, baseRevision: head, parse, next: () => next });
+      outcome = saveDesignFile(nodeIo, {
+        path,
+        baseRevision: head,
+        parse: observe,
+        next: () => next,
+      });
     } catch (error) {
       record({ phase: previous });
       throw error;
@@ -270,6 +282,9 @@ function run(state: AgentState, path: string, request: Request): CanvasAnswer {
       record({ phase: previous });
       return conflict('the file changed while saving', { head: outcome.conflict.head });
     }
+    // Only a committed result can expire grants. A preview, refusal or failed
+    // write must leave grants on the unchanged head available.
+    grantsFor(state, path, next);
     record(undo ? { phase: 'rolled-back', rolledBackAt: now } : { phase: 'merged', mergedAt: now });
     return reply({ head: outcome.saved.revision });
   }
