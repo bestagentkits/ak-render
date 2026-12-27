@@ -65,6 +65,7 @@ import { DESTINATION_USAGE, runDestinationCommand } from './cli-destination.js';
 import { DOCS_USAGE, runDocsCommand } from './cli-docs.js';
 import { DOCUMENT_SUMMARY, DOCUMENT_USAGE, runDocumentCommand } from './cli-document.js';
 import { inputOverwrite } from './cli-output-guard.js';
+import { PRESENT_USAGE, runPresentCommand } from './cli-present.js';
 import { PUBLISH_USAGE, runPublishCommand } from './cli-publish.js';
 import { COMPOSE_INTENTS, compose, composeIntents } from './compose/compose.js';
 import { DECK_OUTLINE_INTENT } from './deck/agent/outline-compose.js';
@@ -1679,6 +1680,11 @@ const COMMANDS: Record<string, Command> = {
       'ak-render <spec.yaml|spec.json|-> [--out <file.html>] [--theme <preset>] [--editable] [--presenter] [--allow-overflow] [--strict] [--json]',
     run: compileCommand,
   },
+  present: {
+    summary: 'Present a deck with a phone remote on a trusted local network.',
+    usage: PRESENT_USAGE,
+    run: runPresentCommand,
+  },
   design: {
     summary:
       'Three looks of one deck, an approved brand kit from local files, and bounded repairs. Review a deck with `audit-ui`.',
@@ -2229,6 +2235,8 @@ export function run(argv: readonly string[], to: CliIo = defaultIo): number | Pr
     io.stdout(`${named.summary}\n\nUsage:\n  ${named.usage}\n`);
     return 0;
   }
+
+  if (first === 'present') return runPresentCommand(args.slice(1), io);
 
   // `document` owns its options, so they reach it unparsed.
   if (first === 'document' || first === 'docs') {

@@ -10,7 +10,10 @@
 
 import { BASE_SLOT, INK_PAINTER } from './presenter-bridge.js';
 
-export const PRESENTER_RUNTIME = `(function () {
+/** Only a loopback presenter has a phone bridge and a move counter. */
+export function presenterRuntime(phone = ''): string {
+  const changed = phone ? 'revision += 1; ' : '';
+  return `(function () {
   'use strict';
   var root = document.documentElement;
   var data = JSON.parse(document.getElementById('ak-presenter-notes').textContent);
@@ -22,7 +25,7 @@ export const PRESENTER_RUNTIME = `(function () {
   var frames = { current: screens.current.firstElementChild, next: screens.next.firstElementChild };
   var ink = q('.apv-ink'), black = q('.apv-black'), length = q('#apv-length'), status = q('[data-apv-status]');
   var slides = [], at = 0, step = 0, ready = false;
-  var running = false, total = 0, spent = Object.create(null), last = 0, unsaved = false, cleared = null;
+  var running = false, totalUs = 0, spentUs = Object.create(null), last = 0, unsaved = false, cleared = null;
   var tool = '', strokes = [], stroke = null, laser = null, dark = false;
   var audience = null, lost = '', adopting = false, heard = '';
 
@@ -44,19 +47,23 @@ export const PRESENTER_RUNTIME = `(function () {
     var minutes = Number(length.value);
     return minutes > 0 ? minutes * 60 : 0;
   }
+  /* Add integer microseconds. Summing 150 ticks of 0.2 seconds in floating
+     point leaves the clock just short of 30 when the display rounds down. */
+  function nowUs() { return Math.round(performance.now() * 1000); }
+  function seconds(id) { return (id === undefined ? totalUs : spentUs[id] || 0) / 1000000; }
   function tick() {
-    var now = performance.now();
+    var now = nowUs();
     if (running) {
-      var passed = (now - last) / 1000;
-      total += passed;
+      var passed = now - last;
+      totalUs += passed;
       var id = slides[at].id;
-      spent[id] = (spent[id] || 0) + passed;
+      spentUs[id] = (spentUs[id] || 0) + passed;
     }
     last = now;
   }
   function warnings() {
     var out = [], goal = target(), slide = slides[at];
-    var used = spent[slide.id] || 0;
+    var used = seconds(slide.id), total = seconds();
     if (slide.duration && used >= slide.duration + 1) out.push('This slide is ' + clock(used - slide.duration) + ' over its time');
     if (goal && total >= goal + 1) out.push('Over time by ' + clock(total - goal));
     else if (goal && total > 0 && goal - total <= Math.min(120, goal / 10)) out.push(clock(goal - total) + ' left');
@@ -68,7 +75,7 @@ export const PRESENTER_RUNTIME = `(function () {
   }
   var warned = '';
   function paintTime() {
-    var now = new Date();
+    var now = new Date(), total = seconds();
     q('[data-apv-clock]').textContent = ('0' + now.getHours()).slice(-2) + ':' + ('0' + now.getMinutes()).slice(-2);
     q('[data-apv-elapsed]').textContent = clock(total);
     var goal = target();
@@ -78,7 +85,7 @@ export const PRESENTER_RUNTIME = `(function () {
     remaining.classList.toggle('is-over', Boolean(goal) && total >= goal + 1);
     if (!slides.length) return;
     var slide = slides[at];
-    q('[data-apv-slide-time]').textContent = clock(spent[slide.id] || 0) + (slide.duration ? ' / ' + clock(slide.duration) : '') + (slide.section ? ' \\u00b7 ' + slide.section : '');
+    q('[data-apv-slide-time]').textContent = clock(seconds(slide.id)) + (slide.duration ? ' / ' + clock(slide.duration) : '') + (slide.section ? ' \\u00b7 ' + slide.section : '');
     var found = warnings();
     /* Written only on change, so a screen reader is not told every tick. */
     var key = found.map(function (text) { return text.replace(/[0-9:]+/, ''); }).join('|');
@@ -134,7 +141,7 @@ export const PRESENTER_RUNTIME = `(function () {
     to = Math.min(slides[index].steps, Math.max(0, to));
     tick();
     if (index !== at) { strokes = []; stroke = null; laser = null; }
-    at = index;
+    ${changed}at = index;
     step = to;
     if (!fromAudience && boot) send({ type: 'go', slideId: slides[at].id, step: step });
     drawInk();
@@ -330,29 +337,29 @@ export const PRESENTER_RUNTIME = `(function () {
   }
   function timer() {
     tick();
-    running = !running;
+    ${changed}running = !running;
     if (running) { unsaved = true; cleared = null; }
-    control('timer').firstChild.textContent = running ? 'Pause' : total ? 'Resume' : 'Start';
+    control('timer').firstChild.textContent = running ? 'Pause' : totalUs ? 'Resume' : 'Start';
     paintTime();
   }
   /* Clearing is undone by clearing again, until a new run starts. */
   function reset() {
-    if (cleared && !running && !total) {
-      total = cleared.total;
-      spent = cleared.spent;
+    ${changed}if (cleared && !running && !totalUs) {
+      totalUs = cleared.totalUs;
+      spentUs = cleared.spentUs;
       unsaved = cleared.unsaved;
       cleared = null;
       status.textContent = 'Timing brought back.';
     } else {
       tick();
-      if (total) cleared = { total: total, spent: spent, unsaved: unsaved };
+      if (totalUs) cleared = { totalUs: totalUs, spentUs: spentUs, unsaved: unsaved };
       running = false;
-      total = 0;
-      spent = Object.create(null);
+      totalUs = 0;
+      spentUs = Object.create(null);
       unsaved = false;
       status.textContent = cleared ? 'Timing cleared. Press R again to bring it back.' : 'Timing cleared.';
     }
-    control('timer').firstChild.textContent = total ? 'Resume' : 'Start';
+    control('timer').firstChild.textContent = totalUs ? 'Resume' : 'Start';
     paintTime();
   }
   function tenth(value) { return Math.round(value * 10) / 10; }
@@ -363,9 +370,9 @@ export const PRESENTER_RUNTIME = `(function () {
       version: 1,
       title: data.title,
       talkSeconds: target() || null,
-      elapsedSeconds: tenth(total),
+      elapsedSeconds: tenth(seconds()),
       slides: slides.map(function (slide) {
-        return { id: slide.id, title: slide.name, seconds: tenth(spent[slide.id] || 0), plannedSeconds: slide.duration || null };
+        return { id: slide.id, title: slide.name, seconds: tenth(seconds(slide.id)), plannedSeconds: slide.duration || null };
       })
     };
     var url = URL.createObjectURL(new Blob([JSON.stringify(record, null, 2) + '\\n'], { type: 'application/json' }));
@@ -441,7 +448,7 @@ export const PRESENTER_RUNTIME = `(function () {
     /* A mouse click leaves Space and Enter to the deck. */
     if (event.detail > 0) button.blur();
   });
-  length.addEventListener('input', function () { typedLength = true; paintTime(); });
+  length.addEventListener('input', function () { ${changed}typedLength = true; paintTime(); });
 
   function fit() {
     Object.keys(screens).forEach(function (name) {
@@ -485,7 +492,7 @@ export const PRESENTER_RUNTIME = `(function () {
     fit();
     go(Math.max(found, 0), found < 0 ? 0 : Number(saved.step) || 0);
     status.textContent = 'Press W to open the audience window, or S to show the slides on this screen.';
-    last = performance.now();
+    last = nowUs();
     setInterval(function () { tick(); watch(); paintTime(); }, 200);
   }
   q('[data-apv-title]').textContent = data.title;
@@ -498,4 +505,5 @@ export const PRESENTER_RUNTIME = `(function () {
     });
     frames[name].srcdoc = deck.preview;
   });
-}());`;
+${phone}}());`;
+}

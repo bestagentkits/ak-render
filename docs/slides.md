@@ -9,8 +9,8 @@ the same diagnostics without writing a file.
 ## Player API
 
 The compiled file exposes `window.akDeck` once its script has run. Tools drive the
-deck through it instead of through the markup, as PDF and PNG export do. This
-release has no presenter view.
+deck through it instead of through the markup, as PDF and PNG export do. See the
+[presenter console](#presenter-view-and-rehearsal) for second-screen playback.
 
 ```ts
 type State = { slideId: string; index: number; step: number; steps: number; count: number };
@@ -111,6 +111,8 @@ fullscreen, the deck hides its own chrome and says so.
   still picture with its description.
 
 ## Presenter view and rehearsal
+
+For an optional phone remote, see [Present with a phone on a private LAN](./deck-phone.md).
 
 ```bash
 ak-render deck.yaml --presenter --out talk-presenter.html

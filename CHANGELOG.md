@@ -18,6 +18,11 @@ Release mechanics and the compatibility contract live in
 
 ### Added
 
+- A [phone remote](./docs/deck-phone.md) for slide decks. `ak-render present`
+  uses an explicit HTTPS LAN address, a one-use QR code and approval on the
+  laptop. One phone can move through reveals, jump to a slide and control
+  timing. Sharing speaker notes is optional. Standalone playback is unchanged.
+  Physical iOS and Android checks are pending. (#242, #420)
 - Narrated video of a deck: `ak-render export talk.yaml --format mp4|webm` plays
   its animations and clicks to the recorded narration, soundtrack and cue times,
   or to `duration` and rehearsal timing (`--rehearsal`), and writes captions as
@@ -68,6 +73,9 @@ Release mechanics and the compatibility contract live in
 
 ### Fixed
 
+- The rehearsal clock now counts whole seconds accurately across repeated
+  timer ticks. This changes the private presenter file only. Published
+  audience decks retain the same bytes. (#422, #423)
 - Deck design repair checks every text object on the edited slide in both
   palettes. It keeps the original placement, size or colour and explains why
   when a change would introduce or worsen low contrast. (#416)

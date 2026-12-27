@@ -128,3 +128,10 @@ and MIT licenses of their authors; their license texts are at:
 - Codicons: https://github.com/microsoft/vscode-codicons/blob/main/LICENSE
 
 Pixelarticons Premium is not used; only the free MIT set is bundled.
+
+## Phone pairing
+
+The `present` command uses [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator)
+2.0.4 (MIT, © 2009 Kazuhiko Arase) to encode private invitations locally.
+Only the browser test uses [jsQR](https://github.com/cozmo/jsQR) 1.4.0
+(Apache-2.0) to read the generated image.
