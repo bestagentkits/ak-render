@@ -325,9 +325,14 @@ nothing is uploaded and neither is downloaded.
 
 A recording is an embedded asset, named by a slide's `narration.audio` or by the
 document's `audio.src`. The data is the file as base64 (`base64 -w0 intro.mp3`),
-at most 8 MB a file and 24 MB a deck:
+at most 8 MB a file and 24 MB a deck. For this example, use a recording at
+least four seconds long and replace each `<base64>` with the corresponding
+file's data. The second line appears 2.4 seconds into the trimmed recording.
 
 ```yaml
+kind: deck
+version: 1
+meta: {title: Quarterly changes, lang: en}
 assets:
   intro: {type: audio/mpeg, data: <base64>}
   bed: {type: audio/mpeg, data: <base64>}
@@ -340,7 +345,9 @@ slides:
       trimStartMs: 500
       cues: [{cueId: "step:1", atMs: 2400}]
       captions: [{startMs: 0, endMs: 2300, text: Three things changed.}]
-    objects: []
+    objects:
+      - {type: text, slot: title, text: Three things changed.}
+      - {type: text, slot: body, step: 1, text: Orders rose. Delivery got faster. Returns fell.}
 ```
 
 - **Slide length** is the longest of the trimmed narration and the stated time:
