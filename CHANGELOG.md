@@ -158,6 +158,9 @@ Release mechanics and the compatibility contract live in
 
 ### Fixed
 
+- The Canvas Studio import test now uses enough refused files to scroll
+  60 pixels with different system fonts. It checks the exact position before
+  and after the list is rebuilt. Studio behavior is unchanged. (#499)
 - The Docs Studio deck test compares complete exports with the CLI and opens
   a fresh connection for each download so a busy test run cannot reuse an
   expired socket. Exported files and the Studio server are unchanged. (#497)
