@@ -22,6 +22,10 @@ Release mechanics and the compatibility contract live in
 
 ### Added
 
+- The [Canvas source diff experiment](./experiments/canvas-sync/README.md)
+  maps reviewed edits back to HTML, TSX and CSS literals. It stages new
+  copies, checks build, behavior and visual evidence against the candidate
+  hashes and can restore the original bytes in a separate directory. (#268)
 - An opt-in [Canvas workspace for Motion Studio](./experiments/canvas-motion/README.md)
   edits layer keyframes, paths and morph targets, freezes SVG frames and
   exports silent MP4 or WebM clips. Open a separate 3D scene to edit objects,

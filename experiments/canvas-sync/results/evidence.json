@@ -1,0 +1,195 @@
+{
+  "node": "v22.24.0",
+  "chromium": "153.0.8010.12",
+  "result": {
+    "review": "e497fcda11943e6aad2b6b4e9cb06516d2d2bba7148de384f21df10ad266f9e3",
+    "receipts": {
+      "build": "c7ebfdb4a4cc3570dd51ba7c132be294ebab6a13b108adabf19fc87a27e34436",
+      "behavior": "bae99011f028dfd52379268848bcd860891859c9464c2d185634f948f04ecc81",
+      "visual": "6ce934c0e25c9555594b03dfc0303d6ff445be72f58a28a29a9d72570fd66c2f"
+    },
+    "candidate": {
+      "source": "3ce08e558ca322809600c4f9188481bf4b11c0211d799f3bf416be90dc79a64b",
+      "css": "56697a99ffcca9759fb6cfce2fdb938d77b457533c3709f380cd44aad397ed77"
+    },
+    "status": "evidence-attached"
+  },
+  "receipts": {
+    "build": {
+      "kind": "build",
+      "review": "e497fcda11943e6aad2b6b4e9cb06516d2d2bba7148de384f21df10ad266f9e3",
+      "candidate": {
+        "source": "3ce08e558ca322809600c4f9188481bf4b11c0211d799f3bf416be90dc79a64b",
+        "css": "56697a99ffcca9759fb6cfce2fdb938d77b457533c3709f380cd44aad397ed77"
+      },
+      "passed": true,
+      "checks": [
+        "TypeScript strict",
+        "Bundled React production build",
+        "Exact inverse"
+      ],
+      "results": [
+        {
+          "label": "before",
+          "bundle": "85aec15e483303faf53e7f9dba95583f8055a16eaf10bb16b57b7ec5c07b9c9f"
+        },
+        {
+          "label": "after",
+          "bundle": "1bebfacd9524d2bca37d083206a2503a521cd0b239f95f03d785a55bc5da2340"
+        }
+      ]
+    },
+    "behavior": {
+      "kind": "behavior",
+      "review": "e497fcda11943e6aad2b6b4e9cb06516d2d2bba7148de384f21df10ad266f9e3",
+      "candidate": {
+        "source": "3ce08e558ca322809600c4f9188481bf4b11c0211d799f3bf416be90dc79a64b",
+        "css": "56697a99ffcca9759fb6cfce2fdb938d77b457533c3709f380cd44aad397ed77"
+      },
+      "passed": true,
+      "checks": [
+        "Click, Enter, Escape",
+        "Fare discount",
+        "Reservation limit"
+      ],
+      "results": [
+        {
+          "label": "before",
+          "width": 375,
+          "steps": 5
+        },
+        {
+          "label": "before",
+          "width": 759,
+          "steps": 5
+        },
+        {
+          "label": "before",
+          "width": 760,
+          "steps": 5
+        },
+        {
+          "label": "before",
+          "width": 768,
+          "steps": 5
+        },
+        {
+          "label": "before",
+          "width": 1440,
+          "steps": 5
+        },
+        {
+          "label": "after",
+          "width": 375,
+          "steps": 5
+        },
+        {
+          "label": "after",
+          "width": 759,
+          "steps": 5
+        },
+        {
+          "label": "after",
+          "width": 760,
+          "steps": 5
+        },
+        {
+          "label": "after",
+          "width": 768,
+          "steps": 5
+        },
+        {
+          "label": "after",
+          "width": 1440,
+          "steps": 5
+        }
+      ]
+    },
+    "visual": {
+      "kind": "visual",
+      "review": "e497fcda11943e6aad2b6b4e9cb06516d2d2bba7148de384f21df10ad266f9e3",
+      "candidate": {
+        "source": "3ce08e558ca322809600c4f9188481bf4b11c0211d799f3bf416be90dc79a64b",
+        "css": "56697a99ffcca9759fb6cfce2fdb938d77b457533c3709f380cd44aad397ed77"
+      },
+      "passed": true,
+      "checks": [
+        "Offline Chromium",
+        "Native geometry within 1 CSS px",
+        "Text, colors, gaps and clipping"
+      ],
+      "results": [
+        {
+          "label": "before",
+          "width": 375,
+          "layers": 19,
+          "maxDeltaPx": 0.0656,
+          "sha256": "914fff77d5caefc908e731aa746adda04c2b0f4f55e71825ef7fcd62ab8158ea"
+        },
+        {
+          "label": "before",
+          "width": 759,
+          "layers": 19,
+          "maxDeltaPx": 0.0438,
+          "sha256": "4a43cc5469063917c021a861eb9bcc7004c980ee604aa75a71557a8c851761d1"
+        },
+        {
+          "label": "before",
+          "width": 760,
+          "layers": 19,
+          "maxDeltaPx": 0.0406,
+          "sha256": "736fbe26f88f95c890b1aae479cd4a738931eb2f990d63669293b589cc5e2797"
+        },
+        {
+          "label": "before",
+          "width": 768,
+          "layers": 19,
+          "maxDeltaPx": 0.0406,
+          "sha256": "1340eb6a7dc422d71c2d2749d178fd76ea1fa08ace4454a651008038a86be47a"
+        },
+        {
+          "label": "before",
+          "width": 1440,
+          "layers": 19,
+          "maxDeltaPx": 0.0406,
+          "sha256": "339885236ef155978ed9e9c91746c6de380d723b1e8de104b0bc7a109a76afb2"
+        },
+        {
+          "label": "after",
+          "width": 375,
+          "layers": 19,
+          "maxDeltaPx": 0.0656,
+          "sha256": "1af8319cb2a0ee312fe32b198bd065a621ade18f247d69a52c1f1eb5ccb6a9cf"
+        },
+        {
+          "label": "after",
+          "width": 759,
+          "layers": 19,
+          "maxDeltaPx": 0.0438,
+          "sha256": "6f7d18aab661f2df0235a0eb6820d38e4847ced8293a146d22b37645b69156b7"
+        },
+        {
+          "label": "after",
+          "width": 760,
+          "layers": 19,
+          "maxDeltaPx": 0.0406,
+          "sha256": "89b5d367edc32f73c20c11f2c07310b2cae870b7876151342f25f30c476e2488"
+        },
+        {
+          "label": "after",
+          "width": 768,
+          "layers": 19,
+          "maxDeltaPx": 0.0406,
+          "sha256": "67e2e4dd2b8491d3fb19f0ff07501daa625482fc1405acc5fab53e8961c8d30a"
+        },
+        {
+          "label": "after",
+          "width": 1440,
+          "layers": 19,
+          "maxDeltaPx": 0.0406,
+          "sha256": "faf93358ed3d04ef43062a5c05ed27c21ae37010805a106f8e2451b85ddce8b2"
+        }
+      ]
+    }
+  }
+}
