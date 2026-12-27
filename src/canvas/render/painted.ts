@@ -94,7 +94,7 @@ export function paintedBox(document: DesignDocument, item: SceneItem): Rect {
 }
 
 /** The upright rectangle around `r` after `matrix`. */
-function mapped(m: Matrix, r: Rect): Rect {
+export function mapped(m: Matrix, r: Rect): Rect {
   // Written out: a box maps every layer under it, and arrays of corners cost more than the sums.
   const [a, b, c, d, e, f] = m;
   const left = r.x;

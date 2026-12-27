@@ -72,8 +72,12 @@ const vector: NodeRenderer = (item, { scene, apart }) =>
 const image: NodeRenderer = (item, { scene, apart }) =>
   fragment(imageSvg(scene.document, item.node, item.shown, { idPrefix: `v-${item.key}`, apart }));
 
+/** The label on an unexpanded widget, in the drawing's own pixels. */
+export const placeholderSize = (width: number, height: number) =>
+  Math.max(8, Math.min(14, height / 4, width / 8));
+
 function placeholder(width: number, height: number, label: string): string {
-  const size = Math.max(8, Math.min(14, height / 4, width / 8));
+  const size = placeholderSize(width, height);
   return `<rect width="${num(width)}" height="${num(height)}" fill="#e5e7eb" stroke="#9ca3af" stroke-dasharray="4 3"/><text x="${num(width / 2)}" y="${num(height / 2)}" text-anchor="middle" dominant-baseline="middle" font-size="${num(size)}" fill="#4b5563">${escapeText(label)}</text>`;
 }
 

@@ -252,6 +252,12 @@ pages of up to 200; 20 layers are read in full at once. The numbers are in
 
 ## Cost
 
+`pnpm build && node benchmarks/canvas-covering.mjs` times the covering check on resolved scenes.
+It moves a frame of 100, 1,000 or 2,500 shapes beside as many ungranted ones, then moves just
+one shape away from a stack of overlapping layers. The script reports median elapsed and CPU
+time over five runs after warm-up. A spatial index narrows the comparisons to nearby paint,
+including both the old and new positions of moving layers.
+
 `pnpm build && node benchmarks/canvas-edit-cost.mjs` compares the scoped flow with regenerating a
 whole design. Its token figures are estimates (bytes divided by four), and its times are those of
 the local commands. Model tokens and latency need a live model and are not measured by it. On a
