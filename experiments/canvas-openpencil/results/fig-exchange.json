@@ -1,0 +1,1320 @@
+{
+  "codec": "0.18.0",
+  "kiwi": "0.18.0",
+  "graph": "0.18.0",
+  "chromium": "153.0.8010.12",
+  "platform": "linux-x64",
+  "viewport": [
+    640,
+    360
+  ],
+  "scale": 1,
+  "destinationEditing": "unverified",
+  "clipboard": "unverified",
+  "production": "closed",
+  "layerColumns": [
+    "akId",
+    "recordIndexOrNull",
+    "sceneType",
+    "akType",
+    "projected",
+    "limitations",
+    "permittedRootEdits"
+  ],
+  "sourceOnlyColumns": [
+    "recordIndex",
+    "recordType"
+  ],
+  "samples": [
+    {
+      "sample": "ak/autoLayout.fig",
+      "kiwiVersion": 101,
+      "records": 3,
+      "blobs": 0,
+      "images": 0,
+      "rawInteractions": 0,
+      "lostBeforeImport": [],
+      "verifiedEdit": [
+        {
+          "id": "layer1",
+          "fields": [
+            "opacity",
+            "x"
+          ]
+        }
+      ],
+      "sourceRetained": true,
+      "archiveCompared": true,
+      "akCompared": true,
+      "pixels": {
+        "editPixels": 129826,
+        "reopenPixels": 0,
+        "ink": [
+          128436,
+          128714,
+          128714
+        ]
+      },
+      "sourceOnly": [
+        [0,"DOCUMENT"],
+        [1,"CANVAS"]
+      ],
+      "layers": [
+        ["layer1",2,"FRAME","frame",["solid","auto-layout"],["layout-sizing","plugin-data"],["opacity","x","y"]]
+      ]
+    },
+    {
+      "sample": "ak/constraints.fig",
+      "kiwiVersion": 101,
+      "records": 3,
+      "blobs": 0,
+      "images": 0,
+      "rawInteractions": 0,
+      "lostBeforeImport": [],
+      "verifiedEdit": [
+        {
+          "id": "layer1",
+          "fields": [
+            "opacity",
+            "x"
+          ]
+        }
+      ],
+      "sourceRetained": true,
+      "archiveCompared": true,
+      "akCompared": true,
+      "pixels": {
+        "editPixels": 129826,
+        "reopenPixels": 0,
+        "ink": [
+          128436,
+          128714,
+          128714
+        ]
+      },
+      "sourceOnly": [
+        [0,"DOCUMENT"],
+        [1,"CANVAS"]
+      ],
+      "layers": [
+        ["layer1",2,"RECTANGLE","shape",["solid","shape","constraints"],["plugin-data"],["opacity","x","y"]]
+      ]
+    },
+    {
+      "sample": "ak/effects.fig",
+      "kiwiVersion": 101,
+      "records": 3,
+      "blobs": 0,
+      "images": 0,
+      "rawInteractions": 0,
+      "lostBeforeImport": [],
+      "verifiedEdit": [
+        {
+          "id": "layer1",
+          "fields": [
+            "opacity",
+            "x"
+          ]
+        }
+      ],
+      "sourceRetained": true,
+      "archiveCompared": true,
+      "akCompared": true,
+      "pixels": {
+        "editPixels": 184948,
+        "reopenPixels": 0,
+        "ink": [
+          186449,
+          183989,
+          183989
+        ]
+      },
+      "sourceOnly": [
+        [0,"DOCUMENT"],
+        [1,"CANVAS"]
+      ],
+      "layers": [
+        ["layer1",2,"RECTANGLE","shape",["solid","shape","shadow"],["plugin-data"],["opacity","x","y"]]
+      ]
+    },
+    {
+      "sample": "ak/gradient.fig",
+      "kiwiVersion": 101,
+      "records": 3,
+      "blobs": 0,
+      "images": 0,
+      "rawInteractions": 0,
+      "lostBeforeImport": [],
+      "verifiedEdit": [
+        {
+          "id": "layer1",
+          "fields": [
+            "opacity",
+            "x"
+          ]
+        }
+      ],
+      "sourceRetained": true,
+      "archiveCompared": true,
+      "akCompared": true,
+      "pixels": {
+        "editPixels": 129826,
+        "reopenPixels": 0,
+        "ink": [
+          128436,
+          128714,
+          128714
+        ]
+      },
+      "sourceOnly": [
+        [0,"DOCUMENT"],
+        [1,"CANVAS"]
+      ],
+      "layers": [
+        ["layer1",2,"RECTANGLE","shape",["gradient-stops","shape"],["gradient-transform","plugin-data"],["opacity","x","y"]]
+      ]
+    },
+    {
+      "sample": "ak/mask.fig",
+      "kiwiVersion": 101,
+      "records": 3,
+      "blobs": 0,
+      "images": 0,
+      "rawInteractions": 0,
+      "lostBeforeImport": [],
+      "verifiedEdit": [],
+      "sourceRetained": true,
+      "archiveCompared": true,
+      "akCompared": true,
+      "pixels": {
+        "editPixels": 0,
+        "reopenPixels": 0,
+        "ink": [
+          101012,
+          101012,
+          101012
+        ]
+      },
+      "sourceOnly": [
+        [0,"DOCUMENT"],
+        [1,"CANVAS"]
+      ],
+      "layers": [
+        ["layer1",2,"ELLIPSE","shape",["solid","shape"],["mask","plugin-data"],[]]
+      ]
+    },
+    {
+      "sample": "ak/path.fig",
+      "kiwiVersion": 101,
+      "records": 3,
+      "blobs": 1,
+      "images": 0,
+      "rawInteractions": 0,
+      "lostBeforeImport": [],
+      "verifiedEdit": [
+        {
+          "id": "layer1",
+          "fields": [
+            "opacity",
+            "x"
+          ]
+        }
+      ],
+      "sourceRetained": true,
+      "archiveCompared": true,
+      "akCompared": true,
+      "pixels": {
+        "editPixels": 50627,
+        "reopenPixels": 0,
+        "ink": [
+          49479,
+          49510,
+          49510
+        ]
+      },
+      "sourceOnly": [
+        [0,"DOCUMENT"],
+        [1,"CANVAS"]
+      ],
+      "layers": [
+        ["layer1",2,"VECTOR","path",["solid","path"],["plugin-data"],["opacity","x","y"]]
+      ]
+    },
+    {
+      "sample": "ak/prototype.fig",
+      "kiwiVersion": 101,
+      "records": 4,
+      "blobs": 0,
+      "images": 0,
+      "rawInteractions": 0,
+      "lostBeforeImport": [
+        "reactions"
+      ],
+      "verifiedEdit": [
+        {
+          "id": "layer1",
+          "fields": [
+            "opacity",
+            "x"
+          ]
+        }
+      ],
+      "sourceRetained": true,
+      "archiveCompared": true,
+      "akCompared": true,
+      "pixels": {
+        "editPixels": 2866,
+        "reopenPixels": 0,
+        "ink": [
+          128436,
+          129826,
+          129826
+        ]
+      },
+      "sourceOnly": [
+        [0,"DOCUMENT"],
+        [1,"CANVAS"]
+      ],
+      "layers": [
+        ["layer1",2,"FRAME","frame",["solid"],["plugin-data"],["opacity","x","y"]],
+        ["layer2",3,"RECTANGLE","shape",["solid","shape"],["plugin-data"],["opacity","x","y"]]
+      ]
+    },
+    {
+      "sample": "ak/text.fig",
+      "kiwiVersion": 101,
+      "records": 3,
+      "blobs": 0,
+      "images": 0,
+      "rawInteractions": 0,
+      "lostBeforeImport": [],
+      "verifiedEdit": [
+        {
+          "id": "layer1",
+          "fields": [
+            "text"
+          ]
+        }
+      ],
+      "sourceRetained": true,
+      "archiveCompared": true,
+      "akCompared": true,
+      "pixels": {
+        "editPixels": 4227,
+        "reopenPixels": 0,
+        "ink": [
+          13656,
+          13482,
+          13482
+        ]
+      },
+      "sourceOnly": [
+        [0,"DOCUMENT"],
+        [1,"CANVAS"]
+      ],
+      "layers": [
+        ["layer1",2,"TEXT","text",["solid","text","style-ranges"],["font-and-layout","plugin-data"],["opacity","x","y","text"]]
+      ]
+    },
+    {
+      "sample": "ak/variables.fig",
+      "kiwiVersion": 101,
+      "records": 6,
+      "blobs": 0,
+      "images": 0,
+      "rawInteractions": 0,
+      "lostBeforeImport": [],
+      "verifiedEdit": [
+        {
+          "id": "layer1",
+          "fields": [
+            "opacity",
+            "x"
+          ]
+        }
+      ],
+      "sourceRetained": true,
+      "archiveCompared": true,
+      "akCompared": true,
+      "pixels": {
+        "editPixels": 129826,
+        "reopenPixels": 0,
+        "ink": [
+          128436,
+          128714,
+          128714
+        ]
+      },
+      "sourceOnly": [
+        [0,"DOCUMENT"],
+        [1,"CANVAS"],
+        [2,"CANVAS"],
+        [3,"VARIABLE_SET"],
+        [4,"VARIABLE"]
+      ],
+      "layers": [
+        ["layer1",5,"RECTANGLE","shape",["solid","color-token","shape"],["variable-modes","plugin-data"],["opacity","x","y"]]
+      ]
+    },
+    {
+      "sample": "ak/variants.fig",
+      "kiwiVersion": 101,
+      "records": 5,
+      "blobs": 0,
+      "images": 0,
+      "rawInteractions": 0,
+      "lostBeforeImport": [],
+      "verifiedEdit": [
+        {
+          "id": "layer1",
+          "fields": [
+            "opacity",
+            "x"
+          ]
+        }
+      ],
+      "sourceRetained": true,
+      "archiveCompared": true,
+      "akCompared": true,
+      "pixels": {
+        "editPixels": 151443,
+        "reopenPixels": 0,
+        "ink": [
+          150146,
+          150146,
+          150146
+        ]
+      },
+      "sourceOnly": [
+        [0,"DOCUMENT"],
+        [1,"CANVAS"]
+      ],
+      "layers": [
+        ["layer1",2,"COMPONENT_SET","frame",["solid"],["variant-set-frame","plugin-data"],["opacity","x","y"]],
+        ["layer2",3,"COMPONENT","component",["solid","component","variant"],["component-properties","plugin-data"],[]],
+        ["layer3",4,"COMPONENT","component",["solid","component","variant"],["component-properties","plugin-data"],[]]
+      ]
+    },
+    {
+      "sample": "sketch/broken_images.fig",
+      "kiwiVersion": 20,
+      "records": 6,
+      "blobs": 2,
+      "images": 2,
+      "rawInteractions": 0,
+      "lostBeforeImport": [],
+      "verifiedEdit": [
+        {
+          "id": "layer1",
+          "fields": [
+            "opacity",
+            "x"
+          ]
+        }
+      ],
+      "sourceRetained": true,
+      "archiveCompared": true,
+      "akCompared": true,
+      "pixels": {
+        "editPixels": 91184,
+        "reopenPixels": 0,
+        "ink": [
+          91184,
+          90906,
+          90906
+        ],
+        "thumbnail": {
+          "width": 400,
+          "height": 340,
+          "changedByPage": [
+            34871
+          ]
+        }
+      },
+      "sourceOnly": [
+        [0,"DOCUMENT"],
+        [1,"CANVAS"],
+        [2,"CANVAS"]
+      ],
+      "layers": [
+        ["layer1",3,"FRAME","frame",["solid"],[],["opacity","x","y"]],
+        ["layer2",4,"ROUNDED_RECTANGLE","shape",["shape"],["image-fill"],[]],
+        ["layer3",5,"ROUNDED_RECTANGLE","shape",["shape"],["image-fill"],[]]
+      ]
+    },
+    {
+      "sample": "sketch/corners.fig",
+      "kiwiVersion": 106,
+      "records": 13,
+      "blobs": 11,
+      "images": 0,
+      "rawInteractions": 0,
+      "lostBeforeImport": [],
+      "verifiedEdit": [
+        {
+          "id": "layer1",
+          "fields": [
+            "opacity",
+            "x"
+          ]
+        }
+      ],
+      "sourceRetained": true,
+      "archiveCompared": true,
+      "akCompared": true,
+      "pixels": {
+        "editPixels": 474,
+        "reopenPixels": 0,
+        "ink": [
+          44162,
+          44165,
+          44165
+        ],
+        "thumbnail": {
+          "width": 400,
+          "height": 272,
+          "changedByPage": [
+            2541
+          ]
+        }
+      },
+      "sourceOnly": [
+        [0,"DOCUMENT"],
+        [1,"CANVAS"],
+        [2,"CANVAS"]
+      ],
+      "layers": [
+        ["layer1",12,"VECTOR","path",["path","solid-stroke"],["stroke-details","path-corners"],["opacity","x","y"]],
+        ["layer2",11,"VECTOR","path",["path","solid-stroke"],["stroke-details","smoothing","path-corners"],["opacity","x","y"]],
+        ["layer3",6,"VECTOR","path",["solid","path"],["path-corners"],["opacity","x","y"]],
+        ["layer4",5,"VECTOR","path",["solid","path"],["path-corners"],["opacity","x","y"]],
+        ["layer5",4,"ROUNDED_RECTANGLE","shape",["solid","shape"],["smoothing"],["opacity","x","y"]],
+        ["layer6",3,"ROUNDED_RECTANGLE","shape",["solid","shape"],[],["opacity","x","y"]],
+        ["layer7",9,"FRAME","frame",["solid"],[],["opacity","x","y"]],
+        ["layer8",10,"FRAME","frame",["solid"],[],["opacity","x","y"]],
+        ["layer9",8,"FRAME","frame",["solid"],["smoothing"],["opacity","x","y"]],
+        ["layer10",7,"FRAME","frame",["solid"],[],["opacity","x","y"]]
+      ]
+    },
+    {
+      "sample": "sketch/noise_and_grain.fig",
+      "kiwiVersion": 87,
+      "records": 6,
+      "blobs": 16,
+      "images": 0,
+      "rawInteractions": 0,
+      "lostBeforeImport": [],
+      "verifiedEdit": [
+        {
+          "id": "layer1",
+          "fields": [
+            "opacity",
+            "x"
+          ]
+        }
+      ],
+      "sourceRetained": true,
+      "archiveCompared": true,
+      "akCompared": true,
+      "pixels": {
+        "editPixels": 102752,
+        "reopenPixels": 0,
+        "ink": [
+          102752,
+          102544,
+          102544
+        ],
+        "thumbnail": {
+          "width": 400,
+          "height": 169,
+          "changedByPage": [
+            11003
+          ]
+        }
+      },
+      "sourceOnly": [
+        [0,"DOCUMENT"],
+        [1,"CANVAS"],
+        [2,"CANVAS"]
+      ],
+      "layers": [
+        ["layer1",3,"FRAME","frame",["solid"],[],["opacity","x","y"]],
+        ["layer2",4,"TEXT","text",["gradient-stops","text","constraints"],["gradient-transform","font-and-layout","text-paint","other-effect"],[]],
+        ["layer3",5,"TEXT","text",["gradient-stops","text","constraints"],["gradient-transform","font-and-layout","text-paint","other-effect"],[]]
+      ]
+    },
+    {
+      "sample": "sketch/prototyping.fig",
+      "kiwiVersion": 106,
+      "records": 67,
+      "blobs": 28,
+      "images": 0,
+      "rawInteractions": 19,
+      "lostBeforeImport": [],
+      "verifiedEdit": [
+        {
+          "id": "layer1",
+          "fields": [
+            "opacity",
+            "x"
+          ]
+        }
+      ],
+      "sourceRetained": true,
+      "archiveCompared": true,
+      "akCompared": true,
+      "pixels": {
+        "editPixels": 4245,
+        "reopenPixels": 0,
+        "ink": [
+          35394,
+          35303,
+          35303
+        ],
+        "thumbnail": {
+          "width": 399,
+          "height": 142,
+          "changedByPage": [
+            28058,
+            6006
+          ]
+        }
+      },
+      "sourceOnly": [
+        [0,"DOCUMENT"],
+        [1,"CANVAS"],
+        [2,"CANVAS"],
+        [30,"CANVAS"]
+      ],
+      "layers": [
+        ["layer1",3,"FRAME","frame",["solid"],[],["opacity","x","y"]],
+        ["layer2",4,"ROUNDED_RECTANGLE","shape",["solid","shape","constraints"],[],[]],
+        ["layer3",6,"FRAME","frame",["auto-layout"],["layout-sizing"],[]],
+        ["layer4",7,"ROUNDED_RECTANGLE","shape",["solid","shape"],["prototype-behaviour"],[]],
+        ["layer5",8,"ROUNDED_RECTANGLE","shape",["solid","shape"],[],[]],
+        ["layer6",9,"ROUNDED_RECTANGLE","shape",["solid","shape"],[],[]],
+        ["layer7",10,"ROUNDED_RECTANGLE","shape",["solid","shape"],[],[]],
+        ["layer8",11,"ROUNDED_RECTANGLE","shape",["solid","shape"],[],[]],
+        ["layer9",12,"FRAME","frame",["auto-layout"],["layout-sizing"],[]],
+        ["layer10",13,"ROUNDED_RECTANGLE","shape",["solid","shape"],[],[]],
+        ["layer11",14,"ROUNDED_RECTANGLE","shape",["solid","shape"],[],[]],
+        ["layer12",15,"ROUNDED_RECTANGLE","shape",["solid","shape"],[],[]],
+        ["layer13",16,"ROUNDED_RECTANGLE","shape",["solid","shape"],[],[]],
+        ["layer14",17,"ROUNDED_RECTANGLE","shape",["solid","shape"],[],[]],
+        ["layer15",20,"FRAME","frame",["auto-layout"],["layout-sizing"],[]],
+        ["layer16",21,"ROUNDED_RECTANGLE","shape",["solid","shape"],[],[]],
+        ["layer17",27,"ROUNDED_RECTANGLE","shape",["solid","shape"],[],[]],
+        ["layer18",28,"ROUNDED_RECTANGLE","shape",["solid","shape"],[],[]],
+        ["layer19",22,"ROUNDED_RECTANGLE","shape",["solid","shape"],[],[]],
+        ["layer20",23,"ROUNDED_RECTANGLE","shape",["solid","shape"],[],[]],
+        ["layer21",24,"ROUNDED_RECTANGLE","shape",["solid","shape"],[],[]],
+        ["layer22",25,"ROUNDED_RECTANGLE","shape",["solid","shape"],[],[]],
+        ["layer23",18,"TEXT","text",["solid","text"],["font-and-layout"],[]],
+        ["layer24",19,"TEXT","text",["solid","text"],["font-and-layout"],[]],
+        ["layer25",26,"TEXT","text",["solid","text"],["font-and-layout"],[]],
+        ["layer26",5,"ROUNDED_RECTANGLE","shape",["solid","shape"],[],[]],
+        ["layer27",29,"FRAME","frame",["solid"],[],["opacity","x","y"]],
+        ["layer28",31,"FRAME","frame",["solid"],[],["opacity","x","y"]],
+        ["layer29",49,"ROUNDED_RECTANGLE","shape",["solid","shape"],["prototype-behaviour"],[]],
+        ["layer30",50,"ROUNDED_RECTANGLE","shape",["solid","shape"],["prototype-behaviour"],[]],
+        ["layer31",51,"ROUNDED_RECTANGLE","shape",["solid","shape"],["prototype-behaviour"],[]],
+        ["layer32",52,"ROUNDED_RECTANGLE","shape",["solid","shape"],["prototype-behaviour"],[]],
+        ["layer33",53,"ROUNDED_RECTANGLE","shape",["solid","shape"],["prototype-behaviour"],[]],
+        ["layer34",54,"ROUNDED_RECTANGLE","shape",["solid","shape"],["prototype-behaviour"],[]],
+        ["layer35",55,"ROUNDED_RECTANGLE","shape",["solid","shape"],["prototype-behaviour"],[]],
+        ["layer36",32,"FRAME","frame",["solid"],[],["opacity","x","y"]],
+        ["layer37",56,"ROUNDED_RECTANGLE","shape",["solid","shape"],["prototype-behaviour"],[]],
+        ["layer38",57,"ROUNDED_RECTANGLE","shape",["solid","shape"],["prototype-behaviour"],[]],
+        ["layer39",33,"FRAME","frame",["solid"],[],["opacity","x","y"]],
+        ["layer40",58,"ROUNDED_RECTANGLE","shape",["solid","shape"],["prototype-behaviour"],[]],
+        ["layer41",59,"ROUNDED_RECTANGLE","shape",["solid","shape"],["prototype-behaviour"],[]],
+        ["layer42",60,"ROUNDED_RECTANGLE","shape",["solid","shape"],["prototype-behaviour"],[]],
+        ["layer43",61,"ROUNDED_RECTANGLE","shape",["solid","shape","click"],["prototype-behaviour"],[]],
+        ["layer44",34,"FRAME","frame",["solid"],[],["opacity","x","y"]],
+        ["layer45",35,"FRAME","frame",["solid"],[],["opacity","x","y"]],
+        ["layer46",36,"FRAME","frame",["solid"],[],["opacity","x","y"]],
+        ["layer47",37,"FRAME","frame",["solid"],[],["opacity","x","y"]],
+        ["layer48",38,"FRAME","frame",["solid"],[],["opacity","x","y"]],
+        ["layer49",39,"FRAME","frame",["solid"],[],["opacity","x","y"]],
+        ["layer50",40,"FRAME","frame",["solid"],[],["opacity","x","y"]],
+        ["layer51",41,"FRAME","frame",["solid"],[],["opacity","x","y"]],
+        ["layer52",42,"FRAME","frame",["solid"],[],["opacity","x","y"]],
+        ["layer53",43,"FRAME","frame",["solid"],[],["opacity","x","y"]],
+        ["layer54",63,"ROUNDED_RECTANGLE","shape",["solid","shape"],["prototype-behaviour"],[]],
+        ["layer55",64,"ROUNDED_RECTANGLE","shape",["solid","shape"],["prototype-behaviour"],[]],
+        ["layer56",44,"FRAME","frame",["solid"],[],["opacity","x","y"]],
+        ["layer57",65,"ROUNDED_RECTANGLE","shape",["solid","shape"],["prototype-behaviour"],[]],
+        ["layer58",45,"FRAME","frame",["solid"],[],["opacity","x","y"]],
+        ["layer59",66,"ROUNDED_RECTANGLE","shape",["solid","shape"],["prototype-behaviour"],[]],
+        ["layer60",46,"SECTION","frame",["solid","solid-stroke"],["section-frame","stroke-details"],["opacity","x","y"]],
+        ["layer61",47,"FRAME","frame",["solid"],[],[]],
+        ["layer62",62,"ROUNDED_RECTANGLE","shape",["solid","shape"],["prototype-behaviour"],[]],
+        ["layer63",48,"FRAME","frame",["solid"],[],[]]
+      ]
+    },
+    {
+      "sample": "sketch/prototyping_components.fig",
+      "kiwiVersion": 101,
+      "records": 10,
+      "blobs": 10,
+      "images": 0,
+      "rawInteractions": 2,
+      "lostBeforeImport": [],
+      "verifiedEdit": [
+        {
+          "id": "layer1",
+          "fields": [
+            "opacity",
+            "x"
+          ]
+        }
+      ],
+      "sourceRetained": true,
+      "archiveCompared": true,
+      "akCompared": true,
+      "pixels": {
+        "editPixels": 39284,
+        "reopenPixels": 0,
+        "ink": [
+          40745,
+          40947,
+          40947
+        ],
+        "thumbnail": {
+          "width": 400,
+          "height": 399,
+          "changedByPage": [
+            16749
+          ]
+        }
+      },
+      "sourceOnly": [
+        [0,"DOCUMENT"],
+        [1,"CANVAS"],
+        [2,"CANVAS"]
+      ],
+      "layers": [
+        ["layer1",3,"FRAME","frame",["solid"],[],["opacity","x","y"]],
+        ["layer2",6,"ELLIPSE","shape",["solid","shape"],["prototype-behaviour"],[]],
+        ["layer3",9,"ROUNDED_RECTANGLE","shape",["solid","shape"],["prototype-behaviour"],[]],
+        ["layer4",5,"COMPONENT","component",["solid","component","auto-layout"],["component-properties","layout-sizing"],["opacity","x","y"]],
+        ["layer5",4,"TEXT","text",["solid","text"],["font-and-layout"],[]],
+        ["layer6",8,"COMPONENT","component",["component"],["invisible-paint","component-properties"],["opacity","x","y"]],
+        ["layer7",7,"ELLIPSE","shape",["solid","shape","constraints"],[],[]]
+      ]
+    },
+    {
+      "sample": "sketch/prototyping_swaps_and_instances.fig",
+      "kiwiVersion": 106,
+      "records": 23,
+      "blobs": 57,
+      "images": 0,
+      "rawInteractions": 4,
+      "lostBeforeImport": [],
+      "verifiedEdit": [
+        {
+          "id": "layer1",
+          "fields": [
+            "opacity",
+            "x"
+          ]
+        }
+      ],
+      "sourceRetained": true,
+      "archiveCompared": true,
+      "akCompared": true,
+      "pixels": {
+        "editPixels": 8976,
+        "reopenPixels": 0,
+        "ink": [
+          41726,
+          41725,
+          41725
+        ],
+        "thumbnail": {
+          "width": 400,
+          "height": 305,
+          "changedByPage": [
+            17435
+          ]
+        }
+      },
+      "sourceOnly": [
+        [0,"DOCUMENT"],
+        [1,"CANVAS"],
+        [2,"CANVAS"]
+      ],
+      "layers": [
+        ["layer1",3,"FRAME","frame",["solid"],[],["opacity","x","y"]],
+        ["layer2",5,"FRAME","frame",["auto-layout","solid-stroke"],["layout-sizing","stroke-details","prototype-behaviour"],[]],
+        ["layer3",4,"TEXT","text",["solid","text"],["font-and-layout"],[]],
+        ["layer4",6,"FRAME","frame",["solid","solid-stroke"],["stroke-details"],["opacity","x","y"]],
+        ["layer5",8,"TEXT","text",["solid","text"],["font-and-layout","prototype-behaviour"],[]],
+        ["layer6",7,"FRAME","frame",["gradient-stops"],["gradient-transform"],["opacity","x","y"]],
+        ["layer7",9,"TEXT","text",["solid","text"],["font-and-layout"],[]],
+        ["layer8",14,"COMPONENT","component",["solid","component","shadow","solid-stroke"],["component-properties","stroke-details"],["opacity","x","y"]],
+        ["layer9",10,"TEXT","text",["solid","text"],["font-and-layout"],[]],
+        ["layer10",13,"TEXT","text",["solid","text"],["font-and-layout"],[]],
+        ["layer11",12,"TEXT","text",["solid","text"],["font-and-layout","prototype-behaviour"],[]],
+        ["layer12",11,"FRAME","frame",["gradient-stops"],["gradient-transform","stroke-details"],[]],
+        ["layer13",18,"FRAME","frame",["solid"],["protected-descendant"],[]],
+        ["layer14",15,"INSTANCE","frame",["solid","shadow","solid-stroke"],["instance-as-static-tree","stroke-details","protected-descendant"],[]],
+        ["layer15",null,"TEXT","text",["solid","text"],["font-and-layout","expanded-instance-child","inherited-lock"],[]],
+        ["layer16",null,"TEXT","text",["solid","text"],["font-and-layout","expanded-instance-child","inherited-lock"],[]],
+        ["layer17",null,"TEXT","text",["solid","text"],["font-and-layout","expanded-instance-child","inherited-lock"],[]],
+        ["layer18",null,"FRAME","frame",["gradient-stops"],["gradient-transform","stroke-details","expanded-instance-child","inherited-lock"],[]],
+        ["layer19",16,"INSTANCE","frame",["solid","shadow","solid-stroke"],["instance-as-static-tree","stroke-details","protected-descendant"],[]],
+        ["layer20",null,"TEXT","text",["solid","text"],["font-and-layout","expanded-instance-child","inherited-lock"],[]],
+        ["layer21",null,"TEXT","text",["solid","text"],["font-and-layout","expanded-instance-child","inherited-lock"],[]],
+        ["layer22",null,"TEXT","text",["solid","text"],["font-and-layout","expanded-instance-child","inherited-lock"],[]],
+        ["layer23",null,"FRAME","frame",["gradient-stops"],["gradient-transform","stroke-details","expanded-instance-child","inherited-lock"],[]],
+        ["layer24",17,"INSTANCE","frame",["solid","shadow","solid-stroke"],["instance-as-static-tree","stroke-details","protected-descendant","prototype-behaviour"],[]],
+        ["layer25",null,"TEXT","text",["solid","text"],["font-and-layout","expanded-instance-child","inherited-lock"],[]],
+        ["layer26",null,"TEXT","text",["solid","text"],["font-and-layout","expanded-instance-child","inherited-lock"],[]],
+        ["layer27",null,"TEXT","text",["solid","text"],["font-and-layout","expanded-instance-child","inherited-lock"],[]],
+        ["layer28",null,"FRAME","frame",["gradient-stops"],["gradient-transform","stroke-details","expanded-instance-child","inherited-lock"],[]],
+        ["layer29",19,"TEXT","text",["solid","text"],["font-and-layout"],[]],
+        ["layer30",20,"FRAME","frame",["gradient-stops"],["gradient-transform"],["opacity","x","y"]],
+        ["layer31",21,"FRAME","frame",["gradient-stops"],["gradient-transform"],["opacity","x","y"]],
+        ["layer32",22,"FRAME","frame",["gradient-stops"],["gradient-transform"],["opacity","x","y"]]
+      ]
+    },
+    {
+      "sample": "sketch/sections.fig",
+      "kiwiVersion": 106,
+      "records": 21,
+      "blobs": 8,
+      "images": 0,
+      "rawInteractions": 0,
+      "lostBeforeImport": [],
+      "verifiedEdit": [
+        {
+          "id": "layer1",
+          "fields": [
+            "opacity",
+            "x"
+          ]
+        }
+      ],
+      "sourceRetained": true,
+      "archiveCompared": true,
+      "akCompared": true,
+      "pixels": {
+        "editPixels": 7325,
+        "reopenPixels": 0,
+        "ink": [
+          19993,
+          19916,
+          19916
+        ],
+        "thumbnail": {
+          "width": 195,
+          "height": 400,
+          "changedByPage": [
+            2881
+          ]
+        }
+      },
+      "sourceOnly": [
+        [0,"DOCUMENT"],
+        [1,"CANVAS"],
+        [2,"CANVAS"]
+      ],
+      "layers": [
+        ["layer1",6,"SECTION","frame",["solid","solid-stroke"],["section-frame","stroke-details"],["opacity","x","y"]],
+        ["layer2",5,"COMPONENT_SET","frame",["solid-stroke"],["variant-set-frame","stroke-details"],[]],
+        ["layer3",4,"COMPONENT","component",["component","variant"],["invisible-paint","component-properties"],[]],
+        ["layer4",3,"ROUNDED_RECTANGLE","shape",["solid","shape","constraints"],[],[]],
+        ["layer5",7,"COMPONENT","component",["component","variant"],["invisible-paint","component-properties"],[]],
+        ["layer6",8,"ROUNDED_RECTANGLE","shape",["solid","shape","constraints"],[],[]],
+        ["layer7",9,"COMPONENT_SET","frame",["solid-stroke"],["variant-set-frame","stroke-details"],[]],
+        ["layer8",10,"COMPONENT","component",["component","variant"],["invisible-paint","component-properties"],[]],
+        ["layer9",11,"ROUNDED_RECTANGLE","shape",["solid","shape","constraints"],[],[]],
+        ["layer10",12,"COMPONENT","component",["component","variant"],["invisible-paint","component-properties"],[]],
+        ["layer11",13,"ROUNDED_RECTANGLE","shape",["solid","shape","constraints"],[],[]],
+        ["layer12",14,"FRAME","frame",["solid"],[],["opacity","x","y"]],
+        ["layer13",20,"FRAME","frame",[],[],[]],
+        ["layer14",15,"COMPONENT_SET","frame",["solid-stroke"],["variant-set-frame","stroke-details"],[]],
+        ["layer15",16,"COMPONENT","component",["component","variant"],["invisible-paint","component-properties"],[]],
+        ["layer16",17,"ROUNDED_RECTANGLE","shape",["solid","shape","constraints"],[],[]],
+        ["layer17",18,"COMPONENT","component",["component","variant"],["invisible-paint","component-properties"],[]],
+        ["layer18",19,"ROUNDED_RECTANGLE","shape",["solid","shape","constraints"],[],[]]
+      ]
+    },
+    {
+      "sample": "sketch/stacks_wrap.fig",
+      "kiwiVersion": 106,
+      "records": 57,
+      "blobs": 2,
+      "images": 0,
+      "rawInteractions": 0,
+      "lostBeforeImport": [],
+      "verifiedEdit": [
+        {
+          "id": "layer1",
+          "fields": [
+            "opacity",
+            "x"
+          ]
+        }
+      ],
+      "sourceRetained": true,
+      "archiveCompared": true,
+      "akCompared": true,
+      "pixels": {
+        "editPixels": 17760,
+        "reopenPixels": 0,
+        "ink": [
+          106560,
+          106449,
+          106449
+        ],
+        "thumbnail": {
+          "width": 400,
+          "height": 200,
+          "changedByPage": [
+            14530
+          ]
+        }
+      },
+      "sourceOnly": [
+        [0,"DOCUMENT"],
+        [1,"CANVAS"],
+        [2,"CANVAS"]
+      ],
+      "layers": [
+        ["layer1",3,"FRAME","frame",["solid","auto-layout"],["layout-sizing"],["opacity","x","y"]],
+        ["layer2",4,"ROUNDED_RECTANGLE","shape",["solid","shape"],[],[]],
+        ["layer3",5,"ROUNDED_RECTANGLE","shape",["solid","shape"],[],[]],
+        ["layer4",6,"ROUNDED_RECTANGLE","shape",["solid","shape"],[],[]],
+        ["layer5",7,"ROUNDED_RECTANGLE","shape",["solid","shape"],[],[]],
+        ["layer6",8,"ROUNDED_RECTANGLE","shape",["solid","shape"],[],[]],
+        ["layer7",9,"ROUNDED_RECTANGLE","shape",["solid","shape"],[],[]],
+        ["layer8",10,"ROUNDED_RECTANGLE","shape",["solid","shape"],[],[]],
+        ["layer9",11,"ROUNDED_RECTANGLE","shape",["solid","shape"],[],[]],
+        ["layer10",30,"FRAME","frame",["solid","auto-layout"],["layout-sizing"],["opacity","x","y"]],
+        ["layer11",31,"ROUNDED_RECTANGLE","shape",["solid","shape"],[],[]],
+        ["layer12",32,"ROUNDED_RECTANGLE","shape",["solid","shape"],[],[]],
+        ["layer13",33,"ROUNDED_RECTANGLE","shape",["solid","shape"],[],[]],
+        ["layer14",34,"ROUNDED_RECTANGLE","shape",["solid","shape"],[],[]],
+        ["layer15",35,"ROUNDED_RECTANGLE","shape",["solid","shape"],[],[]],
+        ["layer16",36,"ROUNDED_RECTANGLE","shape",["solid","shape"],[],[]],
+        ["layer17",37,"ROUNDED_RECTANGLE","shape",["solid","shape"],[],[]],
+        ["layer18",38,"ROUNDED_RECTANGLE","shape",["solid","shape"],[],[]],
+        ["layer19",39,"FRAME","frame",["solid","auto-layout"],["layout-sizing"],["opacity","x","y"]],
+        ["layer20",40,"ROUNDED_RECTANGLE","shape",["solid","shape"],[],[]],
+        ["layer21",41,"ROUNDED_RECTANGLE","shape",["solid","shape"],[],[]],
+        ["layer22",42,"ROUNDED_RECTANGLE","shape",["solid","shape"],[],[]],
+        ["layer23",43,"ROUNDED_RECTANGLE","shape",["solid","shape"],[],[]],
+        ["layer24",44,"ROUNDED_RECTANGLE","shape",["solid","shape"],[],[]],
+        ["layer25",45,"ROUNDED_RECTANGLE","shape",["solid","shape"],[],[]],
+        ["layer26",46,"ROUNDED_RECTANGLE","shape",["solid","shape"],[],[]],
+        ["layer27",47,"ROUNDED_RECTANGLE","shape",["solid","shape"],[],[]],
+        ["layer28",48,"FRAME","frame",["solid","auto-layout"],["layout-sizing"],["opacity","x","y"]],
+        ["layer29",49,"ROUNDED_RECTANGLE","shape",["solid","shape"],[],[]],
+        ["layer30",50,"ROUNDED_RECTANGLE","shape",["solid","shape"],[],[]],
+        ["layer31",51,"ROUNDED_RECTANGLE","shape",["solid","shape"],[],[]],
+        ["layer32",52,"ROUNDED_RECTANGLE","shape",["solid","shape"],[],[]],
+        ["layer33",53,"ROUNDED_RECTANGLE","shape",["solid","shape"],[],[]],
+        ["layer34",54,"ROUNDED_RECTANGLE","shape",["solid","shape"],[],[]],
+        ["layer35",55,"ROUNDED_RECTANGLE","shape",["solid","shape"],[],[]],
+        ["layer36",56,"ROUNDED_RECTANGLE","shape",["solid","shape"],[],[]],
+        ["layer37",21,"FRAME","frame",["solid","auto-layout"],["layout-sizing"],["opacity","x","y"]],
+        ["layer38",22,"ROUNDED_RECTANGLE","shape",["solid","shape"],[],[]],
+        ["layer39",23,"ROUNDED_RECTANGLE","shape",["solid","shape"],[],[]],
+        ["layer40",24,"ROUNDED_RECTANGLE","shape",["solid","shape"],[],[]],
+        ["layer41",25,"ROUNDED_RECTANGLE","shape",["solid","shape"],[],[]],
+        ["layer42",26,"ROUNDED_RECTANGLE","shape",["solid","shape"],[],[]],
+        ["layer43",27,"ROUNDED_RECTANGLE","shape",["solid","shape"],[],[]],
+        ["layer44",28,"ROUNDED_RECTANGLE","shape",["solid","shape"],[],[]],
+        ["layer45",29,"ROUNDED_RECTANGLE","shape",["solid","shape"],[],[]],
+        ["layer46",12,"FRAME","frame",["solid","auto-layout"],["layout-sizing"],["opacity","x","y"]],
+        ["layer47",13,"ROUNDED_RECTANGLE","shape",["solid","shape"],[],[]],
+        ["layer48",14,"ROUNDED_RECTANGLE","shape",["solid","shape"],[],[]],
+        ["layer49",15,"ROUNDED_RECTANGLE","shape",["solid","shape"],[],[]],
+        ["layer50",16,"ROUNDED_RECTANGLE","shape",["solid","shape"],[],[]],
+        ["layer51",17,"ROUNDED_RECTANGLE","shape",["solid","shape"],[],[]],
+        ["layer52",18,"ROUNDED_RECTANGLE","shape",["solid","shape"],[],[]],
+        ["layer53",19,"ROUNDED_RECTANGLE","shape",["solid","shape"],[],[]],
+        ["layer54",20,"ROUNDED_RECTANGLE","shape",["solid","shape"],[],[]]
+      ]
+    },
+    {
+      "sample": "sketch/structure.fig",
+      "kiwiVersion": 48,
+      "records": 26,
+      "blobs": 28,
+      "images": 3,
+      "rawInteractions": 0,
+      "lostBeforeImport": [],
+      "verifiedEdit": [
+        {
+          "id": "layer1",
+          "fields": [
+            "opacity",
+            "x"
+          ]
+        }
+      ],
+      "sourceRetained": true,
+      "archiveCompared": true,
+      "akCompared": true,
+      "pixels": {
+        "editPixels": 54974,
+        "reopenPixels": 0,
+        "ink": [
+          109980,
+          109636,
+          109636
+        ],
+        "thumbnail": {
+          "width": 400,
+          "height": 190,
+          "changedByPage": [
+            12440
+          ]
+        }
+      },
+      "sourceOnly": [
+        [0,"DOCUMENT"],
+        [1,"CANVAS"],
+        [2,"CANVAS"]
+      ],
+      "layers": [
+        ["layer1",3,"FRAME","frame",["solid"],[],["opacity","x","y"]],
+        ["layer2",25,"GROUP","group",["shadow"],[],[]],
+        ["layer3",21,"ROUNDED_RECTANGLE","shape",["solid","shape"],[],[]],
+        ["layer4",24,"GROUP","group",[],[],[]],
+        ["layer5",22,"ROUNDED_RECTANGLE","shape",["solid","shape"],[],[]],
+        ["layer6",23,"ROUNDED_RECTANGLE","shape",["solid","shape"],[],[]],
+        ["layer7",4,"FRAME","frame",["solid"],["protected-descendant"],[]],
+        ["layer8",17,"COMPONENT","component",["component"],["invisible-paint","component-properties"],[]],
+        ["layer9",16,"ROUNDED_RECTANGLE","shape",["solid","shape","constraints"],[],[]],
+        ["layer10",19,"TEXT","text",["solid","text","constraints"],["font-and-layout"],[]],
+        ["layer11",18,"INSTANCE","frame",[],["invisible-paint","instance-as-static-tree","protected-descendant"],[]],
+        ["layer12",null,"ROUNDED_RECTANGLE","shape",["solid","shape","constraints"],["expanded-instance-child","inherited-lock"],[]],
+        ["layer13",null,"TEXT","text",["solid","text","constraints"],["font-and-layout","expanded-instance-child","inherited-lock"],[]],
+        ["layer14",20,"INSTANCE","frame",[],["invisible-paint","instance-as-static-tree","protected-descendant"],[]],
+        ["layer15",null,"ROUNDED_RECTANGLE","shape",["solid","shape","constraints"],["expanded-instance-child","inherited-lock"],[]],
+        ["layer16",null,"TEXT","text",["solid","text","constraints"],["font-and-layout","expanded-instance-child","inherited-lock"],[]],
+        ["layer17",15,"ROUNDED_RECTANGLE","shape",["shape"],["image-fill"],[]],
+        ["layer18",5,"ROUNDED_RECTANGLE","shape",["shape"],["image-fill"],[]],
+        ["layer19",6,"FRAME","frame",[],["invisible-paint"],[]],
+        ["layer20",7,"VECTOR","path",["solid","path","constraints"],[],[]],
+        ["layer21",8,"VECTOR","path",["solid","path","constraints"],[],[]],
+        ["layer22",9,"VECTOR","path",["solid","path","constraints"],[],[]],
+        ["layer23",10,"VECTOR","path",["solid","path","constraints"],[],[]],
+        ["layer24",11,"VECTOR","path",["solid","path","constraints"],[],[]],
+        ["layer25",12,"VECTOR","path",["solid","path","constraints"],[],[]],
+        ["layer26",13,"VECTOR","path",["solid","path","constraints"],[],[]],
+        ["layer27",14,"VECTOR","path",["solid","path","constraints"],[],[]]
+      ]
+    },
+    {
+      "sample": "sketch/vector.fig",
+      "kiwiVersion": 20,
+      "records": 5,
+      "blobs": 9,
+      "images": 0,
+      "rawInteractions": 0,
+      "lostBeforeImport": [],
+      "verifiedEdit": [
+        {
+          "id": "layer1",
+          "fields": [
+            "opacity",
+            "x"
+          ]
+        }
+      ],
+      "sourceRetained": true,
+      "archiveCompared": true,
+      "akCompared": true,
+      "pixels": {
+        "editPixels": 96727,
+        "reopenPixels": 0,
+        "ink": [
+          96177,
+          96150,
+          96150
+        ],
+        "thumbnail": {
+          "width": 400,
+          "height": 321,
+          "changedByPage": [
+            4816
+          ]
+        }
+      },
+      "sourceOnly": [
+        [0,"DOCUMENT"],
+        [1,"CANVAS"],
+        [2,"CANVAS"]
+      ],
+      "layers": [
+        ["layer1",3,"FRAME","frame",["solid"],[],["opacity","x","y"]],
+        ["layer2",4,"VECTOR","group",["solid","path","solid-stroke"],["vector-as-faces","stroke-details"],[]]
+      ]
+    },
+    {
+      "sample": "openpencil/variable-override-precedence.fig",
+      "kiwiVersion": 101,
+      "records": 206,
+      "blobs": 35,
+      "images": 0,
+      "rawInteractions": 0,
+      "lostBeforeImport": [],
+      "verifiedEdit": [
+        {
+          "id": "layer1",
+          "fields": [
+            "opacity",
+            "x"
+          ]
+        }
+      ],
+      "sourceRetained": true,
+      "archiveCompared": true,
+      "akCompared": true,
+      "pixels": {
+        "editPixels": 16151,
+        "reopenPixels": 0,
+        "ink": [
+          35070,
+          35081,
+          35081
+        ],
+        "thumbnail": {
+          "width": 400,
+          "height": 244,
+          "changedByPage": [
+            54286,
+            2301
+          ]
+        }
+      },
+      "sourceOnly": [
+        [0,"DOCUMENT"],
+        [1,"CANVAS"],
+        [2,"CANVAS"],
+        [3,"SYMBOL"],
+        [4,"SYMBOL"],
+        [5,"FRAME"],
+        [6,"SYMBOL"],
+        [7,"SYMBOL"],
+        [8,"FRAME"],
+        [9,"ROUNDED_RECTANGLE"],
+        [10,"SYMBOL"],
+        [11,"FRAME"],
+        [12,"SYMBOL"],
+        [13,"ROUNDED_RECTANGLE"],
+        [14,"SYMBOL"],
+        [15,"SYMBOL"],
+        [16,"FRAME"],
+        [17,"SYMBOL"],
+        [18,"SYMBOL"],
+        [19,"FRAME"],
+        [20,"ROUNDED_RECTANGLE"],
+        [21,"SYMBOL"],
+        [22,"FRAME"],
+        [23,"SYMBOL"],
+        [24,"ROUNDED_RECTANGLE"],
+        [25,"SYMBOL"],
+        [26,"SYMBOL"],
+        [27,"FRAME"],
+        [28,"SYMBOL"],
+        [29,"FRAME"],
+        [30,"SYMBOL"],
+        [31,"SYMBOL"],
+        [32,"SYMBOL"],
+        [33,"SYMBOL"],
+        [34,"SYMBOL"],
+        [35,"SYMBOL"],
+        [36,"SYMBOL"],
+        [37,"FRAME"],
+        [38,"SYMBOL"],
+        [39,"SYMBOL"],
+        [40,"SYMBOL"],
+        [41,"FRAME"],
+        [42,"SYMBOL"],
+        [43,"SYMBOL"],
+        [44,"SYMBOL"],
+        [45,"SYMBOL"],
+        [46,"SYMBOL"],
+        [47,"FRAME"],
+        [48,"SYMBOL"],
+        [49,"SYMBOL"],
+        [50,"FRAME"],
+        [51,"SYMBOL"],
+        [52,"FRAME"],
+        [53,"SYMBOL"],
+        [54,"SYMBOL"],
+        [55,"FRAME"],
+        [56,"SYMBOL"],
+        [57,"SYMBOL"],
+        [58,"FRAME"],
+        [59,"SYMBOL"],
+        [60,"SYMBOL"],
+        [61,"SYMBOL"],
+        [62,"SYMBOL"],
+        [63,"FRAME"],
+        [64,"SYMBOL"],
+        [65,"SYMBOL"],
+        [66,"SYMBOL"],
+        [67,"FRAME"],
+        [68,"SYMBOL"],
+        [69,"SYMBOL"],
+        [70,"ROUNDED_RECTANGLE"],
+        [71,"FRAME"],
+        [72,"ROUNDED_RECTANGLE"],
+        [73,"SYMBOL"],
+        [74,"ROUNDED_RECTANGLE"],
+        [75,"SYMBOL"],
+        [76,"FRAME"],
+        [77,"SYMBOL"],
+        [78,"ROUNDED_RECTANGLE"],
+        [79,"FRAME"],
+        [80,"ROUNDED_RECTANGLE"],
+        [81,"SYMBOL"],
+        [82,"ROUNDED_RECTANGLE"],
+        [83,"SYMBOL"],
+        [84,"FRAME"],
+        [85,"SYMBOL"],
+        [86,"ROUNDED_RECTANGLE"],
+        [87,"FRAME"],
+        [88,"ROUNDED_RECTANGLE"],
+        [89,"SYMBOL"],
+        [90,"ROUNDED_RECTANGLE"],
+        [91,"SYMBOL"],
+        [92,"FRAME"],
+        [93,"SYMBOL"],
+        [94,"ROUNDED_RECTANGLE"],
+        [95,"FRAME"],
+        [96,"ROUNDED_RECTANGLE"],
+        [97,"SYMBOL"],
+        [98,"ROUNDED_RECTANGLE"],
+        [99,"SYMBOL"],
+        [100,"FRAME"],
+        [101,"SYMBOL"],
+        [102,"ROUNDED_RECTANGLE"],
+        [103,"FRAME"],
+        [104,"ROUNDED_RECTANGLE"],
+        [105,"SYMBOL"],
+        [106,"ROUNDED_RECTANGLE"],
+        [107,"SYMBOL"],
+        [108,"FRAME"],
+        [109,"SYMBOL"],
+        [110,"ROUNDED_RECTANGLE"],
+        [111,"FRAME"],
+        [112,"ROUNDED_RECTANGLE"],
+        [113,"SYMBOL"],
+        [114,"ROUNDED_RECTANGLE"],
+        [115,"SYMBOL"],
+        [116,"FRAME"],
+        [117,"SYMBOL"],
+        [118,"ROUNDED_RECTANGLE"],
+        [119,"FRAME"],
+        [120,"ROUNDED_RECTANGLE"],
+        [121,"SYMBOL"],
+        [122,"ROUNDED_RECTANGLE"],
+        [123,"SYMBOL"],
+        [124,"FRAME"],
+        [125,"SYMBOL"],
+        [126,"ROUNDED_RECTANGLE"],
+        [127,"FRAME"],
+        [128,"ROUNDED_RECTANGLE"],
+        [129,"SYMBOL"],
+        [130,"ROUNDED_RECTANGLE"],
+        [131,"SYMBOL"],
+        [132,"FRAME"],
+        [133,"SYMBOL"],
+        [134,"ROUNDED_RECTANGLE"],
+        [135,"FRAME"],
+        [136,"ROUNDED_RECTANGLE"],
+        [137,"SYMBOL"],
+        [138,"ROUNDED_RECTANGLE"],
+        [139,"SYMBOL"],
+        [140,"FRAME"],
+        [141,"SYMBOL"],
+        [142,"ROUNDED_RECTANGLE"],
+        [143,"FRAME"],
+        [144,"ROUNDED_RECTANGLE"],
+        [145,"SYMBOL"],
+        [146,"ROUNDED_RECTANGLE"],
+        [147,"SYMBOL"],
+        [148,"FRAME"],
+        [149,"SYMBOL"],
+        [150,"ROUNDED_RECTANGLE"],
+        [151,"FRAME"],
+        [152,"ROUNDED_RECTANGLE"],
+        [153,"SYMBOL"],
+        [154,"ROUNDED_RECTANGLE"],
+        [155,"SYMBOL"],
+        [156,"FRAME"],
+        [157,"SYMBOL"],
+        [158,"ROUNDED_RECTANGLE"],
+        [159,"FRAME"],
+        [160,"ROUNDED_RECTANGLE"],
+        [161,"SYMBOL"],
+        [162,"ROUNDED_RECTANGLE"],
+        [163,"SYMBOL"],
+        [164,"FRAME"],
+        [165,"SYMBOL"],
+        [166,"ROUNDED_RECTANGLE"],
+        [167,"FRAME"],
+        [168,"ROUNDED_RECTANGLE"],
+        [169,"SYMBOL"],
+        [170,"ROUNDED_RECTANGLE"],
+        [171,"SYMBOL"],
+        [172,"FRAME"],
+        [193,"CANVAS"],
+        [194,"VARIABLE_SET"],
+        [195,"VARIABLE"],
+        [198,"INSTANCE"],
+        [202,"INSTANCE"]
+      ],
+      "layers": [
+        ["layer1",173,"FRAME","frame",["solid"],[],["opacity","x","y"]],
+        ["layer2",174,"FRAME","frame",["solid"],[],[]],
+        ["layer3",175,"ROUNDED_RECTANGLE","shape",["solid","shape"],[],[]],
+        ["layer4",176,"FRAME","frame",["solid"],[],[]],
+        ["layer5",177,"ROUNDED_RECTANGLE","shape",["solid","shape"],[],[]],
+        ["layer6",178,"ROUNDED_RECTANGLE","shape",["solid","shape"],[],[]],
+        ["layer7",181,"GROUP","group",[],[],[]],
+        ["layer8",179,"ROUNDED_RECTANGLE","shape",["solid","shape"],[],[]],
+        ["layer9",180,"ROUNDED_RECTANGLE","shape",["solid","shape"],[],[]],
+        ["layer10",182,"FRAME","frame",["solid"],[],["opacity","x","y"]],
+        ["layer11",183,"ROUNDED_RECTANGLE","shape",["solid","shape"],[],["opacity","x","y"]],
+        ["layer12",184,"SECTION","frame",["solid","solid-stroke"],["section-frame","stroke-details"],["opacity","x","y"]],
+        ["layer13",185,"FRAME","frame",["solid"],[],[]],
+        ["layer14",186,"ROUNDED_RECTANGLE","shape",["solid","shape"],[],[]],
+        ["layer15",187,"FRAME","frame",["solid"],[],[]],
+        ["layer16",188,"ROUNDED_RECTANGLE","shape",["solid","shape"],[],[]],
+        ["layer17",189,"ROUNDED_RECTANGLE","shape",["solid","shape"],[],[]],
+        ["layer18",190,"FRAME","frame",["solid","solid-stroke"],["stroke-details","plugin-data"],["opacity"]],
+        ["layer19",191,"RECTANGLE","shape",["solid","shape"],["plugin-data"],[]],
+        ["layer20",192,"ROUNDED_RECTANGLE","shape",["solid","shape"],[],[]],
+        ["layer21",197,"COMPONENT","component",["solid","component"],["component-properties"],["opacity","x","y"]],
+        ["layer22",196,"TEXT","text",["solid","text"],["font-and-layout","variable-modes"],[]],
+        ["layer23",199,"COMPONENT","component",["solid","component"],["component-properties","protected-descendant"],[]],
+        ["layer24",null,"INSTANCE","frame",["solid"],["instance-as-static-tree","expanded-instance-child","protected-descendant"],[]],
+        ["layer25",null,"TEXT","text",["solid","text"],["font-and-layout","variable-modes","expanded-instance-child","inherited-lock"],[]],
+        ["layer26",200,"INSTANCE","frame",["solid"],["instance-as-static-tree","protected-descendant"],[]],
+        ["layer27",null,"INSTANCE","frame",["solid"],["instance-as-static-tree","expanded-instance-child","inherited-lock","protected-descendant"],[]],
+        ["layer28",null,"TEXT","text",["solid","text"],["font-and-layout","variable-modes","expanded-instance-child","inherited-lock"],[]],
+        ["layer29",201,"INSTANCE","frame",["solid"],["instance-as-static-tree","protected-descendant"],[]],
+        ["layer30",null,"INSTANCE","frame",["solid"],["instance-as-static-tree","expanded-instance-child","inherited-lock","protected-descendant"],[]],
+        ["layer31",null,"TEXT","text",["solid","text"],["font-and-layout","variable-modes","expanded-instance-child","inherited-lock"],[]],
+        ["layer32",203,"COMPONENT","component",["solid","component"],["component-properties","protected-descendant"],[]],
+        ["layer33",null,"INSTANCE","frame",["solid"],["instance-as-static-tree","expanded-instance-child","protected-descendant"],[]],
+        ["layer34",null,"TEXT","text",["solid","text"],["font-and-layout","expanded-instance-child","inherited-lock"],[]],
+        ["layer35",204,"INSTANCE","frame",["solid"],["instance-as-static-tree","protected-descendant"],[]],
+        ["layer36",null,"INSTANCE","frame",["solid"],["instance-as-static-tree","expanded-instance-child","inherited-lock","protected-descendant"],[]],
+        ["layer37",null,"TEXT","text",["solid","text"],["font-and-layout","expanded-instance-child","inherited-lock"],[]],
+        ["layer38",205,"INSTANCE","frame",["solid"],["instance-as-static-tree","protected-descendant"],[]],
+        ["layer39",null,"INSTANCE","frame",["solid"],["instance-as-static-tree","expanded-instance-child","inherited-lock","protected-descendant"],[]],
+        ["layer40",null,"TEXT","text",["solid","text"],["font-and-layout","variable-modes","expanded-instance-child","inherited-lock"],[]]
+      ]
+    }
+  ]
+}
