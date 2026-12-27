@@ -24,6 +24,7 @@ import {
   board,
   brokenFontAsset,
   fontAsset,
+  nestedFrame,
   SHOWCASE,
   showcase,
   text,
@@ -192,6 +193,16 @@ describe('the report of a frame', () => {
 });
 
 describe('what stops an export', () => {
+  it.each(['svg', 'html', 'png', 'jpeg', 'pdf'] as const)(
+    'checks ancestor visibility before exporting a nested %s',
+    (format) => {
+      for (const visibility of [{ hidden: true }, { opacity: 0 }]) {
+        const design = nestedFrame(visibility);
+        expect(refusal(() => prepareFrame(design, 'inner', format))).toBe('FRAME_HIDDEN');
+      }
+      expect(prepareFrame(nestedFrame({ opacity: 0.5 }), 'inner', format).frameId).toBe('inner');
+    },
+  );
   const inFont = (family: string, more = {}) =>
     text('words', 'ab', { textStyle: { fontFamily: family }, ...more });
 
@@ -272,6 +283,22 @@ describe('canvas export of a frame, as a command', () => {
     writeFileSync(design(), readFileSync(SHOWCASE));
   });
   afterEach(() => rmSync(folder, { recursive: true, force: true }));
+
+  it('never writes an explicitly named hidden descendant over a published frame or its report', async () => {
+    const output = at('s.html');
+    const report = at('s.html.report.json');
+    writeFileSync(output, 'previous');
+    writeFileSync(report, 'prior report');
+    for (const visibility of [{ hidden: true }, { opacity: 0 }]) {
+      writeFileSync(design(), serializeDesign(nestedFrame(visibility)));
+      for (const frame of ['inner', 'Inside']) {
+        expect(await run([design(), '--force'], { frame, format: 'html', json: true })).toBe(1);
+        expect(JSON.parse(out).error.code).toBe('FRAME_HIDDEN');
+        expect(readFileSync(output, 'utf8')).toBe('previous');
+        expect(readFileSync(report, 'utf8')).toBe('prior report');
+      }
+    }
+  });
 
   it('writes the file and its report, and replaces neither without --force', async () => {
     expect(await run([design()], { frame: 'page', format: 'svg' })).toBe(0);
