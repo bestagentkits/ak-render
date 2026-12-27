@@ -11,6 +11,10 @@ Release mechanics and the compatibility contract live in
 
 ### Changed
 
+- Canvas Studio keeps offscreen clipped artboards out of the browser's paint
+  work, reuses unchanged SVG roots and narrows pointer picks before checking
+  geometry and locks. [Stage measurements](./docs/canvas-profile.md) cover
+  100 to 20,000 layers on software rendering. Hardware checks remain open. (#263)
 - The web deck now plays the `animation` tracks and slide `transition` that 0.7.0
   accepted and ignored, so a deck that carries either compiles to a different
   file and may take more clicks. A deck without them compiles to the same bytes
