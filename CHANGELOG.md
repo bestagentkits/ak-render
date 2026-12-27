@@ -22,6 +22,10 @@ Release mechanics and the compatibility contract live in
 
 ### Added
 
+- The [Canvas source diff experiment](./experiments/canvas-sync/README.md)
+  maps reviewed edits back to HTML, TSX and CSS literals. It stages new
+  copies, checks build, behavior and visual evidence against the candidate
+  hashes and can restore the original bytes in a separate directory. (#268)
 - Optional Canvas Cloud collaboration keeps Studio on the user's machine.
   Explicit uploads, document grants, layer comments, recent activity, revision
   checks and local copies let people compare concurrent edits before choosing

@@ -11,6 +11,8 @@ command does not read SVG or image files: [Canvas Studio](canvas-studio.md) does
 
 A separate [static snapshot experiment](../experiments/canvas-import/README.md)
 imports local HTML and TSX into editable layers from a repository checkout.
+The [source diff experiment](../experiments/canvas-sync/README.md) uses the
+private origin map to propose bounded changes for review.
 
 ## Commands
 
