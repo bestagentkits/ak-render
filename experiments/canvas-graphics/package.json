@@ -1,0 +1,14 @@
+{
+  "name": "ak-render-canvas-graphics",
+  "private": true,
+  "description": "Opt-in Canvas graphics commands and static PDF importer for #269.",
+  "type": "module",
+  "license": "MIT",
+  "packageManager": "pnpm@9.15.0",
+  "scripts": {
+    "test": "node --test --test-concurrency=1 graphics.test.mjs pdf.test.mjs"
+  },
+  "dependencies": {
+    "clipper-lib": "6.4.2"
+  }
+}
