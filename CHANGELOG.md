@@ -22,6 +22,12 @@ Release mechanics and the compatibility contract live in
 
 ### Added
 
+- An opt-in [Canvas workspace for Motion Studio](./experiments/canvas-motion/README.md)
+  edits layer keyframes, paths and morph targets, freezes SVG frames and
+  exports silent MP4 or WebM clips. Open a separate 3D scene to edit objects,
+  camera and materials. Studio hides its cover while editing to keep the
+  preview in place. Available from a source checkout. (#271, #473)
+
 - A separate [Canvas graphics experiment](./experiments/canvas-graphics/README.md)
   adds Boolean paths, editable masks and networks, explicit outline and raster
   effects, and a bounded static PDF reader. Each import keeps the original
