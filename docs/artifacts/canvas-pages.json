@@ -1,0 +1,198 @@
+{
+  "baseline": "87a15be",
+  "node": "v22.24.0",
+  "samples": [
+    {
+      "file": "all-components.yaml",
+      "source": "c023d92fdb72059e98727135145c5d44d808c304123ed7e65d24c5a6a97bfd48",
+      "before": "a17b119f2a707a71d6b87a94014a82a42abf8a27740722ac05095d27c0885999",
+      "bytes": 250271
+    },
+    {
+      "file": "benchmark-report.yaml",
+      "source": "46f8af657403994771ee401eb1479e63f6663ec1cbacfca8c2864873f6bade11",
+      "before": "4cfeff13794612f3674a534bc256f4b07ca5f89804d728b746450b10d8b8eeb4",
+      "bytes": 184689
+    },
+    {
+      "file": "brainstorm.yaml",
+      "source": "c5595621bc8309c7e5d07d84729ca2e3bde9d606364ace63904f7f723c9912b2",
+      "before": "c4b2a1fb3dda17a082eb8fe276d6e2df012c6853b1dcab0ee4a093b027bc42bd",
+      "bytes": 122379
+    },
+    {
+      "file": "canvas-frame.yaml",
+      "source": "b1080320ee1eed8e9545062aa3ae5a8532f97cc7895d4efdcdc9418fa0d415c4",
+      "before": "f86baa38e39054b4de3a5bd0157afbfc8cfce72832dfc7b576896349b8b660e5",
+      "bytes": 163512
+    },
+    {
+      "file": "charts-v2.yaml",
+      "source": "49e137833593b82e45aaf10ed49ef21e044fcc7db05d76d84acdba1f27808199",
+      "before": "2bffb588c48a4a72e67bdcb79ab7c13343213600ad7d20d24f149f1c50ed8e71",
+      "bytes": 187545
+    },
+    {
+      "file": "complex-dashboard.yaml",
+      "source": "86d5e80f3be62976d2ad6378cf06c2cadab8c9ee43bd43cd8470347d49b7665d",
+      "before": "f49caf7deb9aa6dc503b7e813ddb91dded7e12b0cccac41dd308262e08b6ac6a",
+      "bytes": 214974
+    },
+    {
+      "file": "controls.yaml",
+      "source": "97840286105cb406cc9e8e3ec6a07923726fba05180cdf09de39044a5aff5910",
+      "before": "d78dba99efab9bdcb5e28f081e28aa484d4fe350ce8271a90233dc49bfb246b3",
+      "bytes": 130844
+    },
+    {
+      "file": "dashboard.yaml",
+      "source": "68a7d1401f9559f218c3c5ef2e419ee73be8fdc166a4da387484169d09eba9a8",
+      "before": "54e857b8bb95b9f2e275649c2d31e6c0b7799ca6e8253886c5545c7e3f76b703",
+      "bytes": 147961
+    },
+    {
+      "file": "data-tables.yaml",
+      "source": "4628596b45210c2949ebcb265fa13b42fb3dcdbf6789bc7b3e38eb5df7b2a61e",
+      "before": "7a95f00176c4a83120ec71b589f195fad8d2f174e7f4a45a71946e4040f40bac",
+      "bytes": 182384
+    },
+    {
+      "file": "diff.yaml",
+      "source": "140a297f421135a938baf13e45bdc2cbd493382a9670d27aae3af5297b7d826f",
+      "before": "5984326fe64d429929e8fb1c1466e8754d5adab2ef52396e07ec004e81313147",
+      "bytes": 118893
+    },
+    {
+      "file": "engineering-widgets.yaml",
+      "source": "e03caff0ae8021b04f4de01ef9521a14e237fcc89659d998fc31bf54ec8206c9",
+      "before": "f2524b422e91e4a96972240355fcb55a2795a7823852095bcbbf59497eae8274",
+      "bytes": 190399
+    },
+    {
+      "file": "evidence-widgets.yaml",
+      "source": "9f268214c4221bc99936dd9a4e266e0b2170a704525f53262f206c3f313fc4a1",
+      "before": "12a95c011473af31c77482f49ead9001bd84c6dcee575802c3a9e2ea5bd63183",
+      "bytes": 136480
+    },
+    {
+      "file": "explain.yaml",
+      "source": "5076247d8b801c5c8e5184089391b4352af9eebe7ad1d495b7569a863184419c",
+      "before": "5a369288abb5100f72e715bc2e2a17490e090b922121244d5c7a035235ce9994",
+      "bytes": 129240
+    },
+    {
+      "file": "icons.yaml",
+      "source": "34b81af2b039de63397cfdb765ba529d12e1aafc7334f807b83f9803d83e17b5",
+      "before": "70e9daf9d2fdcf93959db363e850c5a35e8916f85e1977d9504db0390d93a782",
+      "bytes": 125601
+    },
+    {
+      "file": "incident-report.yaml",
+      "source": "ca155d64ec9c208f69050ba6ef63560e002fdce5c66eef29e31f6a090c71ccdd",
+      "before": "16a18275e205234e5888a47ec1ede11794252db1eeb92813d84e31e4ace36ced",
+      "bytes": 169263
+    },
+    {
+      "file": "interactive-data-explorer.yaml",
+      "source": "af44501379bdb18e7c1e5f1e21def5338fbf02c4ec6fa501312774fc45ce7701",
+      "before": "9e1b25211b936f5dda04051e114b71b95b645d543c3e80e1cc08bedad3fcb784",
+      "bytes": 177797
+    },
+    {
+      "file": "interactive.yaml",
+      "source": "f16f822505e41a01e8633e9220d400a500dd7c4bfa559e85ed7d6f60da9221d9",
+      "before": "c0da41a72f85cb8aa09ac7ed17ddc8ef26d077d5f6cda7728a167d47ad30a99b",
+      "bytes": 137310
+    },
+    {
+      "file": "media.yaml",
+      "source": "0a3e1ad49f000ef596cc6783603c4aa2caf57570bb33c9dd94880f43ad8dc459",
+      "before": "a0c5538635a73491332fb9a4e7f78d922333f1c150dfd051fb7465ca9deddc77",
+      "bytes": 130664
+    },
+    {
+      "file": "motion-recipes.yaml",
+      "source": "b96e97ac44676987867190ff4a465944ec11c1a88146a8c25c12bb2c7985b34b",
+      "before": "85df9292623e57caa1d8c196cc285b99fefb6d5b72b5e8f57c401d5daecc4ef9",
+      "bytes": 152156
+    },
+    {
+      "file": "newspaper-frontpage.yaml",
+      "source": "2122a9a4b6da5a598f0781e9955b4585056543ec0147ffa1b1627b9ede43b178",
+      "before": "2be99f0bfd24fde69aa765e1f190a18b6d47f8518126902cbb9f2d46573d014f",
+      "bytes": 226752
+    },
+    {
+      "file": "plan-review.yaml",
+      "source": "91c0097cf0fb98e7c5b1367cf05feef3086a57d929eb26af8c915e9b43655b55",
+      "before": "20e343448ed9eb5596bd80748c92d2c4aca23da743cd80798dc3939d45dcee07",
+      "bytes": 146582
+    },
+    {
+      "file": "plan.yaml",
+      "source": "a80e020e811e5dd93e2651e54260d6223b710c8f31f380c7e489680f75937f8f",
+      "before": "3b3b3ec18132e5cce6b54998baa6a633711107d7cc600d0ddf07675b2493ec65",
+      "bytes": 113685
+    },
+    {
+      "file": "product-case-study.yaml",
+      "source": "5fabcd8f164a2e0dc557e2d8efa8182c1f62d3ec8ed5b260be8f8115f3a543a7",
+      "before": "3dd611f01a3733c25045f7e45a78d3e567af9a7685911a5807aade099eee720e",
+      "bytes": 136406
+    },
+    {
+      "file": "product-widgets.yaml",
+      "source": "3844f739f9a01ea09455410c58c79e579f5fe97a98e4851310073cd741ad8405",
+      "before": "0c0e8ce7960cd1afefbccf64149f46b12cd63e9fb5e16f7d8a75b405ab84e587",
+      "bytes": 162948
+    },
+    {
+      "file": "recap.yaml",
+      "source": "571548dc8ed6bb357c702b5aec2e23bb15d4847d58e0d527a99b44ebe7db8d2c",
+      "before": "5ad02fa01551c5c72827fc2fbe47ee7ef48e206b1da5331305c9fadc7d33b580",
+      "bytes": 133277
+    },
+    {
+      "file": "research-report.yaml",
+      "source": "3621cd1d6dd28cb1b3414cc855ba45ca105d8feef2bc040e1e6d26edca9b44e5",
+      "before": "4708aa53027b10d4d9f2dc7426930e5c6d743a3e7f1d44d696c0031e5ae6a2ca",
+      "bytes": 140093
+    },
+    {
+      "file": "responsive-layouts.yaml",
+      "source": "7b26e4896bb3231e0f45c26bf30e12aa508bc62f1e2d583f65d47ac2541e1d75",
+      "before": "6b7048d5771deb4d1a801743b53e37a14ce10e01572b305f70c19f104fd94b39",
+      "bytes": 157764
+    },
+    {
+      "file": "rich-composition.yaml",
+      "source": "263ed614db2e8801a6c0234f56fe570378886f0728e543a7a66b86ba506154db",
+      "before": "2d7b95be125b67f48a9564d34059f947ef9f6e18125564b2864e279e273a4e4b",
+      "bytes": 155088
+    },
+    {
+      "file": "showcase.yaml",
+      "source": "f088f744c3043b157e40b0f4cdae9c7b399df3a3e08eaae582995d1f026db113",
+      "before": "204aa859afbb1cb8fea2cf35fe6f8bcaee55057e539f594cd473b8a729b3f27e",
+      "bytes": 155205
+    },
+    {
+      "file": "social-posts.yaml",
+      "source": "ef067a38b5f77e8b370411dccc4545b53d94f44214e8a2286b79df40f215fb73",
+      "before": "60d224efcdf04d262655a6d4aa66b35224cfe0fccd9a6e096bbba226bb1fefbe",
+      "bytes": 130776
+    },
+    {
+      "file": "theme-dialects.yaml",
+      "source": "87837ee18c12db31814b078621f6deb35c0442e13c4c6c9b43efb3d8bd269a2c",
+      "before": "0867e61148a943b45fb18d2630c4c8c7f3445b7da0795eb801c79db2b3c5029c",
+      "bytes": 179692
+    },
+    {
+      "file": "theme-showcase.yaml",
+      "source": "623b4abe6cb3ecdaa8291ae81c3b4f13861177f24022734ef3b8835742397fad",
+      "before": "cad5bd24c44ee16f0fb39fe0f192ccdd6dcb9ed301de3ebb198b9343e59d45c1",
+      "bytes": 134681
+    }
+  ]
+}
