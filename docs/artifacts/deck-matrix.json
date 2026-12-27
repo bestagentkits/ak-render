@@ -1,10 +1,10 @@
 {
   "schema": "ak-render.deck-matrix/v1",
-  "commit": "0b08732350f9d05d8d7485369fd1b9b10994c70c",
+  "commit": "8c7969f8eeef7a9b72df23151e204fc3b268331e",
   "machine": "linux x64, INTEL(R) XEON(R) PLATINUM 8573C, 5 CPUs",
   "files": {
-    "matrix-en.html": "sha256:dbcaf9ca4f78de7f186bd40a449255db652f1c6f9a39096da4984edb3f6027a8",
-    "matrix-vi.html": "sha256:c04dcf9153affb956bfd6121d29fe84485e79f0dc24675d6883bb2f0935af28e",
+    "matrix-en.html": "sha256:80492a2f19424f85dec49e289553157a01dc4f4ae46c8f3a94b927601bbdf086",
+    "matrix-vi.html": "sha256:310174373863132496aefdc940b14e73c90c338562161b78567a78f30a7ccb6c",
     "matrix-en.pptx": "sha256:a4dda8563710dd0b5f5db1d813c9c37e1d87a0eb6091b2e77cd91623a9d95655",
     "matrix-en-notes.pptx": "sha256:e7b95668c8b724a6c20b43b6f364a7cfcd4c7b03f03b0571fc6b3e3e6ea70948",
     "matrix-vi.pptx": "sha256:fa7adc079f930c1ea683b3ac23a3a6881feeacaca5c2602e1031d97bc8638f89",
@@ -241,7 +241,7 @@
       "milestone": "P1",
       "mode": "node",
       "status": "pass",
-      "evidence": "htmlBytes 404078 -> 404078, pptxBytes 448753 -> 448753, repairPasses 1 -> 1, heapBytes 906640 -> 909988, startupMs 80 -> 91, inputLatencyMs 13 -> 11"
+      "evidence": "htmlBytes 404078 -> 404078, pptxBytes 448753 -> 448753, repairPasses 1 -> 1, heapBytes 906640 -> 910136, startupMs 80 -> 103, inputLatencyMs 13 -> 12"
     },
     {
       "id": "suite.completed",
@@ -316,9 +316,9 @@
     }
   ],
   "metrics": {
-    "startupMs": 91,
-    "inputLatencyMs": 11,
-    "heapBytes": 909988,
+    "startupMs": 103,
+    "inputLatencyMs": 12,
+    "heapBytes": 910136,
     "repairPasses": 1,
     "htmlBytes": 404078,
     "pptxBytes": 448753
