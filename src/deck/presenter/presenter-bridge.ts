@@ -4,8 +4,8 @@
  * messages, not by reaching into it: a file opened from disk has no web origin,
  * so the two cannot touch each other's document, and messages keep working when
  * either side is reloaded. A message carries a position, a black screen, the
- * theme, ink or the presenter's address, never anything the private file holds. A link that leaves the deck
- * opens apart from it, with no way back to this window or the presenter.
+ * theme or ink. A link that leaves the deck opens apart from it, with no way
+ * back to this window or the presenter.
  */
 
 /** Draws ink, in stage units, into an `<svg>` of the 1280 by 720 stage. */
@@ -25,9 +25,6 @@ export const INK_PAINTER = `function (doc, layer, strokes, laser) {
   }
 }`;
 
-/** Stands for the presenter's address until the presenter writes it in. */
-export const BASE_SLOT = "/*ak-base*/''";
-
 export const AUDIENCE_BRIDGE = `
 ;(function () {
   'use strict';
@@ -41,10 +38,13 @@ export const AUDIENCE_BRIDGE = `
   var applying = false, black = !veil.hidden, strokes = [], laser = null, layer = null;
   /* Whether the black screen is the presenter's, and so leaves with it. */
   var lent = false;
-  /* The presenter's address: a relative link means a file beside it. It is
-     written in before the window opens, so a click never comes too early for
-     it, and a greeting brings it up to date. */
-  var base = ${BASE_SLOT};
+  /* A local link only needs to be recognized as a file: no private path
+     belongs in the audience HTML or its messages. A web presenter and its
+     blob share an origin, so keep its base in memory from the first click. */
+  var base = 'file:///';
+  if (/^https?:/.test(location.origin)) {
+    try { base = host.location.href; } catch (error) {}
+  }
   function send(message) {
     message.ak = 'audience';
     host.postMessage(message, '*');
@@ -124,10 +124,7 @@ export const AUDIENCE_BRIDGE = `
       laser = message.laser;
       drawInk();
     } else if (message.type === 'clear') clearInk();
-    else if (message.type === 'hello') {
-      base = message.base;
-      here();
-    }
+    else if (message.type === 'hello') here();
   });
   /* A closed presenter may send nothing, so it is looked for. A crashed one keeps
      its tab open and is not seen as closed until that tab is. */

@@ -128,7 +128,7 @@ export function patchWithIdWrites(
   idWrites: readonly JsonPatchOperation[] | undefined,
   ops: unknown,
   options: PatchOptions = {},
-  /** Receives the operations that pin locked cards, the last of `changes`. */
+  /** Receives the operations that pin locked frames, the last of `changes`. */
   pinned: JsonPatchOperation[] = [],
 ): PatchResult {
   let parsed: unknown;

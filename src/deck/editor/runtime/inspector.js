@@ -103,6 +103,7 @@ export function createInspector(app) {
 
   function cellInput(type, value, label, key, onChange) {
     const control = input(type, value, onChange, app.badNumber);
+    control.required = type === 'number';
     control.setAttribute('aria-label', label);
     control.dataset.key = key;
     return control;
@@ -154,17 +155,14 @@ export function createInspector(app) {
           entry.values[c],
           `${entry.name}, ${category}`,
           `value-${s}-${c}`,
-          (text) => {
-            // An emptied cell keeps its figure: a chart has no missing values.
-            const kept = text.trim() === '';
+          (text) =>
             update((now) => ({
               series: now.series.map((o, k) =>
                 k === s
-                  ? { ...o, values: o.values.map((v, i) => (i === c && !kept ? Number(text) : v)) }
+                  ? { ...o, values: o.values.map((v, i) => (i === c ? Number(text) : v)) }
                   : o,
               ),
-            }));
-          },
+            })),
         ),
       ),
       categories.length > 1
@@ -396,11 +394,12 @@ export function createInspector(app) {
       position.append(
         field(
           key.toUpperCase(),
-          number(Math.round(frame[key]), (value) => {
-            // An object is always somewhere: an emptied figure shows it again.
-            if (value === null) app.redraw();
-            else app.apply((ops, deck) => ops.moveObject(deck, id, { frame: { [key]: value } }));
-          }),
+          number(
+            Math.round(frame[key]),
+            (value) =>
+              app.apply((ops, deck) => ops.moveObject(deck, id, { frame: { [key]: value } })),
+            { required: true },
+          ),
           `frame-${key}`,
         ),
       );
@@ -408,14 +407,10 @@ export function createInspector(app) {
     position.append(
       field(
         t.rotation,
-        number(
-          frame.rotation,
-          (value) => {
-            if (value === null) app.redraw();
-            else app.rotate([id], value - frame.rotation);
-          },
-          { step: '15' },
-        ),
+        number(frame.rotation, (value) => app.rotateTo(id, value), {
+          step: '15',
+          required: true,
+        }),
         'frame-rotation',
       ),
     );
@@ -473,6 +468,7 @@ export function createInspector(app) {
         t.step,
         number(object.step ?? 0, (value) => update({ step: value === 0 ? null : value }), {
           min: '0',
+          required: true,
         }),
         'step',
       ),
