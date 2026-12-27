@@ -158,6 +158,9 @@ Release mechanics and the compatibility contract live in
 
 ### Fixed
 
+- The diagram stylesheet check now inventories standalone Canvas prototype
+  animations separately and still checks every name reserved by a compiled
+  page. Generated pages and adapter rules are unchanged. (#493)
 - Frame exports now judge clipping against the artboard’s position on the canvas.
   An artboard far from the origin could incorrectly report its visible layers as
   outside the frame. (#482)
