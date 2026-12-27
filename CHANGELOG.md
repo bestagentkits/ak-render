@@ -26,7 +26,9 @@ Release mechanics and the compatibility contract live in
   edits layer keyframes, paths and morph targets, freezes SVG frames and
   exports silent MP4 or WebM clips. Open a separate 3D scene to edit objects,
   camera and materials. Studio hides its cover while editing to keep the
-  preview in place. Available from a source checkout. (#271, #473)
+  preview in place. The Night flight example keeps the swift clear of
+  the heading throughout the clip. Available from a source checkout. (#271, #473, #475)
+
 - Optional Canvas Cloud collaboration keeps Studio on the user's machine.
   Explicit uploads, document grants, layer comments, recent activity, revision
   checks and local copies let people compare concurrent edits before choosing

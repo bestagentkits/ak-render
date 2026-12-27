@@ -2,6 +2,9 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { prepareFrame } from '../../dist/canvas/io/export-frame.js';
+import { mapped } from '../../dist/canvas/render/painted.js';
+import { VIDEO_FPS } from '../../dist/deck/video/schedule.js';
 import { compile } from '../../dist/render/render.js';
 import { freeze, snapshot, validateMotion } from './layers.mjs';
 import { project, propose } from './studio.mjs';
@@ -19,11 +22,11 @@ test('seek out of order, replay a cubic path and morph without changing native l
   const doc = project(source);
   const capture = snapshot(doc, 1200);
   for (const [ms, x, y, heading, wing] of [
-    [0, 378, 151, -14, 0],
+    [0, 453, 127, -14, 0],
     [2400, 676, 103, -12, 0],
-    [600, 435.602, 85.992, 3, 35],
-    [1200, 520.225, 111.777, 10, 0],
-    [300, 399.696, 111.412, -5.5, 17.5],
+    [600, 498.252, 68.335, 3, 35],
+    [1200, 563.289, 34.121, 10, 0],
+    [300, 473.335, 95.882, -5.5, 17.5],
   ]) {
     const frame = freeze(doc, ms);
     const { swift } = frame.nodes;
@@ -42,6 +45,37 @@ test('seek out of order, replay a cubic path and morph without changing native l
   assert.throws(() => snapshot(doc, -1), /number/);
   assert.throws(() => snapshot(doc, 2401), /number/);
   assert.equal(freeze({ ...doc, tracks: [] }, 0), doc.design);
+});
+
+test('the swift clears the lettering at every video frame and the final seek', () => {
+  const doc = project(source);
+  const count = (doc.durationMs * VIDEO_FPS) / 1000;
+  assert.equal(count, 72);
+  for (let i = 0; i <= count; i++) {
+    const ms = (i * 1000) / VIDEO_FPS;
+    const { layers, width, height } = prepareFrame(freeze(doc, ms), doc.frame, 'svg');
+    const bird = layers.get('swift').item.shown.bounds;
+    assert.ok(bird.x + bird.width <= width && bird.y >= 0 && bird.y + bird.height <= height);
+    // Use the transformed heading ink and the entire rotated layer box,
+    // including the wings in either morph state. Text boxes have extra width.
+    const title = layers.get('title').item;
+    const { top, bottom } = title.text.ink;
+    const right = title.text.lines
+      .flatMap((line) => line.fragments)
+      .map((fragment) => {
+        const rect = mapped(title.shown.matrix, {
+          x: fragment.x,
+          y: top,
+          width: fragment.width,
+          height: bottom - top,
+        });
+        return rect.x + rect.width;
+      });
+    assert.ok(
+      right.length && bird.x - Math.max(...right) >= 20,
+      `swift too close to heading at ${ms} ms`,
+    );
+  }
 });
 
 test('invalid or ambiguous timelines are refused before the first frame', () => {
