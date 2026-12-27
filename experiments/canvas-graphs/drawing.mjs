@@ -28,11 +28,23 @@ export function lines(label) {
   result.push(chars.join('').trim());
   return result;
 }
+// Static SVG must also fit without a browser. Estimate semibold system-ui
+// advances in ems by base letter, counting accents with their grapheme.
+// SVG textLength can stretch a short line, so account for thin glyphs too.
+function advance(grapheme) {
+  const c = grapheme[0];
+  if (/[ ijl]/u.test(c)) return 0.32;
+  if (/[IJfrt.,:;']/u.test(c)) return 0.48;
+  if (/[csz]/u.test(c)) return 0.55;
+  if (/[MWm]/u.test(c)) return 1;
+  if (c === 'w' || grapheme.includes('\u031b')) return 0.9;
+  if (/[DGHNOQU]/u.test(c)) return 0.82;
+  if (/[A-Z]/u.test(c)) return 0.73;
+  if (/[a-z0-9]/u.test(c)) return 0.67;
+  return 1;
+}
 function fit(label, max, size = 16) {
-  const estimated = graphemes(label.normalize('NFC')).reduce(
-    (sum, c) => sum + (/[MW@]|[^\u0020-\u024f\u1e00-\u1eff]/u.test(c) ? 1 : 0.65),
-    0,
-  );
+  const estimated = graphemes(label.normalize('NFD')).reduce((sum, c) => sum + advance(c), 0);
   return estimated * size > max ? ` textLength="${max}" lengthAdjust="spacingAndGlyphs"` : '';
 }
 
