@@ -154,8 +154,19 @@ export function smallestText(
     const item = frame.layers.get(entry.layer)?.item;
     if (!item) continue;
     if (entry.kind === 'widget') {
-      const own = placeholderSize(item.shown.width, item.shown.height);
-      if (own < size && !covered(item, item.shown.bounds)) {
+      const { width, height, matrix } = item.shown;
+      const own = placeholderSize(width, height);
+      // The SVG centres its label without clipping it to the placeholder.
+      // Allow a wide glyph per character when proving a widget is hidden.
+      const w = Math.max(width, [...entry.text].length * own * 1.5);
+      const h = Math.max(height, 2 * own);
+      const label = mapped(matrix, {
+        x: (width - w) / 2,
+        y: (height - h) / 2,
+        width: w,
+        height: h,
+      });
+      if (own < size && !covered(item, label)) {
         size = own;
         from = 0;
         to = entry.text.length;
@@ -178,7 +189,8 @@ export function smallestText(
         }
         if (item.shown) {
           const lean = fragment.style.italic ? own / 4 : 0;
-          const { top, bottom } = item.text.ink;
+          const top = fragment.ink ? line.baseline - fragment.ink.above : item.text.ink.top;
+          const bottom = fragment.ink ? line.baseline + fragment.ink.below : item.text.ink.bottom;
           const ink = mapped(item.shown.matrix, {
             x: fragment.x - lean,
             y: top,

@@ -126,6 +126,8 @@ export interface TextFragment {
    */
   shaped: string;
   style: ResolvedTextStyle;
+  /** Reach of this run's glyphs above and below its line's baseline. */
+  ink?: { above: number; below: number };
   /** Set right to left: `x` is still its left edge and `shaped` is in text order. */
   rtl?: true;
   /** True when the face has no glyph for it and the width is an estimate. */
