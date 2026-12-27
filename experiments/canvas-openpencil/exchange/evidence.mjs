@@ -61,9 +61,52 @@ function proposedEdit(session, name) {
   return serializeDesign(edited.document);
 }
 
+// Independently check the published annotations against the serialized AK
+// object, including the paint of generated vector faces, not the source SDK.
+function checkPaintReport(session, name) {
+  const { nodes } = parseDesign(session.design).document;
+  for (const { id, mapped, limitations } of session.layers) {
+    const node = nodes[id];
+    const draw = limitations.includes('vector-as-faces')
+      ? node.children.map((child) => nodes[child])
+      : [node];
+    const fills = draw.flatMap((part) => part.fills ?? []);
+    const colors = fills.filter((fill) => fill.kind === 'solid').map((fill) => fill.color);
+    if (node.textStyle?.color) colors.push(node.textStyle.color);
+    const expected = {
+      solid: colors.length > 0,
+      'color-token': colors.some((color) => color?.token),
+      'gradient-stops': fills.some((fill) => fill.stops?.length),
+      'solid-stroke': draw.some((part) => part.strokes?.some((s) => s.paint.kind === 'solid')),
+      shadow: draw.some((part) => part.type !== 'group' && part.shadows?.length),
+    };
+    for (const [feature, retained] of Object.entries(expected)) {
+      assert.equal(mapped.includes(feature), retained, [name, id, feature].join(' '));
+    }
+  }
+  if (name === 'noise_and_grain.fig') {
+    const text = session.layers.filter((layer) => layer.kind === 'TEXT');
+    assert.deepEqual(
+      text.map((layer) => layer.id),
+      ['layer2', 'layer3'],
+    );
+    for (const layer of text) {
+      assert.ok(layer.limitations.includes('text-gradient'));
+      assert.ok(layer.limitations.includes('text-paint'));
+      assert.ok(!layer.mapped.includes('gradient-stops'));
+    }
+  }
+  if (name === 'structure.fig') {
+    const group = session.layers.find((layer) => layer.id === 'layer2');
+    assert.ok(group.limitations.includes('group-shadow'));
+    assert.ok(!group.mapped.includes('shadow'));
+  }
+}
+
 async function exercise(probe, source, name, sha256) {
   const input = await checkedFile(folders[source], name, sha256);
   const session = await openFixture(input);
+  checkPaintReport(session, name);
   const archive = parseFigBuffer(session.source().buffer);
   // Count archive records, not just visible or SDK-materialized layers.
   const { layers, sourceOnly } = session;

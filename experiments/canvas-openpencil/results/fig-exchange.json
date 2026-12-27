@@ -539,8 +539,8 @@
       ],
       "layers": [
         ["layer1",3,"FRAME","frame",["solid"],[],["opacity","x","y"]],
-        ["layer2",4,"TEXT","text",["gradient-stops","text","constraints"],["gradient-transform","font-and-layout","text-paint","other-effect"],[]],
-        ["layer3",5,"TEXT","text",["gradient-stops","text","constraints"],["gradient-transform","font-and-layout","text-paint","other-effect"],[]]
+        ["layer2",4,"TEXT","text",["text","constraints"],["text-gradient","font-and-layout","text-paint","other-effect"],[]],
+        ["layer3",5,"TEXT","text",["text","constraints"],["text-gradient","font-and-layout","text-paint","other-effect"],[]]
       ]
     },
     {
@@ -982,7 +982,7 @@
       ],
       "layers": [
         ["layer1",3,"FRAME","frame",["solid"],[],["opacity","x","y"]],
-        ["layer2",25,"GROUP","group",["shadow"],[],[]],
+        ["layer2",25,"GROUP","group",[],["group-shadow"],[]],
         ["layer3",21,"ROUNDED_RECTANGLE","shape",["solid","shape"],[],[]],
         ["layer4",24,"GROUP","group",[],[],[]],
         ["layer5",22,"ROUNDED_RECTANGLE","shape",["solid","shape"],[],[]],
@@ -1053,7 +1053,7 @@
       ],
       "layers": [
         ["layer1",3,"FRAME","frame",["solid"],[],["opacity","x","y"]],
-        ["layer2",4,"VECTOR","group",["solid","path","solid-stroke"],["vector-as-faces","stroke-details"],[]]
+        ["layer2",4,"VECTOR","group",["path","solid-stroke","solid"],["vector-as-faces","stroke-details"],[]]
       ]
     },
     {

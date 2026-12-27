@@ -129,3 +129,10 @@ Reviewing the external thumbnails also shows concrete projection losses. On page
 The path in `vector` has small gaps between independently stroked edges
 (`vector-as-faces`, `stroke-details`). These discrepancies block a fidelity claim
 even when the same AK projection is stable across an export and re-import.
+
+Paint annotations follow the final AK fields (#445). Layers 2 and 3 in
+`noise_and_grain` lose their text gradients (`text-gradient`, `text-paint`).
+AK ignores a group's own shadow, so layer 2 of `structure` reports `group-shadow`
+as a limitation. The runner checks each layer's solid colours, tokens, gradient
+stops, solid strokes and shadows against the serialized projection, including the
+paths created for a split vector.

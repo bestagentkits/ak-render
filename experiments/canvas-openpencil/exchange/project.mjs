@@ -83,21 +83,18 @@ function regions(network, defaultFills) {
   return result;
 }
 
-function paints(n, tokens, add, warn) {
+function paints(n, tokens, warn) {
   return n.fills.flatMap((p, i) => {
     if (!p.visible) {
       warn.add('invisible-paint');
       return [];
     }
     if (p.type === 'SOLID') {
-      add.add('solid');
       const token = tokens.get(n.boundVariables[`fills/${i}/color`]);
-      if (token) add.add('color-token');
       return [{ kind: 'solid', color: token ? { token } : color(p.color), opacity: p.opacity }];
     }
     if (p.gradientStops && ['GRADIENT_LINEAR', 'GRADIENT_RADIAL'].includes(p.type)) {
-      add.add('gradient-stops');
-      warn.add('gradient-transform');
+      warn.add(n.type === 'TEXT' ? 'text-gradient' : 'gradient-transform');
       return [
         {
           kind: p.type === 'GRADIENT_LINEAR' ? 'linear' : 'radial',
@@ -109,6 +106,22 @@ function paints(n, tokens, add, warn) {
     warn.add(p.type === 'IMAGE' ? 'image-fill' : 'other-paint');
     return [];
   });
+}
+
+// Only count the paint that survives geometry and glyph conversion. In AK a
+// group's own paint is ignored. A split vector paints its generated paths.
+function fillFeatures(node) {
+  const features = new Set();
+  function solid(value) {
+    features.add('solid');
+    if (value?.token) features.add('color-token');
+  }
+  if (node.textStyle?.color) solid(node.textStyle.color);
+  for (const fill of node.fills ?? []) {
+    if (fill.kind === 'solid') solid(fill.color);
+    if (fill.stops?.length) features.add('gradient-stops');
+  }
+  return features;
 }
 
 function style({ fontFamily, fontSize, fontWeight, italic, lineHeight, letterSpacing }) {
@@ -265,7 +278,7 @@ function projectLayer(n, parent, id, set, raw, tokens) {
     radius: n.independentCorners
       ? [n.topLeftRadius, n.topRightRadius, n.bottomRightRadius, n.bottomLeftRadius]
       : n.cornerRadius,
-    fills: paints(n, tokens, add, warn),
+    fills: paints(n, tokens, warn),
     ...geometry(n, parent, set, add, warn),
   };
   if (node.type === 'text') {
@@ -273,6 +286,9 @@ function projectLayer(n, parent, id, set, raw, tokens) {
     if (node.fills[0]?.kind === 'solid') node.textStyle.color = node.fills[0].color;
     if (node.fills.length !== 1 || node.fills[0]?.kind !== 'solid' || node.fills[0].opacity !== 1)
       warn.add('text-paint');
+    delete node.fills;
+  } else if (node.type === 'group') {
+    if (node.fills.length && !warn.has('vector-as-faces')) warn.add('group-paint');
     delete node.fills;
   }
   if (n.horizontalConstraint !== 'MIN' || n.verticalConstraint !== 'MIN') {
@@ -310,6 +326,10 @@ function projectLayer(n, parent, id, set, raw, tokens) {
   }
   for (const e of n.effects) {
     if (e.visible && ['INNER_SHADOW', 'DROP_SHADOW'].includes(e.type)) {
+      if (node.type === 'group') {
+        warn.add('group-shadow');
+        continue;
+      }
       add.add('shadow');
       node.shadows ??= [];
       node.shadows.push({
@@ -346,7 +366,7 @@ function projectLayer(n, parent, id, set, raw, tokens) {
   if (!raw) warn.add('expanded-instance-child');
   if (n.locked || raw?.locked) warn.add('source-lock');
   if (n.locked || raw?.locked || !raw || n.isMask || n.type === 'INSTANCE') node.locks = locks;
-  return { node, add, warn, raw };
+  return { node, add: new Set([...fillFeatures(node), ...add]), warn, raw };
 }
 
 // A direct navigation can be represented as an AK click. SDK reactions alone
@@ -419,6 +439,7 @@ export function project(archive, lineage, viewports = new Map()) {
           layer.add.add('solid-stroke');
         }
         for (const face of faces) {
+          for (const feature of fillFeatures(face)) layer.add.add(feature);
           const part = id + '-face' + node.children.length;
           node.children.push(part);
           doc.nodes[part] = {
