@@ -10,7 +10,10 @@
 
 import { BASE_SLOT, INK_PAINTER } from './presenter-bridge.js';
 
-export const PRESENTER_RUNTIME = `(function () {
+/** Only a loopback presenter has a phone bridge and a move counter. */
+export function presenterRuntime(phone = ''): string {
+  const changed = phone ? 'revision += 1; ' : '';
+  return `(function () {
   'use strict';
   var root = document.documentElement;
   var data = JSON.parse(document.getElementById('ak-presenter-notes').textContent);
@@ -134,7 +137,7 @@ export const PRESENTER_RUNTIME = `(function () {
     to = Math.min(slides[index].steps, Math.max(0, to));
     tick();
     if (index !== at) { strokes = []; stroke = null; laser = null; }
-    at = index;
+    ${changed}at = index;
     step = to;
     if (!fromAudience && boot) send({ type: 'go', slideId: slides[at].id, step: step });
     drawInk();
@@ -330,14 +333,14 @@ export const PRESENTER_RUNTIME = `(function () {
   }
   function timer() {
     tick();
-    running = !running;
+    ${changed}running = !running;
     if (running) { unsaved = true; cleared = null; }
     control('timer').firstChild.textContent = running ? 'Pause' : total ? 'Resume' : 'Start';
     paintTime();
   }
   /* Clearing is undone by clearing again, until a new run starts. */
   function reset() {
-    if (cleared && !running && !total) {
+    ${changed}if (cleared && !running && !total) {
       total = cleared.total;
       spent = cleared.spent;
       unsaved = cleared.unsaved;
@@ -441,7 +444,7 @@ export const PRESENTER_RUNTIME = `(function () {
     /* A mouse click leaves Space and Enter to the deck. */
     if (event.detail > 0) button.blur();
   });
-  length.addEventListener('input', function () { typedLength = true; paintTime(); });
+  length.addEventListener('input', function () { ${changed}typedLength = true; paintTime(); });
 
   function fit() {
     Object.keys(screens).forEach(function (name) {
@@ -498,4 +501,5 @@ export const PRESENTER_RUNTIME = `(function () {
     });
     frames[name].srcdoc = deck.preview;
   });
-}());`;
+${phone}}());`;
+}

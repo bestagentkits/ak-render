@@ -18,6 +18,11 @@ Release mechanics and the compatibility contract live in
 
 ### Added
 
+- A [phone remote](./docs/deck-phone.md) for slide decks. `ak-render present`
+  uses an explicit HTTPS LAN address, a one-use QR code and approval on the
+  laptop. One phone can move through reveals, jump to a slide and control
+  timing. Sharing speaker notes is optional. Standalone playback is unchanged.
+  Physical iOS and Android checks are pending. (#242, #420)
 - Slide decks in Docs Studio: create, search, edit in the deck editor, rename,
   duplicate, restore versions and export (published, editable and presenter
   copies, PowerPoint, PDF, PNG), with the same bytes the command line writes.

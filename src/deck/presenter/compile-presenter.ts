@@ -16,7 +16,7 @@ import { withDeckIds } from '../identity.js';
 import { validateDeck } from '../validate.js';
 import { AUDIENCE_BRIDGE } from './presenter-bridge.js';
 import { PRESENTER_MARKUP } from './presenter-markup.js';
-import { PRESENTER_RUNTIME } from './presenter-runtime.js';
+import { presenterRuntime } from './presenter-runtime.js';
 import { presenterCss } from './presenter-styles.js';
 
 /** What the presenter knows about a slide beyond what the audience sees. */
@@ -32,6 +32,15 @@ export function compilePresenterDeck(
   input: unknown,
   options: CompileDeckOptions = {},
 ): CompileDeckResult {
+  return compileConsole(input, options);
+}
+
+/** Internal console for the CLI bridge. No deck field can enable a connection. */
+export function compileConsole(
+  input: unknown,
+  options: CompileDeckOptions,
+  phone?: { css: string; markup: string; runtime: string },
+): CompileDeckResult {
   const { editable: _editable, parts: _parts, ...rest } = options;
   const audience = compileDeck(input, rest);
   // It compiled, so it validates.
@@ -46,9 +55,10 @@ export function compilePresenterDeck(
       ...(section === undefined ? {} : { section }),
     }));
   const theme = resolveDeckTheme(deck, new DiagnosticBag());
-  const css = presenterCss(theme.dark['color-accent'] ?? '#7c9cff');
+  const css = presenterCss(theme.dark['color-accent'] ?? '#7c9cff') + (phone?.css ?? '');
+  const runtime = presenterRuntime(phone?.runtime);
   const styleNonce = `ak${stableHash(css).slice(0, 16)}`;
-  const scriptNonce = `ak${stableHash(PRESENTER_RUNTIME).slice(0, 16)}`;
+  const scriptNonce = `ak${stableHash(runtime).slice(0, 16)}`;
   // The previews and the audience window inherit this policy, so it must also
   // admit the published deck's own style and script.
   const deckStyle = /<style nonce="([a-z0-9]+)">/u.exec(audience.html)?.[1] ?? '';
@@ -61,7 +71,7 @@ export function compilePresenterDeck(
     "base-uri 'none'",
     "form-action 'none'",
     "object-src 'none'",
-    "connect-src 'none'",
+    phone ? "connect-src 'self'" : "connect-src 'none'",
     'font-src data:',
     'img-src data:',
     'media-src data:',
@@ -89,14 +99,14 @@ export function compilePresenterDeck(
     `<style nonce="${styleNonce}">${css}</style>`,
     '</head>',
     '<body>',
-    PRESENTER_MARKUP,
+    PRESENTER_MARKUP + (phone?.markup ?? ''),
     inert('ak-presenter-notes', data),
     inert('ak-presenter-deck', {
       preview: audience.html,
       // The same bytes, with the listener inside the deck's own script.
       audience: audience.html.slice(0, end) + AUDIENCE_BRIDGE + audience.html.slice(end),
     }),
-    `<script nonce="${scriptNonce}">${PRESENTER_RUNTIME}</script>`,
+    `<script nonce="${scriptNonce}">${runtime}</script>`,
     '</body>',
     '</html>',
     '',
