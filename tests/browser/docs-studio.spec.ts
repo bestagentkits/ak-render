@@ -17,7 +17,10 @@ import { join } from 'node:path';
 import { AxeBuilder } from '@axe-core/playwright';
 import { expect, type Page, test } from '@playwright/test';
 import { parse } from 'yaml';
-import { buildEditorCompiler } from '../../scripts/editor-compiler-bundle.mjs';
+import {
+  buildDeckEditorCompiler,
+  buildEditorCompiler,
+} from '../../scripts/editor-compiler-bundle.mjs';
 import {
   createMemoryBackend,
   createSnapshot,
@@ -32,9 +35,11 @@ import { browserWorkspace } from './browser-workspace.js';
 
 const workspace = browserWorkspace('docs-studio');
 let bundle: string;
+let deckCompiler: string;
 
 test.beforeAll(async () => {
   bundle = await buildEditorCompiler();
+  deckCompiler = await buildDeckEditorCompiler();
 });
 
 const DOCUMENT_ID = 'quarterly-report';
@@ -89,7 +94,7 @@ async function withStudio(
   const root = join(workspace.dir(), name);
   rmSync(root, { recursive: true, force: true });
   mkdirSync(root, { recursive: true });
-  const studio = await startDocsStudio({ root, editorCompiler: bundle });
+  const studio = await startDocsStudio({ root, editorCompiler: bundle, deckCompiler });
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   try {
@@ -902,7 +907,7 @@ test('a file fixed outside the Studio opens by itself', async ({ page }) => {
   );
 });
 
-test('a deck says what to run for it, and a broken one says what is wrong', async ({ page }) => {
+test('a deck Studio cannot draw says what to run, and opens once it can', async ({ page }) => {
   const root = join(workspace.dir(), 'decks');
   rmSync(root, { recursive: true, force: true });
   mkdirSync(root, { recursive: true });
@@ -911,36 +916,36 @@ test('a deck says what to run for it, and a broken one says what is wrong', asyn
     `kind: deck\nversion: 1\nmeta: { title: Talk }\nslides:${slides}\n`;
   writeFileSync(
     file,
-    deck('\n  - layout: title-content\n    objects: [{ type: text, slot: title, text: One }]'),
+    deck(
+      '\n  - layout: title-content\n    objects: [{ type: block, slot: body, block: { type: point-cloud-3d, src: gone.csv, summary: Points. } }]',
+    ),
   );
-  const studio = await startDocsStudio({ root, editorCompiler: bundle });
+  const studio = await startDocsStudio({ root, deckCompiler });
   try {
     await page.setViewportSize({ width: 390, height: 800 });
     await page.goto(studio.url);
     const next = page.locator('#problem-next');
+    await expect(next).toContainText('No page can be made of this deck');
+    await expect(next).toContainText(`ak-render validate ${file}`);
     await expect(next).toContainText('ak-render document patch');
-    await expect(next).toContainText(`ak-render ${file} --out ${join(root, 'talk.html')}`);
+    await expect(next).not.toContainText('--out');
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
     ).toBe(true);
-
-    // It validates, but no page can be made of it: the words do not fit.
-    writeFileSync(
-      file,
-      deck(
-        `\n  - layout: title-content\n    objects: [{ type: text, slot: title, text: ${'Too much '.repeat(400)}}]`,
-      ),
-    );
-    await page.locator('#problem-reload').click();
-    await expect(next).toContainText('No page can be made of this deck');
-    await expect(next).toContainText(`ak-render validate ${file}`);
-    await expect(next).not.toContainText('--out');
 
     writeFileSync(file, deck(' none'));
     await page.locator('#problem-reload').click();
     await expect(page.locator('#problem-text')).toContainText('slides');
     await expect(next).toContainText(`ak-render validate ${file}`);
     await expect(next).not.toContainText('document patch');
+
+    writeFileSync(
+      file,
+      deck('\n  - layout: title-content\n    objects: [{ type: text, slot: title, text: One }]'),
+    );
+    await page.locator('#problem-reload').click();
+    await expect(editor(page).locator('.ak-de-slide')).toHaveCount(1);
+    await expect(page.locator('#problem')).toBeHidden();
   } finally {
     await studio.close();
   }
@@ -957,7 +962,7 @@ test('a deleted deck names the command that brings it back and no button', async
       );
       await page.reload();
       const panel = page.locator('#problem');
-      await expect(panel).toContainText('slide deck');
+      await expect(editor(page).locator('.ak-de-slide')).toHaveCount(1);
       rmSync(file);
       for (const [language, gone] of [
         ['en', 'is no longer there'],
@@ -998,7 +1003,7 @@ test('a damaged deck whose file is gone says to bring a file back first', async 
       for (const title of ['One', 'Two']) {
         writeFileSync(file, deck(title));
         await page.reload();
-        await expect(panel).toContainText('slide deck');
+        await expect(editor(page).locator('.ak-de-slide')).toHaveCount(1);
       }
       const [history] = readdirSync(join(root, '.ak-docs'));
       const revisions = join(root, '.ak-docs', history as string, 'revisions');

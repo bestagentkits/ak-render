@@ -14,6 +14,7 @@ import { specHash } from '../../spec/spec-hash.js';
 import { withDeckIds } from '../identity.js';
 import type { DeckDocument } from '../types.js';
 import { DECK_EDITOR_CSS } from './editor-styles.js';
+import type { HostFiles } from './host-files.js';
 
 export interface EditableDeckOptions {
   /** Write an editable deck: the file carries its source and an editor. */
@@ -26,6 +27,11 @@ export interface EditableDeckOptions {
   editorCompiler?: string;
   /** History an editable export opted into (`ak-history/1`). */
   editableHistory?: JsonValue;
+  /**
+   * Files beside the source, read by a host that serves this page to edit a
+   * deck in place. A file for the disk never carries them.
+   */
+  hostFiles?: HostFiles;
 }
 
 export interface EditableParts {
@@ -68,6 +74,9 @@ export function editableParts(deck: DeckDocument, options: EditableDeckOptions):
       ...(options.editableHistory === undefined
         ? []
         : [inert('ak-edit-history', serializeJsonForScript(options.editableHistory))]),
+      ...(options.hostFiles === undefined
+        ? []
+        : [inert('ak-deck-files', serializeJsonForScript(options.hostFiles))]),
       inert('ak-edit-compiler', compiler, 'text/plain'),
     ].join('\n'),
   };

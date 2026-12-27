@@ -54,7 +54,7 @@ An agent does the same through the MCP `document` tool, which the local server l
 - A node added by a patch operation, and a `copy` of a slide or object (including the blocks inside widgets), gets an id not in use in the deck. The file store of the CLI and the local MCP server also keeps off the ids of earlier revisions; an add that sends a removed id itself gets it back. A geometry lock also keeps the object over or under each object it overlaps.
 - `repair`, `publish`, `motion` and `docs export` do not take a deck; each refusal names what to run instead. `export --format pdf` and `png` take one from the command line; see [PDF and PNG export](slides.md#pdf-and-png-export).
 - Comments in a hand-written YAML deck stay with their slides when slides are added, removed or moved.
-- Docs Studio does not open a deck; its panel names the commands to run.
+- Docs Studio opens a deck it can draw and save in the deck editor; for any other its panel names the commands to run.
 - `document export` to `.html` needs `confirm: true` (`--confirm`), and that copy drops speaker notes, sources, timing and hidden slides and objects. An export to `.yaml` or `.json` is the full private spec with all of them; it needs `confirm` only to overwrite a file, and the reply lists what it holds in `privateFields`. Send other people the HTML, not the spec.
 - A deck whose content would be cut off is refused, naming the object and by how much. `allowOverflow: true` on MCP `validate`, `render` and `document` `export` (`--allow-overflow` on the command line) accepts it.
 - MCP `validate` and `render` list the first 20 diagnostics, errors first, and count the rest in `moreDiagnostics`.

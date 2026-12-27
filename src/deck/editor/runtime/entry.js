@@ -10,7 +10,7 @@
 import { documentIdFrom } from '../../../document/document-identity.ts';
 import { button } from '../../../editor/runtime/button.js';
 import { createHistory } from '../../../editor/runtime/history.js';
-import { uiLanguage } from '../../../editor/runtime/host.js';
+import { connectHost, uiLanguage } from '../../../editor/runtime/host.js';
 import {
   admitAsset,
   assetEntry,
@@ -769,6 +769,32 @@ async function boot() {
     return t.lockedRestore(names.join(', '));
   }
 
+  /** Set when a program that owns the file, such as Docs Studio, serves it. */
+  const host = connectHost();
+  /** The locks taken off since the saved file, which saving has to say. */
+  function unlockedSince(spec) {
+    return origin.slides
+      .flatMap((s) => s.objects ?? [])
+      .map((object) => ({
+        object: object.id,
+        locks: (object.locks ?? []).filter((lock) => !locksIn(spec, object.id).includes(lock)),
+      }))
+      .filter((entry) => entry.locks.length > 0);
+  }
+  const adapter =
+    host === null
+      ? null
+      : {
+          ...host,
+          save(spec, options) {
+            window.parent.postMessage(
+              { type: 'ak-render:unlocked', unlocked: unlockedSince(spec) },
+              window.location.origin,
+            );
+            return host.save(spec, options);
+          },
+        };
+
   const docHistory = createHistory({
     documentId: identity,
     origin,
@@ -794,9 +820,11 @@ async function boot() {
     onStatus: () => renderStatus(),
     onOpen: () => {},
     editorStrings: { statusClean: t.statusClean, kinds: t.kinds },
-    hosted: false,
-    owner: null,
-    saveAsNew: null,
+    hosted: host !== null,
+    scope: host?.scope,
+    owner: host,
+    fileMissing: host?.missing === true,
+    saveAsNew: host === null ? null : (spec) => host.saveCopy(spec),
     download: downloadSource,
     diff: tools.diff,
     strings: t.history,
@@ -819,12 +847,13 @@ async function boot() {
       renderStatus();
     },
     history: docHistory,
-    adapter: null,
+    adapter,
   });
   // Kept until the next change: "Saving…" must not be the only report of it.
   const notify = (text) => say(unsaid === '' ? text : `${unsaid} · ${text}`);
   const saveMenu = createSaveMenu(saver, { notify, history: docHistory });
-  actions.append(docHistory.button);
+  // Studio owns the history of a file it serves, and lists it itself.
+  if (host === null) actions.append(docHistory.button);
   const download = make(actions, 'download', t.download, () => {
     settle();
     downloadSource(deck);
@@ -1027,6 +1056,37 @@ async function boot() {
       },
     }),
   });
+
+  // What the host asks of an open editor, as a page's editor answers it.
+  if (host !== null) {
+    Object.defineProperty(window, 'akEditor', {
+      value: Object.freeze({
+        spec: () => {
+          settle();
+          return structuredClone(deck);
+        },
+        // Words neither the file nor a stored draft holds: leaving could lose them.
+        unstored: () => {
+          settle();
+          return specHash(deck) !== originHash && !docHistory.held();
+        },
+        status: () => {
+          settle();
+          return { mode: 'edit', dirty: specHash(deck) !== originHash, problems: [] };
+        },
+        setMode: () => {},
+        history: () => docHistory.debug(),
+        flushDraft: () => {
+          settle();
+          return docHistory.flush();
+        },
+        keepDraft: () => {
+          settle();
+          return docHistory.keep();
+        },
+      }),
+    });
+  }
 
   root.classList.add('ak-de-on');
   draw();

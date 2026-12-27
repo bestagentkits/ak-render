@@ -16,7 +16,7 @@ import { isStandardOutput, writeNamed } from '../../write-whole.js';
 import { deckEditorOptions } from '../editor/editable-deck.js';
 import { compilePresenterDeck } from '../presenter/compile-presenter.js';
 import { isDeckDocument, validateDeck } from '../validate.js';
-import { compileDeck } from './compile.js';
+import { type CompileDeckOptions, compileDeck } from './compile.js';
 
 export interface DeckCliContext {
   text: string;
@@ -69,16 +69,23 @@ type CheckOptions = Pick<DeckCliContext, 'dir' | 'allowOverflow' | 'strict' | 'e
   overflowOption?: string;
 };
 
-function compileInput(input: unknown, context: CheckOptions): ReturnType<typeof compileDeck> {
-  return compileDeck(input, {
+/** The compile options of a deck in `dir`, as every command that reads one uses them. */
+export function deckCompileOptions(context: CheckOptions): CompileDeckOptions {
+  return {
     source: context.source,
     modelResolver: createModelResolver(context.dir),
     pointCloudResolver: createPointCloudResolver(context.dir),
     localAssetCheck: createLocalAssetCheck(context.dir),
     ...(context.allowOverflow === true ? { allowOverflow: true } : {}),
-    ...(context.editable === true ? deckEditorOptions() : {}),
     ...(context.strict === true ? { strict: true } : {}),
     ...(context.overflowOption === undefined ? {} : { overflowOption: context.overflowOption }),
+  };
+}
+
+function compileInput(input: unknown, context: CheckOptions): ReturnType<typeof compileDeck> {
+  return compileDeck(input, {
+    ...deckCompileOptions(context),
+    ...(context.editable === true ? deckEditorOptions() : {}),
   });
 }
 
@@ -114,6 +121,22 @@ export function compileDeckContext(context: DeckCliContext): ReturnType<typeof c
   return compileInput(deckInput(context), { ...context, overflowOption: '--allow-overflow' });
 }
 
+/** The presenter console of a deck, as `--presenter` writes it. */
+export function compilePresenter(
+  input: unknown,
+  context: CheckOptions,
+): ReturnType<typeof compileDeck> {
+  return compilePresenterDeck(input, {
+    source: context.source,
+    modelResolver: createModelResolver(context.dir),
+    pointCloudResolver: createPointCloudResolver(context.dir),
+    localAssetCheck: createLocalAssetCheck(context.dir),
+    allowOverflow: context.allowOverflow === true,
+    strict: context.strict === true,
+    overflowOption: '--allow-overflow',
+  });
+}
+
 /** What the person is told about a file that must not be handed out. */
 const PRIVATE_FILE =
   'note: this file holds speaker notes and timing; keep it to yourself and publish the deck without --presenter\n';
@@ -144,15 +167,7 @@ export function renderDeckCommand(context: DeckCliContext): number {
   try {
     result =
       context.presenter === true
-        ? compilePresenterDeck(deckInput(context), {
-            source: context.source,
-            modelResolver: createModelResolver(context.dir),
-            pointCloudResolver: createPointCloudResolver(context.dir),
-            localAssetCheck: createLocalAssetCheck(context.dir),
-            allowOverflow: context.allowOverflow === true,
-            strict: context.strict === true,
-            overflowOption: '--allow-overflow',
-          })
+        ? compilePresenter(deckInput(context), context)
         : compileDeckContext(context);
   } catch (error) {
     if (!isRenderError(error)) throw error;

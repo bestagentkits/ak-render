@@ -26,6 +26,7 @@ import { parseEmbeddedAssets } from '../../spec/embedded-assets.js';
 import { VERSION } from '../../version.js';
 import { audienceDeck } from '../audience.js';
 import { type EditableDeckOptions, editableParts } from '../editor/editable-page.js';
+import { hostResolvers } from '../editor/host-files.js';
 import {
   handPlacedNote,
   likelyCutText,
@@ -369,9 +370,13 @@ export function everySlide(deck: DeckDocument): DeckDocument {
  * the source. A deck it could not draw that way is refused when it is built,
  * not found out when it is opened.
  */
-function assertRebuildable(deck: DeckDocument): void {
+function assertRebuildable(deck: DeckDocument, files: CompileDeckOptions['hostFiles']): void {
   try {
-    compileDeck(everySlide(deck), { allowOverflow: true, parts: true });
+    compileDeck(everySlide(deck), {
+      allowOverflow: true,
+      parts: true,
+      ...(files === undefined ? {} : hostResolvers(files)),
+    });
   } catch (error) {
     if (!isRenderError(error)) throw error;
     throw new RenderError(
@@ -400,7 +405,7 @@ export function compileDeck(input: unknown, options: CompileDeckOptions = {}): C
       },
     );
   }
-  if (options.editable === true) assertRebuildable(deck);
+  if (options.editable === true) assertRebuildable(deck, options.hostFiles);
   const resolved = resolveDeck(deck);
   const theme = resolveDeckTheme(deck, new DiagnosticBag());
   useFaces(
@@ -438,7 +443,9 @@ export function compileDeck(input: unknown, options: CompileDeckOptions = {}): C
   const shared = audienceDeck(deck);
   // A widget is compiled as part of a finished page: `editable` and the editor
   // bundles must never reach it.
-  const { modelResolver, pointCloudResolver, localAssetCheck } = options;
+  const { localAssetCheck } = options;
+  const { modelResolver, pointCloudResolver } =
+    options.hostFiles === undefined ? options : { ...options, ...hostResolvers(options.hostFiles) };
   const rendered = renderSlideBlocks(shared, widgets, {
     ...(modelResolver === undefined ? {} : { modelResolver }),
     ...(pointCloudResolver === undefined ? {} : { pointCloudResolver }),
