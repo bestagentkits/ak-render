@@ -221,6 +221,8 @@ A file you send holds more than the eye sees. In SVG, HTML and PDF:
 - **Left out:** hidden and fully transparent layers with everything inside them, layer names, notes,
   comments, ids, history and file paths. A bundled or embedded font keeps its family name, and text,
   links (PDF and HTML) and picture descriptions are content.
+- A nested frame under a hidden or fully transparent layer cannot be exported
+  directly by ID or name. Show its ancestors first.
 - **Cropped pictures are whole.** A picture that a layer shows only part of is embedded as its
   original file, with the cut-away part in it. The export warns with `CROPPED_PICTURE` and the
   report names the layers. Export PNG or JPEG to send only what shows.

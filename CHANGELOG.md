@@ -18,6 +18,10 @@ Release mechanics and the compatibility contract live in
 
 ### Added
 
+- Embed a Canvas in a browser with `@bestagentkits/render/canvas-sdk`.
+  Each mount keeps its own selection, undo history and permissions. Hosts can
+  load native files, edit with the Canvas commands, save a design and export
+  a frame to SVG or HTML offline. A small host example is included. (#260)
 - A repository-only experiment checks two-way `.fig` exchange on pinned fixtures
   and rejects blank visual comparisons. Public import and export remain disabled.
   (#258, #444)
@@ -91,6 +95,10 @@ Release mechanics and the compatibility contract live in
 - Cancelling a Canvas frame export now waits for the original browser shutdown
   before reporting cancellation and leaving the output folder clean. (#450)
 
+- Canvas export rejects a nested frame inside a hidden or fully transparent
+  ancestor, even when selected directly in the CLI or SDK. (#452)
+- Undo and redo while editing text in an embedded Canvas stay in that draft.
+  Host fields and other Canvas instances keep their native undo history. (#447)
 - The cloud pull test now closes its output pipe portably so that macOS
   can check the CLI's JSON error without a second diagnostic. (#443)
 - The deck matrix now leaves the performance baseline untouched when a

@@ -15,16 +15,10 @@ import {
 import { dirname, join } from 'node:path';
 import type { DesignDocument } from '../../design/types.js';
 import { nodeDecompressors } from '../text/node-fonts.js';
-import { type CanvasIoDiagnostic, warning } from './diagnostics.js';
-import {
-  ExportRefusal,
-  findFrame,
-  prepareFrame,
-  shown,
-  type VisualFormat,
-} from './export-frame.js';
+import type { CanvasIoDiagnostic } from './diagnostics.js';
+import { ExportRefusal, findFrame, prepareFrame, type VisualFormat } from './export-frame.js';
 import { frameHtml } from './export-html.js';
-import { ARTBOARD_PAINT_CUT, type FrameJudged, PAINT_CUT, reportFrame } from './export-judge.js';
+import { reportFrame, warningsOf } from './export-judge.js';
 import { drawPdf, pdfPage } from './export-pdf.js';
 import { type BrowserSettings, drawRaster, rasterSize } from './export-raster.js';
 import { frameSvg } from './export-svg.js';
@@ -68,45 +62,7 @@ async function unlessCancelled(signal: AbortSignal | undefined): Promise<void> {
     throw new ExportRefusal('CANCELLED', 'the export was cancelled; nothing was written');
 }
 
-export function warningsOf(frameId: string, judged: FrameJudged, format: VisualFormat) {
-  const found: CanvasIoDiagnostic[] = [];
-  const many = (code: CanvasIoDiagnostic['code'], ids: readonly string[], message: string) => {
-    if (ids.length) found.push(warning(code, `nodes.${ids[0]}`, message));
-  };
-  const { cutPictures, unseen, withMetadata, flattenedByShadow, lostLinks } = judged;
-  many(
-    'CROPPED_PICTURE',
-    cutPictures,
-    `${cutPictures.length} layer(s) show part of a picture, and the file holds the whole picture; the report names them`,
-  );
-  many(
-    'OUTSIDE_FRAME',
-    unseen,
-    `${unseen.length} layer(s) cannot be seen but are in the file; hide them to leave them out`,
-  );
-  if (format === 'svg' || format === 'html' || format === 'pdf')
-    many(
-      'PICTURE_METADATA',
-      withMetadata,
-      `${withMetadata.length} picture(s) carry data about themselves, such as when and where a photo was taken, and the file holds it; replace them with copies saved without it to keep it out`,
-    );
-  const own = judged.report.layers.find((layer) => layer.id === frameId)?.reason;
-  const cut = [PAINT_CUT, ARTBOARD_PAINT_CUT].find((reason) => own?.includes(reason));
-  if (cut) many('FRAME_PAINT_CUT', [frameId], cut);
-  const links = lostLinks.length
-    ? `; these links are lost: ${lostLinks.slice(0, 3).map(shown).join(', ')}${lostLinks.length > 3 ? `, and ${lostLinks.length - 3} more` : ''}`
-    : '';
-  many(
-    'SHADOW_RASTERIZED',
-    flattenedByShadow,
-    `${flattenedByShadow.length} layer(s) are part of a picture of a shadow, so their text cannot be selected${links}; remove a shadow from one of the boxes that hold them`,
-  );
-  for (const { id, reason } of judged.changed)
-    found.push(warning('LAYER_CHANGED', `nodes.${id}`, reason));
-  for (const { id, reason } of judged.restyled)
-    found.push(warning('FONT_STYLE', `nodes.${id}`, reason));
-  return found;
-}
+export { warningsOf } from './export-judge.js';
 
 /**
  * Put finished files in place, all or none. A file that was there is kept in

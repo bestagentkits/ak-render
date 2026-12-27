@@ -193,3 +193,14 @@ export function awkwardLayout(): DesignDocument {
     { width: 420, height: 300 },
   );
 }
+
+/** The chosen frame sits two levels below the layer that controls visibility. */
+export function nestedFrame(visibility: { hidden?: boolean; opacity?: number }) {
+  const box = { type: 'frame', x: 0, y: 0, width: 180, height: 90 };
+  return board([
+    { ...box, id: 'outer', children: ['middle'], ...visibility },
+    { ...box, id: 'middle', children: ['inner'] },
+    { ...box, id: 'inner', name: 'Inside', children: ['note'] },
+    text('note', 'Private draft'),
+  ]);
+}
