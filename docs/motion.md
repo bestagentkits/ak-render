@@ -315,6 +315,14 @@ CSP with no inline script or style, refuses foreign `Host` headers, and needs
 a session header on every write. It needs no network access, account or AI
 service.
 
+### Canvas project experiment
+
+The opt-in [Canvas workspace](../experiments/canvas-motion/README.md)
+uses the same local Studio server. Open the Night flight project with its
+checkout command to scrub a layer along a curve, edit a shape morph, freeze
+an SVG or inspect the separate 3D scene. A project uses its own JSON wrapper
+around a native design. Page Specs and the regular Studio command stay unchanged.
+
 ## Adding a recipe
 
 Add an entry to `MOTION_RECIPES` with its targets, triggers, scale step,
