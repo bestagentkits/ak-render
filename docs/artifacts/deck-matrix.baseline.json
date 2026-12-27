@@ -1,0 +1,11 @@
+{
+  "machine": "linux x64, INTEL(R) XEON(R) PLATINUM 8573C, 5 CPUs",
+  "metrics": {
+    "startupMs": 80,
+    "inputLatencyMs": 13,
+    "heapBytes": 906640,
+    "repairPasses": 1,
+    "htmlBytes": 404078,
+    "pptxBytes": 448753
+  }
+}

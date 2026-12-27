@@ -22,6 +22,10 @@ Release mechanics and the compatibility contract live in
   Each mount keeps its own selection, undo history and permissions. Hosts can
   load native files, edit with the Canvas commands, save a design and export
   a frame to SVG or HTML offline. A small host example is included. (#260)
+- A repository-only experiment checks two-way `.fig` exchange on pinned fixtures
+  and rejects blank visual comparisons. Public import and export remain disabled.
+  (#258, #444)
+
 - Cloud Docs accepts slide decks through an explicit `docs cloud push`. Local
   Studio shows the caller's role, comments on the current slide, revision
   comparisons and restore. It keeps drafts separate by account and asks before
@@ -86,6 +90,11 @@ Release mechanics and the compatibility contract live in
 
 - Undo and redo while editing text in an embedded Canvas stay in that draft.
   Host fields and other Canvas instances keep their native undo history. (#447)
+- The cloud pull test now closes its output pipe portably so that macOS
+  can check the CLI's JSON error without a second diagnostic. (#443)
+- The deck matrix now leaves the performance baseline untouched when a
+  required check fails, is blocked or records no result, even if Playwright
+  exits successfully. (#245, #442)
 - Canvas checks large edits against nearby paint first, retaining the same
   covering limits, lock checks and order of findings. (#413)
 - A line or area chart can label one marker shared by several series on the
