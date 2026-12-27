@@ -222,6 +222,7 @@ export interface DocumentMeta {
   /** Fingerprint of the create or import call, for its idempotent replay. */
   createFingerprint: string;
   deck?: true;
+  canvas?: true;
   grants?: DocumentGrant[];
   /** Designated managers of a Workspace-owned document. */
   managers?: { userId: string; at: string }[];
@@ -242,6 +243,7 @@ export interface DocumentMetadataView {
 
 /** What `get`, `create` and every write answer about a document. */
 export interface DocumentView extends DocumentMetadataView {
+  canvas?: true;
   title: string;
 }
 
@@ -261,7 +263,7 @@ export function metadataViewOf(meta: DocumentMeta): DocumentMetadataView {
 }
 
 export function viewOf(meta: DocumentMeta): DocumentView {
-  return { ...metadataViewOf(meta), title: meta.title };
+  return { ...metadataViewOf(meta), title: meta.title, ...(meta.canvas ? {canvas: true} : {}) };
 }
 
 /** The R2 key of one spec body: content-addressed under its document. */

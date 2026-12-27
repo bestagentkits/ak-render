@@ -65,6 +65,7 @@ import {
   type RevisionRecord,
   viewOf,
 } from './document-contract.js';
+import { isCanvas, guardCanvas } from './document-canvas.js';
 import { changedBlocks, documentDiff } from './document-diff.js';
 import { callOwnerIndex } from './document-owner-object.js';
 import {
@@ -100,9 +101,10 @@ export const META_KEY = 'meta';
 const IDEM_KEY = 'idem';
 const REVIEWS_KEY = 'reviews';
 
-interface SlideReview {
+interface DocumentReview {
   revision: number;
-  slideId: string;
+  slideId?: string;
+  layerId?: string;
   text: string;
   author: string;
   at: string;
@@ -168,6 +170,9 @@ const noContent = () =>
   });
 
 export class DocumentObject {
+  // One recent visitor per account. This is transient, survives no eviction,
+  // and never contains a session credential, cursor, selection or draft.
+  private readonly visitors = new Map<string, number>();
   private readonly mutex = new Mutex();
   private readonly owners: OwnerSync;
 
@@ -316,6 +321,7 @@ export class DocumentObject {
       visibility: owner.kind === 'personal' ? 'restricted' : chosen,
       title: titleOf(previous ?? {}),
       ...(isDeckSpec(previous) ? { deck: true } : {}),
+      ...(isCanvas(previous) ? { canvas: true } : {}),
       createdAt: now,
       updatedAt: now,
       headRevision: records.length,
@@ -396,7 +402,7 @@ export class DocumentObject {
       {
         currentRevision: meta.headRevision,
         changedBlocks: [...keys].slice(0, DOCUMENT_LIMITS.conflictBlocks),
-        ...(frame ? { changedFrame: true } : {}),
+        ...(frame || (meta.canvas && keys.size > DOCUMENT_LIMITS.conflictBlocks) ? { changedFrame: true } : {}),
       },
     );
   }
@@ -458,8 +464,12 @@ export class DocumentObject {
       );
     }
     if (isDocRefusal(prepared)) return refuse(prepared);
-    if (isDeckSpec(prepared.spec) !== isDeckSpec(head.spec)) {
+    if (isCanvas(prepared.spec) !== isCanvas(head.spec) || isDeckSpec(prepared.spec) !== isDeckSpec(head.spec)) {
       return refuse(docRefusal('DOC_REJECTED', 'create a new document to change its kind'));
+    }
+    if (isCanvas(head.spec) && isCanvas(prepared.spec)) {
+      const denied = guardCanvas(head.spec, prepared.spec, op === 'write' ? body.unlocked : undefined);
+      if (denied) return refuse(denied);
     }
     // Patch already checks individual lock operations. A whole-spec edit must
     // explicitly name each object it unlocks. Its protected content may only
@@ -477,7 +487,7 @@ export class DocumentObject {
     }
     // Block ids the compiler derives are not content: an editor writes them in.
     const content = (spec: JsonValue) => canonicalStringify(nameDocumentIds(spec));
-    if (prepared.specHash === head.record.specHash || content(prepared.spec) === content(head.spec)) {
+    if (prepared.specHash === head.record.specHash || (!meta.canvas && content(prepared.spec) === content(head.spec))) {
       // Nothing changed: no revision is appended, so Undo stays meaningful.
       const answer = { ok: true, unchanged: true, document: viewOf(meta), revision: publicRevision(head.record) };
       await this.state.storage.put(await this.remembered(idem.key, fingerprint, 200, answer));
@@ -556,30 +566,50 @@ export class DocumentObject {
 
   // --- reads ----------------------------------------------------------------
 
-  /** Comments belong to one document and one slide of a specific revision.
-   * They neither advance the head nor travel with an export or a link. */
+  /** Advisory only. This count resets when the object is evicted. */
+  private async presence({ access, body, meta, userId, role, membership, now }: OperationContext): Promise<Response> {
+    if (access !== 'content') return refuse(noContent());
+    if (!meta.canvas) return refuse(docRefusal('DOC_BAD_REQUEST', 'presence is for Canvas documents'));
+    const time = now.getTime();
+    for (const [id, seen] of this.visitors) {
+      if (time - seen >= 30_000) this.visitors.delete(id);
+    }
+    this.visitors.delete(userId);
+    if (this.visitors.size >= 50) this.visitors.delete(this.visitors.keys().next().value as string);
+    this.visitors.set(userId, time);
+    return reply({
+      ok: true, role, online: this.visitors.size, headRevision: meta.headRevision,
+      canExport: !isDocRefusal(authorizeDocument(body.caller, 'export', meta, membership)),
+      comments: (await this.state.storage.get<DocumentReview[]>(REVIEWS_KEY))?.length ?? 0,
+    });
+  }
+
+  /** A comment names a slide or layer of one revision. It never advances the head. */
   private async reviews({ access, body, meta, userId }: OperationContext, post: boolean): Promise<Response> {
     if (access === 'metadata') return refuse(noContent());
-    if (!meta.deck) return refuse(docRefusal('DOC_BAD_REQUEST', 'only a deck has slide reviews'));
-    const held = await this.state.storage.get<SlideReview[]>(REVIEWS_KEY) ?? [];
+    if (!meta.deck && !meta.canvas) return refuse(docRefusal('DOC_BAD_REQUEST', 'only a deck has slide reviews'));
+    const held = await this.state.storage.get<DocumentReview[]>(REVIEWS_KEY) ?? [];
     if (!post) return reply({ ok: true, reviews: held });
     const revision = wholeNumber(body.baseRevision);
-    const slideId = body.slideId;
+    const id = meta.canvas ? body.layerId : body.slideId;
     const text = typeof body.text === 'string' ? body.text.trim() : '';
-    if (!revision || typeof slideId !== 'string' || !text || text.length > DOCUMENT_LIMITS.reviewChars) {
-      return refuse(docRefusal('DOC_BAD_REQUEST', 'send a baseRevision, slideId and 1–1000 characters of text'));
+    if (!revision || typeof id !== 'string' || !text || text.length > DOCUMENT_LIMITS.reviewChars) {
+      return refuse(docRefusal('DOC_BAD_REQUEST', meta.canvas ? 'send a baseRevision, layerId and 1–1000 characters of text' : 'send a baseRevision, slideId and 1–1000 characters of text'));
     }
-    const fingerprint = await sha256Hex(canonicalStringify({ op: 'review', revision, slideId, text }));
+    const anchor = meta.canvas ? { layerId: id } : { slideId: id };
+    const fingerprint = await sha256Hex(canonicalStringify({ op: 'review', revision, ...anchor, text }));
     const idem = await this.idempotent(body.idempotencyKey, fingerprint, userId + '\u0000');
     if ('replay' in idem) return idem.replay;
     if ('refusal' in idem) return refuse(idem.refusal);
     if (revision !== meta.headRevision) return refuse(await this.conflict(meta, revision));
     const head = await this.specAt(meta, revision);
     if (isDocRefusal(head)) return refuse(head);
-    if (!isDeckSpec(head.spec) || !deckOutline(head.spec).some(node => node.type === 'slide' && node.key === slideId)) {
+    if (isCanvas(head.spec)) {
+      if (!Object.hasOwn(head.spec.nodes, id)) return refuse(docRefusal('DOC_BAD_REQUEST', 'no such layer on this revision'));
+    } else if (!isDeckSpec(head.spec) || !deckOutline(head.spec).some(node => node.type === 'slide' && node.key === id)) {
       return refuse(docRefusal('DOC_BAD_REQUEST', 'no such slide on this revision'));
     }
-    const next = [...held, { revision, slideId, text, author: userId, at: this.clock().toISOString() }];
+    const next = [...held, { revision, ...anchor, text, author: userId, at: this.clock().toISOString() }];
     if (next.length > DOCUMENT_LIMITS.reviewsPerDocument ||
         new TextEncoder().encode(JSON.stringify(next)).byteLength > DOCUMENT_LIMITS.reviewBytes) {
       return refuse(docRefusal('DOC_QUOTA', 'the review conversation is full'));
@@ -607,7 +637,8 @@ export class DocumentObject {
         deck: true,
         canExport: !isDocRefusal(authorizeDocument(body.caller, 'export', meta, membership)),
       } : {}),
-      outline: (isDeckSpec(at.spec) ? deckOutline(at.spec) : outlineOf(at.spec)).map(({ key, type }) => ({ key, type })),
+      ...(meta.canvas ? { canExport: !isDocRefusal(authorizeDocument(body.caller, 'export', meta, membership)) } : {}),
+      outline: isCanvas(at.spec) ? Object.values(at.spec.nodes).map(({id,type})=>({key:id,type})) : (isDeckSpec(at.spec) ? deckOutline(at.spec) : outlineOf(at.spec)).map(({ key, type }) => ({ key, type })),
       ...(body.includeSpec === true ? { spec: at.spec } : {}),
     });
   }
@@ -788,6 +819,19 @@ export class DocumentObject {
     const gated = await this.gate(body, operation.action);
     if (isDocRefusal(gated)) return refuse(gated);
     const { meta, decision, membership } = gated;
+    // Only a human Studio session can enter the Canvas content paths.
+    // In particular a Docs client cannot save, export or restore a design.
+    if (meta.canvas) {
+      if (body.caller.surface !== 'rest' || body.caller.delegated) return refuse(missing());
+      if (['share', 'confirm-share', 'open-share'].includes(name))
+        return refuse(docRefusal('DOC_FORBIDDEN', 'share a Canvas document by grant only'));
+      if (body.canvas === true && meta.owner.kind === 'workspace' && body.workspaceId !== meta.owner.workspaceId)
+        return refuse(missing());
+      if (body.canvas !== true && ['get', 'write', 'history', 'restore', 'export', 'diff', 'review', 'reviews', 'presence'].includes(name))
+        return refuse(missing());
+      if (name === 'revoke-grant' && typeof body.userId === 'string') this.visitors.delete(body.userId);
+      if (name === 'delete' || name === 'transfer') this.visitors.clear();
+    } else if (body.canvas === true) return refuse(missing());
     // Put back a lost alarm, only for someone with access; opening a share is
     // gated on sign-in alone.
     if (operation.action !== 'open-share') await this.owners.arm(meta);
@@ -813,6 +857,7 @@ export class DocumentObject {
   private readonly handlers: ObjectHandlers = {
     get: (context) => this.get(context),
     history: (context) => this.history(context),
+    presence: (context) => this.presence(context),
     reviews: (context) => this.reviews(context, false),
     review: (context) => this.reviews(context, true),
     diff: (context) => this.diff(context),
@@ -850,7 +895,7 @@ export class DocumentObject {
 }
 
 type ObjectHandlers = Record<
-  'get' | 'history' | 'reviews' | 'review' | 'diff' | 'export' | 'write' | 'restore' | 'delete' | 'undelete',
+  'get' | 'history' | 'presence' | 'reviews' | 'review' | 'diff' | 'export' | 'write' | 'restore' | 'delete' | 'undelete',
   (context: OperationContext) => Promise<Response>
 >;
 
@@ -871,6 +916,7 @@ export type DocumentOp =
   | 'get'
   | 'summary'
   | 'history'
+  | 'presence'
   | 'reviews'
   | 'review'
   | 'diff'
@@ -909,6 +955,7 @@ export const OPERATIONS: Readonly<Record<DocumentOp, Operation>> = {
     },
   },
   history: { action: 'read', mutates: false, run: own('history') },
+  presence: { action: 'read', mutates: true, run: own('presence') },
   reviews: { action: 'read', mutates: false, run: own('reviews') },
   review: { action: 'review', mutates: true, run: own('review') },
   diff: { action: 'read', mutates: false, run: own('diff') },

@@ -5,11 +5,14 @@ member of a Workspace. AgentKit owns that fact
 ([ADR 0006](./adr/0006-persistent-collaborative-documents.md), requirements R1,
 R2 and R4). `ak-web` implements the lookup
 ([bestagentkits/ak-web#1032](https://github.com/bestagentkits/ak-web/pull/1032),
-`docs/features/ak-render-workspace-membership.md` there). **No deployment of
-AK Render configures it yet**, so every Workspace operation answers
-`DOC_UNAVAILABLE` with `reason: workspace_membership_unconfigured`. This page is
-the contract the Worker implements
-([`workspace-membership.ts`](../apps/cloud/src/workspace-membership.ts)).
+`docs/features/ak-render-workspace-membership.md` there). The
+[Worker](../apps/cloud/src/workspace-membership.ts) uses this contract.
+
+Staging has `DOCUMENTS_ENABLED=1`, the membership service URL and the secret
+binding. Access by a real Workspace member still needs verification (#298).
+Production keeps documents disabled. Where documents are enabled but the
+membership lookup is unconfigured, operations that need it return
+`DOC_UNAVAILABLE` with `reason: workspace_membership_unconfigured`.
 
 A Workspace is an `ak-web` team (`teams.id`). `WORKSPACE_MEMBERSHIP_URL` is
 `<ak-web origin>/api/agentkit/workspaces`, and `WORKSPACE_MEMBERSHIP_SECRET`

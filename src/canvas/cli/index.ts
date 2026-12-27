@@ -3,6 +3,7 @@
  * subcommand is one entry here.
  */
 import { AGENT_COMMANDS, AGENT_NOTES } from './agent.js';
+import { CLOUD_USAGE, cloudCommand } from './cloud.js';
 import { EXPORT_USAGE, runExport } from './export.js';
 import { FRAME_USAGE, runFrame } from './frame.js';
 import { IMPORT_USAGE, runImport } from './import.js';
@@ -16,6 +17,7 @@ export interface CanvasCliIo {
 
 /** The flags of the command line that canvas subcommands read. */
 export interface CanvasCliFlags {
+  given?: readonly string[];
   json: boolean;
   port?: string | undefined;
   dryRun?: boolean | undefined;
@@ -60,6 +62,11 @@ export const CANVAS_COMMANDS: Record<string, CanvasCommand> = {
     run: runLibrary,
   },
   ...AGENT_COMMANDS,
+  cloud: {
+    usage: CLOUD_USAGE,
+    summary: 'Explicitly upload and collaborate on a design through a local Studio.',
+    run: cloudCommand,
+  },
 };
 
 export const CANVAS_USAGE = [...Object.values(CANVAS_COMMANDS).map((c) => c.usage), AGENT_NOTES]

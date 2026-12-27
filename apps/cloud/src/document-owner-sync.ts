@@ -42,6 +42,7 @@ export function ownerEntry(meta: DocumentMeta): OwnerEntry {
   return {
     documentId: meta.documentId,
     title: meta.title,
+    ...(meta.canvas ? {canvas:true} : {}),
     createdAt: meta.createdAt,
     updatedAt: meta.updatedAt,
     headRevision: meta.headRevision,

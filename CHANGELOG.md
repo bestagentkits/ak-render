@@ -27,12 +27,22 @@ Release mechanics and the compatibility contract live in
   exports silent MP4 or WebM clips. Open a separate 3D scene to edit objects,
   camera and materials. Studio hides its cover while editing to keep the
   preview in place. Available from a source checkout. (#271, #473)
+- Optional Canvas Cloud collaboration keeps Studio on the user's machine.
+  Explicit uploads, document grants, layer comments, recent activity, revision
+  checks and local copies let people compare concurrent edits before choosing
+  what to save. The Cloud panel omits empty change notices. Editors can
+  download a separate draft when a newer lock prevents restoration. Production
+  document routes stay off. [Guide](./docs/canvas-cloud.md) (#265, #461, #466)
 
 - A separate [Canvas graphics experiment](./experiments/canvas-graphics/README.md)
   adds Boolean paths, editable masks and networks, explicit outline and raster
   effects, and a bounded static PDF reader. Each import keeps the original
   PDF and reports conversion limits per object. (#269)
 
+- A [local Canvas import experiment](./experiments/canvas-import/README.md)
+  converts approved HTML and static TSX snapshots into editable layers and
+  reusable components. It records private source mappings and omissions,
+  leaves source files untouched and never runs imported code. (#270)
 - A [repository-only Canvas experiment](./experiments/canvas-codegen/README.md)
   proposes React and Vue components with Tailwind utilities from a reviewed
   local component map. It reports unsupported layers and leaves existing
@@ -117,10 +127,15 @@ Release mechanics and the compatibility contract live in
 
 ### Fixed
 
+- Canvas command help lists local commands first again and includes the
+  optional Cloud commands at the end. (#470)
 - The graphics experiment keeps hard edges on bounded integer enlargements
   of pixel-aligned PDF images at 1:1. Each fractional placement reports the
   risk of interpolation even at 1:1. (#464)
 
+- Static Canvas import now flags encoded JSX text for review even after
+  repeated spaces or line breaks. HTML entities still decode as read-only
+  text in the source map. (#471)
 - The Canvas component experiment preserves text styling after blank lines
   and clips output to the selected frame. Fully excluded layers stop
   generation before either framework receives files. (#462, #463)

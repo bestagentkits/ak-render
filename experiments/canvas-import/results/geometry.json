@@ -1,0 +1,138 @@
+{
+  "node": "v22.24.0",
+  "chromium": "153.0.8010.12",
+  "inputs": {
+    "html": "8d15d74c5b952922d08dd6c0264c70ee9b1a1c735cab09019b2b16df8f6d5aa4",
+    "tsx": "0cf4122ecd77e2681211a865736e68eb4a0990a31e3df78ac786db548fddfe0e",
+    "css": "08d93cb268ff8452895a1ef32a42de090562219278c1f980e29b4d2b8f47f092",
+    "png": "1bc0a6061c87c77bf42a68ef8f7dd5a2a155fe099b4f27c93fc03e8b8a68a0ed"
+  },
+  "measurements": [
+    {
+      "width": 375,
+      "height": 919,
+      "layers": 19,
+      "revision": "d-0dl63re1tzideu",
+      "source": {
+        "maxDeltaPx": 0.0438,
+        "sha256": "07a37dfedd261d33b657d1aa9fc28cc46fe1dbe5c80a993d23510b698d55b3cf"
+      },
+      "native": {
+        "maxDeltaPx": 0.0281,
+        "sha256": "96ba8ea60e658e8e1eb74882f64fb1653617268f8c20549161f814e7758e88de"
+      }
+    },
+    {
+      "width": 549,
+      "height": 847,
+      "layers": 19,
+      "revision": "d-0mesm551qcf5er",
+      "source": {
+        "maxDeltaPx": 0.0438,
+        "sha256": "16ac8b5eea2d596ec7627e30c69624ce81b26a2f0e731507cf462f06ff33aa88"
+      },
+      "native": {
+        "maxDeltaPx": 0.0281,
+        "sha256": "0fa59fe3fe4f39ca5bdf3455e7e2db6811c6195e19adaee86e385f1fa20933da"
+      }
+    },
+    {
+      "width": 550,
+      "height": 892,
+      "layers": 19,
+      "revision": "d-0h0gvgs1td5cfk",
+      "source": {
+        "maxDeltaPx": 0.0438,
+        "sha256": "a80db9e0ecc27e272323fc931e9e8b2d8d3d19466401ccf552f9f24dd39fa8d1"
+      },
+      "native": {
+        "maxDeltaPx": 0.0281,
+        "sha256": "6af05e04f2091630c0d8e0b5b0837fa61b50f4a39cb86626951ee9ee01fe286a"
+      }
+    },
+    {
+      "width": 759,
+      "height": 795,
+      "layers": 19,
+      "revision": "d-1ojehp60hkh8gp",
+      "source": {
+        "maxDeltaPx": 0.0438,
+        "sha256": "43655e4f0cff9e4c38a1fc060a825f7f1a0fd48842c2731fa0b8483b67460b17"
+      },
+      "native": {
+        "maxDeltaPx": 0.0281,
+        "sha256": "57ff6f2bb29352e941dacda471dcffc5fb7a87f6e0100f46da9a3f0a92c66ff7"
+      }
+    },
+    {
+      "width": 760,
+      "height": 687,
+      "layers": 19,
+      "revision": "d-0ey2w1l0vn9oft",
+      "source": {
+        "maxDeltaPx": 0.0313,
+        "sha256": "c8a985bf672ec2132c525e2539fbba95d9d4a3a8014059e2668d1f8efb33aed9"
+      },
+      "native": {
+        "maxDeltaPx": 0.0219,
+        "sha256": "02e88ec599fe7a2e9def865cb8afff148758018be84b676fa92ae6f98319977b"
+      }
+    },
+    {
+      "width": 768,
+      "height": 687,
+      "layers": 19,
+      "revision": "d-17nqedw0i3jhii",
+      "source": {
+        "maxDeltaPx": 0.0313,
+        "sha256": "4b8141a6eb257bf471d9b29f0dfacbd4819570e8cfcd62668752a529b35d80f1"
+      },
+      "native": {
+        "maxDeltaPx": 0.0219,
+        "sha256": "da21b78d9f2e942faacc3fdca62ec57cc3c2592b6206a768194eccad3064def3"
+      }
+    },
+    {
+      "width": 1023,
+      "height": 639,
+      "layers": 19,
+      "revision": "d-1f9i62401jzbay",
+      "source": {
+        "maxDeltaPx": 0.0313,
+        "sha256": "a80b23015ef91b4a69cd812be6d694e947b41b12e8ec94a19f84f38e1e9ea7f7"
+      },
+      "native": {
+        "maxDeltaPx": 0.0219,
+        "sha256": "6d6a7985660759aef0381e17180e3d69b5893549664ec9a2ced38c6fca023109"
+      }
+    },
+    {
+      "width": 1024,
+      "height": 838,
+      "layers": 19,
+      "revision": "d-063hdn00k19yq7",
+      "source": {
+        "maxDeltaPx": 0.025,
+        "sha256": "194e6dc6dd7fd9be85d30f1c738f7a29f4ecf84924adf039cc8678141f4c0855"
+      },
+      "native": {
+        "maxDeltaPx": 0.0208,
+        "sha256": "1d208970c4c7ade7ba7cf7959a460e2e0f6e67489e043fd3e0979f580e1e3380"
+      }
+    },
+    {
+      "width": 1440,
+      "height": 814,
+      "layers": 19,
+      "revision": "d-0vbclpw0wn7vbf",
+      "source": {
+        "maxDeltaPx": 0.025,
+        "sha256": "f9994ba8edb1e2240e381605b6f36a7b289f2e997e047dca5db5092b0feda1e9"
+      },
+      "native": {
+        "maxDeltaPx": 0.0156,
+        "sha256": "22e240d1029e0841b3f65fc23c8ae84900bc210703f69ed1f443dc411efea655"
+      }
+    }
+  ]
+}
