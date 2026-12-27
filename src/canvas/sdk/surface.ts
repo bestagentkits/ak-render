@@ -30,6 +30,8 @@ export class Surface {
   private readonly message: HTMLElement;
   private readonly undo: HTMLButtonElement;
   private readonly redo: HTMLButtonElement;
+  private readonly tools: HTMLElement;
+  private readonly frame: HTMLIFrameElement;
   private readonly editor: HTMLTextAreaElement;
   private readonly apply: HTMLButtonElement;
   private readonly cancel: HTMLButtonElement;
@@ -61,7 +63,29 @@ export class Surface {
     this.message = get('[role=status]');
     this.undo = get('#undo');
     this.redo = get('#redo');
-    this.editor = get('textarea');
+    this.tools = get('.edit');
+    // A shadow root scopes DOM and CSS, but shares the page's native undo
+    // stack. Give just the draft its own editing document. No src, srcdoc,
+    // script or authored markup. Only the textarea's value comes from a layer.
+    this.frame = this.owner.createElement('iframe');
+    this.frame.title = 'Layer text editor';
+    this.frame.setAttribute('sandbox', 'allow-same-origin');
+    this.editor = this.owner.createElement('textarea');
+    this.editor.setAttribute('aria-label', 'Layer text');
+    this.editor.spellcheck = false;
+    this.editor.style.cssText =
+      'display:block;box-sizing:border-box;width:100%;height:100%;padding:5px 9px;border:0;outline:none;resize:none;background:transparent;color:CanvasText;font:14px/1.4 system-ui,sans-serif';
+    this.frame.addEventListener(
+      'load',
+      () => {
+        const doc = this.frame.contentDocument;
+        if (!doc?.body || doc.URL !== 'about:blank') return;
+        doc.documentElement.style.colorScheme = 'light dark';
+        doc.body.style.margin = '0';
+        doc.body.append(this.editor);
+      },
+      { signal },
+    );
     this.apply = get('#apply');
     this.cancel = get('#cancel');
     get('.mode').textContent = policy.readOnly ? 'View only' : 'Edit';
@@ -96,7 +120,7 @@ export class Surface {
     this.cancel.addEventListener(
       'click',
       () => {
-        this.editor.value = this.original;
+        this.draft(this.original);
         this.controls();
         this.stage.focus();
       },
@@ -108,6 +132,7 @@ export class Surface {
     this.stage.addEventListener('lostpointercapture', () => this.release(), { signal });
     this.stage.addEventListener('pointercancel', () => this.release(), { signal });
     this.panel.addEventListener('keydown', (e) => this.key(e), { signal });
+    this.panel.addEventListener('keypress', (e) => e.stopPropagation(), { signal });
     this.panel.addEventListener('keyup', (e) => e.stopPropagation(), { signal });
     container.append(this.host);
   }
@@ -115,6 +140,17 @@ export class Surface {
     this.release();
     this.drawing?.image.removeAttribute('src');
     this.host.remove();
+  }
+  private draft(text?: string) {
+    // A layer change, commit or cancellation also ends native undo for this
+    // draft. Reattaching the empty frame gives the next edit a fresh history.
+    this.owner.adoptNode(this.editor);
+    this.frame.remove();
+    this.editor.value = text ?? '';
+    // Browsers normalize CRLF. Selection alone must not dirty the design.
+    this.original = this.editor.value;
+    this.tools.hidden = text === undefined;
+    if (text !== undefined) this.tools.prepend(this.frame);
   }
   dirty() {
     return !this.submitting && this.editor.value !== this.original;
@@ -152,10 +188,8 @@ export class Surface {
     this.run(() => (redo ? this.port.redo(this.revision()) : this.port.undo(this.revision())));
   }
   private key(e: KeyboardEvent) {
-    // Native editing (including composition and undo inside the textarea)
-    // stays native. No listener on the host page.
     e.stopPropagation();
-    if (e.target === this.editor || e.isComposing || e.altKey || e.defaultPrevented) return;
+    if (e.isComposing || e.altKey || e.defaultPrevented) return;
     const key = e.key.toLowerCase();
     if (e.ctrlKey || e.metaKey) {
       if (key === 'z' || key === 'y') {
@@ -272,10 +306,7 @@ export class Surface {
     const text = item?.node.type === 'text' ? (item.node as TextNode) : undefined;
     const editable =
       text && !text.runs?.length && !state.readOnly && !item?.shown.locks.has('content');
-    this.editor.value = editable ? text.text : '';
-    // Browsers normalize CRLF in a textarea. Selection alone must not dirty the design.
-    this.original = this.editor.value;
-    if (this.editor.parentElement) this.editor.parentElement.hidden = !editable;
+    this.draft(editable ? text.text : undefined);
     const dimensions = item
       ? `${Math.round(item.shown.width)} × ${Math.round(item.shown.height)}`
       : `${ids.length} selected`;

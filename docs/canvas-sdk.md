@@ -6,7 +6,7 @@ and does not add the editor to ordinary page or deck output.
 
 ## Try the postcard
 
-From this checkout, after `pnpm install --frozen-lockfile`:
+After `pnpm install --frozen-lockfile`, run these commands from this checkout.
 
 ```sh
 pnpm build
@@ -94,11 +94,15 @@ pages or decks.
 The host supplies the document in memory. There are no storage keys, network
 requests, file pickers, cross-window messages or document-wide keyboard handlers.
 The SDK renders through an isolated SVG image and scopes its controls and
-styles to a shadow root. Allow inline styles and `data:` images in the host's
-content policy. Use embedded PNG, JPEG or WebP pictures and embeddable TTF or
-OTF fonts. A compressed font that needs a native decompressor must be converted
-before loading. Missing bytes, corrupt pictures and restricted fonts can prevent
-a design from opening. Check `state().warnings` for layout and rendering limits.
+styles to a shadow root. To keep native undo and redo separate from host inputs,
+the SDK places a single text field inside a local, script-disabled `about:blank`
+frame while a plain text layer is selected for editing. The frame accepts no URL,
+document markup or script from the design. It never appears in exported files.
+Allow inline styles and `data:` images in the host's content policy. Use embedded
+PNG, JPEG or WebP pictures and embeddable TTF or OTF fonts. Convert compressed
+fonts that need a native decompressor before loading. Missing bytes, corrupt
+pictures and restricted fonts can prevent a design from opening. Check
+`state().warnings` for layout and rendering limits.
 
 ### State, operations and errors
 
@@ -120,8 +124,8 @@ a design from opening. Check `state().warnings` for layout and rendering limits.
   history, up to 100 steps. The default `history: 'local'` adds buttons and
   shortcuts. Set `history: 'host'` to use external buttons and explicit API
   calls. Keyboard events inside a mount stop there. Native text editing and
-  composition keep browser undo. Apply or cancel a pending text edit before
-  changing selection, saving, exporting or requesting another operation.
+  composition have their own browser undo stack. Apply or cancel pending text
+  before changing selection, saving, exporting or requesting another operation.
 - `save()` returns `{ revision, source }`. Reopen that source with `load`.
   `export(frameId, 'svg' | 'html')` returns `{ revision, format, content, report,
   warnings }`. Inspect the [report and warnings](canvas-export.md) before sharing.

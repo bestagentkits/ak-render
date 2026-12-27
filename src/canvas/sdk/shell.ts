@@ -14,7 +14,7 @@ strong{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellip
 .mode{font-size:12px;white-space:nowrap;color:var(--accent);font-weight:600}
 .mode::before{content:"";display:inline-block;width:6px;height:6px;background:currentColor;border-radius:50%;vertical-align:2px;margin-right:6px}
 .history{gap:2px}
-button,select,textarea{color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:8px;font:inherit;min-height:36px;padding:5px 9px}
+button,select,iframe{color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:8px;font:inherit;min-height:36px;padding:5px 9px}
 button{cursor:pointer;font-weight:600}
 .history button{display:grid;place-items:center;width:36px;border-color:transparent;padding:0}
 #redo svg{transform:scaleX(-1)}
@@ -32,14 +32,15 @@ footer{justify-content:space-between;flex-wrap:wrap}
 [role=status]{color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 [role=status][data-error=true]{color:var(--bad)}
 .edit{padding-top:1px;gap:6px;flex-wrap:wrap}
-textarea{resize:vertical;min-width:0;flex:1}
+iframe{resize:vertical;min-width:0;min-height:52px;height:52px;flex:1;padding:0}
+iframe:focus{outline:2px solid var(--focus);outline-offset:1px}
 #apply{background:var(--accent);color:var(--cta);border-color:var(--accent)}
-@container(max-width:360px){header,footer,.edit{padding-inline:10px}textarea{flex-basis:100%}.edit{justify-content:flex-end}select{width:100%}}
+@container(max-width:360px){header,footer,.edit{padding-inline:10px}iframe{flex-basis:100%}.edit{justify-content:flex-end}select{width:100%}}
 </style>
 <section class="canvas" role="region">
 <header><strong>Canvas</strong><span class="mode"></span>
 <div class="history"><button type="button" id="undo" aria-label="Undo" title="Undo" disabled>${turn}</button><button type="button" id="redo" aria-label="Redo" title="Redo" disabled>${turn}</button></div></header>
 <div class="work"><div class="picture"></div><svg class="stage" xmlns="http://www.w3.org/2000/svg" tabindex="0" role="group" aria-label="Design surface" aria-description="Choose a layer below or click a shape. Use arrow keys to move free selections."><g></g></svg></div>
 <footer><select aria-label="Layer" disabled><option>Choose a layer</option></select><span role="status">No design loaded</span></footer>
-<div class="edit" hidden><textarea aria-label="Layer text" rows="2" spellcheck="false"></textarea><button type="button" id="cancel">Cancel</button><button type="button" id="apply">Apply</button></div>
+<div class="edit" hidden><button type="button" id="cancel">Cancel</button><button type="button" id="apply">Apply</button></div>
 </section>`;

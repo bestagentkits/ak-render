@@ -91,6 +91,9 @@ async function pair(page: Page, left = editor, right = viewer) {
       window.events = [];
       window.shortcut = [];
       document.addEventListener('keydown', (event) => window.shortcut.push(event.key));
+      document.addEventListener('keypress', (event) =>
+        window.shortcut.push(`keypress ${event.key}`),
+      );
       window.first = window.CanvasSDK.mount(document.getElementById('a') as HTMLElement, one);
       window.second = window.CanvasSDK.mount(document.getElementById('b') as HTMLElement, two);
       window.first.subscribe((event) => window.events.push(event));
@@ -265,7 +268,7 @@ test('read-only, unsupported protocol, rejected commands and locks have no side 
   });
   const right = page.locator('#b');
   await expect(right.getByRole('combobox')).toBeVisible();
-  await expect(right.getByRole('textbox')).toHaveCount(0);
+  await expect(right.locator('iframe')).toHaveCount(0);
   await expect(right.getByRole('button')).toHaveCount(0);
   const revision = await page.evaluate(() => window.second.state().revision);
   await right.getByRole('group').press('ArrowRight');
@@ -371,7 +374,7 @@ test('CSS and keyboard stay local, pointer edits and Vietnamese composition shar
   await stage.press('Control+z');
   await expect.poll(x).toBe(40);
   await left.getByRole('combobox').selectOption('title');
-  const input = left.getByRole('textbox');
+  const input = left.frameLocator('iframe').getByRole('textbox');
   await input.fill('');
   const client = await page.context().newCDPSession(page);
   await client.send('Input.imeSetComposition', {
@@ -434,14 +437,20 @@ test('repeated mounts release listeners, images and history, even when disposed 
           const state = await canvas.load(file);
           const root = a.firstElementChild?.shadowRoot;
           const image = root?.querySelector('img');
+          canvas.select(['title']);
+          const draft = root?.querySelector('iframe');
           const cleanStart =
-            !state.canUndo && !state.selection.length && image?.hasAttribute('src');
+            !state.canUndo &&
+            !state.selection.length &&
+            image?.hasAttribute('src') &&
+            draft?.contentDocument;
           canvas.dispose();
           canvas.dispose();
           clean =
             clean &&
             !!cleanStart &&
             !image?.hasAttribute('src') &&
+            !draft?.contentDocument &&
             !a.childNodes.length &&
             (await window.code(() => canvas.state())) === 'DISPOSED';
         }
@@ -471,7 +480,7 @@ test('repeated mounts release listeners, images and history, even when disposed 
     aborted: true,
     globalHandlers: 0,
     count: 21,
-    events: [...Array(20).fill(['load', 'dispose']).flat(), 'dispose'],
+    events: [...Array(20).fill(['load', 'selection', 'dispose']).flat(), 'dispose'],
   });
   expect(results.listeners).toBeGreaterThanOrEqual(21);
 });
@@ -498,7 +507,8 @@ test('ships a responsive offline host with native and SVG downloads', async ({
   await page.goto(pathToFileURL(html).href);
   await expect(page.getByRole('combobox')).toBeEnabled();
   await page.getByRole('combobox').selectOption('headline');
-  await expect(page.getByRole('textbox')).toHaveValue('Chào Hội An');
+  const headline = page.frameLocator('iframe').getByRole('textbox');
+  await expect(headline).toHaveValue('Chào Hội An');
   for (const colorScheme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme });
     for (const width of [1440, 768, 375]) {
@@ -510,7 +520,7 @@ test('ships a responsive offline host with native and SVG downloads', async ({
       });
     }
   }
-  await page.getByRole('textbox').fill('Đà Lạt');
+  await headline.fill('Đà Lạt');
   await page.getByRole('button', { name: 'Apply' }).click();
   await expect(page.locator('#feedback')).toHaveText('Unsaved changes');
   const download = async (name: string, filename: string) => {
@@ -585,4 +595,68 @@ test('loads an empty file, leaves storage and messaging alone and treats authore
   });
   await expect(page.locator('#a strong')).toHaveText('<img src="https://invalid.example/">');
   await expect(page.locator('#a img')).toHaveCount(1);
+});
+
+test('native undo and redo stay inside each draft and preserve the host history both ways', async ({
+  page,
+}) => {
+  await pair(page, editor, editor);
+  await page.evaluate(async (source) => {
+    for (const canvas of [window.first, window.second]) {
+      await canvas.load(source);
+      canvas.select(['title']);
+    }
+  }, file);
+  const host = page.getByRole('textbox', { name: 'Host' });
+  const first = page.frameLocator('#a iframe').getByRole('textbox');
+  const second = page.frameLocator('#b iframe').getByRole('textbox');
+  await expect(page.locator('#a iframe')).toHaveAttribute('sandbox', 'allow-same-origin');
+  await expect(page.locator('#a iframe[src],#a iframe[srcdoc]')).toHaveCount(0);
+  // Observe from the host. The empty draft document cannot run scripts.
+  await page.locator('#a iframe').evaluate((frame) => {
+    const field = (frame as HTMLIFrameElement).contentDocument?.querySelector('textarea');
+    if (!field) throw new Error('Missing draft');
+    field.addEventListener('input', (event) => {
+      const { inputType } = event as InputEvent;
+      if (inputType.startsWith('history')) field.setAttribute('data-native', inputType);
+    });
+  });
+  await host.pressSequentially('hello world');
+  await first.press('Control+z');
+  await expect(host).toHaveValue('hello world');
+  await page.evaluate(() => {
+    window.shortcut = [];
+  });
+  await first.press('End');
+  await first.pressSequentially('NEW');
+  await second.press('Control+z');
+  await expect(first).toHaveValue('Hội AnNEW');
+  await first.press('Control+z');
+  await expect(first).toHaveAttribute('data-native', 'historyUndo');
+  await expect(first).toHaveValue('Hội An');
+  await second.press('Control+Shift+z');
+  await expect(first).toHaveValue('Hội An');
+  await first.press('Control+Shift+z');
+  await expect(first).toHaveAttribute('data-native', 'historyRedo');
+  await expect(first).toHaveValue('Hội AnNEW');
+  await page.locator('#b').getByRole('group').press('x');
+  expect(await page.evaluate(() => window.shortcut)).toEqual([]);
+  await host.press('Control+z');
+  await expect(host).toHaveValue('');
+  await expect(first).toHaveValue('Hội AnNEW');
+  await second.press('End');
+  await second.pressSequentially('B');
+  await host.press('Control+Shift+z');
+  await expect(host).toHaveValue('hello world');
+  await expect(second).toHaveValue('Hội AnB');
+  await page.locator('#a').getByRole('button', { name: 'Apply' }).click();
+  await expect.poll(() => page.evaluate(() => window.first.state().canUndo)).toBe(true);
+  await first.press('Control+z');
+  await expect(first).toHaveValue('Hội AnNEW');
+  await page.locator('#a').getByRole('button', { name: 'Undo' }).click();
+  await expect(first).toHaveValue('Hội An');
+  await page.locator('#b').getByRole('button', { name: 'Cancel' }).click();
+  await second.press('Control+z');
+  await expect(second).toHaveValue('Hội An');
+  await expect(host).toHaveValue('hello world');
 });

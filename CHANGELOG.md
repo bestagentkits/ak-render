@@ -84,6 +84,8 @@ Release mechanics and the compatibility contract live in
 
 ### Fixed
 
+- Undo and redo while editing text in an embedded Canvas stay in that draft.
+  Host fields and other Canvas instances keep their native undo history. (#447)
 - Canvas checks large edits against nearby paint first, retaining the same
   covering limits, lock checks and order of findings. (#413)
 - A line or area chart can label one marker shared by several series on the
