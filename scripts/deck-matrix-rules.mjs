@@ -74,7 +74,11 @@ export const CATALOGUE = [
   both('pptx.notes-policy', 'node', 'Notes and hidden slides appear only when asked for'),
   both('pptx.privacy', 'node', 'The audience export holds no private string'),
   row('pptx.libreoffice-smoke', 'smoke', 'LibreOffice opens the export (not a PowerPoint result)'),
-  row('perf.measured', 'browser', 'Startup, input latency, heap and sizes are recorded'),
+  row(
+    'perf.measured',
+    'browser',
+    'Startup, input latency, heap, sizes and repair passes are recorded',
+  ),
   row('perf.baseline', 'node', 'No regression against the committed baseline'),
   row('suite.completed', 'node', 'The browser suite itself finished without a failure'),
   ...[
@@ -327,14 +331,27 @@ export function milestoneStatus(rows) {
 export const unmeasured = (slideIds, measured) => slideIds.filter((id) => !measured.has(id));
 
 /**
- * How far each measurement may grow. Output is deterministic, so sizes may not
- * grow at all; heap and timings are noisy. Timings only mean something on the
- * kind of machine that produced the baseline.
+ * Output sizes and repair passes are deterministic. Heap and timings are noisy.
+ * Timings only mean something on the kind of machine that produced the baseline.
  */
-const LIMITS = { htmlBytes: 1, pptxBytes: 1, heapBytes: 1.5, startupMs: 3, inputLatencyMs: 3 };
+const LIMITS = {
+  htmlBytes: 1,
+  pptxBytes: 1,
+  repairPasses: 1,
+  heapBytes: 1.5,
+  startupMs: 3,
+  inputLatencyMs: 3,
+};
 const TIMINGS = new Set(['startupMs', 'inputLatencyMs']);
 
 export const BASELINE_METRICS = Object.keys(LIMITS);
+
+/** The damaged fixture needs at least one complete repair pass. */
+export function measuredMetric(name, value) {
+  return (
+    Number.isFinite(value) && value > 0 && (name !== 'repairPasses' || Number.isSafeInteger(value))
+  );
+}
 
 /** The baseline row, from this run's metrics and the committed baseline file. */
 export function baselineRecord(metrics, baseline, machine) {
@@ -342,9 +359,9 @@ export function baselineRecord(metrics, baseline, machine) {
   if (!baseline?.metrics) {
     return { id, status: 'blocked', reason: 'no committed baseline to compare with' };
   }
-  const known = (value) => typeof value === 'number' && value > 0;
   const missing = BASELINE_METRICS.filter(
-    (name) => !known(metrics?.[name]) || !known(baseline.metrics[name]),
+    (name) =>
+      !measuredMetric(name, metrics?.[name]) || !measuredMetric(name, baseline.metrics[name]),
   );
   const present = BASELINE_METRICS.filter((name) => !missing.includes(name));
   const otherMachine = baseline.machine !== machine;

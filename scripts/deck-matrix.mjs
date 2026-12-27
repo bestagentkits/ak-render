@@ -31,6 +31,7 @@ import {
   GENERATED,
   METRICS,
   MILESTONES,
+  measuredMetric,
   milestoneStatus,
   rowKey,
   SCHEMA,
@@ -290,7 +291,7 @@ export function main(argv, { root = repository, run = runSpecs, log = console } 
       code = 1;
     }
     if (options['update-baseline']) {
-      const unmeasured = BASELINE_METRICS.filter((name) => !(metrics[name] > 0));
+      const unmeasured = BASELINE_METRICS.filter((name) => !measuredMetric(name, metrics[name]));
       if (suite.status !== 0 || unmeasured.length > 0) {
         const why =
           suite.status !== 0 ? 'the suite failed' : `not measured: ${unmeasured.join(', ')}`;
