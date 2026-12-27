@@ -34,6 +34,10 @@ Release mechanics and the compatibility contract live in
   effects, and a bounded static PDF reader. Each import keeps the original
   PDF and reports conversion limits per object. (#269)
 
+- A [local Canvas import experiment](./experiments/canvas-import/README.md)
+  converts approved HTML and static TSX snapshots into editable layers and
+  reusable components. It records private source mappings and omissions,
+  leaves source files untouched and never runs imported code. (#270)
 - A [repository-only Canvas experiment](./experiments/canvas-codegen/README.md)
   proposes React and Vue components with Tailwind utilities from a reviewed
   local component map. It reports unsupported layers and leaves existing
