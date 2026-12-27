@@ -22,6 +22,10 @@ Release mechanics and the compatibility contract live in
 
 ### Added
 
+- Optional local [Canvas task branches](./docs/canvas-tasks.md) let a human
+  review each agent's proposed artboard edits, detect changes to shared tokens
+  and components, cancel work, approve a merge or undo it. (#266)
+
 - Optional Canvas Cloud collaboration keeps Studio on the user's machine.
   Explicit uploads, document grants, layer comments, recent activity, revision
   checks and local copies let people compare concurrent edits before choosing
@@ -124,6 +128,11 @@ Release mechanics and the compatibility contract live in
 
 - Canvas command help lists local commands first again and includes the
   optional Cloud commands at the end. (#470)
+- The suggested-command check distinguishes static Canvas CLI usage and
+  option parsing from suggestions that would supply a person's approval.
+  Cloud sharing and task changes still require explicit confirmation. (#477)
+- Canvas task commands now expire ordinary one-time grants when they read or
+  write a new revision. Rolling back the task cannot revive those grants. (#478)
 - The graphics experiment keeps hard edges on bounded integer enlargements
   of pixel-aligned PDF images at 1:1. Each fractional placement reports the
   risk of interpolation even at 1:1. (#464)
