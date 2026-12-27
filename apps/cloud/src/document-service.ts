@@ -9,6 +9,7 @@
  * malformed or foreign document id answers like a missing document.
  */
 
+import { isDeckSpec } from '../../../src/document/document-kind.js';
 import { sha256Hex } from '../../../src/hash.js';
 import { canonicalStringify, isPlainObject, type JsonValue } from '../../../src/json.js';
 import type { Principal } from './auth.js';
@@ -364,6 +365,9 @@ export async function importBundle(
       }
       spec = prepared.spec;
       checked.set(specHash, spec);
+    }
+    if (index > 0 && isDeckSpec(spec) !== isDeckSpec(revisions[0]?.spec)) {
+      return answer(docRefusal('DOC_REJECTED', 'a document cannot mix pages and decks'));
     }
     const summary = summaryOf(isPlainObject(entry) ? entry.summary : undefined);
     if (isDocRefusal(summary)) return answer({ ...summary, message: `revisions[${index}]: ${summary.message}` });

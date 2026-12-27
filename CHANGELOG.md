@@ -18,6 +18,13 @@ Release mechanics and the compatibility contract live in
 
 ### Added
 
+- Cloud Docs accepts slide decks through an explicit `docs cloud push`. Local
+  Studio shows the caller's role, comments on the current slide, revision
+  comparisons and restore. It keeps drafts separate by account and asks before
+  replacing a newer revision. Download an editable deck for offline work or a
+  published copy for the audience. See
+  [Cloud decks](./docs/cloud-docs-editing.md#slide-decks). Cloud refuses a
+  deck without a visible slide before storing a revision. (#243, #424)
 - Brand-aware deck design: decks now draw the `brand` palette, fonts and logo
   and the deck-local `layouts` a slide names; `ak-render design brand` imports an
   approved kit from local files, `design variants` writes three looks with the
@@ -55,6 +62,13 @@ Release mechanics and the compatibility contract live in
 
 ### Fixed
 
+- Cloud Studio hides the folder-only Duplicate command. Use Save as new in
+  the editor to create a Cloud copy. Deck review and export controls also
+  follow changes to access and Workspace policy in an open tab. After saving
+  a directly shared deck, the revision label updates even when the deck is
+  absent from the current list. (#421, #425, #426)
+- Studio browser tests wait for the document to open before checking the
+  banner for an unwritable folder. (#418)
 - Deck design repair checks every text object on the edited slide in both
   palettes. It keeps the original placement, size or colour and explains why
   when a change would introduce or worsen low contrast. (#416)

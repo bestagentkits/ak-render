@@ -41,6 +41,7 @@ export const DOCS_STUDIO_HTML = `<!doctype html>
     </div>
     <div class="actions" role="toolbar" aria-label="Document" data-t-label="documentActions">
       <button type="button" id="write" class="btn primary" data-t="write" data-t-title="writeHint" hidden>Write</button>
+      <button type="button" id="review-toggle" class="btn" aria-controls="history" aria-expanded="false" hidden data-t="review">Review</button>
       <button type="button" id="history-toggle" class="btn" aria-expanded="false" aria-controls="history" disabled data-t="history">History</button>
       <button type="button" id="export" class="btn" disabled data-t="exportDoc">Export</button>
       <button type="button" id="duplicate" class="btn" disabled data-t="duplicate">Duplicate</button>
@@ -80,6 +81,16 @@ export const DOCS_STUDIO_HTML = `<!doctype html>
 </main>
 <aside id="history" class="history" aria-labelledby="history-title" hidden>
   <header><h2 id="history-title" data-t="history">History</h2><button type="button" id="history-close" class="btn" data-t="close">Close</button></header>
+  <section id="review-panel" hidden>
+    <h3 id="review-slide"></h3>
+    <form id="review-form">
+      <label for="review-text" data-t="reviewComment">Comment on this slide</label>
+      <textarea rows="3" maxlength="1000" id="review-text" required></textarea>
+      <button type="submit" class="btn primary" data-t="reviewPost">Post comment</button>
+    </form>
+    <button type="button" class="btn" id="review-refresh" data-t="reviewRefresh">Refresh comments</button>
+    <ul id="review-list" aria-live="polite"></ul>
+  </section>
   <ol id="revisions"></ol>
 </aside>
 <p id="toast" class="toast" role="status" aria-live="polite" hidden></p>
@@ -196,7 +207,7 @@ input[type="search"], input:not([type]) { width: 100%; min-height: 34px; padding
 .heading h2 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .banner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 16px; background: var(--warn); color: var(--warn-ink); }
-body.cloud :is(#new, #import, #rename) { display: none; }
+body.cloud :is(#new, #import, #rename, #duplicate) { display: none; }
 .opening-slot { position: relative; height: 0; z-index: 4; }
 .opening.passing { pointer-events: none; }
 .opening { position: absolute; top: 0; left: 0; right: 0; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 16px; background: var(--soft); border-bottom: 1px solid var(--line); }
@@ -224,6 +235,13 @@ body.cloud :is(#new, #import, #rename) { display: none; }
 #problem .technical { margin-top: 16px; }
 .history { display: flex; flex-direction: column; min-height: 0; border-left: 1px solid var(--line); background: var(--panel); }
 .history > header, #preview-dialog > header { display: flex; justify-content: space-between; align-items: center; padding: 10px 14px; border-bottom: 1px solid var(--line); }
+#review-panel { padding: 14px; overflow-y: auto; overflow-wrap: anywhere; }
+#review-panel h3 { margin: 0 0 12px; }
+#review-form { display: grid; gap: 6px; margin-bottom: 8px; }
+#review-text { min-width: 0; width: 100%; resize: vertical; padding: 8px; font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; }
+#review-list { padding: 0; list-style: none; }
+#review-list li { padding: 10px 0; border-top: 1px solid var(--line); white-space: pre-wrap; }
+#review-list .eyebrow { display: block; white-space: normal; }
 .history ol { list-style: none; margin: 0; padding: 8px 14px 24px; overflow-y: auto; }
 .rev { position: relative; padding: 10px 0 12px 18px; border-left: 2px solid var(--line); }
 .rev::before { content: ""; position: absolute; left: -5px; top: 15px; width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
