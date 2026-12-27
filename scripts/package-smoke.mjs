@@ -52,6 +52,9 @@ try {
     'dist/index.d.ts',
     'dist/canvas/sdk/index.js',
     'dist/canvas/sdk/index.d.ts',
+    'dist/canvas/offline/compile.js',
+    'dist/canvas/offline/compile.d.ts',
+    'dist/canvas/offline/runtime.bundle.js',
     'docs/canvas-sdk.md',
     'examples/canvas-sdk/index.html',
     'examples/canvas-sdk/host.mjs',
@@ -90,6 +93,15 @@ try {
       '--input-type=module',
       '--eval',
       "import { mount, negotiate } from '@bestagentkits/render/canvas-sdk'; if(typeof mount !== 'function' || negotiate([1]) !== 1) throw new Error('Canvas SDK entry point missing');",
+    ],
+    { cwd: consumer },
+  );
+  run(
+    'node',
+    [
+      '--input-type=module',
+      '--eval',
+      "import { compileEditableCanvas } from '@bestagentkits/render/canvas-editable'; const result = compileEditableCanvas({format:'akdesign',version:1,id:'empty',children:[],nodes:{}}); if(!result.html.includes('ak-canvas-editor')) throw new Error('Canvas editable HTML missing');",
     ],
     { cwd: consumer },
   );

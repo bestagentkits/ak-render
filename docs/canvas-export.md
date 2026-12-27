@@ -110,6 +110,74 @@ back gives the same design. YAML has its own limits, and a design that passes th
 JSON instead. In measurements the largest design that fit had about 5,000 layers of 44 values each,
 or 12,000 layers of 19 values each. JSON has no such limit, only those of the design file.
 
+## Editable HTML
+
+Use an editable copy for a private handoff or to continue work offline.
+**It contains the entire native design, including hidden layers, private
+metadata and unused assets.** To share a frame publicly, use `--format html`.
+A filename ending in `.html` alone always requests a published frame.
+
+```sh
+ak-render canvas export print.akdesign --format editable-html
+ak-render canvas export print.akdesign --format editable-html --out workshop.html --dry-run --json
+ak-render canvas export print.akdesign --format html --frame board --out public.html
+```
+
+The first command creates `print.editable.html` beside the input. This format
+accepts the same four inputs as other exports. It accepts `--out` ending in
+`.html` or `.htm`, `--force`, `--dry-run` and `--json`. The [file safety rules](#commands)
+apply. There is no frame selection for this whole-design copy. Package history,
+local drafts, agent grants and external widget files are never bundled. Widgets
+remain references with visible placeholders. The command reports limitations
+and the byte count, including in a dry run.
+
+Open the file directly from disk. No server, account or network is needed.
+The file contains the [Canvas SDK](canvas-sdk.md), fonts, embedded assets and a
+preview for reading without JavaScript. In a current browser with JavaScript,
+select a layer, drag or nudge a free layer with the arrow keys, or change plain
+text and press **Apply**. Lock checks still apply. Use **Undo** and **Redo**
+within this tab. For styled runs, new layers and asset changes, download the
+native source and open it in [Canvas Studio](canvas-studio.md).
+
+- **Save a copy** builds an independent file with a fresh file identity. It
+  retains stable design and layer IDs. Select a new, empty destination. If
+  the picker is unavailable, write permission is denied, the target already
+  contains data or the write fails, the browser requests a download instead.
+  Cancelling the picker leaves edits in memory and starts no download.
+- **Download editable HTML** always requests a separate file. **Download
+  .akdesign** gives the original native format with the applied edits. Check
+  downloads before closing the tab. There is no autosave, shared history,
+  storage or automatic refresh of pinned frames.
+- **Publish HTML** runs the same [frame exporter](#frame-export) as the CLI.
+  It omits the editor, document identity and private source. Review picture
+  metadata, cropping and other [sharing limits](#what-a-file-tells). The CLI
+  can also write a separate layer report.
+
+A copy must fit in 64 MiB including the preview, source, runtime and portable
+font data. Native design and image bounds still apply. Include the bytes of
+every asset. The exporter refuses fonts without editable embedding rights,
+unavailable fonts and missing picture files. It carries a stored form of
+compressed WOFF and WOFF2 fonts for the offline renderer while preserving the
+original bytes in the native source. Decoding happens again in the browser.
+If a browser lacks a required editing capability, the file explains the limit
+and keeps a preview and native download where possible.
+
+For Node, import the opt-in compiler separately. Supply a validated
+`DesignDocument`, such as the `document` returned by a successful `parseDesign`.
+
+```ts
+import { compileEditableCanvas } from '@bestagentkits/render/canvas-editable';
+
+const { html, bytes, warnings } = compileEditableCanvas(document);
+```
+
+From a checkout run `pnpm build` first. It writes the browser runtime beside the
+compiler in `dist`. Run `pnpm exec vitest run tests/unit/canvas-offline.test.ts`
+and `pnpm exec playwright test --project chromium --workers 1 tests/browser/canvas-offline.spec.ts`
+to reproduce the offline edit, download and reopen checks. The automated picker
+uses a test handle that writes to disk. The operating system dialog itself
+needs manual verification.
+
 ## Frame export
 
 ```

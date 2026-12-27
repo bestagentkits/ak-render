@@ -3,6 +3,7 @@ import type { DesignCode } from '../../design/diagnostics.js';
 
 export type CanvasIoCode =
   | DesignCode
+  | 'EDITABLE_HTML'
   | 'PACKAGE_PARSE'
   | 'PACKAGE_BOUNDS'
   | 'PACKAGE_UNSAFE'

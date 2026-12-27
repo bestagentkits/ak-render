@@ -18,6 +18,11 @@ Release mechanics and the compatibility contract live in
 
 ### Added
 
+- `canvas export --format editable-html` creates a private offline editor for
+  the whole design. Edit plain text, move layers, save an independent copy or
+  download the native source. Publish a single frame without the editor or
+  source using `--format html`. [Editable HTML](./docs/canvas-export.md#editable-html)
+  explains the file picker and download fallback. (#261)
 - Embed a Canvas in a browser with `@bestagentkits/render/canvas-sdk`.
   Each mount keeps its own selection, undo history and permissions. Hosts can
   load native files, edit with the Canvas commands, save a design and export
