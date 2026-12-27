@@ -1,0 +1,10 @@
+[
+  {"op":"subtract","ids":["sun","cut"],"id":"moon"},
+  {"op":"outline","target":"line","id":"rule"},
+  {"op":"mask","ids":["land"],"id":"inside","x":12,"y":132,"width":476,"height":156,"radius":22},
+  {"op":"mask","ids":["inside"],"id":"outside","x":24,"y":144,"width":452,"height":132,"radius":18},
+  {"op":"resizeMask","id":"outside","x":32,"y":144,"width":436,"height":124,"radius":28},
+  {"op":"network","parent":"card","id":"sprig","width":4,"color":"#f3d590",
+    "vertices":[{"x":357,"y":246},{"x":357,"y":218},{"x":334,"y":208},{"x":382,"y":192},{"x":360,"y":194}],
+    "edges":[{"from":0,"to":1},{"from":1,"to":2},{"from":1,"to":3,"out":{"x":377,"y":215}},{"from":1,"to":4}]}
+]

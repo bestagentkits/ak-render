@@ -22,6 +22,11 @@ Release mechanics and the compatibility contract live in
 
 ### Added
 
+- A separate [Canvas graphics experiment](./experiments/canvas-graphics/README.md)
+  adds Boolean paths, editable masks and networks, explicit outline and raster
+  effects, and a bounded static PDF reader. Each import keeps the original
+  PDF and reports conversion limits per object. (#269)
+
 - `pnpm canvas:matrix` checks native design files, scoped edits, local and
   embedded editing, offline handoff and reader output before a Canvas
   release. The [release matrix](./docs/canvas-matrix.md) records the open
@@ -101,6 +106,9 @@ Release mechanics and the compatibility contract live in
   [docs/slides.md](./docs/slides.md#placing-by-hand). (#236)
 
 ### Fixed
+
+- The graphics experiment keeps hard edges on bounded integer enlargements of
+  PDF images at 1:1, and reports interpolation on other placements. (#464)
 
 - Tagged deck PDFs now keep table header IDs and references stable across
   browser inspections. The ID bytes change once. Page content stays intact.
