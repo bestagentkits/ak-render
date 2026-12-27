@@ -18,6 +18,10 @@ Release mechanics and the compatibility contract live in
 
 ### Added
 
+- Embed a Canvas in a browser with `@bestagentkits/render/canvas-sdk`.
+  Each mount keeps its own selection, undo history and permissions. Hosts can
+  load native files, edit with the Canvas commands, save a design and export
+  a frame to SVG or HTML offline. A small host example is included. (#260)
 - Cloud Docs accepts slide decks through an explicit `docs cloud push`. Local
   Studio shows the caller's role, comments on the current slide, revision
   comparisons and restore. It keeps drafts separate by account and asks before

@@ -36,10 +36,16 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
+    "./canvas-sdk": {
+      "types": "./dist/canvas/sdk/index.d.ts",
+      "import": "./dist/canvas/sdk/index.js"
+    },
     "./package.json": "./package.json"
   },
   "files": [
     "dist",
+    "docs/canvas-sdk.md",
+    "examples/canvas-sdk",
     "LICENSE",
     "README.md",
     "CHANGELOG.md",

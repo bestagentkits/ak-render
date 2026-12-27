@@ -165,7 +165,7 @@ const cssString = (text: string): string =>
   `"${text.replace(/[\\"<>&\n\r\f]/g, (c) => `\\${c.charCodeAt(0).toString(16)} `)}"`;
 
 /** `@font-face` rules of the given faces and no others. */
-function fontRules(document: DesignDocument, used: ReadonlySet<FontMetrics>): string {
+export function fontRules(document: DesignDocument, used: ReadonlySet<FontMetrics>): string {
   const bundled = [...used].filter((face) => face.source === 'bundled').map((face) => face.family);
   const rules = [canvasFontFaceCss(bundled)];
   const wanted = new Set(
