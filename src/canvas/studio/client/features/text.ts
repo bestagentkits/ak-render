@@ -196,7 +196,7 @@ function keydown(app: App, event: KeyboardEvent): void {
 
 function open(app: App, id: string): boolean {
   const node = textNode(app, id);
-  if (!node || app.busy) return false;
+  if (!node || app.busy || app.readOnly) return false;
   sessions += 1;
   const state = editStateFor(app.document, id, { session: `studio-${sessions}` });
   if (!state || !canvas) return false;

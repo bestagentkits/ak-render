@@ -11,6 +11,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo } from 'node:net';
 import { homedir } from 'node:os';
 import { basename, join } from 'node:path';
+import { CloudDocumentError } from '../../cloud/cloud-errors.js';
 import { runCommands } from '../../design/commands/apply.js';
 import { DESIGN_LIMITS } from '../../design/limits.js';
 import { parseDesign } from '../../design/parse.js';
@@ -25,6 +26,7 @@ import { BUNDLED_FACES, documentFonts } from '../text/fonts.js';
 import { nodeDecompressors } from '../text/node-fonts.js';
 import { CANVAS_STUDIO_RUNTIME } from './canvas-studio-runtime.generated.js';
 import { type FileList, fontTableKey, type LoadedFile, type SaveError } from './model/protocol.js';
+import type { CanvasCloud } from './studio-cloud.js';
 import { STUDIO_CSS } from './studio-css.js';
 import {
   confine,
@@ -237,7 +239,15 @@ const restartCommand = (target: string, port: number) =>
 
 /** Start the Studio. Resolves once it listens. */
 export async function startCanvasStudio(options: CanvasStudioOptions): Promise<CanvasStudio> {
-  const root = realpathSync(options.root);
+  return serve(options);
+}
+
+export function startCanvasCloudStudio(cloud: CanvasCloud, port = 0): Promise<CanvasStudio> {
+  return serve({ root: '', port }, cloud);
+}
+
+async function serve(options: CanvasStudioOptions, cloud?: CanvasCloud): Promise<CanvasStudio> {
+  const root = cloud ? '' : realpathSync(options.root);
   const io = options.io ?? nodeIo;
   const state = createAgentState(options.home ?? homedir());
   const open = options.file;
@@ -282,6 +292,14 @@ export async function startCanvasStudio(options: CanvasStudioOptions): Promise<C
         fontCss ??= canvasFontFaceCss([...new Set(BUNDLED_FACES.map((face) => face.family))]);
         return send(response, 200, 'text/css', fontCss);
       }
+      if (cloud) {
+        if (path === 'api/files') return json(response, 200, cloud.listing(port));
+        if (path === 'api/doc') {
+          const opened = await cloud.open(url.searchParams.get('file'));
+          return json(response, 200, { ...opened, fontTables: fontTables(parsed(opened.source)) });
+        }
+        throw new HttpError(404, 'NOT_FOUND', 'no such page');
+      }
       if (path === 'api/files') {
         const restart = restartCommand(open === undefined ? root : join(root, open), port);
         const list: FileList = {
@@ -299,6 +317,7 @@ export async function startCanvasStudio(options: CanvasStudioOptions): Promise<C
       // A header another origin cannot set without a preflight this server never grants.
       if (request.headers['x-ak-studio'] !== session)
         throw new HttpError(403, 'BAD_TOKEN', 'missing or wrong session header');
+      if (cloud) return json(response, 200, await cloud.request(path, await readBody(request)));
       if (path === 'api/save') {
         const reply = await save(root, io, state, await readBody(request));
         return json(response, 'conflict' in reply ? 409 : 200, reply);
@@ -312,11 +331,16 @@ export async function startCanvasStudio(options: CanvasStudioOptions): Promise<C
   const server: Server = createServer((request, response) => {
     route(request, response).catch((error: unknown) => {
       const [status, failure]: [number, SaveError] =
-        error instanceof HttpError
-          ? [error.status, { code: error.code, message: error.message }]
-          : error instanceof StudioFileError
-            ? [FILE_STATUS[error.code], { code: error.code, message: error.message }]
-            : [500, { code: 'INTERNAL', message: 'the Studio server failed' }];
+        error instanceof CloudDocumentError
+          ? [
+              error.status === 409 ? 412 : (error.status ?? 503),
+              { code: error.code, message: error.message },
+            ]
+          : error instanceof HttpError
+            ? [error.status, { code: error.code, message: error.message }]
+            : error instanceof StudioFileError
+              ? [FILE_STATUS[error.code], { code: error.code, message: error.message }]
+              : [500, { code: 'INTERNAL', message: 'the Studio server failed' }];
       if (response.headersSent) response.end();
       else json(response, status, { error: failure });
     });

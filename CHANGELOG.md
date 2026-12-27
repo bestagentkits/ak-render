@@ -22,6 +22,13 @@ Release mechanics and the compatibility contract live in
 
 ### Added
 
+- Optional Canvas Cloud collaboration keeps Studio on the user's machine.
+  Explicit uploads, document grants, layer comments, recent activity, revision
+  checks and local copies let people compare concurrent edits before choosing
+  what to save. The Cloud panel omits empty change notices. Editors can
+  download a separate draft when a newer lock prevents restoration. Production
+  document routes stay off. [Guide](./docs/canvas-cloud.md) (#265, #461, #466)
+
 - A separate [Canvas graphics experiment](./experiments/canvas-graphics/README.md)
   adds Boolean paths, editable masks and networks, explicit outline and raster
   effects, and a bounded static PDF reader. Each import keeps the original

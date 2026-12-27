@@ -3,6 +3,7 @@
  * subcommand is one entry here.
  */
 import { AGENT_COMMANDS, AGENT_NOTES } from './agent.js';
+import { CLOUD_USAGE, cloudCommand } from './cloud.js';
 import { EXPORT_USAGE, runExport } from './export.js';
 import { FRAME_USAGE, runFrame } from './frame.js';
 import { IMPORT_USAGE, runImport } from './import.js';
@@ -16,6 +17,7 @@ export interface CanvasCliIo {
 
 /** The flags of the command line that canvas subcommands read. */
 export interface CanvasCliFlags {
+  given?: readonly string[];
   json: boolean;
   port?: string | undefined;
   dryRun?: boolean | undefined;
@@ -33,6 +35,11 @@ export interface CanvasCommand {
 }
 
 export const CANVAS_COMMANDS: Record<string, CanvasCommand> = {
+  cloud: {
+    usage: CLOUD_USAGE,
+    summary: 'Explicitly upload and collaborate on a design through a local Studio.',
+    run: cloudCommand,
+  },
   studio: {
     usage: 'ak-render canvas studio <file.akdesign|folder> [--port <n>] [--json]',
     summary: 'Edit the design files of a folder in the browser, on this machine only.',

@@ -14,6 +14,9 @@ Studio when it left some out. Hidden folders, `node_modules` and links are not l
 on the command line always opens, or the command fails and says why. The command prints the address
 and runs until interrupted.
 
+To share a copy explicitly, see [Canvas Cloud collaboration](./canvas-cloud.md).
+The separate Cloud command also runs the editor locally.
+
 ## Parts
 
 | Part | Where |

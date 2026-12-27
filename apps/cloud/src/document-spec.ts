@@ -21,6 +21,7 @@ import { patch } from '../../../src/spec/patch.js';
 import type { R2Bucket } from './bindings.js';
 import { checkNodes, checkOutputBytes } from './config.js';
 import { bodyKey, type DocRefusal, DOCUMENT_LIMITS, docRefusal } from './document-contract.js';
+import { canvasSpec, isCanvas } from './document-canvas.js';
 import { renderArtifact } from './render.js';
 
 export interface PreparedSpec {
@@ -52,6 +53,14 @@ export async function prepareSpec(input: {
   ops?: unknown;
   spec?: unknown;
 }): Promise<PreparedSpec | DocRefusal> {
+  if (isCanvas(input.base)) return docRefusal('DOC_REJECTED', 'save the validated design as a whole');
+  if (isCanvas(input.spec)) {
+    const checked = canvasSpec(input.spec);
+    if ('code' in checked) return checked;
+    const hashed = await hashSpec(checked.spec);
+    if (hashed.specBytes > DOCUMENT_LIMITS.specBytes) return docRefusal('DOC_QUOTA', 'the design exceeds the revision budget');
+    return { ...checked, ...hashed };
+  }
   const usePatch = input.ops !== undefined;
   if (usePatch && input.base === undefined) {
     return docRefusal('DOC_BAD_REQUEST', 'ops need an existing revision to apply to');
@@ -115,6 +124,7 @@ export async function prepareSpec(input: {
 
 /** The document title: the spec's `title`, else its `meta.title`, trimmed to the limit. */
 export function titleOf(spec: JsonValue): string {
+  if (isCanvas(spec)) return (spec.name?.trim() || 'Untitled design').slice(0, DOCUMENT_LIMITS.titleChars);
   const meta = isPlainObject(spec) && isPlainObject(spec.meta) ? spec.meta : undefined;
   for (const value of [isPlainObject(spec) ? spec.title : undefined, meta?.title]) {
     const title = typeof value === 'string' ? value.trim() : '';

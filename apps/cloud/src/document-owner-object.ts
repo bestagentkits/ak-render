@@ -46,6 +46,7 @@ const PENDING_TTL_MS = 10 * 60 * 1000;
 
 /** One document as the listing shows it. */
 export interface OwnerEntry {
+  canvas?: true;
   documentId: string;
   title: string;
   createdAt: string;
@@ -230,6 +231,7 @@ export class DocumentOwnerObject {
     index.documents[entry.documentId] = {
       documentId: entry.documentId,
       title: entry.title,
+      ...(entry.canvas ? {canvas:true} : {}),
       createdAt: entry.createdAt,
       updatedAt: entry.updatedAt,
       headRevision: entry.headRevision,
@@ -249,7 +251,8 @@ export class DocumentOwnerObject {
     // document between pages while a caller pages through.
     const order = (entry: OwnerEntry) => `${entry.createdAt}|${entry.documentId}`;
     const rows = Object.values(index.documents)
-      .filter((entry) => entry.pendingSince === undefined && (entry.deletedAt !== undefined) === deleted)
+      .filter((entry) => entry.pendingSince === undefined && (entry.deletedAt !== undefined) === deleted &&
+        !(entry.canvas && body.excludeCanvas === true))
       .sort((a, b) => (order(a) < order(b) ? 1 : order(a) > order(b) ? -1 : 0));
     const cursor = typeof body.cursor === 'string' ? body.cursor : undefined;
     const start = cursor === undefined ? 0 : rows.findIndex((entry) => order(entry) < cursor);
