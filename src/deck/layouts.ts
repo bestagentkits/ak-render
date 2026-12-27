@@ -5,6 +5,7 @@
  * equally, down (`column`) or across (`row`).
  */
 
+import type { DeckLayout } from './design/design-schema.js';
 import type { Box } from './stage.js';
 import { type ColorRole, type DeckObjectType, OBJECT_TYPES, type TextAlign } from './types.js';
 
@@ -200,6 +201,22 @@ export const LAYOUTS: readonly Layout[] = [
 
 export const LAYOUT_NAMES: readonly string[] = LAYOUTS.map((entry) => entry.name);
 
-export function getLayout(name: string): Layout | undefined {
-  return LAYOUTS.find((entry) => entry.name === name);
+/** A deck-local layout with every text style field filled in. */
+export function completeLayout(local: DeckLayout): Layout {
+  return {
+    name: local.name,
+    summary: local.summary ?? 'Deck layout',
+    slots: local.slots.map((entry) => ({
+      ...entry,
+      textStyle: { ...BODY_STYLE, ...entry.textStyle },
+    })),
+  };
+}
+
+/** A built-in layout, else one the deck declares. Built-in names are never shadowed. */
+export function getLayout(name: string, local?: readonly DeckLayout[]): Layout | undefined {
+  const built = LAYOUTS.find((entry) => entry.name === name);
+  if (built !== undefined) return built;
+  const own = local?.find((entry) => entry.name === name);
+  return own === undefined ? undefined : completeLayout(own);
 }

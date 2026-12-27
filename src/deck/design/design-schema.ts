@@ -16,6 +16,7 @@ import {
   OBJECT_TYPES,
   TEXT_ALIGNS,
 } from '../types.js';
+import { fontFamilies } from './brand.js';
 
 export type Palette = Record<ColorRole, string>;
 
@@ -140,7 +141,7 @@ export function checkDesign(
   const brand = deck.brand;
   if (brand !== undefined) {
     for (const key of ['heading', 'body'] as const) {
-      if (!isSafeFontStack(brand[key])) {
+      if (!isSafeFontStack(brand[key]) || fontFamilies(brand[key]) === undefined) {
         report(`brand.${key}`, 'expected font family names only', 'deck/pattern');
       }
     }

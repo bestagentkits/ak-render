@@ -66,6 +66,10 @@ listens for the signal itself is never exited by it. A killed process (SIGKILL,
 power loss) can leave it behind. Later exports do not delete such a file, because they cannot
 tell it from another process's work: remove it by hand once no export is running.
 
+A brand kit's palette and fonts are used, and its logo is placed as a picture.
+PowerPoint export draws a PNG, JPEG or GIF logo; a WebP or SVG logo is left out
+and the report says so (`brand-logo`).
+
 ## Compatibility
 
 **Not verified in PowerPoint or Keynote.** The table states what is written and

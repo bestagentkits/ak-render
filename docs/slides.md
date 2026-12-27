@@ -260,7 +260,8 @@ local `src`) is refused by `--editable`, with the reason.
 The editable file holds the private source, so share it only with people who may
 read notes and hidden slides. Without script, and on paper, it shows the
 audience copy only. It has no player: present from a published export.
-`ak-render docs` (Docs Studio) does not open decks.
+`ak-render docs studio` serves the same editor over the deck file itself, with
+history and exports; see [Docs Studio](./docs-studio.md#slide-decks).
 
 Fixture and browser checks: `tests/browser/deck-editor-fixture.ts` and
 `tests/browser/deck-editor.spec.ts`; freeform editing is in
@@ -402,6 +403,115 @@ browser near 950 MiB. The default `--timeout` is 30 minutes, at most 2 hours.
 Ctrl+C stops ffmpeg and the browser and removes the unfinished files. The same
 deck, options, browser and ffmpeg build give the same bytes; another build of
 either may not.
+
+## Brand kits, layouts and design checks
+
+### Deck layouts
+
+A deck may declare `layouts`, and a slide names one in `layout` as it names a
+built-in one. A layout is data: named slots with a stage box, the object types
+it accepts, `column` or `row` flow and a text style. It cannot reuse a built-in
+name, hold code or reach outside the stage. Editing operations, the editor,
+audits and every export place objects in it.
+
+```yaml
+layouts:
+  - name: side-title
+    slots:
+      - { name: title, box: { x: 80, y: 96, w: 340, h: 480 }, accepts: [text], flow: column,
+          textStyle: { font: heading, size: 40, minSize: 28, weight: 700 } }
+      - { name: body, box: { x: 480, y: 96, w: 720, h: 552 }, accepts: [text, chart, table], flow: column }
+```
+
+### Brand kit
+
+A kit is a YAML or JSON file beside its pictures. Its owner approves it.
+
+```yaml
+name: Northwind
+approved: true
+palette:
+  light: { text: '#1c2430', muted: '#4c586b', accent: '#7a2e8e', accent-contrast: '#ffffff', background: '#fdfcf8', surface: '#f1ede2', border: '#d8d0c0', info: '#1f5fbf', success: '#1d6b3c', warning: '#8a5a00', danger: '#a52424' }
+  dark: { text: '#f4f0fa', muted: '#c4bbd4', accent: '#d9a0ea', accent-contrast: '#14101c', background: '#14101c', surface: '#221c2e', border: '#3a3250', info: '#8ab4f8', success: '#7fd6a0', warning: '#e8c06a', danger: '#f19a9a' }
+heading: AK Geist
+body: AK Geist
+logos: [logo.png]
+references: [mood.png]
+```
+
+```sh
+ak-render design brand talk.yaml brand/kit.yaml --out branded.yaml
+```
+
+Pictures are PNG, JPEG, GIF or WebP (SVG is refused; PowerPoint draws no WebP
+logo) and are embedded in the deck. Only files inside the kit's folder are
+read (at most 2 MB each); a URL, a path or link that leaves the folder, another
+file type, an unknown field or a kit without `approved: true` is refused.
+Nothing is downloaded.
+
+The palette and faces replace those of the theme, also a theme given with
+`--theme`. The first logo is placed on every slide but `blank` ones, over the
+slide's objects. `heading` and `body` are family names, several separated by
+commas; a name with a stray quote or a control character is refused. Fonts are
+named, not imported: a face that is not bundled must be on the presenting
+computer. `references` are material for the person or agent composing the deck.
+No compile, audit or export opens them; having a model look at them is a
+separate step that someone has to ask for.
+
+### Three looks
+
+```sh
+ak-render design variants branded.yaml --out looks
+```
+
+This writes `stacked.yaml` (as written), `split.yaml` (titles in a side column)
+and `spotlight.yaml` (centred titles and, without a brand logo, inverted section
+slides). Words, figures, pictures, notes and sources are the same in all three.
+Slides with a hand-placed or locked object stay as they are, as does a slide the
+new layout would fit worse. A deck of covers, quotes and other layouts that have
+no alternative here differs less.
+
+### Design checks and repair
+
+`audit-ui` on a deck adds these warnings to its layout findings. They are
+computed from the deck, without a browser.
+
+| Rule | Reported when |
+| --- | --- |
+| `design/contrast` | text is under 4.5:1 (3:1 when large) on the fill under it, in the light or dark palette |
+| `design/distance-readability` | text is under 18 stage units, or 14 for captions and footers |
+| `design/density` | a slide has over 60 words or 8 list items |
+| `design/hierarchy` | a slide has no title, or other text nearly as large |
+| `design/logo-overlap` | anything, pictures and shapes included, lies in the logo's place |
+| `design/brand-contrast`, `brand-font`, `brand-logo`, `brand-colour` | the kit is weak or unbundled, has no logo, or status colours decorate |
+| `design/unsourced` | a chart, table, block or KPI slide has no `sources` |
+| `design/pacing` | with timed slides: one is untimed, over 180 s, under 10 s, or its notes need over 170 words a minute |
+
+`sources` is recorded, not verified: check that the figures are in what it
+names. The colours inside a logo are not measured. Over a picture, a drawing or
+a shape that only partly covers the text, no contrast is claimed and repair
+leaves the colour as it is.
+
+```sh
+ak-render design repair talk.yaml --out fixed.yaml --json
+```
+
+Repair removes a hand-set `fontSize` or `color` that causes a finding and
+returns a hand-placed object to its slot, only where that clears the finding or
+lessens it: a colour that reads better than the theme's own stays. It changes no
+word, figure or picture, leaves locked properties alone, stops after two passes
+and lists what remains, with the reason where a lock or such a change was
+refused. It also never worsens how any object fits: a change that would cut a
+text, table, chart or block worse than before, on the object itself or on a
+neighbour, as `validate` or the drawn slide judges it, is refused even where it
+would clear another finding.
+
+Repair checks the contrast of all visible text objects on the edited slide in
+both palettes, including text that inherits its colour. It refuses changes that
+introduce or worsen low contrast, even when the other palette improves. A
+smaller font can raise the required ratio from 3:1 to 4.5:1. If a move would
+make a previously measurable background uncertain, the object stays in place.
+No `design` command writes over the input, the kit or its pictures.
 
 ## Fitting content
 

@@ -108,7 +108,7 @@ function select(deck: DeckDocument, ids: readonly string[]): Selection {
     }
   }
   if (slide === undefined) throw new Refusal('deck/selection-size', 'select at least one object');
-  const layout = getLayout(slide.layout);
+  const layout = getLayout(slide.layout, deck.layouts);
   const objects = slide.objects ?? [];
   const fonts = deckFonts(deck);
   const placed = layout === undefined ? [] : drawnFrames(layout, objects, fonts);
@@ -164,7 +164,7 @@ function shift(selection: Selection, deltas: { dx: number; dy: number }[]): void
 
 /** Write frame overrides without moving locked objects or anyone's slot. */
 function override(fonts: DeckFonts, slide: Slide, change: () => void): void {
-  keepingLockedFrames(fonts, slide, () => keepingSlots(slide, change));
+  keepingLockedFrames(fonts, slide, () => keepingSlots(slide, change, fonts.layouts));
 }
 
 /** Move by a step in stage units, stopping at the stage edge. */
@@ -328,7 +328,7 @@ export function resetObject(deck: DeckDocument, objectId: string): DeckEditResul
     const { slide, object, path } = findObject(next, objectId);
     if (object.frame === undefined) return;
     guard(object, 'geometry', path);
-    if (slotOf(slide, object) === undefined) {
+    if (slotOf(slide, object, next.layouts) === undefined) {
       throw new Refusal(
         'deck/no-layout-position',
         `object "${object.id}" has no slot to return to; its frame is its only position`,
@@ -350,7 +350,8 @@ export function resetSlide(deck: DeckDocument, slideId: string): DeckEditResult 
     const { slide } = findSlide(next, slideId);
     const placed = (slide.objects ?? []).filter(
       (object) =>
-        object.locks?.includes('geometry') !== true && slotOf(slide, object) !== undefined,
+        object.locks?.includes('geometry') !== true &&
+        slotOf(slide, object, next.layouts) !== undefined,
     );
     override(deckFonts(next), slide, () => {
       for (const object of placed) delete object.frame;

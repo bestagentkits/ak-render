@@ -116,7 +116,7 @@ export function removeSlide(deck: DeckDocument, slideId: string): DeckEditResult
 /** A slide's objects back to front, with where each one is. */
 function layersOf(fonts: DeckFonts, slide: Slide): Layer[] {
   const objects = slide.objects ?? [];
-  const layout = getLayout(slide.layout);
+  const layout = getLayout(slide.layout, fonts.layouts);
   const frames = layout === undefined ? [] : drawnFrames(layout, objects, fonts);
   return objects.map((object, i) => ({
     id: object.id as string,
@@ -164,7 +164,7 @@ function cardBox(
   object: DeckObject,
   frame: NonNullable<DeckObject['frame']>,
 ): DeckObject['frame'] {
-  const layout = getLayout(slide.layout);
+  const layout = getLayout(slide.layout, fonts.layouts);
   const sets = ['x', 'y', 'w', 'h'].some((key) => key in frame);
   if (layout === undefined || !sets || hasFullFrame(object)) return undefined;
   const objects = slide.objects ?? [];
@@ -184,7 +184,8 @@ export function moveObject(
     const { slide, object, path } = findObject(next, objectId);
     guard(object, 'geometry', path);
     const stays = to.slide === undefined || to.slide === slide.id;
-    if (to.frame === null && to.slot === undefined && stays) guardOnlyFrame(slide, object, path);
+    if (to.frame === null && to.slot === undefined && stays)
+      guardOnlyFrame(slide, object, path, next.layouts);
     const target = to.slide === undefined ? slide : findSlide(next, to.slide).slide;
     const fonts = deckFonts(next);
     // The first frame written over a card holds the whole box it is drawn at.
@@ -207,7 +208,7 @@ export function moveObject(
         else if (to.frame !== undefined) object.frame = { ...box, ...object.frame, ...to.frame };
       };
       // A slot the caller names or drops is theirs; otherwise a frame is an override.
-      if (to.slot === undefined && target === slide) keepingSlots(target, place);
+      if (to.slot === undefined && target === slide) keepingSlots(target, place, next.layouts);
       else place();
     });
   });
@@ -268,7 +269,8 @@ export function updateObject(
           : 'content';
       guard(object, lock, `${path}.${key}`);
     }
-    if (changes.frame === null && !('slot' in changes)) guardOnlyFrame(slide, object, path);
+    if (changes.frame === null && !('slot' in changes))
+      guardOnlyFrame(slide, object, path, next.layouts);
     keepingLockedFrames(deckFonts(next), slide, () => {
       const record = object as unknown as Record<string, unknown>;
       const set = () => {
@@ -277,7 +279,7 @@ export function updateObject(
           else record[key] = structuredClone(value);
         }
       };
-      if ('frame' in changes && !('slot' in changes)) keepingSlots(slide, set);
+      if ('frame' in changes && !('slot' in changes)) keepingSlots(slide, set, next.layouts);
       else set();
     });
   });
@@ -294,7 +296,7 @@ export function setSlideLayout(
 ): DeckEditResult {
   return edit(deck, ({ deck: next }) => {
     const { slide } = findSlide(next, slideId);
-    const layout = getLayout(layoutName);
+    const layout = getLayout(layoutName, next.layouts);
     if (layout === undefined) {
       throw new Refusal('deck/unknown-layout', `no layout "${layoutName}"`);
     }
@@ -381,7 +383,9 @@ export function pasteObjects(
         ) {
           copy.frame = { ...copy.frame, x: x + PASTE_OFFSET, y: y + PASTE_OFFSET };
         }
-        const slot = getLayout(slide.layout)?.slots.find((entry) => entry.name === copy.slot);
+        const slot = getLayout(slide.layout, draft.deck.layouts)?.slots.find(
+          (entry) => entry.name === copy.slot,
+        );
         if (slot === undefined || !slot.accepts.includes(copy.type)) delete copy.slot;
         if (copy.id !== undefined && draft.taken.has(copy.id)) {
           copy.id = takeFresh(draft, copy.id);

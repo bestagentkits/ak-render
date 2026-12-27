@@ -18,8 +18,8 @@ export const BUNDLED_SKILLS: readonly BundledSkill[] = [
       {
         path: 'SKILL.md',
         mimeType: 'text/markdown',
-        digest: 'sha256:2b61931fd81d5b9e0382d03d357826c5c33a74e40347971ed2a2d215c379fb47',
-        size: 16788,
+        digest: 'sha256:8f0e48439c9b6293f055ae5b7dce1472d787132cff51dc09f238b6a87ca947a9',
+        size: 17065,
         text: `---
 name: ak-render
 description: Show a plan, report, recap, diff review, dashboard, explainer, or comparison as one polished offline HTML page. Write a short YAML Page Spec and compile it with the ak-render CLI (npm package @bestagentkits/render) instead of hand-writing HTML, CSS, or JavaScript. Use when the user asks for an HTML report, a visual or shareable page, a status update, a code-review summary, a KPI dashboard, a timeline, a checklist, a risk review, or a slide deck, or when a long result reads better as a page than as terminal text.
@@ -246,6 +246,11 @@ page or picture per visible slide with a local browser. \`ak-render talk.yaml
 deck in a browser.
 \`--format mp4\` (or \`webm\`) writes a narrated video with a local ffmpeg; give
 every slide narration or \`duration\`, and every click of a narrated slide a cue.
+
+For a brand, \`ak-render design brand talk.yaml kit.yaml --out branded.yaml\`
+imports a kit its owner approved; never set \`approved\` yourself. \`design variants\`
+writes three looks of the same facts and \`design repair\` makes at most two passes;
+report what it leaves unresolved.
 
 ## Design files
 

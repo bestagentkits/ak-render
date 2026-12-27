@@ -111,8 +111,8 @@ every text, table and chart object to be `editable`.
 - PowerPoint text height is a lower bound from paragraphs and line breaks; wrapped
   lines are not measured. A text colour equal to its background is not judged in
   the PowerPoint file. Links of chart or widget content are not checked.
-- Deck repair does not exist yet, so `repairPasses`, the repair cost, is not
-  measured.
+- The matrix does not yet measure the cost of
+  [deck repair](./slides.md#design-checks-and-repair) in passes (`repairPasses`).
 - Byte equality of the generated files is not checked across machines.
 
 ## When it runs

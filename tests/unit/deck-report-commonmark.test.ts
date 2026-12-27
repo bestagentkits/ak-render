@@ -353,3 +353,13 @@ describe('long tags', () => {
     expect(kinds(result)).toContain('html');
   });
 });
+
+describe('the name of a deck', () => {
+  it('names a report with several top-level headings after the first', () => {
+    const report = 'Read this first.\n\n# Year in review\n\nWe grew.\n\n# Outlook\n\nMore.';
+    const deck = compose(report);
+    expect(deck.spec.meta.title).toBe('Year in review');
+    expect(JSON.stringify(deck.spec)).not.toContain('Untitled');
+    expect(compose(report, { title: 'Annual talk' }).spec.meta.title).toBe('Annual talk');
+  });
+});

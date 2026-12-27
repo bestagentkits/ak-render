@@ -85,17 +85,19 @@ workflows](deck-agent.md).
   easing name, keyframes or path points; numbers and enums only) and a slide a
   `transition`. A morph pair that matches nothing is a `deck/unmatched-morph`
   warning. The motion lock covers `step`, `animation` and the slide transition.
-  The web deck plays `animation` and `transition` ([how](./slides.md#motion));
-  the PowerPoint, PDF and PNG exports do not and say so. `narration`,
-  `captions` and `audio` are played by the [video export](./slides.md#video-export)
-  only; the web deck and the other exports ignore them without saying so. `brand`
-  is accepted but not drawn. Deck-local `layouts` are accepted, but a slide cannot
-  name one.
+  The web deck and the PowerPoint, PDF and PNG exports draw the brand and
+  deck-local layouts. The web deck and video exports play `animation` and
+  `transition` ([how](./slides.md#motion)). PowerPoint, PDF and PNG report
+  these effects as static. Only the [video export](./slides.md#video-export)
+  plays `narration`, `captions` and `audio`. The web deck and other exports
+  silently ignore them.
 - **Narration and design.** Slide `narration` (embedded audio, cues, captions),
   document `captions` and `audio`, the approved `brand` kit and deck-local
-  `layouts` are typed and optional. The audience copy drops brand, narration,
-  captions and audio; `audienceDeck(deck, { narration: true })` keeps the last
-  three.
+  `layouts` are typed and optional. The `brand` palette, faces and first logo
+  and the layouts a slide names are [drawn](./slides.md#brand-kits-layouts-and-design-checks);
+  brand `references` are stored and never compiled. The audience copy drops
+  brand, narration, captions and audio; `audienceDeck(deck, { narration: true })`
+  keeps the last three.
 - **Media.** Pictures are `asset:<id>` only. `block` objects are Page Spec blocks,
   validated by the page registry.
 
@@ -115,6 +117,7 @@ workflows](deck-agent.md).
 | `addSlide`, `addObject`, `updateSlide` | Insert content and set slide fields |
 | `groupObjects`, `ungroupObjects`, `nudgeObjects`, `alignObjects`, `distributeObjects`, `rotateObjects` | Arrange objects; a group id stands for its members |
 | `snapMove`, `resizeFrame`, `snapAngle` | The arithmetic of a drag, in stage units |
+| `deckVariants`, `repairDeck`, `reviewDesign` | [Three looks, bounded repairs and design findings](./slides.md#brand-kits-layouts-and-design-checks); `brandTheme` is the theme a branded deck is drawn with |
 | `resetObject`, `resetSlide` | Return slotted objects to the layout; free and geometry-locked ones keep their frames |
 | `diffDecks(before, after)` | Added, removed, changed and moved slides, groups and objects by id |
 | `describeDeck`, `DECK_JSON_SCHEMA`, `LAYOUTS` | Discovery |
