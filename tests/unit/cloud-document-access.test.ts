@@ -162,6 +162,11 @@ describe('document access: roles and grants', () => {
         continue;
       const request = requestFor(route, id, '0'.repeat(32));
       const answer = await call(env, 'carol', request.method, request.path, request.body);
+      if (route.op === 'reviews' || route.op === 'review') {
+        // This editor can review a deck. A Page Spec has no slides.
+        expect(answer.body).toMatchObject({ code: 'DOC_BAD_REQUEST' });
+        continue;
+      }
       expect(answer.body, `${route.method} ${route.path}`).toMatchObject({
         code: 'DOC_FORBIDDEN',
         reason: 'role',

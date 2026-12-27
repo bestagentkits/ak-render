@@ -112,6 +112,9 @@ share the URL while it runs.
 
 ## Slide decks
 
+To work with a deck on AK Cloud, see [Cloud decks](./cloud-docs-editing.md#slide-decks).
+Opening a deck from a folder never uploads it.
+
 A `kind: deck` file opens in the [deck editor](./slides.md#editing-in-the-browser),
 served over the file itself: **Save** writes the YAML or JSON you have, keeping
 comments, through the same revision checks as a page. No Studio-only format

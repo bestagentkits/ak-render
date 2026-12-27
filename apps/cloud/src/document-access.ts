@@ -6,11 +6,14 @@
  * membership.
  */
 
+import { compileDeck } from '../../../src/deck/html/compile.js';
+import { isDeckSpec } from '../../../src/document/document-kind.js';
 import { sha256Hex } from '../../../src/hash.js';
 import { outlineOf } from '../../../src/live/live-outline.js';
 import { type AuditAction, appendAudit, readAudit } from './document-audit.js';
 import {
   DOCUMENT_LIMITS,
+  type DocumentGrant,
   type DocumentMeta,
   type DocumentOwner,
   type DocumentShare,
@@ -90,10 +93,14 @@ export async function visibility(context: OperationContext): Promise<Response> {
   return reply({ ok: true, document: viewOf(next) });
 }
 
+function shownGrant({ review, ...grant }: DocumentGrant) {
+  return { ...grant, role: review ? 'reviewer' : grant.role };
+}
+
 export async function listGrants(context: OperationContext): Promise<Response> {
   return reply({
     ok: true,
-    grants: context.meta.grants ?? [],
+    grants: (context.meta.grants ?? []).map(shownGrant),
     managers: context.meta.managers ?? [],
   });
 }
@@ -104,7 +111,9 @@ export async function grant(context: OperationContext): Promise<Response> {
   const role = context.body.role;
   if (!isUserId(userId)) return bad('userId must be an AgentKit user id, not an address or a path');
   // A manager grants below their own role, so a grant never makes a manager.
-  if (role !== 'viewer' && role !== 'editor') return bad('role is "viewer" or "editor"');
+  if (role !== 'viewer' && role !== 'reviewer' && role !== 'editor')
+    return bad('role is "viewer", "reviewer" or "editor"');
+  if (role === 'reviewer' && !meta.deck) return bad('only a deck has slide reviewers');
   const missing = unconfirmed(context);
   if (missing !== undefined) return missing;
   let since = 0;
@@ -116,8 +125,8 @@ export async function grant(context: OperationContext): Promise<Response> {
   }
   // Asking again for a grant that already holds changes nothing.
   const held = meta.grants?.find((entry) => entry.userId === userId);
-  if (held?.role === role && held.suspended !== true && Date.parse(held.at) >= since) {
-    return reply({ ok: true, grant: held });
+  if (held && shownGrant(held).role === role && held.suspended !== true && Date.parse(held.at) >= since) {
+    return reply({ ok: true, grant: shownGrant(held) });
   }
   const others = (meta.grants ?? []).filter((entry) => entry.userId !== userId);
   if (others.length >= DOCUMENT_LIMITS.grantsPerDocument) {
@@ -129,11 +138,16 @@ export async function grant(context: OperationContext): Promise<Response> {
       ),
     );
   }
-  const entry = { userId, role, at: now.toISOString(), by: context.userId } as const;
+  const entry: DocumentGrant = {
+    userId,
+    ...(role === 'reviewer' ? { role: 'viewer', review: true } : { role }),
+    at: now.toISOString(),
+    by: context.userId,
+  };
   await record(context, 'grant', `${role}:${userId}`, {
     [META_KEY]: { ...meta, grants: [...others, entry] },
   });
-  return reply({ ok: true, grant: entry });
+  return reply({ ok: true, grant: shownGrant(entry) });
 }
 
 export async function revokeGrant(context: OperationContext): Promise<Response> {
@@ -285,7 +299,9 @@ export async function transfer(context: OperationContext): Promise<Response> {
 
 // --- link shares --------------------------------------------------------------
 
-const SHARE_ID = /^[0-9a-f]{32}$/u;
+// Older Workers serve a revision's source on the original link format.
+// Their parser rejects an audience-only link, even after a rollback.
+const SHARE_ID = /^(?:deck-)?[0-9a-f]{32}$/u;
 
 /** What the audit log names a share by: never the capability itself. */
 const shareRef = async (id: string) => (await sha256Hex(`doc-share\u0000${id}`)).slice(0, 23);
@@ -339,9 +355,10 @@ export async function createShare(context: OperationContext): Promise<Response> 
       ),
     );
   }
-  const id = [...crypto.getRandomValues(new Uint8Array(16))]
+  const random = [...crypto.getRandomValues(new Uint8Array(16))]
     .map((byte) => byte.toString(16).padStart(2, '0'))
     .join('');
+  const id = meta.deck ? `deck-${random}` : random;
   const share: DocumentShare = {
     id,
     revision,
@@ -405,6 +422,9 @@ export async function openShare(context: OperationContext): Promise<Response> {
   if (share instanceof Response) return share;
   const at = await context.specAt(share.revision);
   if (isDocRefusal(at)) return refuse(at);
+  // A link to a deck is an audience artifact. Only a document grant opens
+  // the source. Build before the final access check, outside the mutex.
+  const html = isDeckSpec(at.spec) ? compileDeck(at.spec, { allowOverflow: true }).html : undefined;
   const ref = await shareRef(id);
   // R2 took a while: the share is checked again as the document is now.
   return context.locked(async (meta) => {
@@ -412,6 +432,7 @@ export async function openShare(context: OperationContext): Promise<Response> {
     const still = openable(context, meta, id);
     if (still instanceof Response) return still;
     await record(context, 'share.open', ref);
+    if (html !== undefined) return reply({ ok: true, html, expiresAt: still.expiresAt });
     return reply({
       ok: true,
       documentId: meta.documentId,
