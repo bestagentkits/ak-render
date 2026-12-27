@@ -16,10 +16,16 @@ const field = (page, name) =>
     name,
     exact: true,
   });
-async function change(page, label, value) {
+async function focused(page, label) {
+  assert.ok(
+    await field(page, label).evaluate((node) => document.activeElement === node),
+    `focus should be on ${label}`,
+  );
+}
+async function change(page, label, value, key = 'Tab') {
   const control = field(page, label);
   await control.fill(String(value));
-  await control.press('Tab');
+  await control.press(key);
 }
 
 async function open(t, options = {}) {
@@ -140,18 +146,31 @@ test('timeline loads alone, freezes an identical SVG after scrubbing and honors 
 test('edit, undo, redo, protect locked layers and refuse a concurrent write', async (t) => {
   const { page, file, read, done } = await open(t);
   await page.click('#motion');
+  await field(page, 'Layer').focus();
   await field(page, 'Layer').selectOption('sky');
+  await focused(page, 'Layer');
   assert.ok(await choose(page, 'Add motion').isDisabled());
   await field(page, 'Layer').selectOption('swift');
   await page.getByRole('slider').fill('300');
   await choose(page, 'Insert at playhead').click();
   await choose(page, '300 ms').waitFor();
   await change(page, 'Offset X', 13);
+  await focused(page, 'Offset Y');
+  await change(page, 'Offset Y', 6, 'Shift+Tab');
+  await focused(page, 'Offset X');
+  await page.click('#undo');
+  assert.equal(await field(page, 'Offset Y').inputValue(), '0');
   await page.click('#undo');
   assert.equal(await field(page, 'Offset X').inputValue(), '0');
   await page.click('#redo');
   assert.equal(await field(page, 'Offset X').inputValue(), '13');
-  await change(page, 'Out Y', -30);
+  // A rejected edit keeps the last good value and the same tab order.
+  await change(page, 'Offset X', 1600);
+  await focused(page, 'Offset Y');
+  assert.equal(await field(page, 'Offset X').inputValue(), '13');
+  assert.equal(await page.locator('#status').getAttribute('data-error'), 'true');
+  await change(page, 'Out Y', -30, 'Shift+Tab');
+  await focused(page, 'Out X');
   await change(page, 'Target Y', 21);
   await page.click('#scene');
   await page.getByText('Save or reset', { exact: false }).waitFor();
@@ -185,12 +204,18 @@ test('3D loads alone, edits real scene materials and camera and keeps object IDs
   const preview = page.frameLocator('iframe');
   await preview.locator('.ak-3d-stage canvas').waitFor();
   await dimensions(page);
+  await field(page, 'Object').focus();
   await field(page, 'Object').selectOption('base');
+  await focused(page, 'Object');
   assert.ok(await field(page, 'Material').isDisabled());
   await field(page, 'Object').selectOption('core');
   await field(page, 'Material').selectOption('wireframe');
   await change(page, 'Camera X', 5);
+  await focused(page, 'Camera Y');
+  await change(page, 'Position Y', 1.8, 'Shift+Tab');
+  await focused(page, 'Position X');
   await change(page, 'Position Y', 2);
+  await focused(page, 'Position Z');
   const before = await page.locator('iframe').getAttribute('src');
   await choose(page, 'Preview scene').click();
   await page.getByText('Scene preview updated.').waitFor();

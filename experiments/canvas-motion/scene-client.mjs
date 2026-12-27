@@ -1,5 +1,5 @@
 // The real compiler serves the preview and all of its WebGL fallbacks.
-export function mount({ root, current, element, button, number, select, change, preview }) {
+export function mount({ root, current, element, button, number, select, assign, preview }) {
   let active;
   const frame = element('iframe');
   frame.title = 'Scene preview';
@@ -23,10 +23,7 @@ export function mount({ root, current, element, button, number, select, change, 
         label,
         options,
         object[name] ?? fallback,
-        (value) =>
-          change(() => {
-            object[name] = value;
-          }),
+        (value) => assign(object, name, value),
         fixed,
       );
     const vector = (label, owner, key, readonly) => {
@@ -36,11 +33,11 @@ export function mount({ root, current, element, button, number, select, change, 
           number(
             `${label} ${axis}`,
             owner[key]?.[i] ?? 0,
-            (n) =>
-              change(() => {
-                owner[key] ??= [0, 0, 0];
-                owner[key][i] = n;
-              }),
+            (n) => {
+              const vector = [...(owner[key] ?? [0, 0, 0])];
+              vector[i] = n;
+              return assign(owner, key, vector);
+            },
             readonly,
           ),
         );
@@ -51,15 +48,7 @@ export function mount({ root, current, element, button, number, select, change, 
       property('material', 'Material', state.materials, 'standard'),
       property('tone', 'Color', state.tones, 'accent'),
       property('shape', 'Primitive', state.shapes, 'box'),
-      number(
-        'Size',
-        object.size ?? 1,
-        (n) =>
-          change(() => {
-            object.size = n;
-          }),
-        fixed,
-      ),
+      number('Size', object.size ?? 1, (n) => assign(object, 'size', n), fixed),
     );
     const run = button('Preview scene', preview);
     run.className = 'primary';
@@ -84,10 +73,7 @@ export function mount({ root, current, element, button, number, select, change, 
         'Light rig',
         state.lighting,
         scene.lighting ?? 'studio',
-        (value) =>
-          change(() => {
-            scene.lighting = value;
-          }),
+        (value) => assign(scene, 'lighting', value),
         locked,
       ),
       vector('Camera', scene.camera, 'position', locked),

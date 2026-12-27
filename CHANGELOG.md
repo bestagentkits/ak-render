@@ -27,7 +27,8 @@ Release mechanics and the compatibility contract live in
   exports silent MP4 or WebM clips. Open a separate 3D scene to edit objects,
   camera and materials. Studio hides its cover while editing to keep the
   preview in place. The Night flight example keeps the swift clear of
-  the heading throughout the clip. Available from a source checkout. (#271, #473, #475)
+  the heading throughout the clip. Tab and Shift+Tab now keep their place
+  in both inspectors. Available from a source checkout. (#271, #473, #475, #476)
 
 - Optional Canvas Cloud collaboration keeps Studio on the user's machine.
   Explicit uploads, document grants, layer comments, recent activity, revision

@@ -46,8 +46,9 @@ function number(label, value, apply, disabled = false, step = 'any') {
   input.value = value;
   input.disabled = disabled;
   input.onchange = () => {
-    if (Number.isFinite(input.valueAsNumber)) apply(input.valueAsNumber);
-    else input.value = value;
+    const next = input.valueAsNumber;
+    if (Number.isFinite(next) && apply(next)) value = next;
+    input.value = value;
   };
   return field(label, input);
 }
@@ -59,27 +60,56 @@ function select(label, options, value, update, disabled = false) {
     list.add(new Option(name, key));
   }
   list.value = String(value);
-  list.onchange = () => update(list.value);
+  list.id = 'choice-' + label.replaceAll(' ', '-');
+  list.onchange = () => {
+    const focused = document.activeElement === list;
+    update(list.value);
+    // Choosing a layer, object or vertex rebuilds its dependent controls.
+    if (focused && !list.isConnected) $(list.id)?.focus({ preventScroll: true });
+  };
   return field(label, list);
 }
-function change(fn) {
+// A number input's change event runs while the browser is moving focus on
+// Tab. Keep the form in place for scalar edits and roll back just that value
+// on validation failure, so forward and backward traversal stay native.
+function assign(owner, key, value, atMs) {
+  const previous = owner[key];
+  return change(
+    () => {
+      owner[key] = value;
+    },
+    {
+      atMs,
+      rollback() {
+        if (previous === undefined) delete owner[key];
+        else owner[key] = previous;
+      },
+    },
+  );
+}
+function change(fn, edit) {
   if (busy) return;
   const prior = structuredClone(reply.state);
   try {
     fn();
     view.validate?.();
-    view.render();
+    if (edit) view.refresh?.(edit.atMs);
+    else view.render();
   } catch (error) {
-    reply.state = prior;
-    view.render();
+    if (edit) edit.rollback();
+    else {
+      reply.state = prior;
+      view.render();
+    }
     status(error.message, true);
-    return;
+    return false;
   }
   past.push(prior);
   if (past.length > 40) past.shift();
   future.length = 0;
   controls();
   status(mode === 'motion' ? 'Unsaved changes' : 'Unsaved changes · Preview to update the scene');
+  return true;
 }
 function restore(from, to) {
   if (busy || !from.length) return;
@@ -130,6 +160,7 @@ async function request(target, action = 'open') {
         button,
         number,
         select,
+        assign,
         change,
         status,
         preview: () => request(target, 'preview'),

@@ -1,7 +1,18 @@
 import { effectiveLocks } from '../../dist/design/commands/locks.js';
 import { snapshot, validateMotion } from './layers.mjs';
 
-export function mount({ root, current, element, field, button, number, select, change, status }) {
+export function mount({
+  root,
+  current,
+  element,
+  field,
+  button,
+  number,
+  select,
+  assign,
+  change,
+  status,
+}) {
   const data = () => current().state;
   const still = matchMedia('(prefers-reduced-motion: reduce)');
   const quiet = () => still.matches || data().policy !== 'full';
@@ -43,14 +54,15 @@ export function mount({ root, current, element, field, button, number, select, c
   stage.append(image, timeline, field('Time in milliseconds', slider), mode, track);
   root.append(stage, panel);
 
-  function source() {
-    return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(snapshot(data(), ms))}`;
+  function source(at = ms) {
+    return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(snapshot(data(), at))}`;
   }
   function paint(value) {
-    ms = Math.round(Math.max(0, Math.min(value, data().durationMs)));
+    const next = Math.round(Math.max(0, Math.min(value, data().durationMs)));
+    image.src = source(next);
+    ms = next;
     slider.value = ms;
     time.textContent = `${ms} / ${data().durationMs} ms`;
-    image.src = source();
   }
   function stop() {
     if (playing) cancelAnimationFrame(playing);
@@ -198,11 +210,7 @@ export function mount({ root, current, element, field, button, number, select, c
       number(
         label,
         currentFrame[name] ?? (name === 'opacity' ? 1 : 0),
-        (value) =>
-          change(() => {
-            currentFrame[name] = value;
-            ms = Math.round(currentFrame.offset * durationMs);
-          }),
+        (value) => assign(currentFrame, name, value, currentFrame.offset * durationMs),
         disabled,
       );
     fields.append(
@@ -228,10 +236,7 @@ export function mount({ root, current, element, field, button, number, select, c
             number(
               `${label} ${axis.toUpperCase()}`,
               p[axis],
-              (value) =>
-                change(() => {
-                  p[axis] = value;
-                }),
+              (value) => assign(p, axis, value),
               fixed,
             ),
           );
@@ -283,15 +288,7 @@ export function mount({ root, current, element, field, button, number, select, c
         const p = points[vertex];
         for (const axis of ['x', 'y'])
           coords.append(
-            number(
-              `Target ${axis.toUpperCase()}`,
-              p[axis],
-              (n) =>
-                change(() => {
-                  p[axis] = n;
-                }),
-              disabled,
-            ),
+            number(`Target ${axis.toUpperCase()}`, p[axis], (n) => assign(p, axis, n), disabled),
           );
         panel.append(
           select(
@@ -339,6 +336,7 @@ export function mount({ root, current, element, field, button, number, select, c
   }
   return {
     render,
+    refresh: (time = ms) => seek(time),
     stop,
     poster: () => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(snapshot(data(), 0))}`,
     validate: () => validateMotion(data()),
