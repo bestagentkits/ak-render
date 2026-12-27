@@ -26,7 +26,8 @@ Release mechanics and the compatibility contract live in
   links, transitions, overlays and Back. The optional local command writes a
   standalone keyboard-accessible HTML preview with static routes for print and
   script-free viewing. The additional .fig check runs only on pinned test files
-  outside the package. (#272)
+  outside the package. Handoff refuses offscreen layers and clipped text or
+  hotspots even inside rotated, rounded and nested frames. (#272, #488)
 
 - The [Canvas source diff experiment](./experiments/canvas-sync/README.md)
   maps reviewed edits back to HTML, TSX and CSS literals. It stages new

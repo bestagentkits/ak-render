@@ -4,7 +4,6 @@ import type { DesignDocument, PrototypeLink } from '../../design/types.js';
 import { isKnownType } from '../../design/validate.js';
 import { escapeAttribute, escapeText } from '../../render/escape.js';
 import { motionDiagnostics } from '../../render/motion.js';
-import { apply, invert, multiply } from '../geometry/affine.js';
 import { type CanvasIoDiagnostic, warning } from '../io/diagnostics.js';
 import { ExportRefusal, type PreparedFrame, prepareFrame } from '../io/export-frame.js';
 import { reportFrame, warningsOf } from '../io/export-judge.js';
@@ -13,9 +12,7 @@ import { mapped, type Rect, within } from '../render/painted.js';
 import type { SceneItem } from '../render/resolved.js';
 import { sceneToSvg } from '../render/scene-svg.js';
 import { nodeDecompressors } from '../text/node-fonts.js';
-import { distanceToOutline, insideFill } from '../vector/bounds-hit.js';
-import { layerPaint } from '../vector/paint.js';
-import { shapeOutline } from '../vector/primitives.js';
+import { hotspotFits, paintReachesScreen } from './clipping.js';
 import { PLAYER, STYLE } from './player.js';
 
 const MAX_SCREENS = 24;
@@ -31,26 +28,6 @@ function bounds(item: SceneItem): Rect {
   return mapped(matrix, { x: 0, y: 0, width, height });
 }
 
-/** A clipping box is convex. Check all four corners in its own coordinates,
- * including rotation and rounded corners, not merely its canvas bounds. */
-function fitsClip(frame: PreparedFrame, item: SceneItem, ancestor: SceneItem) {
-  const inverse = invert(ancestor.shown.matrix);
-  if (!inverse) return false;
-  const matrix = multiply(inverse, item.shown.matrix);
-  const { width, height } = item.shown;
-  const { radii } = layerPaint(frame.document, ancestor.node);
-  const outline = shapeOutline({ shape: 'rectangle', radii }, ancestor.shown);
-  return [
-    { x: 0, y: 0 },
-    { x: width, y: 0 },
-    { x: width, y: height },
-    { x: 0, y: height },
-  ].every((corner) => {
-    const at = apply(matrix, corner);
-    return insideFill(outline, at, 0.01) || distanceToOutline(outline, at, 0.01) <= 0.01;
-  });
-}
-
 /** CSS starts at the same origin as the exported SVG. Preserve rotation and flips. */
 function position(frame: PreparedFrame, item: SceneItem, screen: Rect) {
   const {
@@ -61,14 +38,7 @@ function position(frame: PreparedFrame, item: SceneItem, screen: Rect) {
   const hit = bounds(item);
   if (!(width > 0 && height > 0 && within(hit, screen)))
     refuse(`hotspot ${item.key} must fit its screen and have a positive size`);
-  let parent = item.shown.parent;
-  while (parent) {
-    const ancestor = frame.layers.get(parent)?.item;
-    if (!ancestor) refuse('a hotspot has no visible parent');
-    if (ancestor.shown.clip && !fitsClip(frame, item, ancestor))
-      refuse(`hotspot ${item.key} is clipped by its parent`);
-    parent = ancestor.shown.parent;
-  }
+  if (!hotspotFits(frame, item)) refuse(`hotspot ${item.key} is clipped by its parent`);
   const percent = (size: number, total: number) => `${(100 * size) / total}%`;
   return `left:${percent(e - screen.x, screen.width)};top:${percent(f - screen.y, screen.height)};width:${percent(width, screen.width)};height:${percent(height, screen.height)};transform:matrix(${a},${b},${c},${d},0,0)`;
 }
@@ -134,6 +104,10 @@ export function compilePrototype(document: DesignDocument, start: string) {
       const { node } = item;
       if (!isKnownType(node.type) || node.type === 'widget')
         refuse(`layer ${key} must be a supported drawing layer`);
+      if (item !== root && !paintReachesScreen(frame, item))
+        refuse(
+          `layer ${key} is offscreen or has clipped text. Remove or reposition it before handoff.`,
+        );
       if (node.type === 'text' && Array.isArray(node.runs) && node.runs.some((r) => r.href))
         warnings.push(
           warning('LAYER_CHANGED', `nodes.${key}`, 'Text links become plain text in a prototype.'),
