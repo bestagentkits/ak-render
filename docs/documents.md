@@ -7,7 +7,8 @@
 > does not list the `document` tool. Turning them on in production needs a
 > production migration and deploy, which only the owner approves (#297).
 
-A **document** is a Page Spec with a stable id and an append-only history of
+A **document** holds a Page Spec, deck or [Canvas design](./canvas-cloud.md)
+with a stable id and an append-only history of
 immutable **revisions**. It is the cloud counterpart of a spec file you keep
 editing, for agents and people who want history, compare, Undo and safe
 concurrent edits. It is separate from the short-lived render artifacts (one
@@ -18,8 +19,8 @@ The local document model (ids, revisions, the `DocumentStore` contract and
 the editor projection) is in [document model](document-model.md).
 
 Local compilation stays canonical and never needs this service
-([ADR 0001](./adr/0001-page-spec-compiler-boundary.md) §5): every revision can
-be exported as plain Page Spec JSON and compiled with `ak-render` offline.
+([ADR 0001](./adr/0001-page-spec-compiler-boundary.md) §5): every Page Spec revision can
+be exported as plain JSON and compiled with `ak-render` offline.
 
 The design, threat model and owner decisions are in
 [ADR 0006](./adr/0006-persistent-collaborative-documents.md). This page
@@ -64,7 +65,7 @@ Revision  { revision, baseRevision, actor: { via: user | agent, client: rest | m
 - A write that produces the same spec as the head appends nothing and answers
   `unchanged: true`, so Undo always undoes a real change.
 
-Every write is validated and compiled before it commits. Page Specs use the
+Page Specs and decks are validated and compiled before they commit. Page Specs use the
 same compiler and budgets as `POST /v1/render`. Decks use the offline deck
 compiler, including hidden slides, with the same output and node limits. For a
 deck, `changedBlocks` names slide and object ids. Use explicit ids so a comment
@@ -72,12 +73,17 @@ can follow a slide that moves. A whole-deck save names any objects explicitly
 unlocked in `unlocked`, an array of ids. Changes to the protected content need
 a subsequent save. See [Cloud Studio](./cloud-docs-editing.md#slide-decks).
 
+[Cloud Canvas](./canvas-cloud.md) uses explicit human REST operations and
+validates the native design on each save. It accepts only a whole design,
+supports layer comments and checks locks even on restore. The Cloud button
+in local Canvas Studio reports presence and revision changes.
+
 ## Access
 
 | Role | May |
 | --- | --- |
 | Viewer | read, history, diff, export (unless Workspace policy forbids) |
-| Reviewer | Viewer access plus posting slide comments on a deck |
+| Reviewer | Viewer access plus posting slide comments on a deck or layer comments on a design |
 | Editor | also write, restore, Undo |
 | Manager | also delete, grant viewer, reviewer or editor, list grants, change visibility, transfer, share, read the audit chain |
 
@@ -139,7 +145,7 @@ shares.
 
 For a **deck**, an authenticated link returns the rendered audience HTML and
 expiry only. It grants no access to the source, other revisions or comments.
-A document role grants source access. Reviewer is a deck-only grant and follows
+A document role grants source access. Reviewer is available for decks and designs and follows
 the viewer export policy. Each comment is kept in the same document object and
 names its revision, slide id, author, time and text. Only the revision number
 is recorded as the audit target. The document holds at most 200 comments,
@@ -176,8 +182,9 @@ limit, writes against `render`, per subject. Bodies are JSON, at most 1 MiB.
 | `GET /v1/documents/:id?revision=&spec=1` | Metadata, the revision (head by default), its outline; the spec with `spec=1` |
 | `POST /v1/documents/:id/revisions` | Write: `{ baseRevision, ops \| spec, summary?, idempotencyKey? }` → `201 { ok, document, revision }` |
 | `GET /v1/documents/:id/revisions?limit=&cursor=` | History, newest first |
-| `GET /v1/documents/:id/reviews` | Read the slide discussion with a document grant |
-| `POST /v1/documents/:id/reviews` | `{ baseRevision, slideId, text, idempotencyKey? }` → `201`, no new revision |
+| `GET /v1/documents/:id/reviews` | Read slide or layer comments with a document grant |
+| `POST /v1/documents/:id/reviews` | `{ baseRevision, slideId, text, idempotencyKey? }` → `201`, no new revision. Use `layerId` for Canvas |
+| `POST /v1/documents/:id/presence?canvas=1` | Record recent activity for this Canvas and return the count, head revision, role, export permission and comment count |
 | `GET /v1/documents/:id/diff?from=&to=` | `{ from, to, ops, changedBlocks, changedFrame }`; defaults to head−1 → head |
 | `POST /v1/documents/:id/restore` | `{ baseRevision, revision, summary?, idempotencyKey? }`: append a revision whose body is `revision`'s |
 | `GET /v1/documents/:id/export` | `{ ok, bundle }`, an `ak-render.document-export/v1` bundle |

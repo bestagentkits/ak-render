@@ -9,6 +9,7 @@
  * malformed or foreign document id answers like a missing document.
  */
 
+import { isCanvas } from './document-canvas.js';
 import { isDeckSpec } from '../../../src/document/document-kind.js';
 import { sha256Hex } from '../../../src/hash.js';
 import { canonicalStringify, isPlainObject, type JsonValue } from '../../../src/json.js';
@@ -303,6 +304,9 @@ export async function createFromSpec(
   if (isDocRefusal(summary)) return answer(summary);
   const key = keyOf(args.idempotencyKey);
   if (isDocRefusal(key)) return answer(key);
+  if (isCanvas(args.spec) && (args.canvas !== true || caller.surface !== 'rest' || caller.delegated))
+    return answer(docRefusal('DOC_FORBIDDEN', 'a person must explicitly upload a design with canvas cloud push'));
+  if (args.canvas === true && !isCanvas(args.spec)) return answer(docRefusal('DOC_REJECTED','expected a design'));
   const prepared = await prepareSpec({ spec: args.spec });
   if (isDocRefusal(prepared)) return answer(prepared);
   return createDocument(
@@ -366,6 +370,7 @@ export async function importBundle(
       spec = prepared.spec;
       checked.set(specHash, spec);
     }
+    if (isCanvas(spec)) return answer(docRefusal('DOC_REJECTED', 'use canvas cloud push for a new design'));
     if (index > 0 && isDeckSpec(spec) !== isDeckSpec(revisions[0]?.spec)) {
       return answer(docRefusal('DOC_REJECTED', 'a document cannot mix pages and decks'));
     }
@@ -410,6 +415,7 @@ export async function listDocuments(
       ...(cursor === undefined ? {} : { cursor }),
       ...(size === undefined ? {} : { limit: size }),
       deleted: args.deleted === true,
+      excludeCanvas: caller.surface !== 'rest' || caller.delegated === true,
     });
   if (owner.kind === 'personal') {
     const listed = await page(args.cursor, limit);

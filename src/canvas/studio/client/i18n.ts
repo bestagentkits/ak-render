@@ -1,6 +1,26 @@
 /** Every string of the Studio, in English and Vietnamese. */
 const messages = {
   appName: ['Canvas Studio', 'Canvas Studio'],
+  cloudReadOnly: [
+    'Only editors and managers can change this design.',
+    'Chỉ người chỉnh sửa và người quản lý được sửa thiết kế này.',
+  ],
+  cloudUnlock: [
+    'Remove protection from {count} layer(s)? Save this separately before changing protected content.',
+    'Bỏ bảo vệ {count} lớp? Lưu riêng bước này trước khi thay đổi nội dung được bảo vệ.',
+  ],
+  cloudConflict: [
+    'Cloud has a different revision. Your edits are still here. Download a copy before reloading.',
+    'Cloud có phiên bản khác. Chỉnh sửa của bạn vẫn còn ở đây. Hãy tải một bản sao trước khi tải lại.',
+  ],
+  cloudChanged: ['Cloud revision changed', 'Phiên bản trên Cloud đã thay đổi'],
+  cloudOpen: ['Cloud collaboration', 'Cộng tác trên Cloud'],
+  cloudCopy: ['Download my copy', 'Tải bản của tôi'],
+  cloudReload: ['Load latest revision', 'Mở bản mới nhất'],
+  cloudConfirm: [
+    'Load the latest Cloud revision? Save a local copy first to keep your work separately.',
+    'Mở phiên bản mới nhất trên Cloud? Tải bản sao về máy trước để giữ riêng phần của bạn.',
+  ],
   workspace: ['Workspace', 'Không gian làm việc'],
   design: ['Design', 'Thiết kế'],
   graphics: ['Graphics', 'Đồ họa'],

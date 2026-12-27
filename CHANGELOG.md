@@ -22,6 +22,12 @@ Release mechanics and the compatibility contract live in
 
 ### Added
 
+- Optional Canvas Cloud collaboration keeps Studio on the user's machine.
+  Explicit uploads, document grants, layer comments, recent activity, revision
+  checks and local copies let people compare concurrent edits before choosing
+  what to save. The Cloud panel omits empty change notices. Production
+  document routes stay off. [Guide](./docs/canvas-cloud.md) (#265, #461)
+
 - Embed a Canvas in a browser with `@bestagentkits/render/canvas-sdk`.
   Each mount keeps its own selection, undo history and permissions. Hosts can
   load native files, edit with the Canvas commands, save a design and export

@@ -2,6 +2,7 @@
 import { toWorld } from '../model/view.js';
 import { addFrame, addLayer, FRAME_PRESETS, type Kind, setTool, setWorkspace } from './actions.js';
 import type { App } from './app.js';
+import { CloudPanel } from './cloud.js';
 import { type MenuItem, menu, type ToolOptions, tool } from './controls.js';
 import { button, h, morph } from './dom.js';
 import { type Problem, plain } from './errors.js';
@@ -30,6 +31,7 @@ const coarse = (): boolean => matchMedia('(pointer: coarse)').matches;
 
 export class Shell {
   readonly element = h('div', { class: 'shell' });
+  private readonly cloud: CloudPanel;
   private readonly toolbar = h('header', { class: 'toolbar' });
   private readonly notices = h('div', { class: 'notices', role: 'status', 'aria-live': 'polite' });
   private readonly status = h('footer', { class: 'status' });
@@ -68,6 +70,7 @@ export class Shell {
     private readonly stage: Stage,
     private readonly files: Files,
   ) {
+    this.cloud = new CloudPanel(app, files);
     // Ahead of the inspector, which redraws on the same news.
     this.right = h('aside', { class: 'panel right', 'aria-label': t('properties') });
     this.left = h('aside', { class: 'panel left', 'aria-label': t('layers') });
@@ -182,6 +185,8 @@ export class Shell {
     const state = JSON.stringify([
       app.file,
       files.list,
+      files.remote,
+      app.readOnly,
       files.truncated,
       files.state,
       app.tool,
@@ -396,11 +401,11 @@ export class Shell {
         'files',
         drawerToggle('showLayers', 'left'),
         h('h1', { class: 'brand' }, t('appName')),
-        this.fileMenu(),
+        this.files.remote ? this.cloud.control() : this.fileMenu(),
         this.command('save', 'save', () => void this.files.save(), {
           shortcut: 'Ctrl+S',
           caption: t('save'),
-          disabled: none,
+          disabled: none || app.readOnly,
           extra: { class: 'icon primary' },
         }),
       ),
@@ -526,6 +531,7 @@ export class Shell {
         button(t('newDesign'), () => void this.newFile(), {
           class: 'primary',
           'data-action': 'startNew',
+          hidden: files.remote,
         }),
         h(
           'div',
@@ -584,7 +590,7 @@ export class Shell {
         { class: 'buttons' },
         choice('cancel', 'cancel', { autofocus: true }),
         choice('discard', 'discard'),
-        choice('saveAs', 'saveAs'),
+        !this.files.remote && choice('saveAs', 'saveAs'),
         choice('save', 'save', { class: 'primary' }),
       ),
     );
@@ -752,7 +758,7 @@ export class Shell {
 
   /** The state in a few words; a notice carries the explanation. */
   private brief(state: keyof typeof STATES): MessageKey {
-    if (state === 'conflict') return 'conflictShort';
+    if (state === 'conflict') return this.files.remote ? 'cloudChanged' : 'conflictShort';
     return state === 'failed' ? 'failedShort' : STATES[state];
   }
 
@@ -822,7 +828,9 @@ export class Shell {
           t('saveFailed'),
           ...(files.problem ? this.explain(files.problem) : []),
           button(t('retry'), () => void files.save()),
-          button(t('saveAs'), () => void this.askName('saveAs')),
+          files.remote
+            ? button(t('cloudCopy'), () => this.cloud.copy())
+            : button(t('saveAs'), () => void this.askName('saveAs')),
         ),
       );
     else if (files.state === 'conflict')
@@ -830,9 +838,19 @@ export class Shell {
         this.notice(
           'conflict',
           'bad',
-          t(files.draftsUnavailable ? 'conflictNoDraft' : 'conflict'),
-          button(t('saveAs'), () => void this.askName('saveAs')),
-          button(t('reload'), () => void files.reload()),
+          t(
+            files.remote
+              ? 'cloudConflict'
+              : files.draftsUnavailable
+                ? 'conflictNoDraft'
+                : 'conflict',
+          ),
+          files.remote
+            ? button(t('cloudCopy'), () => this.cloud.copy())
+            : button(t('saveAs'), () => void this.askName('saveAs')),
+          files.remote
+            ? button(t('cloudReload'), () => void this.cloud.reload())
+            : button(t('reload'), () => void files.reload()),
         ),
       );
     if (!app.draft?.open()) files.held = undefined;

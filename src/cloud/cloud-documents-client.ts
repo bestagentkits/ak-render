@@ -38,6 +38,7 @@ export interface CloudRevision {
 }
 
 export interface CloudDocumentRow {
+  canvas?: true;
   documentId: string;
   /** Absent when the caller administers a document without access to its content. */
   title?: string;
@@ -55,6 +56,16 @@ export interface CloudSlideReview {
   text: string;
   author: string;
   at: string;
+}
+
+export type CloudLayerReview = Omit<CloudSlideReview, 'slideId'> & { layerId: string };
+
+export interface CloudPresence {
+  role: string;
+  headRevision: number;
+  online: number;
+  comments: number;
+  canExport: boolean;
 }
 
 export interface CloudDocumentAnswer {
@@ -169,7 +180,7 @@ export function createCloudDocumentsClient(options: CloudClientOptions) {
   const clean = (text: string) => redact(text).slice(0, 500);
 
   async function call(
-    method: 'GET' | 'POST',
+    method: 'GET' | 'POST' | 'DELETE',
     path: string,
     body?: unknown,
   ): Promise<Record<string, unknown>> {
@@ -292,12 +303,12 @@ export function createCloudDocumentsClient(options: CloudClientOptions) {
 
   // Include the selected Workspace on every operation, even if someone
   // supplies a different document id directly to the local Studio.
-  function scoped(workspaceId?: string) {
+  function scoped(workspaceId?: string, canvas = false) {
     const path = (
       id: string,
       suffix = '',
       args: Record<string, number | string | boolean | undefined> = {},
-    ) => documentPath(id) + suffix + query({ ...args, workspaceId });
+    ) => documentPath(id) + suffix + query({ ...args, workspaceId, canvas });
     return {
       async list(
         args: { workspaceId?: string; cursor?: string; deleted?: boolean } = {},
@@ -335,7 +346,53 @@ export function createCloudDocumentsClient(options: CloudClientOptions) {
         summary?: string;
         workspaceId?: string;
         idempotencyKey: string;
-      }) => documentAnswer('POST', '/v1/documents', body),
+      }) =>
+        documentAnswer(
+          'POST',
+          '/v1/documents',
+          canvas ? { ...body, canvas: true, workspaceId } : body,
+        ),
+      async presence(id: string): Promise<CloudPresence> {
+        const value = await call('POST', path(id, '/presence'), {});
+        expect(
+          typeof value.role === 'string' &&
+            Number.isSafeInteger(value.online) &&
+            Number.isSafeInteger(value.headRevision) &&
+            Number.isSafeInteger(value.comments) &&
+            typeof value.canExport === 'boolean',
+        );
+        return value as unknown as CloudPresence;
+      },
+      async layerReviews(id: string): Promise<CloudLayerReview[]> {
+        const value = await call('GET', path(id, '/reviews'));
+        expect(
+          Array.isArray(value.reviews) &&
+            value.reviews.every(
+              (item) =>
+                record(item) &&
+                Number.isSafeInteger(item.revision) &&
+                typeof item.layerId === 'string' &&
+                typeof item.text === 'string' &&
+                typeof item.author === 'string' &&
+                typeof item.at === 'string',
+            ),
+        );
+        return value.reviews as CloudLayerReview[];
+      },
+      async comment(
+        id: string,
+        body: { baseRevision: number; layerId: string; text: string; idempotencyKey: string },
+      ) {
+        await call('POST', path(id, '/reviews'), body);
+      },
+      async grant(id: string, userId: string, role: 'viewer' | 'reviewer' | 'editor') {
+        await call('POST', path(id, '/grants'), { userId, role, confirm: true });
+      },
+      async revoke(id: string, userId: string) {
+        if (!userId || userId === '.' || userId === '..')
+          throw new CloudDocumentError('DOC_BAD_REQUEST', 'Choose a user id.');
+        await call('DELETE', path(id, `/grants/${encodeURIComponent(userId)}`));
+      },
       async reviews(id: string): Promise<CloudSlideReview[]> {
         const result = await call('GET', path(id, '/reviews'));
         expect(

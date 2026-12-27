@@ -113,6 +113,7 @@ export interface Watch {
 }
 
 export class App {
+  readOnly = false;
   file = '';
   session!: DesignSession;
   fontTables: Array<[string, string]> = [];
@@ -357,6 +358,10 @@ export class App {
     commands: readonly Command[],
     { late, ...options }: { gesture?: string; label?: string; late?: Late | undefined } = {},
   ): boolean {
+    if (this.readOnly) {
+      this.message(t('cloudReadOnly'));
+      return false;
+    }
     if (this.busy || this.file === '' || commands.length === 0) return false;
     // What was said about the last attempt no longer holds, unless the person
     // made no new one.
@@ -413,7 +418,9 @@ export class App {
       document: { get: () => session.document },
       apply: {
         value: (commands: readonly Command[], options?: Parameters<DesignSession['apply']>[1]) =>
-          session.apply(this.fitted(commands), options),
+          this.readOnly
+            ? { ok: false, code: 'LOCKED', message: t('cloudReadOnly') }
+            : session.apply(this.fitted(commands), options),
       },
     }) as DesignSession;
   }
@@ -456,6 +463,10 @@ export class App {
    * design. One undo step.
    */
   runExact(commands: readonly Command[], label: string): boolean {
+    if (this.readOnly) {
+      this.message(t('cloudReadOnly'));
+      return false;
+    }
     if (this.busy || this.file === '' || commands.length === 0) return false;
     this.message('');
     const result = this.session.apply([...commands], { label });
@@ -479,7 +490,7 @@ export class App {
   }
 
   private step(said: 'undone' | 'redone', label: string | undefined, take: () => unknown): void {
-    if (this.busy || !take()) return;
+    if (this.busy || this.readOnly || !take()) return;
     this.resolve();
     const what = t(CHANGES[label ?? ''] ?? 'changeOther');
     this.announce([t(said, { what }), this.placement()].filter(Boolean).join('. '));
