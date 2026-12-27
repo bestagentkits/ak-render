@@ -104,8 +104,13 @@ export function guard(object: DeckObject, lock: LockKind, path: string): void {
  * Dropping the frame of a free object would put it in a slot, and move whatever
  * holds that slot now.
  */
-export function guardOnlyFrame(slide: Slide, object: DeckObject, path: string): void {
-  if (object.frame === undefined || slotOf(slide, object) !== undefined) return;
+export function guardOnlyFrame(
+  slide: Slide,
+  object: DeckObject,
+  path: string,
+  layouts: DeckFonts['layouts'],
+): void {
+  if (object.frame === undefined || slotOf(slide, object, layouts) !== undefined) return;
   throw new Refusal(
     'deck/no-layout-position',
     `object "${object.id}" has no slot to return to; its frame is its only position`,
@@ -126,7 +131,7 @@ export function clamp(index: number, length: number): number {
 export function keepingLockedFrames(fonts: DeckFonts, slide: Slide, change: () => void): void {
   const before = lockedPlaces(fonts, slide);
   change();
-  const layout = getLayout(slide.layout);
+  const layout = getLayout(slide.layout, fonts.layouts);
   for (let pinned = true; pinned; ) {
     pinned = false;
     const after = lockedPlaces(fonts, slide);
@@ -146,8 +151,11 @@ export function keepingLockedFrames(fonts: DeckFonts, slide: Slide, change: () =
   }
 }
 
-function slotNames(slide: Slide): Map<DeckObject, string | undefined> {
-  const layout = getLayout(slide.layout);
+function slotNames(
+  slide: Slide,
+  layouts: DeckFonts['layouts'],
+): Map<DeckObject, string | undefined> {
+  const layout = getLayout(slide.layout, layouts);
   const objects = slide.objects ?? [];
   if (layout === undefined) return new Map();
   const slots = assignSlots(layout, objects);
@@ -160,11 +168,15 @@ function slotNames(slide: Slide): Map<DeckObject, string | undefined> {
  * slot to a neighbour and move it; writing the slot down prevents that, and is
  * what keeps a hand-placed object able to return to the layout.
  */
-export function keepingSlots(slide: Slide, change: () => void): void {
-  const before = slotNames(slide);
+export function keepingSlots(
+  slide: Slide,
+  change: () => void,
+  layouts: DeckFonts['layouts'],
+): void {
+  const before = slotNames(slide, layouts);
   change();
   for (;;) {
-    const after = slotNames(slide);
+    const after = slotNames(slide, layouts);
     const moved = [...before].filter(
       ([object, was]) => was !== undefined && after.has(object) && after.get(object) !== was,
     );
@@ -177,11 +189,14 @@ export function keepingSlots(slide: Slide, change: () => void): void {
 }
 
 /** The slot an object takes on its slide; `undefined` for a free object. */
-export const slotOf = (slide: Slide, object: DeckObject): string | undefined =>
-  slotNames(slide).get(object);
+export const slotOf = (
+  slide: Slide,
+  object: DeckObject,
+  layouts: DeckFonts['layouts'],
+): string | undefined => slotNames(slide, layouts).get(object);
 
 function lockedPlaces(fonts: DeckFonts, slide: Slide) {
-  const layout = getLayout(slide.layout);
+  const layout = getLayout(slide.layout, fonts.layouts);
   const objects = slide.objects ?? [];
   const places = new Map<DeckObject, { frame: Frame; slot: string | undefined }>();
   if (layout === undefined) return places;

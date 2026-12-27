@@ -52,7 +52,10 @@ export function describeDeck(): DeckDescription {
   const anyObject = DECK_OBJECT_SCHEMAS.text;
   return {
     document: fields(DECK_JSON_SCHEMA),
-    slide: fields(slide, ['objects']).concat('objects?: [object] (back to front)'),
+    slide: fields(slide, ['objects', 'layout']).concat(
+      'layout: a name below, or one of the deck layouts',
+      'objects?: [object] (back to front)',
+    ),
     object: fields(anyObject).filter((line) => SHARED.includes(line.split(/[?:]/u)[0] as string)),
     objects: Object.fromEntries(
       OBJECT_TYPES.map((type) => [type, fields(DECK_OBJECT_SCHEMAS[type], SHARED)]),
@@ -70,7 +73,7 @@ export function describeDeck(): DeckDescription {
 }
 
 const UNPLAYED =
-  'The web deck plays `animation` tracks and slide `transition`; reduced motion, phones, print and the PowerPoint, PDF and PNG exports show every object at its frame, and the export says so. `narration`, `captions`, `audio` and `brand` are accepted but not played or drawn, and nothing says so. Deck-local `layouts` are accepted, but a slide cannot name one.';
+  'The web deck and the PowerPoint, PDF and PNG exports draw the `brand` palette, fonts and first logo and the deck-local `layouts` a slide names; brand `references` are never compiled. The web deck plays `animation` tracks and slide `transition`; reduced motion, phones, print and those exports show every object at its frame, and the export says so. `narration`, `captions` and `audio` are accepted but not played, and nothing says so.';
 
 const DECK_POINTERS =
   '/slides/@<slide id> and /slides/@<slide id>/objects/@<object id>, then the field, e.g. /slides/@revenue/objects/@revenue-chart/series';

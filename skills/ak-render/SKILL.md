@@ -223,6 +223,11 @@ page or picture per visible slide with a local browser. `ak-render talk.yaml
 --editable --out edit.html` writes an offline editor for a person to change the
 deck in a browser.
 
+For a brand, `ak-render design brand talk.yaml kit.yaml --out branded.yaml`
+imports a kit its owner approved; never set `approved` yourself. `design variants`
+writes three looks of the same facts and `design repair` makes at most two passes;
+report what it leaves unresolved.
+
 ## Design files
 
 To change an `.akdesign` file, read it in pieces with `ak-render canvas inspect`

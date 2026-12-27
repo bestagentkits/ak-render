@@ -11,7 +11,7 @@ import { assetReferenceId } from '../../spec/embedded-assets.js';
 import type { JsonPatchOperation } from '../../spec/patch.js';
 import { deckFonts, drawnFrames, slideFrames } from '../geometry.js';
 import { deckIds } from '../identity.js';
-import { getLayout } from '../layouts.js';
+import { getLayout, type Layout } from '../layouts.js';
 import type { Frame } from '../stage.js';
 import type { DeckDocument, DeckObject, LockKind, Slide } from '../types.js';
 import { validateDeck } from '../validate.js';
@@ -30,6 +30,8 @@ export interface LockOverride {
 interface Placed {
   object: DeckObject;
   slide: Slide;
+  /** The slide's layout, built in or the deck's own. */
+  layout?: Layout | undefined;
   slideId: string;
   path: string;
   /** Where it is drawn, and the slot it has. */
@@ -48,13 +50,14 @@ function place(deck: DeckDocument): Map<string, Placed> {
   const fonts = deckFonts(deck);
   deck.slides.forEach((slide, i) => {
     const objects = slide.objects ?? [];
-    const layout = getLayout(slide.layout);
+    const layout = getLayout(slide.layout, deck.layouts);
     const frames = layout === undefined ? [] : drawnFrames(layout, objects, fonts);
     const homes = layout === undefined ? [] : slideFrames(layout, objects);
     objects.forEach((object, j) => {
       out.set(ids.objects[i]?.[j] as string, {
         object,
         slide,
+        layout,
         slideId: ids.slides[i] as string,
         path: `slides[${i}].objects[${j}]`,
         frame: frames[j]?.frame,
@@ -95,7 +98,7 @@ function keptPlace(was: Placed, now: Placed): boolean {
   // Nothing is drawn to compare, so hold the deck to what it says.
   if (was.frame === undefined) return !changed(was.object, now.object, GEOMETRY);
   if (was.slot === now.slot) return true;
-  const offered = getLayout(now.slide.layout)?.slots.find((entry) => entry.name === was.slot);
+  const offered = now.layout?.slots.find((entry) => entry.name === was.slot);
   return now.slot === undefined && offered?.accepts.includes(now.object.type) !== true;
 }
 

@@ -30,6 +30,12 @@ The report is read as CommonMark with tables, strikethrough and footnotes. What 
 
 A report may hold 100,000 characters, 3,000 quote and list markers in all, 16 of them on one line, 1,000 lines of `=` or `-` alone (heading underlines and rules, in code too), 200 unmarked lines continuing a quote or list item (lines indented to a list item's text are not such lines), and, in one passage, 2,000 lines, 500 runs of `*`, `_` or `~`, 4,000 `[` or `]` and 1,000 `<`, 64 different lengths of backtick run, and 5,000 runs of backticks or `_` (those inside words too), `\` and `&` together. A passage is a paragraph, a heading or a table cell, as the report's reader finds it, so each cell of a table is counted on its own, and what is in code or an HTML block is in no passage; markers and unmarked lines are likewise counted as the reader finds them. One thing is counted on the line as written, in code too: none may start with more than 64 quote, list and footnote markers. Two costs are a number times a length, and are bounded as such, far above what a written report reaches: the text before each heading underline (counted twice) and before each line that opens a quote, list or footnote may add up to 20 million, counted in lines, where a line that starts a link definition is 8 (lines the parser reads as code are not definitions), a heading 4 and each `|` adds a half, and the `<!` and `<?` of each passage times its characters may too. When a table that was meant is read as a paragraph, the refusal says why: a delimiter row with more or fewer columns than the header, or a blank line needed before the header. Underscores inside words are not among the 500 runs. Beyond a limit a report is refused with the line and what mends it, because parsing would take too long.
 
+## Brand, looks and checks
+
+`ak-render design brand`, `design variants` and `design repair` work on the deck
+file from the command line; `audit-ui` (also over MCP) reports the design
+findings. See [brand kits, layouts and design checks](slides.md#brand-kits-layouts-and-design-checks).
+
 ## Small edits
 
 Use a saved document ([revisions](document-editing.md)) and address slides and objects by id. `outline` answers ids, types, short text and locks, never notes or sources; `read --block` reads only the named objects. These ids are those of the deck composed above from a report with a "Where we are" heading.

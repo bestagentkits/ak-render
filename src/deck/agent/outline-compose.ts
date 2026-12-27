@@ -222,13 +222,15 @@ function pageLines(spec: Record<string, unknown>): Line[] {
 
 function toReport(
   lines: Line[],
-  fallback: string,
+  fallback: string | undefined,
   lang: string | undefined,
 ): Report & { titled?: Line } {
   const headings = lines.filter((line) => line.level > 0 && !line.untitled);
   const tops = headings.filter((line) => line.level === 1);
   // A single leading top heading names the document rather than a section.
   const titled = tops.length === 1 && headings[0] === tops[0] ? tops[0] : undefined;
+  // Without one, or a title of its own, the first top heading names the deck.
+  const name = titled?.text ?? fallback ?? tops[0]?.text ?? 'Untitled';
   const level = headings.reduce((low, h) => (h === titled ? low : Math.min(low, h.level)), 6);
   const sections: Section[] = [];
   let current: Section | undefined;
@@ -266,7 +268,7 @@ function toReport(
       open(line.text, line.ref as string, line.line);
       continue;
     }
-    const section = current ?? open(titled?.text ?? fallback, titled?.ref ?? '', untitled ?? 0);
+    const section = current ?? open(name, titled?.ref ?? '', untitled ?? 0);
     const { text, line: at, endLine = at } = line;
     section.points.push({ text, line: at, endLine });
     section.words += wordsIn(line.text);
@@ -274,7 +276,7 @@ function toReport(
   const last = sections.at(-1);
   if (last !== undefined) for (const kind of early) count(last, kind);
   return {
-    title: titled?.text ?? fallback,
+    title: name,
     ...(lang === undefined ? {} : { lang }),
     ...(titled === undefined ? {} : { titled }),
     sections,
@@ -699,7 +701,7 @@ function compose(input: unknown): DeckOutlineResult {
   let mayBeStruck: ReportBlocks['mayBeStruck'] = [];
   let parts: Part[] = [];
   let lines: Line[];
-  let fallback = 'Untitled';
+  let fallback: string | undefined;
   let language = lang as string | undefined;
   if (page !== undefined) {
     const identified = materializeIds(page);
