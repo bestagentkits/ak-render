@@ -14,6 +14,7 @@ import { buildSync } from 'esbuild';
 import { parse } from 'yaml';
 import { embedFrame } from '../../src/canvas/bridge/refresh.js';
 import { compileDeck } from '../../src/deck/html/compile.js';
+import { captureDeckPdf, type DeckPage } from '../../src/export/deck-export.js';
 import { ExportError, exportPage } from '../../src/export/page-export.js';
 import { designText, PAGE } from '../unit/canvas-bridge-fixtures.js';
 import { board } from '../unit/canvas-export-fixtures.js';
@@ -198,15 +199,86 @@ test.describe('deck export', () => {
     expect(Math.max(...shares)).toBeLessThan(0.015);
   });
 
+  test('reading the DOM before print leaves tagged table references and bytes stable', async () => {
+    const browser = await chromium.launch({ executablePath: deckOptions.executablePath });
+    try {
+      const print = async (read: 'none' | 'snapshot' | 'document' | 'reverse') => {
+        const page = await browser.newPage({
+          viewport: { width: 1280, height: 720 },
+          deviceScaleFactor: 2,
+          colorScheme: 'light',
+          reducedMotion: 'reduce',
+          offline: true,
+        });
+        try {
+          await page.route('**/*', (route) => route.abort());
+          await page.setContent(html);
+          const cdp = await page.context().newCDPSession(page);
+          if (read === 'snapshot')
+            await cdp.send('DOMSnapshot.captureSnapshot', { computedStyles: [] });
+          if (read === 'document') await cdp.send('DOM.getDocument', { depth: -1 });
+          if (read === 'reverse') {
+            for (const i of [3, 2, 1, 0]) {
+              const { result } = await cdp.send('Runtime.evaluate', {
+                expression: `document.querySelectorAll(".ak-table-scroll th")[${i}]`,
+              });
+              if (!result.objectId) throw new Error('Missing deck table header');
+              await cdp.send('DOM.describeNode', { objectId: result.objectId, depth: 0 });
+            }
+          }
+          const result = await captureDeckPdf(page as unknown as DeckPage, {
+            out: 'test.pdf',
+            remaining: () => 60000,
+            check: () => {},
+            progress: { slides: 0, captured: 0 },
+          });
+          return result.pdf;
+        } finally {
+          await page.close();
+        }
+      };
+      const pdf = await print('none');
+      const text = pdf.toString('latin1');
+      expect(text).toContain('/Marked true');
+      expect(text).toMatch(/\/IDTree \d+ 0 R/u);
+      const headers = [
+        ...text.matchAll(
+          /(\d+) 0 obj\n<<\/Type \/StructElem\n\/S \/TH\n(?:(?!endobj)[\s\S])*?\/ID \((node\d{8})\)/gu,
+        ),
+      ];
+      expect(headers).toHaveLength(4);
+      for (const [, object, id] of headers) {
+        expect(text).toContain(`(${id}) ${object} 0 R`);
+        expect(text).toContain(`/Headers [(${id})]`);
+      }
+      expect(text).toContain('/Limits [(node00000001) (node00000004)]');
+      for (const read of ['snapshot', 'document', 'reverse'] as const)
+        expect((await print(read)).equals(pdf), read).toBe(true);
+    } finally {
+      await browser.close();
+    }
+  });
+
   test('the same deck gives the same bytes', async () => {
     const dir = dirname(workspace.write('keynote', html));
     for (const format of ['png', 'pdf'] as const) {
       const [a, b] = [join(dir, `a.${format}`), join(dir, `b.${format}`)];
       const first = await exportPage({ ...deckOptions, html, format, out: a });
       const second = await exportPage({ ...deckOptions, html, format, out: b });
-      (first.deck?.files ?? []).forEach((file, i) => {
-        expect(readFileSync(file).equals(readFileSync(second.deck?.files[i] as string))).toBe(true);
-      });
+      const count = format === 'png' ? SLIDES : 1;
+      expect(first.deck?.files).toHaveLength(count);
+      expect(second.deck?.files).toHaveLength(count);
+      for (let i = 0; i < count; i++) {
+        const left = readFileSync(first.deck?.files[i] as string);
+        const right = readFileSync(second.deck?.files[i] as string);
+        const same = left.equals(right);
+        const at = same ? -1 : left.findIndex((byte, j) => byte !== right[j]);
+        const offset = at === -1 ? left.length : at;
+        expect(
+          same,
+          `${format} #${i + 1}: first difference at byte ${offset}, lengths ${left.length} and ${right.length}`,
+        ).toBe(true);
+      }
     }
   });
 
