@@ -214,11 +214,17 @@ export function prepareFrame(
   const resolved = resolveScene(document, registry);
   const root = resolved.items.get(frameId);
   if (!root) throw new ExportRefusal('FRAME_NOT_FOUND', 'the layout did not place that frame');
-  if (root.node.hidden === true || root.node.opacity === 0)
-    throw new ExportRefusal(
-      'FRAME_HIDDEN',
-      'that frame is hidden or fully transparent; show it in the Studio or export another frame',
-    );
+  // Check before making the frame a root. That step detaches it from every
+  // ancestor, including those which keep its contents out of publication.
+  let current: SceneItem | undefined = root;
+  while (current) {
+    if (current.node.hidden === true || current.node.opacity === 0)
+      throw new ExportRefusal(
+        'FRAME_HIDDEN',
+        'that frame or an ancestor is hidden or fully transparent. Show it in Studio or export another frame.',
+      );
+    current = current.shown.parent === null ? undefined : resolved.items.get(current.shown.parent);
+  }
   const framed = atOrigin(root);
   const items = new Map(resolved.items);
   items.set(frameId, framed.item);

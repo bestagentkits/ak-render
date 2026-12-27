@@ -5,7 +5,7 @@ import { pathToFileURL } from 'node:url';
 import { expect, type Page, test } from '@playwright/test';
 import { buildSync } from 'esbuild';
 import type { CanvasEmbed, CanvasEvent, MountOptions } from '../../src/canvas/sdk/index.js';
-import { board } from '../unit/canvas-export-fixtures.js';
+import { board, nestedFrame } from '../unit/canvas-export-fixtures.js';
 
 declare global {
   interface Window {
@@ -659,4 +659,30 @@ test('native undo and redo stay inside each draft and preserve the host history 
   await second.press('Control+z');
   await expect(second).toHaveValue('Hội An');
   await expect(host).toHaveValue('hello world');
+});
+
+test('a direct SDK export cannot detach a nested frame from a hidden ancestor', async ({
+  page,
+}) => {
+  await pair(page);
+  const files = [{ hidden: true }, { opacity: 0 }, { opacity: 0.5 }].map((state) =>
+    JSON.stringify(nestedFrame(state)),
+  );
+  const result = await page.evaluate(async (sources) => {
+    const canvas = window.first;
+    const results = [];
+    for (const source of sources) {
+      await canvas.load(source, canvas.state().revision ?? undefined);
+      for (const format of ['html', 'svg'] as const) {
+        try {
+          results.push(canvas.export('inner', format).content.includes('Private draft'));
+        } catch (error) {
+          if (!(error instanceof window.CanvasSDK.CanvasError)) throw error;
+          results.push(error.code);
+        }
+      }
+    }
+    return { results, exports: window.events.filter((e) => e.type === 'export').length };
+  }, files);
+  expect(result).toEqual({ results: [...Array(4).fill('EXPORT_FAILED'), true, true], exports: 2 });
 });

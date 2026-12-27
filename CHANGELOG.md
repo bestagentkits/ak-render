@@ -88,6 +88,8 @@ Release mechanics and the compatibility contract live in
 
 ### Fixed
 
+- Canvas export rejects a nested frame inside a hidden or fully transparent
+  ancestor, even when selected directly in the CLI or SDK. (#452)
 - Undo and redo while editing text in an embedded Canvas stay in that draft.
   Host fields and other Canvas instances keep their native undo history. (#447)
 - The cloud pull test now closes its output pipe portably so that macOS
