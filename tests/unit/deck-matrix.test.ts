@@ -511,6 +511,27 @@ describe('command line', () => {
     expect(matrix([], worse).code).toBe(0);
   });
 
+  it.each(['missing', 'blocked', 'fail'])(
+    'does not create or replace a baseline when an automated result is %s',
+    (outcome) => {
+      const [first, ...rest] = measuredRows();
+      const records =
+        outcome === 'missing' ? rest : [...rest, { ...first, status: outcome, reason: 'test' }];
+      const update = () => matrix(['--update-baseline'], METRIC_VALUES, 0, records);
+      expect(update().code).toBe(1);
+      expect(existsSync(baselineFile())).toBe(false);
+
+      // A complete run can set a baseline while manual sign-off is pending.
+      expect(matrix(['--update-baseline'], { ...METRIC_VALUES, htmlBytes: 900 }).code).toBe(0);
+      commitBaseline();
+      const before = written();
+      // The comparison now fails too. Only the comparison may be set aside.
+      expect(update().code).toBe(1);
+      expect(written()).toBe(before);
+      expect(messages.join('\n')).toContain('baseline not updated');
+    },
+  );
+
   it('has no baseline until one is committed', () => {
     matrix(['--update-baseline']);
     matrix([]);
