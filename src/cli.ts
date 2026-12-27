@@ -477,6 +477,9 @@ function compileCommand(args: string[], io: CliIo, flags: Flags): number {
 
   // When the page goes to standard output, the receipt does not.
   const say = flags.out === undefined ? io.stderr : receiptStream(io, flags.out);
+  // When the receipt itself occupies stderr, a warning line would spoil JSON.
+  const together = flags.json && (io.merged || say === io.stderr);
+  const warnings: Diagnostic[] = [];
   try {
     const result = staged(flags, 'compile', () =>
       (flags.editable === true ? compileEditable : compile)(text, {
@@ -485,7 +488,7 @@ function compileCommand(args: string[], io: CliIo, flags: Flags): number {
         modelResolver: createModelResolver(specDir(file)),
         pointCloudResolver: createPointCloudResolver(specDir(file)),
         localAssetCheck: createLocalAssetCheck(specDir(file)),
-        themeCatalog: themeCatalogFor(flags, io),
+        themeCatalog: themeCatalogFor(flags, io, together ? warnings : undefined),
         ...(flags.theme === undefined ? {} : { theme: flags.theme }),
       }),
     );
@@ -528,7 +531,7 @@ function compileCommand(args: string[], io: CliIo, flags: Flags): number {
             themeChain: result.theme.chain,
             features: result.features,
             nodes: result.ir.nodes.length,
-            warnings: result.warnings,
+            warnings: [...warnings, ...result.warnings],
           },
           null,
           2,
@@ -539,9 +542,10 @@ function compileCommand(args: string[], io: CliIo, flags: Flags): number {
         `wrote ${result.bytes} bytes to ${flags.out} (${result.features.length} runtime features, hash ${result.hash})\n`,
       );
     }
-    for (const warning of result.warnings) {
-      io.stderr(`warning: ${warning.path}: ${warning.message}\n`);
-    }
+    if (!together)
+      for (const warning of result.warnings) {
+        io.stderr(`warning: ${warning.path}: ${warning.message}\n`);
+      }
     return 0;
   } catch (error) {
     if (isRenderError(error)) {
@@ -1176,6 +1180,9 @@ async function exportCommand(args: string[], io: CliIo, flags: Flags): Promise<n
   // replace the file standard output is.
   const merged = takesStandardError(out);
   const warn: CliIo = merged ? { ...io, stderr: () => {} } : io;
+  const say = merged ? () => {} : receiptStream(io, out);
+  const together = flags.json && (io.merged || say === io.stderr);
+  const warnings: Diagnostic[] = [];
   let html: string;
   try {
     const result = staged(flags, 'compile', () =>
@@ -1186,12 +1193,14 @@ async function exportCommand(args: string[], io: CliIo, flags: Flags): Promise<n
         pointCloudResolver: createPointCloudResolver(specDir(file)),
         localAssetCheck: createLocalAssetCheck(specDir(file)),
         ...(flags.theme === undefined ? {} : { theme: flags.theme }),
-        themeCatalog: themeCatalogFor(flags, warn),
+        themeCatalog: themeCatalogFor(flags, warn, together ? warnings : undefined),
       }),
     );
     html = result.html;
-    for (const warning of result.warnings)
-      warn.stderr(`warning: ${warning.path}: ${warning.message}\n`);
+    if (together) warnings.push(...result.warnings);
+    else
+      for (const warning of result.warnings)
+        warn.stderr(`warning: ${warning.path}: ${warning.message}\n`);
   } catch (error) {
     if (!isRenderError(error)) throw error;
     const renderError = error as RenderError;
@@ -1207,7 +1216,6 @@ async function exportCommand(args: string[], io: CliIo, flags: Flags): Promise<n
     if (!flags.json) reportDiagnostics(io, diagnostics);
     return 1;
   }
-  const say = merged ? () => {} : receiptStream(io, out);
   try {
     const browserExport = () =>
       exportPage({
@@ -1226,9 +1234,12 @@ async function exportCommand(args: string[], io: CliIo, flags: Flags): Promise<n
       flags.profiler === undefined
         ? await browserExport()
         : await flags.profiler.timeAsync('export', browserExport);
-    if (receipt.missingAssets > 0 && !merged)
+    if (receipt.missingAssets > 0 && !merged && !together)
       io.stderr(`warning: ${receipt.missingAssets} asset(s) were not found next to the spec\n`);
-    if (flags.json) say(`${JSON.stringify({ ok: true, ...receipt }, null, 2)}\n`);
+    if (flags.json)
+      say(
+        `${JSON.stringify({ ok: true, ...receipt, ...(warnings.length ? { warnings } : {}) }, null, 2)}\n`,
+      );
     else {
       const issues = [
         receipt.missingAssets > 0 ? `${receipt.missingAssets} missing asset(s)` : '',
@@ -2077,7 +2088,7 @@ const VALUE_FLAGS = [
 ] as const;
 
 /** Build the preset catalog for this invocation from flags and discovery. */
-function themeCatalogFor(flags: Flags, io: CliIo): ThemeCatalog {
+function themeCatalogFor(flags: Flags, io: CliIo, warnings?: Diagnostic[]): ThemeCatalog {
   const catalog = buildThemeCatalog({
     cwd: process.cwd(),
     home: homedir(),
@@ -2085,7 +2096,8 @@ function themeCatalogFor(flags: Flags, io: CliIo): ThemeCatalog {
     discovery: flags.themeDiscovery,
   });
   for (const problem of catalog.problems) {
-    io.stderr(`warning: ${problem.path}: ${problem.message}\n`);
+    if (warnings) warnings.push({ code: 'SPEC_VALIDATION_ERROR', severity: 'warning', ...problem });
+    else io.stderr(`warning: ${problem.path}: ${problem.message}\n`);
   }
   return catalog;
 }

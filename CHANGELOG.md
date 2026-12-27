@@ -76,6 +76,8 @@ Release mechanics and the compatibility contract live in
 - A Cloud pull to a pipe no longer suggests pushing the pipe. A closed pipe
   reports one JSON error on stderr. `--profile` keeps joined output streams
   clean, and PDF `--out -` streams the PDF to stdout. (#413)
+- When a JSON receipt shares stderr, compile and page export include warnings
+  in the JSON without appending a second copy as plain text. (#433)
 - Deck PDFs now include structure tags and count pages from the PDF index.
   Picture-heavy decks get 120 seconds by default for PDF export. A full-slide
   solid fill can be saved as PNG. Canvas and deck export reports warn when

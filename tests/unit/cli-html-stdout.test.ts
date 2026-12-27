@@ -145,6 +145,28 @@ describe.skipIf(process.platform === 'win32')('a page written to standard output
     expect(piped('missing.json --profile 2>&1', '', 'cat', '2').stdout).toContain('cannot read');
   });
 
+  it('includes a warning once in JSON when both streams share the pipe', () => {
+    writeFileSync(
+      join(dir, 'warning.json'),
+      JSON.stringify({
+        version: 1,
+        meta: { title: 'T' },
+        blocks: [{ type: 'table', columns: ['Name', 'Age'], rows: [['30']] }],
+      }),
+    );
+    const args = 'compile - --json --profile --out /dev/null < warning.json';
+    const joined = piped(`${args} 2>&1`);
+    const receipt = JSON.parse(joined.stdout);
+    expect(receipt.warnings).toHaveLength(1);
+    expect(receipt.warnings[0].message).toContain('row has 1 cells');
+    const split = piped(args);
+    expect(JSON.parse(split.stdout)).toEqual(receipt);
+    expect(split.stderr).toContain('row has 1 cells');
+    expect(split.stderr).toContain('ak-render.stage-profile');
+    const streamed = piped('compile warning.json --json --out /dev/stdout');
+    expect(JSON.parse(streamed.stderr).warnings).toEqual(receipt.warnings);
+  });
+
   it('keeps composed and repaired output clean on a joined pipe', () => {
     writeFileSync(
       join(dir, 'outline.json'),
