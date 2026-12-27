@@ -33,6 +33,7 @@ export interface DrawnFrame {
   faces: Map<string, string>;
   text: ReadingEntry[];
   smallest?: SmallestText;
+  joinedWidth?: string;
 }
 
 const cssName = (text: string): string =>
@@ -115,6 +116,7 @@ export function drawSnapshot(
   }
   const reading = readingOrder(frame);
   const smallest = smallestText(frame, reading);
+  const estimate = frame.warnings.find((w) => w.code === 'JOINED_WIDTH_ESTIMATED');
   return {
     width: frame.width,
     height: frame.height,
@@ -122,6 +124,7 @@ export function drawSnapshot(
     body,
     faces,
     text: reading,
+    ...(estimate ? { joinedWidth: estimate.message } : {}),
     ...(smallest === undefined ? {} : { smallest }),
   };
 }

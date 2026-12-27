@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
 import { resolveCanvasFrame } from '../../src/blocks/canvas/drawing.js';
+import { prepareFrame } from '../../src/canvas/io/export-frame.js';
+import { reportFrame } from '../../src/canvas/io/export-judge.js';
 import { audienceDeck } from '../../src/deck/audience.js';
 import { resolveDeck, TEXT_INSET } from '../../src/deck/geometry.js';
 import { compileDeck } from '../../src/deck/html/compile.js';
@@ -10,7 +12,7 @@ import { createMeasurer, wrapParagraph } from '../../src/deck/text-metrics.js';
 import type { BlockObject, DeckDocument } from '../../src/deck/types.js';
 import { validateDeck } from '../../src/deck/validate.js';
 import { designText, type Folder, folder, full, PAGE } from './canvas-bridge-fixtures.js';
-import { board, text } from './canvas-export-fixtures.js';
+import { board, fontAsset, text } from './canvas-export-fixtures.js';
 
 let dir: Folder;
 let block: Record<string, unknown>;
@@ -55,6 +57,47 @@ const errors = (value: DeckDocument) =>
 describe('a design frame on a slide', () => {
   it('is valid as the block object a deck already has', () => {
     expect(errors(deck())).toEqual([]);
+  });
+
+  it('reports estimated widths once per visible layer and once per deck drawing', () => {
+    const style = { textStyle: { fontFamily: 'Mine' } };
+    const artwork = board(
+      [text('visible', 'بت بت', style), text('private', 'بت', { ...style, hidden: true })],
+      { assets: { mine: fontAsset(0, 0x628) } },
+    );
+    for (const format of ['pdf', 'png', 'svg', 'html'] as const) {
+      const frame = prepareFrame(artwork, 'board', format);
+      const found = frame.warnings.filter((w) => w.code === 'JOINED_WIDTH_ESTIMATED');
+      expect(found.map((w) => w.path)).toEqual(['nodes.visible']);
+      const layers = reportFrame(frame, format).report.layers;
+      expect(
+        layers.filter((l) => l.reason?.includes('joined-width-estimated')).map((l) => l.id),
+      ).toEqual(['visible']);
+    }
+    dir.write('joined.akdesign', designText(artwork));
+    dir.write('joined.yaml', PAGE);
+    dir.cli(
+      'canvas',
+      'frame',
+      'embed',
+      dir.at('joined.yaml'),
+      dir.at('joined.akdesign'),
+      '--frame',
+      'board',
+      '--alt',
+      'Lettering',
+    );
+    const embedded = parse(dir.read('joined.yaml'));
+    block = embedded.blocks.at(-1);
+    assets = embedded.assets;
+    const diagnostics = compileDeck(deck()).diagnostics;
+    const estimates = diagnostics.filter((d) => d.details?.rule === 'joined-width-estimated');
+    expect(estimates).toHaveLength(1);
+    expect(estimates[0]).toMatchObject({
+      path: 'slides[0].objects[0].block',
+      severity: 'warning',
+      message: expect.stringContaining('joined-width-estimated'),
+    });
   });
 
   it('points at the object when its pinned copy is gone', () => {

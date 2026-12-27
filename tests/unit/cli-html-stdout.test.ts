@@ -137,6 +137,49 @@ describe.skipIf(process.platform === 'win32')('a page written to standard output
     },
   );
 
+  it('keeps a profiled artifact or JSON response clean when stderr joins stdout', () => {
+    const { stdout } = piped('deck.json --out /dev/stdout --profile 2>&1');
+    expect(stdout.trimEnd().endsWith('</html>')).toBe(true);
+    const validated = piped('validate deck.json --json --profile 2>&1');
+    expect(JSON.parse(validated.stdout)).toMatchObject({ ok: true, kind: 'deck' });
+    expect(piped('missing.json --profile 2>&1', '', 'cat', '2').stdout).toContain('cannot read');
+  });
+
+  it('includes a warning once in JSON when both streams share the pipe', () => {
+    writeFileSync(
+      join(dir, 'warning.json'),
+      JSON.stringify({
+        version: 1,
+        meta: { title: 'T' },
+        blocks: [{ type: 'table', columns: ['Name', 'Age'], rows: [['30']] }],
+      }),
+    );
+    const args = 'compile - --json --profile --out /dev/null < warning.json';
+    const joined = piped(`${args} 2>&1`);
+    const receipt = JSON.parse(joined.stdout);
+    expect(receipt.warnings).toHaveLength(1);
+    expect(receipt.warnings[0].message).toContain('row has 1 cells');
+    const split = piped(args);
+    expect(JSON.parse(split.stdout)).toEqual(receipt);
+    expect(split.stderr).toContain('row has 1 cells');
+    expect(split.stderr).toContain('ak-render.stage-profile');
+    const streamed = piped('compile warning.json --json --out /dev/stdout');
+    expect(JSON.parse(streamed.stderr).warnings).toEqual(receipt.warnings);
+  });
+
+  it('keeps composed and repaired output clean on a joined pipe', () => {
+    writeFileSync(
+      join(dir, 'outline.json'),
+      JSON.stringify({ intent: 'deck-outline', content: { report: '## A\n\nOne.' } }),
+    );
+    for (const file of ['input.yaml', 'outline.json']) {
+      const { stdout } = piped(`compose ${file} --out /dev/stdout --profile 2>&1`);
+      expect(stdout.trimEnd().endsWith('</html>')).toBe(true);
+    }
+    const repaired = piped('repair fixable.json --out /dev/stdout --profile 2>&1', '', 'cat', '1');
+    expect(JSON.parse(repaired.stdout)).toMatchObject({ version: 1 });
+  });
+
   it('reports a reader that has gone away', () => {
     nonBlocking();
     const done = sh(
