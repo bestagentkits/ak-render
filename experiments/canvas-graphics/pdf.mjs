@@ -224,11 +224,15 @@ function draw(page, add, picture) {
         const image = page.images.get(args[0]);
         check(args.length === 1 && image, 'Unknown PDF image');
         const [width, height] = upright();
+        // The same PNG can be drawn at multiple positions. Test its final
+        // top-left corner after the PDF-to-page transform, including the y flip.
+        const origin = point(0, 1);
+        const aligned = Number.isInteger(origin.x) && Number.isInteger(origin.y);
         const { asset, reason } = picture(image, width, height);
         add(
-          { type: 'image', ...point(0, 1), width, height, fit: 'fill', asset },
+          { type: 'image', ...origin, width, height, fit: 'fill', asset },
           'rasterized',
-          reason,
+          aligned ? reason : `${reason} Fractional placement can cause interpolation even at 1:1.`,
         );
       } else throw new Error(`Unsupported PDF operator ${op}`);
     }

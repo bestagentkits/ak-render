@@ -107,8 +107,9 @@ Release mechanics and the compatibility contract live in
 
 ### Fixed
 
-- The graphics experiment keeps hard edges on bounded integer enlargements of
-  PDF images at 1:1, and reports interpolation on other placements. (#464)
+- The graphics experiment keeps hard edges on bounded integer enlargements
+  of pixel-aligned PDF images at 1:1. Each fractional placement reports the
+  risk of interpolation even at 1:1. (#464)
 
 - Tagged deck PDFs now keep table header IDs and references stable across
   browser inspections. The ID bytes change once. Page content stays intact.

@@ -104,6 +104,34 @@ test('the rendered 2x2 grid has crisp boundaries in Chromium 153 at 1:1', async 
   }
 });
 
+test('reports interpolation per placement of a reused PNG in native page coordinates', () => {
+  const operations = [
+    'q 56 0 0 56 0 45 cm /Im1 Do Q',
+    'q 56 0 0 56 60.5 45 cm /Im1 Do Q',
+    'q 56 0 0 56 120 45.5 cm /Im1 Do Q',
+    'q 1 0 0 1 0.25 0.5 cm 56 0 0 56 180 45 cm /Im1 Do Q',
+    'q 2 0 0 2 240 45.5 cm /Im1 Do Q',
+    'q 55 0 0 56 260.5 45 cm /Im1 Do Q',
+  ].join('\n');
+  const s = fresh();
+  const { layers } = importPdf(s, sample({ operations }));
+  const risk = /Fractional placement can cause interpolation even at 1:1/;
+  assert.doesNotMatch(layers[0].reason, risk);
+  for (const layer of layers.slice(1)) assert.match(layer.reason, risk);
+  for (const layer of layers.slice(0, 4)) {
+    assert.match(layer.reason, /nearest neighbour to 56 x 56/);
+    assert.equal(s.document.nodes[layer.id].asset, s.document.nodes[layers[0].id].asset);
+  }
+
+  // Fractional page height can introduce or cancel a fractional PDF offset.
+  const other = fresh();
+  const adjusted = importPdf(other, sample({ operations, pageHeight: 180.5 }));
+  assert.equal(other.document.nodes['pdf-p1-1'].y, 79.5);
+  assert.match(adjusted.layers[0].reason, risk);
+  assert.equal(other.document.nodes['pdf-p1-3'].y, 79);
+  assert.doesNotMatch(adjusted.layers[2].reason, risk);
+});
+
 test('noninteger scale reports interpolation. Many image paints share a pixel budget', () => {
   const s = fresh();
   const report = importPdf(s, sample({ operations: 'q 55 0 0 50 0 0 cm /Im1 Do Q' }));

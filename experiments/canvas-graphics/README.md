@@ -108,8 +108,11 @@ This tool is unsuitable for general PDF conversion or print fidelity checks.
 - **Rasterized** image paints accept `Do` with an upright 8-bit DeviceRGB
   XObject up to 1,024 pixels per side. Original samples are preserved.
   Exact integer enlargements up to 2,048 per side and 1,048,576 pixels
-  repeat samples to preserve hard edges at 1:1 (#464). Other placements
-  retain source resolution and report possible interpolation individually.
+  repeat samples to preserve hard edges at 1:1 on the pixel grid (#464).
+  Fractional placement can still blend colors at 1:1. The report checks
+  each image's top-left corner after all transforms and the page-height
+  conversion, even when several uses share a PNG. Other scales retain
+  source resolution and report possible interpolation individually.
   Total painted image pixels are capped at 4,194,304.
 
 ## Evidence

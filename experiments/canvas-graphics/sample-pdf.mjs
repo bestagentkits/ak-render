@@ -24,8 +24,9 @@ export function sample({
   extra = '',
   compress = true,
   two = false,
+  pageHeight = 180,
 } = {}) {
-  const pageDict = `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 320 180] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> /XObject << /Im1 6 0 R >> >> ${page} >>`;
+  const pageDict = `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 320 ${pageHeight}] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> /XObject << /Im1 6 0 R >> >> ${page} >>`;
   const objects = [
     `<< /Type /Catalog /Pages 2 0 R ${catalog} >>`,
     `<< /Type /Pages /Count ${two ? '2 /Kids [3 0 R 7 0 R]' : '1 /Kids [3 0 R]'} >>`,
