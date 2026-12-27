@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { Page } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 import { createModelResolver } from '../../src/assets/model-assets.js';
 import { createPointCloudResolver } from '../../src/assets/point-cloud-assets.js';
 import { compile } from '../../src/index.js';
@@ -100,4 +100,15 @@ export function remounted(page: Page): Promise<number> {
         return canvas && !canvas.akTag;
       }).length,
   );
+}
+
+/** A changed theme must replace every tagged canvas and keep the same live widgets. */
+export async function expectRemount(page: Page, live: number): Promise<void> {
+  expect(live).toBeGreaterThan(0);
+  // The theme attribute changes before software WebGL has finished rebuilding.
+  // Use the theme watch's 30 s budget for new canvases, then check the painted frame.
+  await expect.poll(() => remounted(page), { timeout: 30_000 }).toBe(live);
+  await settle(page);
+  expect(await mounts(page)).toBe(live);
+  expect(await page.locator('canvas.ak-3d-canvas').count()).toBe(live);
 }

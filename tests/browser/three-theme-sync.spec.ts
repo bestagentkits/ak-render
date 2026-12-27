@@ -3,6 +3,7 @@ import { browserWorkspace } from './browser-workspace.js';
 import { THREE_FIXTURES } from './three-fixtures.js';
 import {
   distance,
+  expectRemount,
   mounts,
   pageFor,
   remounted,
@@ -16,9 +17,6 @@ import {
 // fresh in the new scheme, not like the scheme it mounted in.
 const workspace = browserWorkspace('three-theme-sync');
 const VIEWPORT = { width: 1024, height: 900 };
-// WebGL on CI runners is software-rendered, so one widget rebuild can take
-// longer than expect.poll's 5 s default when the runner is busy.
-const GL_WAIT_MS = 30_000;
 
 test.describe('3d theme toggle', { tag: '@gl' }, () => {
   for (const name of THREE_FIXTURES) {
@@ -91,9 +89,7 @@ test.describe('3d theme watch', { tag: '@gl' }, () => {
     await expect(page.locator('html')).not.toHaveAttribute('data-theme', /./);
     await tagCanvases(page);
     await page.emulateMedia({ colorScheme: 'dark' });
-    await expect.poll(() => remounted(page), { timeout: GL_WAIT_MS }).toBe(live);
-    await settle(page);
-    expect(await mounts(page)).toBe(live);
+    await expectRemount(page, live);
     const dark = await tones(page);
     expect(distance(dark[0], light[0])).toBeGreaterThan(6);
 
@@ -203,10 +199,7 @@ test.describe('3d theme watch', { tag: '@gl' }, () => {
     expect(await mounts(page)).toBe(live);
     await tagCanvases(page);
     await page.locator('[data-ak-theme-toggle]').first().click();
-    await expect.poll(() => remounted(page), { timeout: GL_WAIT_MS }).toBe(live);
-    await settle(page);
-    expect(await mounts(page)).toBe(live);
-    expect(await page.locator('canvas.ak-3d-canvas').count()).toBe(live);
+    await expectRemount(page, live);
     expect(errors).toEqual([]);
     await context.close();
   });
