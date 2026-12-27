@@ -84,6 +84,9 @@ Release mechanics and the compatibility contract live in
 
 ### Fixed
 
+- Cancelling a Canvas frame export now waits for the original browser shutdown
+  before reporting cancellation and leaving the output folder clean. (#450)
+
 - The cloud pull test now closes its output pipe portably so that macOS
   can check the CLI's JSON error without a second diagnostic. (#443)
 - The deck matrix now leaves the performance baseline untouched when a
