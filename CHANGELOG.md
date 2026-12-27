@@ -26,7 +26,8 @@ Release mechanics and the compatibility contract live in
   sticky notes, connectors, mind maps, architecture diagrams and optional
   DAG checks. The editor keeps labels and links through drag, re-layout,
   undo and export. Word wrapping respects Vietnamese combining marks and
-  the sample keeps connector captions clear of cards. (#273, #483, #484)
+  the sample keeps connector captions clear of cards. Moving a card updates
+  its position and affected connectors in place. (#273, #483, #484, #485)
 
 - The [Canvas source diff experiment](./experiments/canvas-sync/README.md)
   maps reviewed edits back to HTML, TSX and CSS literals. It stages new

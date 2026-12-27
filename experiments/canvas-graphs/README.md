@@ -98,3 +98,51 @@ Use Playwright Chromium 153 installed from the repository root with
 It checks cycles, typed edits and locks, drags and keyboard movement,
 Vietnamese labels, both layout directions, contract 2 bindings, and offline
 save, reopen and publication.
+
+## Interaction measurement
+
+Run `pnpm profile` in this directory. The script generates a fixed 20 × 20
+grid with 400 cards and 760 directed links. It opens the private HTML on
+disk in one offline Chromium 153 tab, zooms near 100%, drags the first
+card back and forth eight times with sixteen real pointer moves per drag,
+and requests a left-to-right layout. It verifies every relationship and ID
+after downloading the resulting JSON. A changed graph or an unavailable
+layout fails the measurement.
+
+[Recorded results](./profile.json) include the exact fixture digest,
+browser build, viewport, device scale, WebGL renderer string, CPU and
+container limits. The SVG drawing uses the browser's normal rendering path.
+The script measures from capture to the end of the synchronous handler and
+from capture to the next animation frame callback. The latter includes
+scheduling delay and does not establish display latency. Percentiles use
+the nearest rank and include the first interaction. Re-layout includes
+worker startup, validation, rendering and two animation frame callbacks.
+
+### Card movement before and after #485
+
+The [first run](./profile.json) exposed a full redraw whenever a card was
+dropped or nudged. The editor now updates the moved card, attached wires
+and any connector whose caption needs to bend around a different obstacle.
+It recalculates drawing bounds and still validates the whole document.
+Undo and redo of individual moves reuse the same path. Structural changes
+and automatic layout still redraw the graph.
+
+The [repeat measurements](./profile-move.json) ran sequentially on the same
+shared Linux machine with other heavy jobs paused. We used the same script,
+fixture and installed packages for each version. Run `nice -n 12 node
+measure.mjs` on the current editor, on the previous editor at `f07bd13`,
+then on the current editor again. The table reports milliseconds.
+
+| Version | Move median / p95 | Drop median / p95 | Drop to next frame median | Re-layout |
+| --- | ---: | ---: | ---: | ---: |
+| Original baseline | 0.3 / 2.9 | 518.2 / 1466.3 | 561.9 | 1467.0 |
+| Updated, first run | 0.2 / 1.7 | 43.5 / 170.0 | 46.3 | 837.5 |
+| Previous, repeat | 0.2 / 1.4 | 346.4 / 733.4 | 382.9 | 1549.2 |
+| Updated, second run | 0.3 / 1.2 | 50.2 / 83.2 | 53.2 | 1105.8 |
+
+Each run retained all 760 links. The two updated drop medians were about
+seven to eight times faster than the earlier editor measured in the same
+sequence. A drop can still take several display frames. With only eight
+drops per run, p95 equals the slowest drop. The spread on repeated runs
+also reflects machine load and browser scheduling. These numbers describe
+the local software-rendered runs and set no release threshold.

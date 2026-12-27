@@ -109,9 +109,12 @@ const node = (id) => s.doc.nodes.find((n) => n.id === id);
 const edge = (id) => s.doc.edges.find((e) => e.id === id);
 const selectedNode = () => node(selection) ?? node(edge(selection).from);
 
-function toolbar() {
+function historyButtons() {
   $('undo').disabled = !s.canUndo;
   $('redo').disabled = !s.canRedo;
+}
+function toolbar() {
+  historyButtons();
   $('counts').textContent = `${s.doc.nodes.length} nodes · ${s.doc.edges.length} links`;
   $('dag').checked = s.doc.dag;
   $('dag').disabled = mind;
@@ -171,6 +174,11 @@ function draw(refit = false) {
   inspect();
   art.draw(refit);
 }
+function refresh(refit = false) {
+  if (!s.moved) return draw(refit);
+  art.place(s.moved);
+  historyButtons();
+}
 function pick(id) {
   if (linking && node(id)) {
     $('to').value = id;
@@ -193,7 +201,7 @@ function commit(cmd, base = s.revision, nextId = selection) {
       return true;
     }
     selection = nextId;
-    draw(cmd.action === 'arrange');
+    refresh(cmd.action === 'arrange');
     status('Updated · Save a copy to keep your changes.');
     return true;
   } catch (error) {
@@ -238,7 +246,7 @@ function cancel() {
 function travel(redo) {
   if (!ready()) return;
   if (redo ? s.redo() : s.undo()) {
-    draw();
+    refresh();
     art.reveal();
     status(redo ? 'Change restored.' : 'Change undone.');
   }

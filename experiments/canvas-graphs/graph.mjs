@@ -286,14 +286,18 @@ function seal(doc) {
 }
 export function session(doc) {
   let current = seal(validate(structuredClone(doc))),
-    revision = 0;
+    revision = 0,
+    moved;
   const past = [],
     future = [];
   function commit(cmd, base) {
     check(base === revision, 'The graph changed. Retry against the current revision.');
     const next = apply(current, cmd);
     if (JSON.stringify(next) === JSON.stringify(current)) return false;
-    past.push(current);
+    // Keep this edit hint in history only. Undo and redo of a move touch
+    // the same card, even if the user has since selected a different one.
+    moved = cmd.action === 'move' ? cmd.id : undefined;
+    past.push({ doc: current, moved });
     if (past.length > 30) past.shift();
     current = seal(next);
     future.length = 0;
@@ -302,14 +306,19 @@ export function session(doc) {
   }
   function step(from, to) {
     if (!from.length) return false;
-    to.push(current);
-    current = from.pop();
+    const entry = from.pop();
+    moved = entry.moved;
+    to.push({ doc: current, moved });
+    current = entry.doc;
     revision++;
     return true;
   }
   return {
     get doc() {
       return current;
+    },
+    get moved() {
+      return moved;
     },
     get revision() {
       return revision;

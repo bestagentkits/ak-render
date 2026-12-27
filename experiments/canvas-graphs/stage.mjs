@@ -1,4 +1,4 @@
-import { connector, drawing, links } from './drawing.mjs';
+import { connector, drawing, extent, links } from './drawing.mjs';
 import { HEIGHT, WIDTH } from './graph.mjs';
 
 const query = '[data-node-id],[data-edge-id]';
@@ -11,7 +11,8 @@ export function stage(view, api) {
     drag,
     fitted = true;
   let elements = new Map(),
-    attached = new Map();
+    attached = new Map(),
+    wires = [];
   function zoom(next) {
     scale = Math.min(2, Math.max(0.002, next));
     const { width, height } = svg.viewBox.baseVal;
@@ -47,7 +48,8 @@ export function stage(view, api) {
   }
   function index(doc) {
     attached = new Map(doc.nodes.map((n) => [n.id, []]));
-    for (const wire of links(doc)) {
+    wires = links(doc);
+    for (const wire of wires) {
       attached.get(wire.from.id).push(wire);
       if (wire.from.id !== wire.to.id) attached.get(wire.to.id).push(wire);
     }
@@ -72,6 +74,26 @@ export function stage(view, api) {
     // Keep unrelated nodes and wires in place during a drag.
     for (const wire of attached.get(pos.id))
       elements.get(wire.id).innerHTML = connector(wire, true, pos);
+  }
+  // The model validates every move. Only its geometry changes, so keep the
+  // SVG root, focus, unrelated elements and inspector options intact.
+  function place(id) {
+    const doc = api.doc();
+    const before = wires;
+    index(doc);
+    preview(doc.nodes.find((n) => n.id === id));
+    // A moved card can also be an obstacle for a non-incident caption.
+    // A move preserves declaration order, including parallel connections.
+    for (const [i, wire] of wires.entries()) {
+      if (wire.from.id !== id && wire.to.id !== id && wire.lane !== before[i].lane)
+        elements.get(wire.id).innerHTML = connector(wire, true);
+    }
+    const { padding, width, height } = extent(doc, wires);
+    const bounds = [-padding, -padding, width, height].join(' ');
+    if (bounds !== svg.getAttribute('viewBox')) {
+      svg.setAttribute('viewBox', bounds);
+      zoom(scale);
+    }
   }
   function cancel() {
     if (!drag) return;
@@ -177,7 +199,7 @@ export function stage(view, api) {
     zoom(scale * factor);
     reveal();
   }
-  return { draw, highlight, fit, reveal, cancel, by, isDragging: () => !!drag };
+  return { draw, place, highlight, fit, reveal, cancel, by, isDragging: () => !!drag };
 }
 
 // Use a free slot near the selection. Never relocate existing notes to add one.

@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { chromium } from '@playwright/test';
 import { editor } from './build.mjs';
+import { drawing } from './drawing.mjs';
 import { graphOf, parse } from './graph.mjs';
 import { published } from './handoff.mjs';
 
@@ -214,5 +215,78 @@ test('responsive board, inert text, locks, keyboard selection and a mind map chi
   assert.equal(doc.edges.at(-1).to, doc.nodes.at(-1).id);
   await page.click('#remove');
   assert.equal((await save()).nodes.length, 7);
+  done();
+});
+test('drop and keyboard moves patch affected paths including obstructions, matching a fresh reopen', async (t) => {
+  const { page, doc, save, download, done } = await open(t, 'weather', (model) => {
+    // One keypress moves a free note into the route of an unrelated link.
+    Object.assign(
+      model.nodes.find((n) => n.id === 'reminder'),
+      { x: 548, y: 192 },
+    );
+  });
+  const stable = await page.evaluateHandle(() =>
+    Array.from(
+      document.querySelectorAll(
+        '#surface svg, [data-node-id], [data-edge-id], [data-edge-id=swell] .wire, #choose option',
+      ),
+    ),
+  );
+  const geometry = async (model) => {
+    const matches = await page.evaluate(
+      ({ references, expected }) => {
+        const template = document.createElement('template');
+        template.innerHTML = expected;
+        const geometry = (svg) => ({
+          box: svg.getAttribute('viewBox'),
+          tiles: Array.from(svg.querySelectorAll('[data-node-id]'), (n) =>
+            n.getAttribute('transform'),
+          ),
+          curves: Array.from(svg.querySelectorAll('[data-edge-id]'), (e) => e.innerHTML),
+        });
+        return {
+          retained: references.every((node) => node.isConnected),
+          actual: geometry(document.querySelector('#surface svg')),
+          expected: geometry(template.content.querySelector('svg')),
+        };
+      },
+      { references: stable, expected: drawing(model, true) },
+    );
+    assert.deepEqual(matches.actual, matches.expected);
+    assert.ok(matches.retained, 'A pure move replaced an unrelated SVG or inspector element');
+  };
+  const trend = page.locator('[data-edge-id=trend] .wire');
+  const before = await trend.getAttribute('d');
+  await page.selectOption('#choose', 'reminder');
+  await page.locator('[data-node-id=reminder]').press('ArrowRight');
+  assert.notEqual(await trend.getAttribute('d'), before);
+  const nudged = await save();
+  await geometry(nudged);
+  await page.click('#undo');
+  assert.equal(await trend.getAttribute('d'), before);
+  await geometry(doc);
+  await page.click('#redo');
+  await geometry(nudged);
+  // Changing a boundary changes the viewBox. A second move needs to use
+  // the first move's endpoint, not the node from before the first drag.
+  await drag(page, 'alert');
+  const first = await save();
+  assert.notEqual(first.nodes[4].x, doc.nodes[4].x);
+  await geometry(first);
+  await drag(page, 'archive');
+  const both = await save();
+  assert.notEqual(both.nodes[3].x, doc.nodes[3].x);
+  await geometry(both);
+  await page.selectOption('#choose', 'waves');
+  await page.click('#undo');
+  assert.equal(await page.inputValue('#choose'), 'waves');
+  await geometry(first);
+  await page.click('#redo');
+  await geometry(both);
+  await stable.dispose();
+  const copy = await download('copy', 'patched.html');
+  await page.goto(pathToFileURL(copy).href);
+  assert.deepEqual(await save(), both);
+  assert.deepEqual(await svgEdges(page), expected(doc));
   done();
 });
