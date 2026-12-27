@@ -38,6 +38,10 @@ Release mechanics and the compatibility contract live in
   effects, and a bounded static PDF reader. Each import keeps the original
   PDF and reports conversion limits per object. (#269)
 
+- A [local Canvas import experiment](./experiments/canvas-import/README.md)
+  converts approved HTML and static TSX snapshots into editable layers and
+  reusable components. It records private source mappings and omissions,
+  leaves source files untouched and never runs imported code. (#270)
 - A [repository-only Canvas experiment](./experiments/canvas-codegen/README.md)
   proposes React and Vue components with Tailwind utilities from a reviewed
   local component map. It reports unsupported layers and leaves existing
@@ -122,10 +126,15 @@ Release mechanics and the compatibility contract live in
 
 ### Fixed
 
+- Canvas command help lists local commands first again and includes the
+  optional Cloud commands at the end. (#470)
 - The graphics experiment keeps hard edges on bounded integer enlargements
   of pixel-aligned PDF images at 1:1. Each fractional placement reports the
   risk of interpolation even at 1:1. (#464)
 
+- Static Canvas import now flags encoded JSX text for review even after
+  repeated spaces or line breaks. HTML entities still decode as read-only
+  text in the source map. (#471)
 - The Canvas component experiment preserves text styling after blank lines
   and clips output to the selected frame. Fully excluded layers stop
   generation before either framework receives files. (#462, #463)
