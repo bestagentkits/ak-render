@@ -158,6 +158,9 @@ Release mechanics and the compatibility contract live in
 
 ### Fixed
 
+- The Docs Studio deck test compares complete exports with the CLI and opens
+  a fresh connection for each download so a busy test run cannot reuse an
+  expired socket. Exported files and the Studio server are unchanged. (#497)
 - The diagram stylesheet check now inventories standalone Canvas prototype
   animations separately and still checks every name reserved by a compiled
   page. Generated pages and adapter rules are unchanged. (#493)
