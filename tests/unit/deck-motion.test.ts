@@ -105,6 +105,28 @@ describe('deck timeline', () => {
     ).toBeGreaterThan(4);
   });
 
+  it('holds a same-click emphasis until its delayed entrance starts', () => {
+    expect(
+      builds([
+        object(
+          'a',
+          [
+            track('slow', { delayMs: 500 }),
+            track('glow', { order: 2, kind: 'emphasis', trigger: 'with' }),
+            track('later', { order: 3, kind: 'exit' }),
+          ],
+          1,
+        ),
+        object('b', [track('fast', { order: 1 })], 1),
+      ]),
+    ).toEqual([
+      ['slow', 1, 500],
+      ['fast', 1, 0],
+      ['glow', 1, 500],
+      ['later', 2, 0],
+    ]);
+  });
+
   it('never plays a cue on an object that is not revealed yet', () => {
     expect(builds([object('a', [track('out', { kind: 'exit' })], 2)])).toEqual([['out', 3, 0]]);
     const late = [object('a', [track('glow', { kind: 'emphasis', trigger: 'with' })], 3)];
@@ -181,6 +203,7 @@ describe('deck motion in the file', () => {
     expect(still).not.toContain('el.animate(');
     expect(still).not.toContain('data-ak-cued');
     expect(still).not.toContain('is-leaving');
+    expect(still).not.toContain('beforeLeave');
   });
 
   it('names each object whose motion PowerPoint does not carry', async () => {

@@ -34,6 +34,13 @@ async function open(page: Page, source: string, name: string): Promise<string[]>
   return errors;
 }
 
+// Hold the governor's cleanup timer while checking a short-lived state.
+// The page still runs its normal observers, CSS and event handlers.
+async function holdTurn(page: Page) {
+  await page.clock.install();
+  await page.clock.pauseAt(Date.now() + 60_000);
+}
+
 const node = (page: Page, panelId: string, id: string) =>
   page.locator(`[data-ak-id="${panelId}"] [data-ak-node="${id}"]`);
 
@@ -75,6 +82,12 @@ test.describe('diagram motion governor', () => {
     await page.setViewportSize({ width: 1440, height: 2400 });
     await open(page, spec(panel('one', 'edge-flow'), panel('two', 'edge-flow')), 'flow-two');
     await expect(page.locator('[data-ak-dm-flow]')).toHaveCount(2);
+    const pause = page.locator('[data-ak-id="one"] [data-ak-dm-pause]');
+    await pause.click();
+    await expect(page.locator('[data-ak-dm-flow]')).toHaveCount(1);
+    await expect(page.locator('[data-ak-id="two"]')).toHaveAttribute('data-ak-dm-flow', '');
+    await pause.click();
+    await expect(page.locator('[data-ak-dm-flow]')).toHaveCount(2);
     await page.emulateMedia({ media: 'print' });
     await page.evaluate(() => window.dispatchEvent(new Event('beforeprint')));
     await expect(page.locator('[data-ak-dm-flow]')).toHaveCount(0);
@@ -84,6 +97,12 @@ test.describe('diagram motion governor', () => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await expect(page.locator('[data-ak-dm-flow]')).toHaveCount(0);
     await expect(page.locator('[data-ak-dm-pause]').first()).toBeHidden();
+    expect(
+      await page
+        .locator('[data-ak-edge] path')
+        .first()
+        .evaluate((path) => getComputedStyle(path).strokeDasharray),
+    ).toBe('none');
     await page.emulateMedia({ reducedMotion: 'no-preference' });
     await expect(page.locator('[data-ak-dm-flow]')).toHaveCount(2);
     await page.evaluate(() =>
@@ -95,10 +114,12 @@ test.describe('diagram motion governor', () => {
   test('edge-trace plays once on arrival and ends with the drawing as authored', async ({
     page,
   }) => {
+    await holdTurn(page);
     const errors = await open(page, spec(panel('one', 'edge-trace')), 'edge-trace');
     const figure = page.locator('[data-ak-id="one"]');
     await expect(figure).toHaveAttribute('data-ak-dm-play', 'ambient');
     await expect(page.locator('[data-ak-id="one"] [data-ak-dm-on]')).toHaveCount(2);
+    await page.clock.resume();
     await expect(figure).not.toHaveAttribute('data-ak-dm-play', /.*/u, { timeout: 8000 });
     await expect(
       page.locator('[data-ak-id="one"] [data-ak-dm-on], #one [data-ak-dm-len]'),
@@ -108,18 +129,46 @@ test.describe('diagram motion governor', () => {
 
   test('only one diagram plays at a time; the next waits its turn', async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 2400 });
-    await open(page, spec(panel('one', 'edge-trace'), panel('two', 'node-activation')), 'two');
-    await expect(page.locator('[data-ak-dm-play]')).toHaveCount(1);
-    await expect(page.locator('[data-ak-id="one"]')).toHaveAttribute('data-ak-dm-play', 'ambient');
-    await expect(page.locator('[data-ak-id="two"]')).toHaveAttribute('data-ak-dm-play', 'ambient', {
-      timeout: 8000,
+    // A whole turn can fit between two Playwright polls. Record every change
+    // in the page, including the handoff, before the first diagram can start.
+    type Turn = [string | null, string | null];
+    await page.addInitScript(() => {
+      const turns: Turn[] = [];
+      Object.assign(window, { turns });
+      new MutationObserver((changes) => {
+        for (const { target } of changes) {
+          const panel = target as Element;
+          turns.push([panel.getAttribute('data-ak-id'), panel.getAttribute('data-ak-dm-play')]);
+        }
+      }).observe(document, {
+        subtree: true,
+        attributes: true,
+        attributeFilter: ['data-ak-dm-play'],
+      });
     });
-    await expect(page.locator('[data-ak-id="one"]')).not.toHaveAttribute('data-ak-dm-play', /.*/u);
+    const errors = await open(
+      page,
+      spec(panel('one', 'edge-trace'), panel('two', 'node-activation')),
+      'two',
+    );
+    await expect
+      .poll(() => page.evaluate(() => (window as unknown as { turns: Turn[] }).turns), {
+        timeout: 8000,
+      })
+      .toEqual([
+        ['one', 'ambient'],
+        ['one', null],
+        ['two', 'ambient'],
+        ['two', null],
+      ]);
+    await expect(page.locator('[data-ak-dm-play]')).toHaveCount(0);
+    expect(errors).toEqual([]);
   });
 
   test('a selection pre-empts ambient playback and plays its own neighbourhood', async ({
     page,
   }) => {
+    await holdTurn(page);
     await open(page, spec(panel('one', 'node-activation')), 'focused');
     await expect(page.locator('[data-ak-id="one"]')).toHaveAttribute('data-ak-dm-play', 'ambient');
     await node(page, 'one', 'api').focus();
@@ -129,11 +178,13 @@ test.describe('diagram motion governor', () => {
   });
 
   test('signal-relay rides on temporary copies and never edits the line', async ({ page }) => {
+    await holdTurn(page);
     await open(page, spec(panel('one', 'signal-relay')), 'relay');
     await expect(page.locator('[data-ak-id="one"] [data-ak-dm-pulse]')).toHaveCount(2);
     await expect(
       page.locator('[data-ak-id="one"] [data-ak-edge] path:not([data-ak-dm-pulse])[pathLength]'),
     ).toHaveCount(0);
+    await page.clock.resume();
     await expect(page.locator('[data-ak-id="one"] [data-ak-dm-pulse]')).toHaveCount(0, {
       timeout: 8000,
     });
@@ -159,6 +210,7 @@ test.describe('diagram motion governor', () => {
   });
 
   test('a theme switch stops a run at once', async ({ page }) => {
+    await holdTurn(page);
     await open(page, spec(panel('one', 'edge-trace')), 'theme');
     await expect(page.locator('[data-ak-id="one"]')).toHaveAttribute('data-ak-dm-play', 'ambient');
     await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'));
@@ -217,6 +269,7 @@ test.describe('diagram motion governor', () => {
   });
 
   test('freeze settles every diagram for a static capture and keeps it still', async ({ page }) => {
+    await holdTurn(page);
     await open(page, spec(panel('one', 'edge-trace')), 'freeze');
     const figure = page.locator('[data-ak-id="one"]');
     await expect(figure).toHaveAttribute('data-ak-dm-play', 'ambient');
@@ -230,6 +283,7 @@ test.describe('diagram motion governor', () => {
     await expect(
       page.locator('[data-ak-dm-play], [data-ak-dm-on], [data-ak-dv-state]'),
     ).toHaveCount(0);
+    await page.clock.resume();
     await node(page, 'one', 'db').focus();
     await page.keyboard.press('Enter');
     await page.waitForTimeout(200);

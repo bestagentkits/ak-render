@@ -95,6 +95,34 @@ test('puts the canvas back when a preview has played', async ({ page }) => {
   expect(problems).toEqual([]);
 });
 
+test('moving beyond either end of the track list adds no undo step', async ({ page }) => {
+  const problems = await open(page);
+  const panel = await chooseLeft(page);
+  const undo = page.locator('[data-action="undo"]');
+  const later = panel.locator('[data-track="l-out"] [data-action="track-later"]');
+  await expect(later).toBeDisabled();
+  await later.evaluate((button: HTMLButtonElement) => button.click());
+  await expect(undo).toBeDisabled();
+  await page.locator('[data-key="layer-chart"]').click();
+  const earlier = panel.locator('[data-track="c-in"] [data-action="track-earlier"]');
+  await expect(earlier).toBeDisabled();
+  await earlier.evaluate((button: HTMLButtonElement) => button.click());
+  await expect(undo).toBeDisabled();
+  expect(problems).toEqual([]);
+});
+
+test('keeps focus when a path is removed and added by keyboard', async ({ page }) => {
+  const problems = await open(page);
+  const panel = await chooseLeft(page);
+  const go = panel.locator('[data-track="l-go"]');
+  await go.locator('[data-action="path-remove"]').press('Enter');
+  const add = go.locator('[data-action="path-new"]');
+  await expect(add).toBeFocused();
+  await add.press('Enter');
+  await expect(go.locator('[data-key="track-l-go-x0"]')).toBeFocused();
+  expect(problems).toEqual([]);
+});
+
 test('keeps focus in the tracks when one is removed', async ({ page }) => {
   const problems = await open(page);
   const panel = await chooseLeft(page);
@@ -123,6 +151,8 @@ test('acts on the deck as it is now after a redraw', async ({ page }) => {
   await expect(go).toContainText('2. Emphasis');
   await go.locator('[data-action="track-earlier"]').click();
   await expect(go).toContainText('1. Emphasis');
+  await expect(go.locator('[data-action="track-earlier"]')).toBeDisabled();
+  await expect(go.locator('[data-action="track-later"]')).toBeFocused();
 
   const x = go.locator('[data-key="track-l-go-x0"]');
   await x.fill('910');

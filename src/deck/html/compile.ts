@@ -67,7 +67,7 @@ import {
   textRules,
 } from './objects.js';
 import { fitRows } from './rows.js';
-import { DECK_RUNTIME } from './runtime.js';
+import { DECK_RUNTIME, deckRuntime } from './runtime.js';
 import { deckCss } from './styles.js';
 import { LABEL_FLOOR } from './type-floor.js';
 
@@ -691,7 +691,12 @@ export function compileDeck(input: unknown, options: CompileDeckOptions = {}): C
   const player =
     played === undefined
       ? DECK_RUNTIME
-      : `${DECK_RUNTIME}\n${MOTION_PLAYER.replace('(AK_MOTION)', () => `(${serializeJsonForScript(played.slides as unknown as JsonValue)})`)}`;
+      : deckRuntime(
+          MOTION_PLAYER.replace(
+            '(AK_MOTION)',
+            () => `(${serializeJsonForScript(played.slides as unknown as JsonValue)})`,
+          ),
+        );
   const script = editor?.runtime ?? player;
   const css = [
     embeddedFontCss(theme, markup),

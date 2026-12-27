@@ -87,6 +87,10 @@ test('typed digits expire, and any other move drops them', async ({ page }) => {
   await page.clock.fastForward(2500);
   await page.keyboard.press('Enter');
   expect(await at(page)).toBe('middle:0');
+  // Let the toolbar hide, then wake it as a mouse user would. Keep time
+  // still so only the click can clear the next digit, even on a busy runner.
+  await page.clock.pauseAt(Date.now() + 60_000);
+  await page.mouse.move(1, 1);
   await page.keyboard.press('3');
   await page.locator('body>.ak-bar [data-ak-do="prev"]').click();
   await page.locator('.ak-slide.is-current').focus();
