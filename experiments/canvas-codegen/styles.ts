@@ -1,9 +1,7 @@
 import type { PreparedFrame } from '../../src/canvas/io/export-frame.js';
 import { type CssDeclarations, layerCss } from '../../src/canvas/layout/css.js';
 import type { SceneItem } from '../../src/canvas/render/resolved.js';
-import { TEXT_DEFAULTS } from '../../src/canvas/text/style.js';
 import {
-  DEFAULT_FONT_FAMILY,
   type DesignDocument,
   isTokenRef,
   type LayoutContainer,
@@ -45,6 +43,16 @@ const utilities = new Map(
 
 const string = (s: string) =>
   `"${s.replace(/[^a-zA-Z0-9 -]/gu, (c) => `\\${c.codePointAt(0)?.toString(16)} `)}"`;
+// A leading paragraph break can leave one or more lines without fragments.
+// Styled runs are rejected by the caller, so one populated style is sufficient.
+export function visibleStyle(item: SceneItem) {
+  for (const line of item.text?.lines ?? []) {
+    const fragment = line.fragments.find((part) => part.shaped.trim().length > 0);
+    if (fragment) return fragment.style;
+  }
+  return undefined;
+}
+
 export class Styles {
   readonly variables = new Map<string, { name: string; value: string }>();
   readonly classes = new Set<string>();
@@ -88,6 +96,9 @@ export class Styles {
       delete css.flex;
       delete css['align-self'];
       css.position = 'relative';
+      // Match the outer viewport in frameHtml even when the chosen frame itself
+      // has clip disabled in the editable document.
+      css.overflow = 'hidden';
       css.width = fluid ? '100%' : `${shown.width}px`;
       if (fluid) css['max-width'] = `${shown.width}px`;
       css.height = shown.sizing.height === 'hug' ? 'auto' : `${shown.height}px`;
@@ -124,25 +135,29 @@ export class Styles {
     if (node.type === 'text') {
       const text = node as TextNode;
       const raw = (source as TextNode).textStyle;
-      const font = item.text?.lines[0]?.fragments[0]?.style;
+      const font = visibleStyle(item);
+      if (!font) throw new Error('No visible text fragment to style');
+      // A terminal break ends the preceding line in CSS. A generated zero-width
+      // space gives the last empty line its height without changing textContent.
+      if (/[\r\n]$/u.test(text.text)) this.rules.push(`.${id}::after{content:"\\200b"}`);
       Object.assign(css, {
         display: 'block',
         'white-space': 'pre-wrap',
         'overflow-wrap': 'anywhere',
-        'font-family': this.value(raw?.fontFamily, font?.family ?? DEFAULT_FONT_FAMILY, 'font'),
-        'font-size': this.value(raw?.fontSize, font?.fontSize ?? TEXT_DEFAULTS.fontSize, 'px'),
-        'font-weight': this.value(raw?.fontWeight, font?.fontWeight ?? TEXT_DEFAULTS.fontWeight),
-        'line-height': this.value(raw?.lineHeight, font?.lineHeight ?? TEXT_DEFAULTS.lineHeight),
-        'letter-spacing': this.value(raw?.letterSpacing, font?.letterSpacing ?? 0, 'px'),
-        'font-style': font?.italic ? 'italic' : 'normal',
+        'font-family': this.value(raw?.fontFamily, font.family, 'font'),
+        'font-size': this.value(raw?.fontSize, font.fontSize, 'px'),
+        'font-weight': this.value(raw?.fontWeight, font.fontWeight),
+        'line-height': this.value(raw?.lineHeight, font.lineHeight),
+        'letter-spacing': this.value(raw?.letterSpacing, font.letterSpacing, 'px'),
+        'font-style': font.italic ? 'italic' : 'normal',
         'font-kerning': 'none',
         'font-variant-ligatures': 'none',
         'font-synthesis': 'none',
         'text-rendering': 'geometricPrecision',
         'text-align': text.align ?? 'left',
         'text-decoration':
-          font?.decoration === 'strikethrough' ? 'line-through' : (font?.decoration ?? 'none'),
-        color: this.value(raw?.color, font?.color ?? '#000000', 'color'),
+          font.decoration === 'strikethrough' ? 'line-through' : (font.decoration ?? 'none'),
+        color: this.value(raw?.color, font.color ?? '#000000', 'color'),
       });
     }
     const classes = [id];

@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { edgeCase, edgeMap } from '../../experiments/canvas-codegen/fixture/edges.js';
 import { propose } from '../../experiments/canvas-codegen/index.js';
 import { parseDesign } from '../../src/design/index.js';
 
@@ -131,4 +132,123 @@ describe('reviewed Canvas framework handoff', () => {
       blocks: true,
     });
   });
+});
+
+describe('typography and publication viewport', () => {
+  it.each([true, false])('preserves the styled line after blank lines, literal=%s', (literal) => {
+    const result = accept(edgeCase(literal), edgeMap);
+    const css = result.files['canvas.css'];
+    expect(css).toContain(literal ? 'font-size:42px' : 'var(--ak-title-size)');
+    expect(css).toContain(literal ? 'color:#123456' : 'color:var(--ak-ink)');
+    expect(css).toContain('font-weight:700');
+    expect(css).toContain('::after');
+    expect(result.report.layers.find((l) => l.key === 'title')?.warnings).toContain(
+      'Partially clipped by the publication viewport',
+    );
+    for (const file of [result.files['CanvasView.tsx'], result.files['CanvasView.vue']]) {
+      expect(file).toContain('tw-overflow-hidden');
+      expect(file).toContain('Tuổi thơ');
+    }
+  });
+  it.each(['', '\n', '\n\n', '   '])(
+    'reports the absence of a readable fragment for %j',
+    (text) => {
+      const doc = JSON.parse(edgeCase(false));
+      doc.nodes.title.text = text;
+      const result = propose(JSON.stringify(doc), edgeMap);
+      expect(result.status).toBe('unsupported');
+      expect(result.report.layers.find((l) => l.key === 'title')?.unsupported).toContain(
+        'No visible text fragment to style',
+      );
+      expect(result).not.toHaveProperty('files');
+    },
+  );
+  it.each([
+    [300, 10],
+    [200, 10],
+    [-100, 10],
+    [-200, 10],
+    [0, 80],
+    [0, -60],
+  ])('withholds a wholly excluded layer at %i,%i', (x, y) => {
+    const doc = JSON.parse(edgeCase(true));
+    Object.assign(doc.nodes.title, {
+      x,
+      y,
+      width: 100,
+      height: 60,
+      layoutItem: { height: 'fixed' },
+      text: 'Private',
+      textStyle: { fontSize: 14 },
+    });
+    const result = propose(JSON.stringify(doc), edgeMap);
+    expect(result.status).toBe('unsupported');
+    expect(result.report.layers.find((l) => l.key === 'title')?.unsupported).toContain(
+      'Outside the publication viewport',
+    );
+    expect(result).not.toHaveProperty('files');
+    expect(JSON.stringify(result)).not.toContain('Private');
+  });
+
+  it('excludes content outside a selected frame under a rotated ancestor', () => {
+    const doc = JSON.parse(edgeCase(false));
+    doc.children = ['outer'];
+    doc.nodes.outer = {
+      id: 'outer',
+      type: 'frame',
+      x: 160,
+      y: 40,
+      width: 300,
+      height: 300,
+      rotation: 45,
+      children: ['root'],
+    };
+    expect(propose(JSON.stringify(doc), edgeMap).status).toBe('review');
+    Object.assign(doc.nodes.title, {
+      x: 240,
+      y: 10,
+      width: 100,
+      height: 36,
+      text: 'PRIVATE',
+      layoutItem: { height: 'fixed' },
+      textStyle: { fontSize: 14 },
+    });
+    const result = propose(JSON.stringify(doc), edgeMap);
+    expect(result.status).toBe('unsupported');
+    expect(JSON.stringify(result)).not.toContain('PRIVATE');
+    expect(result.report.layers.at(-1)?.unsupported).toContain('Outside the publication viewport');
+  });
+
+  it('intersects nested clip windows in each parent’s own coordinates', () => {
+    const doc = JSON.parse(edgeCase(true));
+    doc.nodes.root.children = ['inner'];
+    doc.nodes.inner = {
+      id: 'inner',
+      type: 'frame',
+      x: 65,
+      y: 5,
+      width: 80,
+      height: 50,
+      clip: true,
+      children: ['title'],
+    };
+    expect(propose(JSON.stringify(doc), edgeMap).status).toBe('review');
+    doc.nodes.title.x = 80;
+    expect(propose(JSON.stringify(doc), edgeMap).status).toBe('unsupported');
+    doc.nodes.inner.clip = false;
+    expect(propose(JSON.stringify(doc), edgeMap).status).toBe('review');
+    doc.nodes.title.x = 135;
+    expect(propose(JSON.stringify(doc), edgeMap).status).toBe('unsupported');
+  });
+
+  it.each([{ rotation: 45 }, { flipX: true }, { flipY: true }])(
+    'blocks a transformed child %#',
+    (transform) => {
+      const doc = JSON.parse(edgeCase(false));
+      Object.assign(doc.nodes.title, transform);
+      const result = propose(JSON.stringify(doc), edgeMap);
+      expect(result.status).toBe('unsupported');
+      expect(result).not.toHaveProperty('files');
+    },
+  );
 });

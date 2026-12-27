@@ -14,6 +14,7 @@ import postcss from 'postcss';
 import tailwind from 'tailwindcss';
 import { prepareFrame } from '../../src/canvas/io/export-frame.js';
 import { parseDesign } from '../../src/design/index.js';
+import { edgeCase, edgeMap } from './fixture/edges.js';
 import { type Mapping, propose } from './index.js';
 
 const home = fileURLToPath(new URL('.', import.meta.url));
@@ -172,21 +173,81 @@ async function inspect(page: Page, variant: string, layers: Mapping[], name: str
   }
 }
 
+const regressions: unknown[] = [];
+async function inspectEdges(page: Page, variant: string, name: string, mode: string) {
+  await page.setViewportSize({ width: 1440, height: 500 });
+  await page.getByRole('heading', { level: 1 }).waitFor();
+  const actual = await page.locator('h1').evaluate(async (element) => {
+    await document.fonts.ready;
+    const title = element as HTMLElement;
+    const frame = title.parentElement as HTMLElement;
+    const box = frame.getBoundingClientRect();
+    const line = title.getBoundingClientRect();
+    const style = getComputedStyle(title);
+    const y = box.top + box.height / 2;
+    const left = line.left < box.left;
+    const inside = document.elementFromPoint(left ? box.left + 1 : box.right - 1, y) === title;
+    const outside = document.elementFromPoint(left ? box.left - 1 : box.right + 1, y) === title;
+    // Measure the natural line stack independently of fixed layout height.
+    const previous = title.style.height;
+    title.style.height = 'auto';
+    const naturalHeight = title.getBoundingClientRect().height;
+    title.style.height = previous;
+    return {
+      text: title.textContent,
+      width: box.width,
+      height: box.height,
+      overflow: getComputedStyle(frame).overflow,
+      fontSize: style.fontSize,
+      fontWeight: style.fontWeight,
+      color: style.color,
+      naturalHeight,
+      inside,
+      outside,
+    };
+  });
+  const expected = JSON.parse(variant).nodes.title.text;
+  assert.equal(actual.text, expected);
+  assert.equal(actual.width, 200);
+  assert.equal(actual.height, 80);
+  assert.equal(actual.overflow, 'hidden');
+  assert.equal(actual.inside, true);
+  assert.equal(actual.outside, false);
+  assert.equal(actual.fontSize, '42px');
+  assert.equal(actual.fontWeight, '700');
+  assert.equal(actual.color, 'rgb(18, 52, 86)');
+  assert(
+    Math.abs(actual.naturalHeight - expected.split('\n').length * 42 * 1.4) < 1,
+    JSON.stringify(actual),
+  );
+  const png = await page.screenshot({ path: join(evidence, `${mode}-${name}.png`) });
+  const hash = digest(png);
+  if (known.has(mode)) assert.equal(hash, known.get(mode), 'SSR and mounted edge fixtures differ');
+  else known.set(mode, hash);
+  regressions.push({ mode, render: name, ...actual, sha256: hash });
+}
+
 const browser = await chromium.launch();
 try {
   assert.match(browser.version(), /^153\./);
-  for (const mode of ['light', 'dark']) {
-    const variant = mode === 'light' ? source : JSON.stringify({ ...JSON.parse(source), mode });
-    const proposal = propose(variant, map);
+  for (const mode of ['token', 'literal', 'light', 'dark']) {
+    const edge = mode === 'token' || mode === 'literal';
+    const bindings = edge ? edgeMap : map;
+    const variant = edge
+      ? edgeCase(mode === 'literal')
+      : mode === 'light'
+        ? source
+        : JSON.stringify({ ...JSON.parse(source), mode });
+    const proposal = propose(variant, bindings);
     assert.equal(
       proposal.status,
       'review',
       JSON.stringify(proposal.report.layers.filter((r) => r.unsupported.length)),
     );
-    const result = propose(variant, map, proposal.report.review);
+    const result = propose(variant, bindings, proposal.report.review);
     assert(result.status === 'candidate');
     const { files, report } = result;
-    assert.deepEqual(result, propose(variant, map, report.review));
+    assert.deepEqual(result, propose(variant, bindings, report.review));
     const dir = join(evidence, mode);
     mkdirSync(dir);
     for (const [name, value] of Object.entries(files)) write(dir, name, value);
@@ -257,7 +318,8 @@ try {
         await page.setContent(html);
         if (!ssr) await page.addScriptTag({ content: render });
         const label = framework + (ssr ? '-ssr' : '-mounted');
-        await inspect(page, variant, report.layers, label, mode);
+        if (edge) await inspectEdges(page, variant, label, mode);
+        else await inspect(page, variant, report.layers, label, mode);
         assert.deepEqual(errors, []);
         await page.close();
         console.error(mode, label, 'OK');
@@ -273,6 +335,7 @@ try {
         chromium: browser.version(),
         versions,
         checks,
+        regressions,
       },
       null,
       2,

@@ -106,6 +106,9 @@ Release mechanics and the compatibility contract live in
 
 ### Fixed
 
+- The Canvas component experiment preserves text styling after blank lines
+  and clips output to the selected frame. Fully excluded layers stop
+  generation before either framework receives files. (#462, #463)
 - Tagged deck PDFs now keep table header IDs and references stable across
   browser inspections. The ID bytes change once. Page content stays intact.
   (#449)

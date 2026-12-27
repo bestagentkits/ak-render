@@ -72,6 +72,14 @@ coordinates. Mode values resolve at generation time. Only referenced tokens beco
 variables. Numeric variables are unitless and lengths use `calc`. Review token names before
 publication. Load a single revision of the stylesheet per document and frame.
 
+Text style comes from the first nonblank fragment. Leading and trailing line breaks
+keep their line boxes. Text without a readable fragment blocks generation.
+The selected frame clips its output even when clipping is off in the design. A layer
+entirely outside that viewport or a nested clipping box blocks both files. Partial
+clipping produces a warning. The full text of a partly visible layer remains in the
+component and accessible to readers. Remove any sensitive material before generation.
+Rotations and mirrors within the selected frame are unsupported.
+
 Generate Tailwind 3 utilities from **only** `utilities.txt` using the `tw-` prefix with
 preflight disabled. Then load `fonts.css` and `canvas.css`. The fixture does this with
 PostCSS. Design text never becomes Tailwind input, markup, executable expressions or CSS.
@@ -98,6 +106,8 @@ visible layer box against a native layout recomputed at that width. It requires 
 screenshots across framework and rendering modes and a maximum geometry difference of 1 CSS px.
 
 [Recorded run](results/geometry.json) on Linux x64, Chromium 153.0.8010.12, light and dark
-modes, one page at a time. All 24 renders passed. The maximum difference across 576 layer
+modes, one page at a time. All 24 page renders passed. The maximum difference across 576 layer
 boxes was 0.0438 CSS px. The comparison is against source bounds. Pixel equality is between
-framework outputs. This single Vietnamese fixture does not establish general fidelity.
+framework outputs. Eight more renders check multiline Vietnamese text
+with token and literal styles in a fixed 200 × 80 frame, including hit testing on both
+sides of the clipping edge. These fixtures do not establish general fidelity.

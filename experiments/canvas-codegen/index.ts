@@ -7,9 +7,10 @@ import {
 } from '../../src/canvas/io/export-frame.js';
 import { frameLayers } from '../../src/canvas/io/report.js';
 import { layerCss } from '../../src/canvas/layout/css.js';
+import { overlap, type Rect, within } from '../../src/canvas/render/painted.js';
 import { designHash, parseDesign, type TextNode } from '../../src/design/index.js';
 import { type Binding, bind, readMap, type SystemMap } from './bindings.js';
-import { Styles } from './styles.js';
+import { Styles, visibleStyle } from './styles.js';
 
 const digest = (source: string) => createHash('sha256').update(source).digest('hex');
 const LIMITS = [
@@ -51,14 +52,15 @@ function inspect(frame: PreparedFrame, layer: PreparedLayer, fluid: boolean) {
   if (Array.isArray(node.radius)) problems.push('Independent corner radii');
   if (node.type === 'text') {
     const text = node as TextNode;
+    if (!visibleStyle(item)) problems.push('No visible text fragment to style');
     if (text.runs?.length) problems.push('Styled runs or links');
     if (text.verticalAlign && text.verticalAlign !== 'top')
       problems.push('Vertical text alignment');
     if (node.fills?.length || node.radius !== undefined) problems.push('Text box paint');
     if (item.text?.missing.length) problems.push('Missing glyphs');
   }
-  if (layerCss(frame.scene.layout, key)?.wrapper || (root && node.rotation))
-    problems.push('Rotated box requires a wrapper');
+  if (node.rotation || node.flipX || node.flipY || layerCss(frame.scene.layout, key)?.wrapper)
+    problems.push('Rotated or mirrored layers need a transformed publication viewport');
   if (fluid && root && !shown.layout) problems.push('Fluid frames require auto layout');
   if (fluid && !root && !shown.inFlow) problems.push('A freeform child cannot follow fluid width');
   if (shown.layout?.wrap) problems.push('Wrapping layout needs breakpoint review');
@@ -138,6 +140,9 @@ export function propose(source: string, mapping: string, approved?: string) {
   const omitted: Array<{ key: string; reason: string; blocks: boolean }> = [];
   const elements = new Map<string, ElementPlan>();
   const selectors = new Set<string>();
+  // Each window is in its layer's own coordinates. Canvas-aligned bounds
+  // include transforms above the selected root, absent from the publication.
+  const windows = new Map<string, Rect>();
   for (const [key, layer] of frame.layers) {
     if (layer.left) {
       // Unlike hidden layers, fully transparent layers still take space
@@ -152,7 +157,19 @@ export function propose(source: string, mapping: string, approved?: string) {
     if (selectors.has(selector)) throw new Error('Ambiguous layer selector');
     selectors.add(selector);
     const binding = assigned.get(key) ?? { use: node.type === 'text' ? 'p' : 'div' };
-    const warnings = layer.unseen ? [layer.unseen] : [];
+    const warnings: string[] = [];
+    const unsupported = inspect(frame, layer, map.width === 'fluid');
+    const { x, y, width, height } = shown;
+    const bounds = { x, y, width, height };
+    const viewport = key === map.frame ? bounds : shown.parent && windows.get(shown.parent);
+    if (!viewport) throw new Error('Missing publication viewport');
+    const visible = overlap(bounds, viewport);
+    if (layer.unseen || visible.width <= 0 || visible.height <= 0)
+      unsupported.push('Outside the publication viewport');
+    else if (!within(bounds, viewport))
+      warnings.push('Partially clipped by the publication viewport');
+    const inner = shown.clip ? visible : viewport;
+    windows.set(key, { ...inner, x: inner.x - x, y: inner.y - y });
     if (node.type === 'instance' && !assigned.has(key))
       warnings.push('Expanded instance without a component adapter');
     if (item.text?.overflow.x || item.text?.overflow.y)
@@ -165,7 +182,7 @@ export function propose(source: string, mapping: string, approved?: string) {
       binding,
       locks: [...shown.locks].sort(),
       warnings,
-      unsupported: inspect(frame, layer, map.width === 'fluid'),
+      unsupported,
     };
     layers.push(entry);
     if (entry.unsupported.length) continue;
