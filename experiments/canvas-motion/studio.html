@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Canvas · Motion Studio</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="studio.css">
+<script type="module" src="studio.js"></script>
+</head>
+<body>
+<header>
+  <h1><span class="brand" aria-hidden="true">◒</span>Motion Studio</h1>
+  <nav aria-label="Canvas workspace">
+    <button id="motion" aria-pressed="false">Timeline</button>
+    <button id="scene" aria-pressed="false" SCENE_OPTION>3D scene</button>
+  </nav>
+  <div class="actions">
+    <button id="undo" disabled>Undo</button>
+    <button id="redo" disabled>Redo</button>
+    <button id="reset" disabled>Reset</button>
+    <button id="save" class="primary" disabled>Save changes</button>
+  </div>
+</header>
+<main>
+  <div class="strip"><h2>PROJECT_TITLE</h2><span id="status" role="status">Local project · Experimental</span></div>
+  <section id="cover">
+    <img id="poster" alt="First frame of the Canvas project" src="data:image/svg+xml;base64,POSTER_BYTES">
+    <aside>
+      <p class="tag">Canvas workspace</p>
+      <h3>Set a frame.<br>Find the motion.</h3>
+      <p>Choose Timeline to edit the layers in this drawing. Try a different camera or material in the separate 3D scene.</p>
+      <p class="muted">Only Save changes writes your local project. The two workspaces open on demand.</p>
+      <noscript>The first frame stays readable here. Enable JavaScript to edit the project.</noscript>
+    </aside>
+  </section>
+  <section id="workspace" hidden></section>
+</main>
+</body>
+</html>

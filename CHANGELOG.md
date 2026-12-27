@@ -28,6 +28,17 @@ Release mechanics and the compatibility contract live in
   script-free viewing. The additional .fig check runs only on pinned test files
   outside the package. (#272)
 
+- The [Canvas source diff experiment](./experiments/canvas-sync/README.md)
+  maps reviewed edits back to HTML, TSX and CSS literals. It stages new
+  copies, checks build, behavior and visual evidence against the candidate
+  hashes and can restore the original bytes in a separate directory. (#268)
+- An opt-in [Canvas workspace for Motion Studio](./experiments/canvas-motion/README.md)
+  edits layer keyframes, paths and morph targets, freezes SVG frames and
+  exports silent MP4 or WebM clips. Open a separate 3D scene to edit objects,
+  camera and materials. Studio hides its cover while editing to keep the
+  preview in place. The Night flight example keeps the swift clear of
+  the heading throughout the clip. Tab and Shift+Tab now keep their place
+  in both inspectors. Available from a source checkout. (#271, #473, #475, #476)
 - Optional local [Canvas task branches](./docs/canvas-tasks.md) let a human
   review each agent's proposed artboard edits, detect changes to shared tokens
   and components, cancel work, approve a merge or undo it. (#266)

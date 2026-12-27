@@ -1,0 +1,17 @@
+{
+  "name": "ak-render-canvas-sync",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@9.15.0",
+  "scripts": {
+    "test": "node --test --test-concurrency=1 sync.test.mjs",
+    "verify-fixture": "node verify.mjs"
+  },
+  "devDependencies": {
+    "@types/react": "19.2.14",
+    "@types/react-dom": "19.2.3",
+    "react": "19.2.4",
+    "react-dom": "19.2.4",
+    "typescript": "6.0.3"
+  }
+}
