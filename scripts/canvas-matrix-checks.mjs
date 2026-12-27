@@ -49,6 +49,7 @@ export function browserEvidence(report, file, titles) {
 // This checks the isolated experiment, never production Figma compatibility.
 export function exchangeEvidence(report) {
   for (const key of ['codec', 'graph', 'kiwi']) assert.equal(report[key], '0.18.0');
+  assert.equal(report.chromium, '153.0.8010.12');
   assert.equal(report.production, 'closed');
   assert.equal(report.destinationEditing, 'unverified');
   assert.equal(report.clipboard, 'unverified');
@@ -67,8 +68,19 @@ export function exchangeEvidence(report) {
       item.pixels.ink.every((pixels) => Number.isInteger(pixels) && pixels > 0),
       item.sample,
     );
-    if (item.sample !== 'ak/mask.fig') {
-      assert(item.verifiedEdit.length && item.pixels.editPixels > 0, item.sample);
+    const ids = new Set(item.layers.map(([id]) => id));
+    assert.equal(ids.size, item.layers.length, item.sample);
+    if (item.sample === 'ak/mask.fig') {
+      assert.deepEqual(item.verifiedEdit, []);
+      assert.equal(item.pixels.editPixels, 0);
+      assert(item.layers.some((layer) => layer[5].includes('mask') && !layer[6].length));
+    } else {
+      assert.equal(item.verifiedEdit.length, 1);
+      assert(
+        ids.has(item.verifiedEdit[0].id) && item.verifiedEdit[0].fields.length > 0,
+        item.sample,
+      );
+      assert(item.pixels.editPixels > 0, item.sample);
       edits++;
     }
     assert.deepEqual(

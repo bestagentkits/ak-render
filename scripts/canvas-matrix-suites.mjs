@@ -51,6 +51,7 @@ export const unit = [
     'P2 #262',
     'canvas-bridge-deck',
     'carries no hidden layer or private name into the audience deck',
+    'refuses a widget mapping, which only a page can hold',
   ],
   [
     'P3 #260',

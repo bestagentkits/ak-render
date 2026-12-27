@@ -22,6 +22,11 @@ Release mechanics and the compatibility contract live in
 
 ### Added
 
+- `pnpm canvas:matrix` checks native design files, scoped edits, local and
+  embedded editing, offline handoff and reader output before a Canvas
+  release. The [release matrix](./docs/canvas-matrix.md) records the open
+  hardware, native input and Figma checks. (#264)
+
 - `canvas export --format editable-html` creates a private offline editor for
   the whole design. Edit plain text, move layers, save an independent copy or
   download the native source. Publish a single frame without the editor or

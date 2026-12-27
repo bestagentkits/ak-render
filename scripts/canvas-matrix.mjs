@@ -62,7 +62,12 @@ async function check(name, inspect) {
 }
 function run(log, args, extra = {}) {
   const fd = openSync(join(dir, log), 'wx');
-  const environment = { ...process.env, ...extra };
+  const environment = {
+    ...process.env,
+    ...extra,
+    RECORD_CANVAS_TEXT: '0',
+    AK_RENDER_CHROMIUM: chromium.executablePath(),
+  };
   delete environment.NO_COLOR;
   try {
     const proc = spawnSync(process.execPath, args, { env: environment, stdio: ['ignore', fd, fd] });
@@ -73,25 +78,29 @@ function run(log, args, extra = {}) {
   }
 }
 
-const built = await check('Build and generated files', () => {
+let api;
+const built = await check('Build and generated files', async () => {
+  assert(process.env.npm_execpath, 'Run pnpm canvas:matrix');
   for (const command of ['build', 'canvas-runtime:check', 'canvas-fonts:check', 'editor:check']) {
-    run(`${command.replace(':', '-')}.log`, [
-      process.env.npm_execpath ?? 'node_modules/pnpm/bin/pnpm.cjs',
-      'run',
-      command,
-    ]);
+    run(`${command.replace(':', '-')}.log`, [process.env.npm_execpath, 'run', command]);
   }
+  api = await import('../dist/index.js');
   return 'Build, Canvas runtime, font metrics and page editor verified';
 });
-await check('Chromium', async () => {
-  const session = await chromium.launch();
-  try {
-    env.chromium = session.version();
-    assert.match(env.chromium, /^153\./);
-    return env.chromium;
-  } finally {
-    await session.close();
+const browserReady = await check('Chromium', async () => {
+  // Verify both the default Playwright shell and the full executable used by the CLI.
+  for (const options of [{}, { executablePath: chromium.executablePath() }]) {
+    const session = await chromium.launch(options);
+    try {
+      const actual = session.version();
+      assert.match(actual, /^153\./);
+      if (env.chromium) assert.equal(actual, env.chromium);
+      env.chromium = actual;
+    } finally {
+      await session.close();
+    }
   }
+  return env.chromium;
 });
 
 const spike = 'experiments/canvas-openpencil/results/';
@@ -109,7 +118,7 @@ await check('P0 #249 #250 backend isolation', () => {
 });
 
 if (built) {
-  const { compile, parseDesign, serializeDesign } = await import('../dist/index.js');
+  const { compile, parseDesign, serializeDesign } = api;
   await check('P1 #248 #255 native files', () => {
     const paths = [
       'studio/demo',
@@ -198,15 +207,17 @@ if (built) {
 }
 
 await check('P2 #258 projected layer reports', () => {
-  const { records, retained, edits } = exchangeEvidence(read(`${spike}fig-exchange.json`));
-  return (
-    records +
-    ' records, ' +
-    retained +
-    ' source only, ' +
-    edits +
-    ' visible edits. Prototype reactions lost'
+  const report = read(`${spike}fig-exchange.json`);
+  const sources = read('experiments/canvas-openpencil/exchange/sources.json');
+  const expected = Object.entries(sources).flatMap(([collection, entry]) =>
+    Object.keys(entry.files).map((file) => `${collection}/${file}`),
   );
+  assert.deepEqual(report.samples.map((sample) => sample.sample).sort(), expected.sort());
+  for (const [file, hash] of Object.entries(sources.ak.files)) {
+    assert.equal(digest(readFileSync(join(spike, 'samples', file))), hash, file);
+  }
+  const { records, retained, edits } = exchangeEvidence(report);
+  return `${records} records, ${retained} source only, ${edits} visible edits. Prototype reactions lost`;
 });
 await check('P3 #263 paired software trace integrity', () => {
   const profile = (phase) => read(`docs/artifacts/canvas-profile-${phase}.json`);
@@ -253,32 +264,37 @@ await suites('unit', unit, '.test.ts', unitEvidence, (files, _, output) => {
     'node_modules/vitest/vitest.mjs',
     'run',
     '--maxWorkers=1',
+    '--retry=0',
     '--reporter=json',
     '--outputFile',
     output,
     ...files,
   ]);
 });
-await suites('browser', browser, '.spec.ts', browserEvidence, (files, titles, output) => {
-  const escaped = titles.map((name) => name.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&'));
-  run(
-    'browser.log',
-    [
-      'node_modules/@playwright/test/cli.js',
-      'test',
-      '--workers=1',
-      '--retries=0',
-      '--forbid-only',
-      '--reporter=json',
-      '--output',
-      join(dir, 'browser-artifacts'),
-      '--grep',
-      `(?:${escaped.join('|')})$`,
-      ...files,
-    ],
-    { PLAYWRIGHT_JSON_OUTPUT_FILE: output },
-  );
-});
+if (!built || !browserReady) {
+  record('browser evidence', 'BLOCKED', 'Requires a fresh build and Chromium 153');
+} else {
+  await suites('browser', browser, '.spec.ts', browserEvidence, (files, titles, output) => {
+    const escaped = titles.map((name) => name.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&'));
+    run(
+      'browser.log',
+      [
+        'node_modules/@playwright/test/cli.js',
+        'test',
+        '--workers=1',
+        '--retries=0',
+        '--forbid-only',
+        '--reporter=json',
+        '--output',
+        join(dir, 'browser-artifacts'),
+        '--grep',
+        `(?:${escaped.join('|')})$`,
+        ...files,
+      ],
+      { PLAYWRIGHT_JSON_OUTPUT_FILE: output },
+    );
+  });
+}
 
 // Remove a blocker only in a reviewed change that checks the missing evidence.
 // Test doubles and software GL cannot authorize these rows.
