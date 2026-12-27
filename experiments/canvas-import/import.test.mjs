@@ -273,3 +273,51 @@ test('CLI accepts only named files, writes exclusively into a new directory and 
     rmSync(folder, { recursive: true, force: true });
   }
 });
+
+test('entity spelling cannot become Canvas text or a writable origin after whitespace normalization', () => {
+  const examples = [
+    ['&amp;', '&'],
+    ['&quot;', '"'],
+    ['&#65;', 'A'],
+    ['&#x1F4CC;', '📌'],
+  ];
+  for (const whitespace of [' ', '  ', '\t\t', '\n', '\r\n', ' \n ']) {
+    for (const [encoded, decoded] of examples) {
+      for (const format of ['html', 'tsx']) {
+        const input = fixture(format);
+        const text = `A${whitespace}${encoded} B`;
+        input.source = input.source.replace('Một ngày ở Phú Yên', text);
+        const { document, report } = preview(input);
+        const title = row(report, 'title');
+        if (format === 'tsx') {
+          assert.equal(title, undefined, text);
+          const omission = report.omitted.find((item) => item.key === 'title');
+          assert.equal(omission.reason, 'Encoded JSX text needs review');
+          assert(input.source.slice(omission.start, omission.end).includes(text));
+        } else {
+          assert.equal(document.nodes[title.id].text, `A ${decoded} B`);
+          assert.equal(title.fields.text, undefined);
+          assert.match(title.warnings.join(), /read-only/);
+        }
+        assert(!serializeDesign(document).includes(encoded));
+        assert(row(report, 'subtitle'));
+      }
+    }
+  }
+});
+
+test('JSX literal expressions stay separate from encoded text and normalized plain text', () => {
+  const input = fixture('tsx');
+  input.source = input.source
+    .replace('Một ngày ở Phú Yên', '{"A  &amp; B"}')
+    .replace('Từ ánh', 'Từ   ánh');
+  const { document, report } = preview(input);
+  assert(!row(report, 'title'));
+  assert.equal(
+    report.omitted.find((item) => item.key === 'title').reason,
+    'Dynamic expression or state omitted',
+  );
+  const subtitle = row(report, 'subtitle');
+  assert.equal(subtitle.fields.text, undefined);
+  assert.match(document.nodes[subtitle.id].text, /^Từ ánh/);
+});

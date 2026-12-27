@@ -247,13 +247,17 @@ function jsx(source, enter, omit) {
       return { ...expanded, ...where };
     }
     const result = element(tag, attrs, where.start, where.end);
-    if (!result.reason && ts.isJsxElement(n))
-      content(
-        result,
-        n.children.map((child) => visit(child, depth + 1, props)),
-      );
-    if (result.text?.range?.syntax === 'jsx-text' && result.text.value.includes('&'))
-      result.reason = 'Encoded JSX text needs review';
+    if (!result.reason && ts.isJsxElement(n)) {
+      // The TS parser keeps entity spellings. Inspect raw JSX text before
+      // collapsing whitespace can remove its exact source range.
+      if (n.children.some((child) => ts.isJsxText(child) && child.text.includes('&')))
+        result.reason = 'Encoded JSX text needs review';
+      else
+        content(
+          result,
+          n.children.map((child) => visit(child, depth + 1, props)),
+        );
+    }
     return result;
   }
   const main = returned(root);

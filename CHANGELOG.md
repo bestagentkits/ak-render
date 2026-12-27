@@ -126,6 +126,9 @@ Release mechanics and the compatibility contract live in
   of pixel-aligned PDF images at 1:1. Each fractional placement reports the
   risk of interpolation even at 1:1. (#464)
 
+- Static Canvas import now flags encoded JSX text for review even after
+  repeated spaces or line breaks. HTML entities still decode as read-only
+  text in the source map. (#471)
 - The Canvas component experiment preserves text styling after blank lines
   and clips output to the selected frame. Fully excluded layers stop
   generation before either framework receives files. (#462, #463)

@@ -56,7 +56,10 @@ The original image bytes, including any metadata, become part of the design.
   return. A local component is a named function returning JSX in one statement
   with plain destructured props. Each self-closing call supplies literal strings,
   forwards `id` to the root and uses the same slot markers as HTML. Text and image
-  slots can read these props. Nested component calls and dynamic state are outside
+  slots can read these props. JSX text or string props with an ampersand are
+  omitted for review before whitespace normalization. HTML character references
+  are decoded by the HTML parser and have no writable source range.
+  Nested component calls and dynamic state are outside
   the subset. Module statements and function setup are never run. Runtime behavior,
   conditional rendering and event semantics require a separate review.
 - [CSS](fixture/coast.css) uses single class selectors in source order and integer
