@@ -122,6 +122,8 @@ Release mechanics and the compatibility contract live in
 
 ### Fixed
 
+- Canvas command help lists local commands first again and includes the
+  optional Cloud commands at the end. (#470)
 - The graphics experiment keeps hard edges on bounded integer enlargements
   of pixel-aligned PDF images at 1:1. Each fractional placement reports the
   risk of interpolation even at 1:1. (#464)
