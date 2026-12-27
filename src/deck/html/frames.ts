@@ -28,6 +28,7 @@ export interface SlideFrame {
   content: number;
   /** The smallest text of the drawing, when the box draws it too small to read. */
   small?: SmallText;
+  joinedWidth?: string;
 }
 
 export interface SmallText {
@@ -148,6 +149,7 @@ export function slideFrame(
     below,
     drawn,
     content,
+    ...(placed.joinedWidth ? { joinedWidth: placed.joinedWidth } : {}),
     ...(small === undefined ? {} : { small }),
   };
 }

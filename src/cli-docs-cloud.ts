@@ -366,9 +366,12 @@ async function pull(args: Args, io: CliIo, context: Context): Promise<number> {
   if (!loaded.ok) throw refusal(loaded, LIST);
   const { spec, revision } = loaded.document;
   const say = write(out, `${JSON.stringify(spec, null, 2)}\n`, args.on.has('overwrite'), io);
+  const wrote = `wrote revision ${revision.id} to ${out}`;
+  // A stream has no editable copy that a later push could read.
+  if (isPipeOrDevice(out)) return print(say, args, { id, revision: revision.id, out }, wrote);
   const next = updateCommand(out, id, revision.id, args.values.workspace);
   return print(say, args, { id, revision: revision.id, out, next, ...shellField(next) }, [
-    `wrote revision ${revision.id} to ${out}`,
+    wrote,
     `to save your edits${shellNote(next)}: ${next}`,
   ]);
 }
@@ -530,10 +533,11 @@ export async function runDocsCloudCommand(
   const [name, ...rest] = argv;
   const at = argv.indexOf('--workspace');
   const workspace = at === -1 ? undefined : argv[at + 1];
+  let failureStream = io.stdout;
   const fail = (code: string, message: string, exit: number, next?: string) => {
     const command = next === undefined ? undefined : following(next, workspace);
     if (argv.includes('--json')) {
-      io.stdout(
+      failureStream(
         jsonLine({
           ok: false,
           code,
@@ -555,6 +559,11 @@ export async function runDocsCloudCommand(
   }
   try {
     const args = parse(rest);
+    // A failed streamed write may have filled part of stdout or closed the
+    // pipe. Never try to append a JSON error to those bytes.
+    const out = args.values.out;
+    if ((action === 'pull' || action === 'export') && out !== undefined && isStandardOutput(out))
+      failureStream = io.stderr;
     return await ACTIONS[action](args, io, {
       store: () => {
         const client = createCloudDocumentsClient({

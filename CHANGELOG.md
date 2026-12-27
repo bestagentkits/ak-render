@@ -73,6 +73,13 @@ Release mechanics and the compatibility contract live in
 
 ### Fixed
 
+- A Cloud pull to a pipe no longer suggests pushing the pipe. A closed pipe
+  reports one JSON error on stderr. `--profile` keeps joined output streams
+  clean, and PDF `--out -` streams the PDF to stdout. (#413)
+- Deck PDFs now include structure tags and count pages from the PDF index.
+  Picture-heavy decks get 120 seconds by default for PDF export. A full-slide
+  solid fill can be saved as PNG. Canvas and deck export reports warn when
+  joined letters use estimated widths. (#413)
 - The rehearsal clock now counts whole seconds accurately across repeated
   timer ticks. This changes the private presenter file only. Published
   audience decks retain the same bytes. (#422, #423)

@@ -6,10 +6,11 @@
 
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, expect, test } from '@playwright/test';
+import { buildSync } from 'esbuild';
 import { parse } from 'yaml';
 import { embedFrame } from '../../src/canvas/bridge/refresh.js';
 import { compileDeck } from '../../src/deck/html/compile.js';
@@ -158,6 +159,8 @@ test.describe('deck export', () => {
     const pdf = await exportPage({ ...deckOptions, html, format: 'pdf', out: pdfOut });
     expect(pdf.deck).toMatchObject({ slides: SLIDES });
     const bytes = readFileSync(pdfOut).toString('latin1');
+    expect(bytes).toContain('/StructTreeRoot');
+    expect(bytes).toMatch(/\/Marked\s+true/u);
     const boxes = [...bytes.matchAll(/\/MediaBox \[0 0 ([\d.]+) ([\d.]+)\]/gu)];
     expect(boxes).toHaveLength(SLIDES);
     for (const [, width, height] of boxes) {
@@ -262,12 +265,84 @@ test.describe('deck export', () => {
     const titled = compileDeck({
       kind: 'deck',
       version: 1,
-      meta: { title: 'How a /Type /Page entry works' },
+      meta: { title: 'How a /Type /Page entry works: 1 0 obj <</Type /Page' },
       slides: [{ layout: 'agenda', objects: [{ type: 'text', slot: 'title', text: 'One' }] }],
     }).html;
     const out = join(dir, 'titled.pdf');
     const taken = await exportPage({ ...deckOptions, html: titled, format: 'pdf', out });
     expect(taken.deck).toMatchObject({ slides: 1 });
+  });
+
+  test('a full-stage solid rectangle is a valid one-colour PNG', async () => {
+    const solid = compileDeck({
+      kind: 'deck',
+      version: 1,
+      meta: { title: 'Colour' },
+      slides: [
+        {
+          layout: 'blank',
+          objects: [
+            {
+              type: 'shape',
+              shape: 'rect',
+              fill: 'accent',
+              frame: { x: 0, y: 0, w: 1280, h: 720 },
+            },
+          ],
+        },
+      ],
+    }).html;
+    const out = join(workspace.dir(), 'solid.png');
+    const taken = await exportPage({ ...deckOptions, html: solid, format: 'png', out, scale: 1 });
+    const shot = decodePng(readFileSync(taken.deck?.files[0] as string));
+    const rgb = shot.data.slice(0, shot.step);
+    expect(shot.data.every((n, i) => n === rgb[i % shot.step])).toBe(true);
+    expect(new Set(rgb).size).toBeGreaterThan(1);
+  });
+
+  test('the PDF CLI streams only the document with --out -', async () => {
+    const cwd = workspace.dir();
+    const built = resolve('test-results', `deck-export-cli-${process.pid}.mjs`);
+    buildSync({
+      entryPoints: [resolve('src/cli.ts')],
+      bundle: true,
+      platform: 'node',
+      format: 'esm',
+      packages: 'external',
+      outfile: built,
+      logLevel: 'error',
+    });
+    const file = join(cwd, 'tiny.json');
+    writeFileSync(
+      file,
+      JSON.stringify({
+        kind: 'deck',
+        version: 1,
+        meta: { title: 'One' },
+        slides: [{ layout: 'section', objects: [{ type: 'text', slot: 'title', text: 'One' }] }],
+      }),
+    );
+    const args = [
+      built,
+      'export',
+      file,
+      '--format',
+      'pdf',
+      '--out',
+      '-',
+      '--chromium',
+      chromium.executablePath(),
+      '--json',
+    ];
+    const done = spawnSync(process.execPath, args, { cwd });
+    rmSync(built, { force: true });
+    expect(done.status, done.stderr.toString()).toBe(0);
+    expect(JSON.parse(done.stderr.toString())).toMatchObject({
+      ok: true,
+      deck: { files: ['/dev/stdout'] },
+    });
+    expect(done.stdout.toString('latin1')).toMatch(/^%PDF-[\s\S]*%%EOF\s*$/u);
+    expect(readdirSync(cwd)).not.toContain('-');
   });
 
   test('a budget too short for the deck says so and writes nothing', async () => {

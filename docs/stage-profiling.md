@@ -20,6 +20,9 @@ ak-render page.yaml --out page.html --profile 2> profile.jsonl
 
 ## The report
 
+Keep stderr separate. If a shell joins stdout and stderr to one pipe or file
+with `2>&1`, the CLI omits profiling output to keep artifacts and JSON intact.
+
 Schema `ak-render.stage-profile/v1` (`src/profile/stage-profile.ts` owns it):
 
 ```json

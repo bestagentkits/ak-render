@@ -137,6 +137,27 @@ describe.skipIf(process.platform === 'win32')('a page written to standard output
     },
   );
 
+  it('keeps a profiled artifact or JSON response clean when stderr joins stdout', () => {
+    const { stdout } = piped('deck.json --out /dev/stdout --profile 2>&1');
+    expect(stdout.trimEnd().endsWith('</html>')).toBe(true);
+    const validated = piped('validate deck.json --json --profile 2>&1');
+    expect(JSON.parse(validated.stdout)).toMatchObject({ ok: true, kind: 'deck' });
+    expect(piped('missing.json --profile 2>&1', '', 'cat', '2').stdout).toContain('cannot read');
+  });
+
+  it('keeps composed and repaired output clean on a joined pipe', () => {
+    writeFileSync(
+      join(dir, 'outline.json'),
+      JSON.stringify({ intent: 'deck-outline', content: { report: '## A\n\nOne.' } }),
+    );
+    for (const file of ['input.yaml', 'outline.json']) {
+      const { stdout } = piped(`compose ${file} --out /dev/stdout --profile 2>&1`);
+      expect(stdout.trimEnd().endsWith('</html>')).toBe(true);
+    }
+    const repaired = piped('repair fixable.json --out /dev/stdout --profile 2>&1', '', 'cat', '1');
+    expect(JSON.parse(repaired.stdout)).toMatchObject({ version: 1 });
+  });
+
   it('reports a reader that has gone away', () => {
     nonBlocking();
     const done = sh(

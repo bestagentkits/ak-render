@@ -114,6 +114,8 @@ function drop(partial: string): void {
  * over it.
  */
 function descriptorNamed(out: string): number | undefined {
+  // The CLI also uses this spelling for PDF --out - on Windows.
+  if (out === '/dev/stdout') return 1;
   let at = resolve(out);
   try {
     for (let hops = 0; hops < 40; hops += 1) {
@@ -169,8 +171,13 @@ export function writeNamed(out: string, data: string | Uint8Array): void {
  * pipe, so that anything said on either would end up inside what was written.
  */
 export function takesStandardError(out: string): boolean {
+  return isStandardOutput(out) && standardStreamsMerged();
+}
+
+/** The shell joined both streams to one pipe or file, e.g. with 2>&1. */
+export function standardStreamsMerged(): boolean {
   try {
-    if (isatty(2) || !isStandardOutput(out)) return false;
+    if (isatty(2)) return false;
     const [stdout, stderr] = [fstatSync(1), fstatSync(2)];
     return stdout.dev === stderr.dev && stdout.ino === stderr.ino;
   } catch {

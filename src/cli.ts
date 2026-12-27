@@ -140,13 +140,21 @@ import { repair } from './spec/repair.js';
 import { validate } from './spec/validate.js';
 import { buildThemeCatalog, type ThemeCatalog } from './theme/theme-catalog.js';
 import { PACKAGE_NAME, VERSION } from './version.js';
-import { isPipeOrDevice, isStandardOutput, takesStandardError, writeNamed } from './write-whole.js';
+import {
+  isPipeOrDevice,
+  isStandardOutput,
+  standardStreamsMerged,
+  takesStandardError,
+  writeNamed,
+} from './write-whole.js';
 
 export interface CliIo {
   stdout: (text: string) => void;
   stderr: (text: string) => void;
   /** Reads the whole of standard input; used when the spec path is `-`. */
   stdin?: () => string;
+  /** In a real shell these streams may lead to one file or pipe. */
+  merged?: boolean;
 }
 
 const defaultIo: CliIo = {
@@ -356,6 +364,15 @@ function repairCommand(args: string[], io: CliIo, flags: Flags): number {
     }
   }
 
+  // A parsed spec is written even when some errors remain (exit 1).
+  // The change log must never become part of that spec.
+  if (parsed && io.merged) {
+    if (flags.out === undefined && !flags.json) {
+      io.stdout(repaired);
+      return result.ok ? 0 : 1;
+    }
+    if (flags.out !== undefined && isStandardOutput(flags.out)) return result.ok ? 0 : 1;
+  }
   if (flags.json) {
     const { spec: _spec, text: _text, ...report } = result;
     say(
@@ -1085,7 +1102,8 @@ async function exportCommand(args: string[], io: CliIo, flags: Flags): Promise<n
   if (file === undefined || extra.length > 0 || flags.out === undefined || format === undefined) {
     return bad(`usage: ${COMMANDS.export?.usage ?? 'ak-render export <spec>'}`);
   }
-  const clash = inputOverwrite(file, { '--out': flags.out });
+  const target = format === 'pdf' && flags.out === '-' ? '/dev/stdout' : flags.out;
+  const clash = inputOverwrite(file, { '--out': target });
   if (clash !== undefined) return bad(clash);
   if (format !== 'pptx' && !video && !(EXPORT_FORMATS as readonly string[]).includes(format)) {
     return bad(`--format must be one of ${EXPORT_FORMATS.join(', ')}, pptx, mp4, webm`);
@@ -1146,13 +1164,13 @@ async function exportCommand(args: string[], io: CliIo, flags: Flags): Promise<n
     return bad(`--format ${format} exports a deck (kind: deck); a page has no video export`);
   }
   if (isDeckSource(text)) {
-    return exportDeckCommand(file, flags.out, format as ExportFormat, text, io, flags, {
+    return exportDeckCommand(file, target, format as ExportFormat, text, io, flags, {
       timeoutMs,
       scale,
       fail,
     });
   }
-  const out = resolve(flags.out);
+  const out = target === '/dev/stdout' ? target : resolve(target);
   // When the file goes to standard output, the receipt does not, and nothing
   // is said where standard error joins it. Asked before the export, which may
   // replace the file standard output is.
@@ -1267,7 +1285,7 @@ async function exportDeckCommand(
   }
   const themed = themedDeckText(text, flags.theme);
   if ('refused' in themed) return refuseOutput(themed.refused, flags, io);
-  const out = resolve(target);
+  const out = target === '/dev/stdout' ? target : resolve(target);
   const merged = format === 'pdf' && takesStandardError(out);
   const warn: CliIo = merged ? { ...io, stderr: () => {} } : io;
   let compiled: ReturnType<typeof compileDeckContext>;
@@ -1288,6 +1306,7 @@ async function exportDeckCommand(
     return runVideoExport({
       inputFile: file,
       html: compiled.html,
+      warnings: compiled.diagnostics,
       text: themed.text,
       format: video,
       out,
@@ -1312,7 +1331,7 @@ async function exportDeckCommand(
       format,
       out,
       baseDir: specDir(file),
-      timeoutMs: given.timeoutMs,
+      ...(flags.timeout === undefined ? {} : { timeoutMs: given.timeoutMs }),
       scale: given.scale,
       ...(flags.scheme === undefined ? {} : { colorScheme: flags.scheme as 'light' | 'dark' }),
       ...(flags.chromium === undefined ? {} : { executablePath: flags.chromium }),
@@ -1460,7 +1479,7 @@ function composeCommand(args: string[], io: CliIo, flags: Flags): number {
       dryRun: flags.dryRun === true,
       json: flags.json,
       write: (path, data) => writeOutput(path, data, io),
-      io,
+      io: { ...io, stdout: receiptStream(io, flags.specOut, flags.dryRun ? undefined : flags.out) },
       ...(flags.theme === undefined ? {} : { theme: flags.theme }),
       ...(flags.specOut === undefined ? {} : { specOut: flags.specOut }),
       ...(flags.out === undefined ? {} : { out: flags.out }),
@@ -1953,7 +1972,7 @@ const COMMANDS: Record<string, Command> = {
       serveMcp({
         cwd: process.cwd(),
         home: homedir(),
-        ...profileSinkFor(flags.profile, (line) => io.stderr(line)),
+        ...(io.merged ? {} : profileSinkFor(flags.profile, (line) => io.stderr(line))),
         ...(flags.live ? { live: createLocalLiveHost(process.cwd(), homedir(), port) } : {}),
       });
       return 0;
@@ -2272,12 +2291,29 @@ export function run(argv: readonly string[], to: CliIo = defaultIo): number | Pr
       return refuseOutput(message, parsed.flags, io);
     }
   }
+  const merged = to === defaultIo && standardStreamsMerged();
+  if (merged) io.merged = true;
   const profiled =
-    name !== 'mcp' && (parsed.flags.profile || profilingRequested(process.env.AK_RENDER_PROFILE));
+    !merged &&
+    name !== 'mcp' &&
+    (parsed.flags.profile || profilingRequested(process.env.AK_RENDER_PROFILE));
   if (profiled) {
     parsed.flags.profiler = createStageProfiler({ operation: name, memory: nodeMemorySampler() });
   }
+  // A receipt on a joined pipe would append text to the HTML or spec.
+  // Preserve diagnostics on failure.
+  const messages =
+    merged &&
+    ['compile', 'compose'].includes(name) &&
+    (parsed.flags.out === undefined ||
+      isStandardOutput(parsed.flags.out) ||
+      (name === 'compose' &&
+        parsed.flags.specOut !== undefined &&
+        isStandardOutput(parsed.flags.specOut)))
+      ? ([] as string[])
+      : undefined;
   const finish = (code: number): number => {
+    if (messages && code !== 0) io.stderr(messages.join(''));
     if (parsed.flags.profiler !== undefined) {
       writeProfile(parsed.flags.profiler.report(code === 0 ? 'ok' : 'failed'), (line) =>
         io.stderr(line),
@@ -2286,7 +2322,8 @@ export function run(argv: readonly string[], to: CliIo = defaultIo): number | Pr
     return code;
   };
 
-  const output = parsed.flags.json ? jsonSafe(io) : io;
+  const answers = messages ? { ...io, stderr: (line: string) => messages.push(line) } : io;
+  const output = parsed.flags.json ? jsonSafe(answers) : answers;
 
   let outcome: number | Promise<number>;
   try {
@@ -2320,12 +2357,17 @@ function isMainModule(): boolean {
 if (isMainModule()) {
   // Where standard error cannot be written either, the exit code still says it.
   process.stderr.on('error', () => {});
+  // A consumer can also close a pipe while a receipt is draining.
+  process.stdout.on('error', (error: NodeJS.ErrnoException) => {
+    if (error.code !== 'EPIPE') throw error;
+    process.exitCode = 2;
+  });
   const code = run(process.argv.slice(2));
   if (typeof code === 'number') process.exitCode = code;
   else {
     code.then(
       (value) => {
-        process.exitCode = value;
+        process.exitCode ??= value;
       },
       (error: unknown) => {
         const message = error instanceof Error ? error.message : String(error);
