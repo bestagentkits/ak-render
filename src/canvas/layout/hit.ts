@@ -109,7 +109,16 @@ export function hitTest(
   options: HitOptions = {},
 ): Hit | undefined {
   if (!Number.isFinite(point.x) || !Number.isFinite(point.y)) return undefined;
-  const keys = [...layout.nodes.keys()];
+  return hitAmong(layout, point, options, [...layout.nodes.keys()]);
+}
+
+/** Same exact test for a conservative subset in paint order, used by Studio. */
+export function hitAmong(
+  layout: ResolvedLayout,
+  point: Point,
+  options: HitOptions,
+  keys: readonly string[],
+): Hit | undefined {
   const { scope } = options;
   // Tree order is paint order, so the last layer is on top.
   for (let i = keys.length - 1; i >= 0; i -= 1) {

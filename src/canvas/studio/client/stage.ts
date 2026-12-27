@@ -6,6 +6,7 @@ import { apply, type Bounds } from '../../../design/geometry.js';
 import { union } from '../../geometry/bounds.js';
 import type { ResolvedScene } from '../../render/resolved.js';
 import { itemSvg } from '../../render/scene-svg.js';
+import { sameTree } from '../model/redraw.js';
 import { HANDLES } from '../model/transform.js';
 import { fit as fitView, type Point, rulerStep, toScreen, toWorld, zoomAt } from '../model/view.js';
 import type { App } from './app.js';
@@ -62,6 +63,8 @@ export class Stage {
   readonly transient = s('g', { class: 'transient' });
   private readonly rulers = s('g', { class: 'rulers' });
   private drawn = new Map<string, { markup: string; element: Element }>();
+  private rendered?: ResolvedScene['document'];
+  private clipped = new Map<string, Bounds>();
   /** How much of the foot of the canvas is taken up; the shell knows. */
   covered: () => number = () => 0;
 
@@ -107,9 +110,22 @@ export class Stage {
   /** Replace only the top-level layers that look different. */
   draw(scene: ResolvedScene): void {
     const next = new Map<string, { markup: string; element: Element }>();
+    this.clipped.clear();
     for (const key of scene.roots) {
-      const markup = this.markup(scene, key);
       const was = this.drawn.get(key);
+      const markup =
+        was && sameTree(this.rendered, scene.document, key) ? was.markup : this.markup(scene, key);
+      const item = scene.items.get(key);
+      // Overflowing children, strokes and shadows may paint outside a root's box.
+      if (
+        item &&
+        (item.node.type === 'artboard' || item.node.type === 'frame') &&
+        item.shown.clip &&
+        !item.node.strokes?.length &&
+        !item.node.shadows?.length
+      )
+        this.clipped.set(key, item.shown.bounds);
+
       const clean = was && was.markup === markup && !was.element.hasAttribute('data-preview');
       const element = clean
         ? was.element
@@ -118,13 +134,14 @@ export class Stage {
           : this.parse(markup);
       next.set(key, { markup, element });
     }
+    this.rendered = scene.document;
     this.drawn = next;
     const elements = [...next.values()].map((entry) => entry.element);
     const shown = this.world.children;
     // Putting the same elements back would make the browser lay them all out again.
     if (shown.length !== elements.length || elements.some((element, i) => shown[i] !== element))
       this.world.replaceChildren(...elements);
-    this.paint();
+    this.paint(scene);
   }
 
   /** The drawn element of a layer. */
@@ -205,17 +222,46 @@ export class Stage {
     return s('polygon', { class: className, points: points.map((p) => `${p.x},${p.y}`).join(' ') });
   }
 
+  /** Keep overscan for small pans. Leave the DOM in paint order so previews,
+   * selections and returning to a screen still have their original elements.
+   */
+  private cull(width: number, height: number): void {
+    const { view } = this.app;
+    const from = toWorld(view, { x: -64, y: -64 });
+    const to = toWorld(view, { x: width + 64, y: height + 64 });
+    for (const [key, box] of this.clipped) {
+      const element = this.drawn.get(key)?.element;
+      if (!element) continue;
+      const outside =
+        width > 0 &&
+        height > 0 &&
+        (box.x > to.x ||
+          box.y > to.y ||
+          box.x + box.width < from.x ||
+          box.y + box.height < from.y) &&
+        !element.hasAttribute('data-preview') &&
+        !element.hasAttribute('data-moved');
+      if (outside === element.hasAttribute('display')) continue;
+      if (outside) element.setAttribute('display', 'none');
+      else element.removeAttribute('display');
+    }
+  }
+
   /** Selection outlines, handles, guides and rulers. */
   paint(scene = this.app.scene): void {
     if (!scene) return;
+    // Read the viewport before touching the SVG. Reading it again after a
+    // transform forces synchronous layout of the entire design on each pan.
+    const { width, height } = this.size;
     const { view, selection, scope } = this.app;
+    this.cull(width, height);
     this.world.setAttribute(
       'transform',
       `matrix(${view.zoom} 0 0 ${view.zoom} ${view.panX} ${view.panY})`,
     );
     this.overlay.replaceChildren();
-    this.paintGuides(scene);
-    this.paintFrameNames(scene);
+    this.paintGuides(scene, width, height);
+    this.paintFrameNames(scene, height);
     if (scope !== null) this.overlay.append(this.outline(this.corners(scope, scene), 'scope'));
     for (const id of selection)
       this.overlay.append(this.outline(this.corners(id, scene), 'selected'));
@@ -227,7 +273,7 @@ export class Stage {
     )
       this.paintHandles(scene, selection[0] as string);
     for (const feature of features()) feature.overlay?.(this.app, this.overlay);
-    this.paintRulers();
+    this.paintRulers(width, height);
   }
 
   private paintHandles(scene: ResolvedScene, id: string): void {
@@ -301,19 +347,20 @@ export class Stage {
   }
 
   /** Each artboard's name above its top left corner. */
-  private paintFrameNames(scene: ResolvedScene): void {
+  private paintFrameNames(scene: ResolvedScene, height: number): void {
     for (const key of scene.roots) {
-      const node = scene.items.get(key)?.node;
-      const [corner] = this.corners(key, scene);
-      if (node?.type !== 'artboard' || !corner) continue;
+      const item = scene.items.get(key);
+      if (item?.node.type !== 'artboard') continue;
+      const { node } = item;
+      const corner = toScreen(this.app.view, apply(item.shown.matrix, { x: 0, y: 0 }));
+      if (corner.y < -64 || corner.y > height + 64) continue;
       this.overlay.append(
         s('text', { class: 'frame-name', x: corner.x, y: corner.y - 6 }, node.name ?? key),
       );
     }
   }
 
-  private paintGuides(scene: ResolvedScene): void {
-    const { width, height } = this.size;
+  private paintGuides(scene: ResolvedScene, width: number, height: number): void {
     for (const [frame, guides] of Object.entries(this.app.guides)) {
       const origin = frame === '' ? { x: 0, y: 0 } : scene.layout.nodes.get(frame)?.bounds;
       if (!origin) continue;
@@ -335,8 +382,7 @@ export class Stage {
     }
   }
 
-  private paintRulers(): void {
-    const { width, height } = this.size;
+  private paintRulers(width: number, height: number): void {
     const { view } = this.app;
     const step = rulerStep(view.zoom);
     this.rulers.replaceChildren(

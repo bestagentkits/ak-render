@@ -8,10 +8,9 @@ import { parentIndex, subtreeIds } from '../../../design/tree.js';
 import type { DesignDocument, DesignNode } from '../../../design/types.js';
 import { union } from '../../geometry/bounds.js';
 import { resizeCommands, toLocalPoint } from '../../layout/edit.js';
-import { hitTest, marqueeSelect, pathOf } from '../../layout/hit.js';
+import { marqueeSelect, pathOf } from '../../layout/hit.js';
 import { reorderCommands, reorderTarget } from '../../layout/reorder.js';
 import { itemMatrix, matrixAttr } from '../../render/scene-svg.js';
-import { vectorContains } from '../../vector/bounds-hit.js';
 import { followBoxCommands } from '../../vector/edit.js';
 import {
   flowIndex,
@@ -20,6 +19,7 @@ import {
   toParentDelta,
   toParentPoint,
 } from '../model/arrange.js';
+import { pick } from '../model/pick.js';
 import { type Guides, snapBounds, snapPoint, snapTargets } from '../model/snap.js';
 import { type FrameBox, HANDLES, resizeBox, rotationFor } from '../model/transform.js';
 import { type Point, toScreen, toWorld } from '../model/view.js';
@@ -69,8 +69,7 @@ export function previewSet(app: App, commands: readonly Command[], root: string)
  */
 function overNeighbour(app: App, point: Point): boolean {
   const selected = app.selection[0] as string;
-  const contains = vectorContains(app.document);
-  const hit = hitTest(app.layout, point, { contains });
+  const hit = pick(app.scene, point);
   if (!hit || hit.path.includes(selected)) return false;
   return !pathOf(app.layout, selected).includes(hit.leaf);
 }
@@ -81,12 +80,11 @@ export function targetAt(
   point: Point,
 ): { key: string | undefined; within: string | null } {
   const tolerance = 2 / app.view.zoom;
-  const contains = vectorContains(app.document);
-  const hit = hitTest(app.layout, point, { scope: app.scope, tolerance, contains });
+  const hit = pick(app.scene, point, { scope: app.scope, tolerance });
   if (!hit) return { key: undefined, within: app.scope };
   // The layers of a top-level screen are picked directly; the screen by its empty space.
   if (app.scope === null && CONTAINERS.has(app.layout.nodes.get(hit.key)?.node.type ?? '')) {
-    const child = hitTest(app.layout, point, { scope: hit.key, tolerance, contains });
+    const child = pick(app.scene, point, { scope: hit.key, tolerance });
     if (child) return { key: child.key, within: hit.key };
   }
   return { key: hit.key, within: app.scope };
@@ -537,9 +535,7 @@ export function attachPointer(app: App, stage: Stage, spaceHeld: () => boolean):
     const layer = key === undefined ? undefined : app.layout.nodes.get(key);
     if (key === undefined || !layer) {
       // Pressing outside the entered container leaves it.
-      const contains = vectorContains(app.document);
-      if (app.scope !== null && !hitTest(app.layout, world, { scope: null, contains }))
-        app.enter(null);
+      if (app.scope !== null && !pick(app.scene, world, { scope: null })) app.enter(null);
       else if (!event.shiftKey) app.select([]);
       return marqueeGesture(app, stage, world, app.scope, event.shiftKey);
     }
@@ -684,6 +680,6 @@ export function openLayer(app: App, key: string, at?: Point): void {
   const inside =
     at === undefined
       ? node.children.find((child) => !app.layout.nodes.get(child)?.hidden)
-      : hitTest(app.layout, at, { scope: key, contains: vectorContains(app.document) })?.key;
+      : pick(app.scene, at, { scope: key })?.key;
   if (inside !== undefined) app.select([inside]);
 }
