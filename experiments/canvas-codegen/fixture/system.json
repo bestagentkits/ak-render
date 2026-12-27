@@ -1,0 +1,53 @@
+{
+  "version": 1,
+  "frame": "journey",
+  "lang": "vi",
+  "width": "fluid",
+  "components": {
+    "moment": {
+      "use": "Panel",
+      "variant": "ink"
+    }
+  },
+  "layers": {
+    "journey": {
+      "use": "article"
+    },
+    "headline": {
+      "use": "Heading",
+      "level": 1
+    },
+    "series": {
+      "use": "Label",
+      "tone": "accent"
+    },
+    "edition": {
+      "use": "Label",
+      "tone": "muted"
+    },
+    "dawn/name": {
+      "use": "Heading",
+      "level": 2
+    },
+    "dawn/hour": {
+      "use": "Label",
+      "tone": "accent"
+    },
+    "noon/name": {
+      "use": "Heading",
+      "level": 2
+    },
+    "noon/hour": {
+      "use": "Label",
+      "tone": "accent"
+    },
+    "sunset/name": {
+      "use": "Heading",
+      "level": 2
+    },
+    "sunset/hour": {
+      "use": "Label",
+      "tone": "accent"
+    }
+  }
+}

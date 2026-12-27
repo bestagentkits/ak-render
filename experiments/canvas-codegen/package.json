@@ -1,0 +1,21 @@
+{
+  "name": "canvas-codegen-fixture",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "compare": "tsx verify.ts"
+  },
+  "devDependencies": {
+    "@types/react": "19.2.14",
+    "@vue/compiler-sfc": "3.5.41",
+    "postcss": "8.5.8",
+    "react": "19.2.4",
+    "react-dom": "19.2.4",
+    "tailwindcss": "3.4.19",
+    "tsx": "4.21.0",
+    "typescript": "5.9.3",
+    "vue": "3.5.41",
+    "vue-tsc": "3.2.5"
+  }
+}

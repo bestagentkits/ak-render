@@ -28,6 +28,15 @@ Release mechanics and the compatibility contract live in
   what to save. The Cloud panel omits empty change notices. Production
   document routes stay off. [Guide](./docs/canvas-cloud.md) (#265, #461)
 
+- A separate [Canvas graphics experiment](./experiments/canvas-graphics/README.md)
+  adds Boolean paths, editable masks and networks, explicit outline and raster
+  effects, and a bounded static PDF reader. Each import keeps the original
+  PDF and reports conversion limits per object. (#269)
+
+- A [repository-only Canvas experiment](./experiments/canvas-codegen/README.md)
+  proposes React and Vue components with Tailwind utilities from a reviewed
+  local component map. It reports unsupported layers and leaves existing
+  project files untouched. (#267)
 - `pnpm canvas:matrix` checks native design files, scoped edits, local and
   embedded editing, offline handoff and reader output before a Canvas
   release. The [release matrix](./docs/canvas-matrix.md) records the open
@@ -108,6 +117,13 @@ Release mechanics and the compatibility contract live in
 
 ### Fixed
 
+- The graphics experiment keeps hard edges on bounded integer enlargements
+  of pixel-aligned PDF images at 1:1. Each fractional placement reports the
+  risk of interpolation even at 1:1. (#464)
+
+- The Canvas component experiment preserves text styling after blank lines
+  and clips output to the selected frame. Fully excluded layers stop
+  generation before either framework receives files. (#462, #463)
 - Tagged deck PDFs now keep table header IDs and references stable across
   browser inspections. The ID bytes change once. Page content stays intact.
   (#449)
