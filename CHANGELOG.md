@@ -28,6 +28,16 @@ Release mechanics and the compatibility contract live in
   what to save. The Cloud panel omits empty change notices. Production
   document routes stay off. [Guide](./docs/canvas-cloud.md) (#265, #461)
 
+- `pnpm canvas:matrix` checks native design files, scoped edits, local and
+  embedded editing, offline handoff and reader output before a Canvas
+  release. The [release matrix](./docs/canvas-matrix.md) records the open
+  hardware, native input and Figma checks. (#264)
+
+- `canvas export --format editable-html` creates a private offline editor for
+  the whole design. Edit plain text, move layers, save an independent copy or
+  download the native source. Publish a single frame without the editor or
+  source using `--format html`. [Editable HTML](./docs/canvas-export.md#editable-html)
+  explains the file picker and download fallback. (#261)
 - Embed a Canvas in a browser with `@bestagentkits/render/canvas-sdk`.
   Each mount keeps its own selection, undo history and permissions. Hosts can
   load native files, edit with the Canvas commands, save a design and export
@@ -105,6 +115,8 @@ Release mechanics and the compatibility contract live in
 - Cancelling a Canvas frame export now waits for the original browser shutdown
   before reporting cancellation and leaving the output folder clean. (#450)
 
+- Printing an editable Canvas while typing now shows the latest applied
+  version and indicates that the pending draft was excluded. (#457)
 - Canvas export rejects a nested frame inside a hidden or fully transparent
   ancestor, even when selected directly in the CLI or SDK. (#452)
 - Undo and redo while editing text in an embedded Canvas stay in that draft.

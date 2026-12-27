@@ -26,7 +26,7 @@ import { designToText } from '../io/text-format.js';
 import { unusedWarning, withoutUnusedAssets } from '../io/unused-assets.js';
 
 export const EXPORT_USAGE =
-  'ak-render canvas export <design.akdesign|package.zip|design.yaml|design.json> [--format package|yaml|json] [--out <file>] [--include-history] [--force] [--dry-run] [--json]\n  ak-render canvas export <design> --format svg|png|jpeg|pdf|html [--frame <id|name>] [--out <file>] [--scale <1-3>] [--timeout <ms>] [--chromium <path>] [--force] [--dry-run] [--json]';
+  'ak-render canvas export <design.akdesign|package.zip|design.yaml|design.json> [--format package|yaml|json] [--out <file>] [--include-history] [--force] [--dry-run] [--json]\n  ak-render canvas export <design> --format editable-html [--out <file.html>] [--force] [--dry-run] [--json]\n  ak-render canvas export <design> --format svg|png|jpeg|pdf|html [--frame <id|name>] [--out <file>] [--scale <1-3>] [--timeout <ms>] [--chromium <path>] [--force] [--dry-run] [--json]';
 
 const PICTURES: Record<string, VisualFormat> = {
   svg: 'svg',
@@ -41,7 +41,7 @@ const PICTURES: Record<string, VisualFormat> = {
 const ENDINGS = { package: DESIGN_PACKAGE_EXTENSION, yaml: '.yaml', json: '.json' } as const;
 type Format = keyof typeof ENDINGS;
 
-const FORMATS = 'package, yaml, json, svg, png, jpeg, pdf or html';
+const FORMATS = 'package, yaml, json, svg, png, jpeg, pdf, html or editable-html';
 
 const ending = (path: string | undefined) => /\.([^./\\]*)$/.exec(path?.toLowerCase() ?? '')?.[1];
 
@@ -214,11 +214,75 @@ async function exportPicture(
   }
 }
 
+/** A private copy must always be an explicit choice. An .html extension
+ * alone continues to mean a clean published frame. */
+async function exportEditable(args: string[], io: CanvasIoCliIo, flags: CanvasIoCliFlags) {
+  const { compileEditableCanvas } = await import('../offline/compile.js');
+  return runCommand('export', io, flags, () => {
+    const { input, options } = readArgs(args, ['--force']);
+    if (
+      flags.frame !== undefined ||
+      flags.scale !== undefined ||
+      flags.timeout !== undefined ||
+      flags.chromium !== undefined
+    )
+      throw usage(
+        'editable-html carries the whole design. Omit --frame, --scale, --timeout and --chromium.',
+      );
+    const kind = kindOf(input);
+    if (!kind) throw usage('the input must be a .akdesign, .zip, .yaml, .yml or .json file');
+    const output = flags.out ?? defaultOutput(input, '.editable.html', 'export');
+    if (!/\.html?$/iu.test(output)) throw usage('give --out a .html name');
+    const loaded = loadInput(input, kind);
+    let copy: ReturnType<typeof compileEditableCanvas>;
+    try {
+      copy = compileEditableCanvas(loaded.document);
+    } catch (error) {
+      throw new CommandFailure(
+        1,
+        'EDITABLE_HTML',
+        error instanceof Error ? error.message : 'Cannot prepare this editable copy.',
+      );
+    }
+    const warnings = [
+      ...loaded.diagnostics,
+      warning(
+        'EDITABLE_HTML',
+        '$',
+        'Private editable copy includes all layers and assets. Use --format html to publish a frame.',
+      ),
+      ...copy.warnings.map((message) => warning('EDITABLE_HTML', '$', message)),
+    ];
+    const leftOut = loaded.history.length;
+    if (leftOut)
+      warnings.push(
+        warning('PACKAGE_HISTORY', 'history', `${leftOut} earlier version(s) are left out`),
+      );
+    const dryRun = flags.dryRun === true;
+    deliver(output, new TextEncoder().encode(copy.html), {
+      input,
+      force: options.has('--force'),
+      dryRun,
+    });
+    return {
+      action: 'export',
+      input,
+      output,
+      format: 'editable-html',
+      bytes: copy.bytes,
+      dryRun,
+      history: { included: 0, leftOut },
+      warnings,
+    };
+  });
+}
+
 export function runExport(
   args: string[],
   io: CanvasIoCliIo,
   flags: CanvasIoCliFlags,
 ): number | Promise<number> {
+  if (flags.format?.toLowerCase() === 'editable-html') return exportEditable(args, io, flags);
   let picture: VisualFormat | undefined;
   try {
     picture = pictureOf(flags);

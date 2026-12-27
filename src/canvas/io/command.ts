@@ -264,7 +264,7 @@ export interface CommandReport {
   action: 'import' | 'export';
   input: string;
   output: string;
-  format: 'package' | 'json' | 'yaml' | 'akdesign';
+  format: 'package' | 'json' | 'yaml' | 'akdesign' | 'editable-html';
   bytes: number;
   dryRun: boolean;
   history: { included: number; leftOut: number };

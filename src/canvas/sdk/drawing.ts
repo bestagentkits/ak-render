@@ -50,19 +50,25 @@ async function checkPictures(doc: DesignDocument, signal: AbortSignal) {
   }
 }
 
-export async function draw(
-  doc: DesignDocument,
-  policy: Policy,
-  owner: Document,
-  signal: AbortSignal,
-) {
-  if (Object.keys(doc.assets ?? {}).length) policy.require('assets');
+/** A standalone preview and the live editor must show the same drawing. */
+export function prepareDrawing(doc: DesignDocument, portable = false) {
   const source = serializeDesign(doc);
   // A compact input can grow past the native file limit when saved.
   const warnings = read(source).diagnostics.map((d) => d.message);
+  const widgets = Object.values(doc.nodes).filter((node) => node.type === 'widget').length;
+  if (widgets)
+    warnings.push(`${widgets} widget layer(s) display placeholders. External files stay closed.`);
   const local = documentFonts(doc, runtimeDecompressors);
   if (local.problems.length)
     throw new CanvasError('INVALID_ASSET', local.problems[0]?.message ?? 'Could not read a font.');
+  if (portable) {
+    const restricted = local.faces.find((face) => !face.rights.editable);
+    if (restricted)
+      throw new CanvasError(
+        'INVALID_ASSET',
+        `The font ${restricted.family} cannot be embedded in an editable file.`,
+      );
+  }
   for (const d of local.diagnostics) warnings.push(d.message);
   const fonts = createFontRegistry(local.faces);
   const scene = resolveScene(doc, fonts);
@@ -76,6 +82,12 @@ export async function draw(
       embedded += picture.href.length;
     }
     if (!item.text) continue;
+    const missing = item.text.substitutions.find((entry) => entry.reason === 'missing-family');
+    if (portable && missing)
+      throw new CanvasError(
+        'INVALID_ASSET',
+        `Add the font ${missing.requested} to this file before exporting.`,
+      );
     for (const d of item.text.diagnostics) warnings.push(`${item.key}: ${d.message}`);
     for (const line of item.text.lines)
       for (const fragment of line.fragments) {
@@ -89,13 +101,24 @@ export async function draw(
   const fontCss = fontRules(doc, used);
   if (embedded + fontCss.length > CANVAS_EXPORT_LIMITS.embeddedText)
     throw new CanvasError('INVALID_ASSET', 'Embedded pictures and fonts are too large.');
-  await checkPictures(doc, signal);
-  signal.throwIfAborted();
   // Empty and entirely hidden documents have a zero-sized SVG, which an
   // image decoder may refuse. Only the viewing surface needs a nonzero box.
   const svg = scene.roots.some((key) => !scene.items.get(key)?.shown.hidden)
     ? sceneToSvg(scene, { fontCss })
     : '<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1" viewBox="0 0 1 1"/>';
+  return { source, scene, fonts, svg, warnings: Object.freeze([...new Set(warnings)]) };
+}
+
+export async function draw(
+  doc: DesignDocument,
+  policy: Policy,
+  owner: Document,
+  signal: AbortSignal,
+) {
+  if (Object.keys(doc.assets ?? {}).length) policy.require('assets');
+  const { svg, ...drawing } = prepareDrawing(doc);
+  await checkPictures(doc, signal);
+  signal.throwIfAborted();
   // An isolated image document keeps both fonts and SVG references local.
   // Never put a design or its CSS in the host DOM.
   const image = owner.createElement('img');
@@ -115,7 +138,7 @@ export async function draw(
     signal.removeEventListener('abort', cancel);
   }
   const viewBox = / viewBox="([^"]*)"/u.exec(svg)?.[1] ?? '0 0 0 0';
-  return { source, scene, fonts, image, viewBox, warnings: Object.freeze([...new Set(warnings)]) };
+  return { ...drawing, image, viewBox };
 }
 export type Drawing = Awaited<ReturnType<typeof draw>>;
 
