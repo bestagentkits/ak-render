@@ -1,0 +1,17 @@
+.page { display: flex; flex-direction: column; padding: 24px; gap: 30px; background-color: #fdf6e8; }
+.top { display: flex; flex-direction: column; gap: 12px; }
+.stamp { color: #914623; font-size: 13px; font-weight: 700; letter-spacing: 1px; line-height: 1.4; }
+.title { color: #472a36; font-size: 36px; font-weight: 700; letter-spacing: -1px; line-height: 1.4; }
+.intro { color: #594948; font-size: 18px; line-height: 1.4; }
+.stations { display: flex; flex-direction: column; gap: 10px; }
+.stop { display: flex; flex-direction: column; padding: 22px; gap: 12px; background-color: #472a36; border-radius: 10px; }
+.hour { color: #ffc18a; font-size: 15px; font-weight: 700; letter-spacing: 1px; line-height: 1.3; }
+.label { color: #fff2dd; font-size: 26px; font-weight: 700; line-height: 1.25; }
+.note { color: #fde1d1; font-size: 16px; line-height: 1.5; }
+.reserve { color: #903b18; font-weight: 700; font-size: 21px; line-height: 1.4; }
+@media (min-width: 760px) {
+  .title { font-size: 54px; }
+  .page { padding: 42px; }
+  .stations { flex-direction: row; }
+  .stop { flex: 1; min-width: 0; }
+}
