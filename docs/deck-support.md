@@ -56,8 +56,12 @@ there.
 
 The baseline is `docs/artifacts/deck-matrix.baseline.json`, committed by a
 maintainer. The matrix reads it from `HEAD`, so one that is written but not
-committed does not count. Only `pnpm deck:matrix --update-baseline` writes it, and only after a
-suite that passed with every metric measured. Running the matrix never moves it.
+committed does not count. Only `pnpm deck:matrix --update-baseline` can write it.
+Every metric must be measured and every automated check must pass, apart from
+the comparison with the old baseline. A missing result, a blocked check or a
+failed check prevents both creation and replacement. Manual sign-off can still
+be pending. An intentional update leaves any regression against the old baseline
+in the report until the new baseline is committed and the matrix runs again.
 
 File sizes and repair passes may not grow. Heap may grow by half and timings
 may triple. A metric missing from either run blocks the row. On another kind of

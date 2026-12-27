@@ -80,6 +80,9 @@ Release mechanics and the compatibility contract live in
 
 ### Fixed
 
+- The deck matrix now leaves the performance baseline untouched when a
+  required check fails, is blocked or records no result, even if Playwright
+  exits successfully. (#245, #442)
 - Canvas checks large edits against nearby paint first, retaining the same
   covering limits, lock checks and order of findings. (#413)
 - A line or area chart can label one marker shared by several series on the
