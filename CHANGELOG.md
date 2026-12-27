@@ -68,6 +68,10 @@ Release mechanics and the compatibility contract live in
 
 ### Fixed
 
+- Slide morphs preserve a reveal in progress, and a delayed entrance holds
+  back emphasis on the same click. The deck editor keeps keyboard focus when
+  adding or removing a path and skips empty undo steps at the ends of the
+  track list. (#411)
 - Deck design repair checks every text object on the edited slide in both
   palettes. It keeps the original placement, size or colour and explains why
   when a change would introduce or worsen low contrast. (#416)

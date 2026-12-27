@@ -330,6 +330,38 @@ async function openDeck(page: Page, source: unknown): Promise<void> {
 test.describe('the slide left behind', () => {
   test.use({ viewport: { width: 1280, height: 720 } });
 
+  for (const matched of [false, true]) {
+    test(`keeps a plain step mid-fade when leaving the slide ${matched ? 'with' : 'without'} a morph partner`, async ({
+      page,
+    }) => {
+      const source = structuredClone(leftSource);
+      if (matched) source.slides[1]?.transition?.map.push({ from: 'later', to: ['tilted'] });
+      await openDeck(page, source);
+      await deck(page, 'next()');
+      await finish(page);
+      const { before, after } = await page.locator('#ak-o-later').evaluate((el, paired) => {
+        const player = (window as unknown as { akDeck: { next(): void } }).akDeck;
+        player.next();
+        for (const animation of el.getAnimations()) {
+          animation.pause();
+          animation.currentTime = Number(animation.effect?.getTiming().duration) / 2;
+        }
+        const before = Number(getComputedStyle(el).opacity);
+        player.next();
+        const target = paired ? document.getElementById('ak-o-tilted') : el;
+        if (!target) throw new Error('Missing morph partner');
+        for (const animation of target.getAnimations()) {
+          animation.pause();
+          animation.currentTime = 0;
+        }
+        return { before, after: Number(getComputedStyle(target).opacity) };
+      }, matched);
+      expect(before).toBeGreaterThan(0);
+      expect(before).toBeLessThan(1);
+      expect(after).toBeCloseTo(before, 4);
+    });
+  }
+
   test('is drawn as it was left, going forward', async ({ page }) => {
     await openDeck(page, leftSource);
     await deck(page, 'next()');

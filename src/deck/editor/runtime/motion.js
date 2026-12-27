@@ -198,24 +198,33 @@ export function createMotion(app, canvasFrame) {
       const set = (changes) =>
         app.apply((ops, deck) => ops.updateTrack(deck, id, track.id, changes));
       const running = () => app.motion(slide.id).tracks;
-      const place = () => running().findIndex((entry) => entry.track.id === track.id);
-      const move = (by) =>
-        app.apply((ops, deck) => ops.moveTrack(deck, slide.id, track.id, place() + by));
-      const setPath = (change) =>
-        app.apply((ops, deck) =>
-          ops.updateTrack(deck, id, track.id, {
-            path: change(running()[place()].track.path),
-          }),
-        );
-      const addPath = () =>
-        app.apply((ops, deck) => {
-          const { x, y } = app.motion(slide.id).frames[id];
-          const entering = track.kind === 'entrance';
-          const from = { x: Math.round(x) - (entering ? 200 : 0), y: Math.round(y) };
-          return ops.updateTrack(deck, id, track.id, {
-            path: [from, { x: from.x + 200, y: from.y }],
-          });
-        });
+      // When the pressed button goes away, draw its replacement before
+      // moving focus. A refused edit keeps the original control.
+      const focusAfterDraw = (part) => {
+        app.redraw();
+        document
+          .querySelector(`[data-key="${CSS.escape(key)}-${part}"]`)
+          ?.focus({ preventScroll: true });
+      };
+      const move = (by) => {
+        const current = running();
+        const to = current.findIndex((entry) => entry.track.id === track.id) + by;
+        if (to < 0 || to >= current.length) return;
+        if (app.apply((ops, deck) => ops.moveTrack(deck, slide.id, track.id, to)) === null) return;
+        if (to === 0 || to === current.length - 1) focusAfterDraw(by < 0 ? 'later' : 'earlier');
+      };
+      const setPath = (change) => {
+        const current = running().find((entry) => entry.track.id === track.id);
+        const path = change(current.track.path);
+        if (set({ path }) !== null && path === null) focusAfterDraw('path');
+      };
+      const addPath = () => {
+        const { x, y } = app.motion(slide.id).frames[id];
+        const entering = track.kind === 'entrance';
+        const from = { x: Math.round(x) - (entering ? 200 : 0), y: Math.round(y) };
+        const path = [from, { x: from.x + 200, y: from.y }];
+        if (set({ path }) !== null) focusAfterDraw('x0');
+      };
       // Focus moves on to a neighbouring track before this one's controls go.
       const remove = () => {
         const own = running().filter((entry) => entry.object === id);
@@ -274,9 +283,13 @@ export function createMotion(app, canvasFrame) {
         ...pathEditor(track, setPath, key),
       );
       const row = el('div', 'ak-de-row');
+      const earlier = button('track-earlier', t.earlier, () => move(-1), `${key}-earlier`);
+      const later = button('track-later', t.later, () => move(1), `${key}-later`);
+      earlier.disabled = at === 0;
+      later.disabled = at === tracks.length - 1;
       row.append(
-        button('track-earlier', t.earlier, () => move(-1), `${key}-earlier`),
-        button('track-later', t.later, () => move(1), `${key}-later`),
+        earlier,
+        later,
         ...(track.path === undefined
           ? [button('path-new', t.addPath, addPath, `${key}-path`)]
           : []),
