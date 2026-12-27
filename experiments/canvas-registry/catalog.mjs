@@ -3,6 +3,11 @@ import { inspect, maxBytes } from './packages.mjs';
 import { check, create, identity, read } from './storage.mjs';
 
 export function record(row) {
+  const metadata = JSON.parse(row.metadata);
+  // Older local catalogs could retain extra keys on token requirements.
+  if (row.kind === 'ak-library') {
+    metadata.requires = metadata.requires.map(({ name, type }) => ({ name, type }));
+  }
   return {
     ref: row.ref,
     id: row.name,
@@ -13,7 +18,7 @@ export function record(row) {
     reviewer: row.reviewer,
     status: row.status,
     digest: row.digest,
-    ...JSON.parse(row.metadata),
+    ...metadata,
   };
 }
 

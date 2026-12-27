@@ -70,7 +70,17 @@ export function inspect(payload) {
     const parsed = parseLibrary(payload);
     check(parsed.ok && !parsed.warnings.length, 'Invalid or unsupported native library');
     library = parsed.library;
-    for (const n of library.notices ?? []) terms(n.license, n.provenance);
+    // Native loading validates token names and types, but keeps extra keys.
+    // A registry listing must not publish those keys as package metadata.
+    check(
+      library.requires === undefined || Array.isArray(library.requires),
+      'Expected token requirements',
+    );
+    for (const token of library.requires ?? []) only(token, ['name', 'type']);
+    for (const n of library.notices ?? []) {
+      only(n, ['library', 'release', 'components', 'license', 'provenance']);
+      terms(n.license, n.provenance);
+    }
     metadata.libraryHash = library.sha256;
     metadata.components = library.children;
     metadata.notices = library.notices ?? [];

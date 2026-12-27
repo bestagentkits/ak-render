@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
 import { expandNode } from '../../dist/design/index.js';
+import { record } from './catalog.mjs';
 import { board, family, json, laboratory, palette, shop } from './fixture/lab.mjs';
 import { inspect } from './packages.mjs';
 
@@ -54,6 +55,37 @@ test('accepts native licensed data and strict manifests, never plugin sources or
   assert.throws(() =>
     inspect(JSON.stringify(ext).replace('"version":1', '"version":1,"version":1')),
   );
+});
+
+test('library listings accept required token pairs and reject extra nested fields', () => {
+  const lib = shop(1);
+  delete lib.tokens;
+  const brand = { name: 'brand', type: 'color' };
+  const notice = {
+    library: 'base',
+    release: 1,
+    components: ['button'],
+    license: lib.license,
+    provenance: lib.provenance,
+  };
+  const input = { ...lib, requires: [brand], notices: [notice] };
+  const { metadata } = inspect(JSON.stringify(input));
+  assert.deepEqual(metadata.requires, [brand]);
+  assert.deepEqual(metadata.notices, [notice]);
+  const legacy = JSON.stringify({ ...metadata, requires: [{ ...brand, extra: 'hidden' }] });
+  assert.deepEqual(record({ kind: lib.kind, metadata: legacy }).requires, [brand]);
+  for (const fields of [
+    { requires: [{ ...brand, capabilities: ['shape.recolor'] }] },
+    { requires: [brand, { name: 'caption', type: 'font', extra: 'hidden' }] },
+    { requires: [{ name: 'brand' }] },
+    { requires: [{ type: 'color' }] },
+    { requires: null },
+    { notices: [{ ...notice, extra: 'hidden' }] },
+    { notices: [{ ...notice, license: { ...notice.license, extra: 'hidden' } }] },
+    { notices: [{ ...notice, provenance: { ...notice.provenance, extra: 'hidden' } }] },
+  ]) {
+    assert.throws(() => inspect(JSON.stringify({ ...input, ...fields })));
+  }
 });
 
 test('private organization review and caller-bound discovery recheck current roles before every operation', (t) => {
