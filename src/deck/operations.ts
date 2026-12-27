@@ -143,7 +143,10 @@ export function reorderObject(
     });
     const [repaint] = repaints(before, layersOf(fonts, slide));
     if (repaint !== undefined) {
-      throw new Refusal('deck/locked', repaintMessage(objectId, repaint), path);
+      throw new Refusal('deck/locked', repaintMessage(objectId, repaint), path, {
+        lock: 'geometry',
+        object: repaint.locked,
+      });
     }
   });
 }

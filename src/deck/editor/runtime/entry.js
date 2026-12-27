@@ -99,6 +99,7 @@ async function boot() {
   let editing = null;
   let drawTimer = 0;
   let outcome = '';
+  let afterRefusal = null;
   let outcomeDeck = null;
   let locked = false;
   let session = 0;
@@ -131,10 +132,25 @@ async function boot() {
   }
 
   // --- changing the deck -----------------------------------------------------
-  function say(text) {
+  function say(text, remaining = null) {
+    afterRefusal = remaining;
     outcome = text;
     outcomeDeck = deck;
     renderStatus();
+  }
+
+  // A refusal belongs to the field or selection that caused it. Keep save
+  // and draft notices when the user moves to a different part of the deck.
+  function clearRefusal() {
+    if (afterRefusal === null) return;
+    outcome = afterRefusal;
+    afterRefusal = null;
+    unsaid = '';
+    renderStatus();
+  }
+
+  function refuse(why) {
+    say(t.refused(why), '');
   }
 
   /** Make `next` the open deck, one undo step per `key`. */
@@ -150,6 +166,7 @@ async function boot() {
     deck = next;
     if (outcomeDeck !== null) outcome = '';
     outcomeDeck = null;
+    afterRefusal = null;
     docHistory.change(deck);
     changed();
   }
@@ -184,12 +201,15 @@ async function boot() {
       try {
         result = step(tools.ops, next);
       } catch (error) {
-        say(t.refused(error instanceof Error ? error.message : String(error)));
+        refuse(error instanceof Error ? error.message : String(error));
         draw();
         return null;
       }
       if (!result.ok) {
-        say(t.refused(result.diagnostics.find((d) => d.severity === 'error')?.message ?? ''));
+        const failure = result.diagnostics.find((d) => d.severity === 'error');
+        const { lock, object } = failure?.details ?? {};
+        const item = lock && objectOf(object);
+        refuse(item ? t.unlockFirst(t.lockName[lock], objectName(item)) : (failure?.message ?? ''));
         draw();
         return null;
       }
@@ -197,7 +217,7 @@ async function boot() {
       created.push(...result.created);
     }
     if (!audienceSees(next)) {
-      say(t.lastSlide);
+      say(t.lastSlide, '');
       draw();
       return null;
     }
@@ -234,6 +254,7 @@ async function boot() {
     ({ deck, slideId, selection } = next);
     lastKey = null;
     outcome = '';
+    afterRefusal = null;
     docHistory.change(deck);
     changed();
     draw();
@@ -247,6 +268,7 @@ async function boot() {
 
   // --- choosing --------------------------------------------------------------
   function showSlide(id) {
+    if (id !== slideId) clearRefusal();
     flushField();
     if (id === slideId) return;
     closeText();
@@ -266,6 +288,7 @@ async function boot() {
     slide().groups?.find((group) => group.members.includes(id))?.members ?? [id];
 
   function select(ids, mode = 'set') {
+    clearRefusal();
     // Choosing redraws the panel, which would take a typed value with it.
     flushField();
     closeText();
@@ -444,7 +467,7 @@ async function boot() {
     }
     if (object.locks?.includes('content')) {
       select([id]);
-      say(t.refused(`${t.lockedBadge}: ${t.lockName.content}`));
+      refuse(`${t.lockedBadge}: ${t.lockName.content}`);
       return;
     }
     closeText();
@@ -615,10 +638,13 @@ async function boot() {
     nudge,
     reframe,
     rotate,
+    // The inspector keeps its listeners across draws. Read the angle at
+    // the time of the edit, including any change made by Undo or a drag.
+    rotateTo: (id, angle) => rotate([id], angle - (objectOf(id)?.frame?.rotation ?? 0)),
     apply,
     redraw: draw,
     replaceImage,
-    badNumber: () => say(t.refused(t.badNumber)),
+    badNumber: () => refuse(t.badNumber),
     showSlide,
     stepSlide,
     addSlide,
@@ -854,7 +880,7 @@ async function boot() {
     adapter,
   });
   // Kept until the next change: "Saving…" must not be the only report of it.
-  const notify = (text) => say(unsaid === '' ? text : `${unsaid} · ${text}`);
+  const notify = (text) => (unsaid === '' ? say(text) : say(`${unsaid} · ${text}`, text));
   const saveMenu = createSaveMenu(saver, { notify, history: docHistory });
   // Studio owns the history of a file it serves, and lists it itself.
   if (host === null) actions.append(docHistory.button);
@@ -881,7 +907,10 @@ async function boot() {
     true,
   );
   // The first thing typed can already be undone.
-  inspector.root.addEventListener('input', () => {
+  inspector.root.addEventListener('input', (event) => {
+    // Scrubbing only changes the preview. No pending deck edit can be undone.
+    if (event.target.dataset.key === 'motion-scrub') return;
+    clearRefusal();
     undoButton.disabled = false;
   });
   // Before the history module's own listeners, which write the draft.
@@ -928,7 +957,7 @@ async function boot() {
       resolved = tools.resolve(deck);
       preview = tools.preview(deck);
     } catch (error) {
-      say(t.refused(error instanceof Error ? error.message : String(error)));
+      refuse(error instanceof Error ? error.message : String(error));
       return;
     }
     const current = slide();

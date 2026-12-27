@@ -621,6 +621,53 @@ test.describe('deck presenter', () => {
     expect(problems).toEqual([]);
   }
 
+  test('keeps the presenter address out of the audience file before and after reload', async ({
+    page,
+    context,
+  }) => {
+    const problems = await open(page, context, linkedDeck());
+    const audience = await audienceOf(page);
+    for (const reload of [false, true]) {
+      if (reload) await audience.reload();
+      await at(audience, 'intro');
+      const saved = await audience.content();
+      expect(saved.includes(new URL('.', page.url()).href)).toBe(false);
+      expect(saved.includes('presenter.html')).toBe(false);
+      await noPrivateText(audience);
+    }
+    expect(problems).toEqual([]);
+  });
+
+  test('resolves a web link before a greeting without writing the base to HTML', async ({
+    page,
+    context,
+  }) => {
+    const address = 'https://talk.invalid/private-folder/presenter.html';
+    const beside = new URL('beside.html', address).href;
+    await context.route(address, (route) =>
+      route.fulfill({ contentType: 'text/html', body: linkedDeck() }),
+    );
+    await context.route(beside, (route) =>
+      route.fulfill({ contentType: 'text/html', body: 'Read more' }),
+    );
+    await context.addInitScript(() => {
+      window.addEventListener('message', (event) => {
+        if (event.data?.type === 'hello') event.stopImmediatePropagation();
+      });
+    });
+    await page.goto(address);
+    await expect(page.locator('html.apv-ready')).toBeAttached();
+    const audience = await audienceOf(page);
+    expect((await audience.content()).includes('private-folder')).toBe(false);
+    const opened = context.waitForEvent('page');
+    await audience.getByRole('link', { name: 'Read more' }).click();
+    const outside = await opened;
+    await outside.waitForLoadState();
+    expect(outside.url()).toBe(beside);
+    expect(await outside.evaluate(() => window.opener)).toBeNull();
+    await at(audience, 'intro');
+  });
+
   test('says it cannot open a link to a file beside the deck', async ({ page, context }) => {
     await refusesBesideFile(page, context);
   });

@@ -311,6 +311,9 @@ const PLAYER_CSS = `@media screen{
 .ak-play,.ak-play body{height:100%}
 .ak-play body{overflow:hidden;background:${tint(12, 'text', '#000')}}
 .ak-play .ak-doc{display:block;padding:0;height:100%}
+/* Keep SVG glyphs in the chart's own coordinates. Chromium can otherwise
+   paint them at the previous stage scale after a resize. */
+.ak-play:not(.ak-frozen) .ak-plot text{text-rendering:geometricPrecision}
 .ak-play .ak-slide{display:none;width:100%;height:100%;margin:0;place-content:center;justify-items:center}
 .ak-play .ak-slide.is-current{display:grid;grid-template-columns:100%}
 .ak-play .ak-slide .ak-frame{width:min(100vw,177.7778vh);width:min(100vw,177.7778dvh);justify-self:center;border-radius:0;box-shadow:none}
@@ -355,7 +358,19 @@ body>.ak-progress::-moz-progress-bar{background:var(--ak-color-accent)}
 .ak-toast button{min-height:32px;padding:0 14px;border:0;border-radius:999px;background:var(--ak-color-background);color:var(--ak-color-text);font:700 13px var(--ak-font-body);cursor:pointer}
 .ak-frozen body>.ak-bar,.ak-frozen body>.ak-progress,.ak-frozen .ak-toast{display:none!important}
 .ak-frozen *{animation:none!important;transition:none!important;cursor:none}
-@media (min-width:2400px){body>.ak-bar,.ak-toast,.ak-panel .ak-card{zoom:2}}
+/* The bottom 56 stage units clear captions. Keep the 44px controls
+   compact at 720p, and reserve a strip for them on shorter screens.
+   The stage stays put when the controls fade. */
+@media (min-width:601px) and (max-height:839px){
+body>.ak-bar{padding-block:2px;bottom:4px}
+.ak-play body>.ak-bar button:focus-visible{outline-offset:-3px}
+}
+@media (min-width:601px) and (height < 720px){
+.ak-play:not(.ak-overview,.ak-frozen) .ak-slide{padding-bottom:60px}
+.ak-play:not(.ak-overview,.ak-frozen) .ak-slide .ak-frame{width:min(100vw,calc((100dvh - 60px) * 16 / 9))}
+}
+@media (min-width:2400px){.ak-toast,.ak-panel .ak-card{zoom:2}}
+@media (min-width:2400px) and (min-height:1680px){body>.ak-bar{zoom:2}}
 }
 ${MOTION}{
 .ak-play:not(.ak-overview) .ak-slide.is-current .ak-frame{animation:ak-deck-in calc(var(--ak-motion-duration) * 2) var(--ak-motion-easing) both}

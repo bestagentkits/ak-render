@@ -2,6 +2,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { expect, type Page, test } from '@playwright/test';
 import { compileDeck } from '../../src/deck/html/compile.js';
+import { changed, decodePng } from './deck-matrix-paint.js';
 
 const { html } = compileDeck(readFileSync('fixtures/decks/keynote-en.yaml', 'utf8'));
 
@@ -9,6 +10,7 @@ type DeckWindow = Window & {
   akDeck: {
     goTo(slideId: string, step?: number): boolean;
     next(): boolean;
+    ready: Promise<unknown>;
     freeze(target: { slideId: string }): unknown;
   };
 };
@@ -152,6 +154,83 @@ test.describe('deck playback', () => {
     await page.keyboard.press('ArrowLeft');
     await at(page, 'process');
   });
+
+  test('keeps a chart caption clear of the controls on a short screen', async ({ page }) => {
+    await page.setViewportSize({ width: 768, height: 432 });
+    const problems = await open(page, '#s-chart');
+    await page.locator('body > .ak-bar button').first().focus();
+    await expect(current(page).locator('.ak-slot-caption')).toBeVisible();
+    await page.screenshot({ path: test.info().outputPath('caption.png') });
+    for (const [width, height] of [
+      [768, 432],
+      [1024, 576],
+      [1280, 720],
+      [768, 432],
+    ] as const) {
+      await page.setViewportSize({ width, height });
+      await expect
+        .poll(() =>
+          page.evaluate(() => {
+            const caption = document.querySelector('.is-current .ak-slot-caption');
+            const bar = document.querySelector('body > .ak-bar');
+            if (!caption || !bar) throw new Error('Missing caption or toolbar');
+            return bar.getBoundingClientRect().top - caption.getBoundingClientRect().bottom;
+          }),
+        )
+        .toBeGreaterThanOrEqual(0);
+    }
+    await page.keyboard.press('o');
+    await expect(page.locator('.ak-slide:visible')).toHaveCount(15);
+    await page.keyboard.press('Escape');
+    await page.evaluate(() =>
+      (window as unknown as DeckWindow).akDeck.freeze({ slideId: 'chart' }),
+    );
+    await expect
+      .poll(async () => (await current(page).locator('.ak-stage').boundingBox())?.width)
+      .toBeCloseTo(768, 0);
+    expect(problems).toEqual([]);
+  });
+
+  for (const mode of ['direct load', 'resize'] as const) {
+    test(`paints chart labels in their boxes at 768 after ${mode}`, async ({ page }) => {
+      const small = { width: 768, height: 432 };
+      const warnings: string[] = [];
+      page.on('console', (message) => {
+        if (message.type() === 'warning') warnings.push(message.text());
+      });
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      if (mode === 'direct load') await page.setViewportSize(small);
+      const problems = await open(page, '#s-chart');
+      await page.evaluate(() => (window as unknown as DeckWindow).akDeck.ready);
+      if (mode === 'resize') await page.setViewportSize(small);
+      await page.evaluate(
+        () =>
+          new Promise<void>((resolve) =>
+            requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+          ),
+      );
+      // SVG layout reported the right boxes even while Chromium painted the
+      // numbers at the old scale. Compare the actual ink in each box.
+      const labels = current(page).locator('svg.ak-plot--wide text');
+      const boxes = await labels.evaluateAll((nodes) =>
+        nodes.map((node) => {
+          const { x, y, width, height } = node.getBoundingClientRect();
+          return { x, y, width, height, text: node.textContent };
+        }),
+      );
+      expect(boxes).toHaveLength(17);
+      const painted = decodePng(
+        await page.screenshot({ path: test.info().outputPath('labels.png') }),
+      );
+      await labels.evaluateAll((nodes) => {
+        for (const node of nodes) (node as SVGTextElement).style.visibility = 'hidden';
+      });
+      const bare = decodePng(await page.screenshot());
+      const missing = boxes.filter((box) => changed(painted, bare, [box]).length < 4);
+      expect(missing.map((box) => box.text)).toEqual([]);
+      expect([...problems, ...warnings]).toEqual([]);
+    });
+  }
 
   test('scales the stage with the window', async ({ page }) => {
     await open(page, '#s-chart');

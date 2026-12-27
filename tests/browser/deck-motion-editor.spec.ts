@@ -72,7 +72,7 @@ test('previews, scrubs, reorders, locks and undoes tracks', async ({ page }) => 
 
   await panel.locator('[data-lock="motion"]').check();
   await go.locator('[data-action="track-remove"]').click();
-  await expect(page.locator('.ak-ed-status')).toContainText('motion lock');
+  await expect(page.locator('.ak-ed-status')).toContainText('Unlock Motion');
   await expect(panel.locator('[data-track]')).toHaveCount(2);
   expect(problems).toEqual([]);
 });
@@ -92,6 +92,53 @@ test('puts the canvas back when a preview has played', async ({ page }) => {
   await expect
     .poll(() => drawn(page, 'left'), { timeout: 10_000 })
     .toEqual({ translate: 'none', opacity: '1' });
+  expect(problems).toEqual([]);
+});
+
+test('scrubbing a clean preview leaves undo and redo for actual edits', async ({ page }) => {
+  const problems = await open(page);
+  const panel = await chooseLeft(page);
+  const scrubber = panel.locator('[data-key="motion-scrub"]');
+  const undo = page.locator('[data-action="undo"]');
+  const redo = page.locator('[data-action="redo"]');
+  const status = page.locator('.ak-ed-status');
+  await expect(undo).toBeDisabled();
+  await scrubber.press('ArrowLeft');
+  await expect(scrubber).toHaveValue('999');
+  await expect(undo).toBeDisabled();
+  await expect(redo).toBeDisabled();
+  await expect(status).toHaveAttribute('data-state', 'clean');
+
+  const duration = panel.locator('[data-key="track-l-go-duration"]');
+  await duration.fill('950');
+  await expect(undo).toBeEnabled();
+  await duration.press('Tab');
+  await expect(status).toHaveAttribute('data-state', 'dirty');
+  await undo.click();
+  await expect(duration).toHaveValue('800');
+  await scrubber.press('ArrowLeft');
+  await expect(undo).toBeDisabled();
+  await expect(redo).toBeEnabled();
+  await expect(status).toHaveAttribute('data-state', 'clean');
+  expect(problems).toEqual([]);
+});
+
+test('clearing a motion number keeps the authored timing and path with no undo step', async ({
+  page,
+}) => {
+  const problems = await open(page);
+  const panel = await chooseLeft(page);
+  for (const [key, previous] of [
+    ['track-l-go-duration', '800'],
+    ['track-l-go-x0', '900'],
+    ['step', '0'],
+  ] as const) {
+    const number = panel.locator(`[data-key="${key}"]`);
+    await number.fill('');
+    await number.press('Tab');
+    await expect(number).toHaveValue(previous);
+    await expect(page.locator('[data-action="undo"]')).toBeDisabled();
+  }
   expect(problems).toEqual([]);
 });
 

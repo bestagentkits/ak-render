@@ -123,11 +123,14 @@ export function createMotion(app, canvasFrame) {
   }
 
   const choice = (values, names) => values.map((value) => [value, names?.[value] ?? value]);
-  const whole = (value, otherwise) =>
-    value === null || value === '' ? otherwise : Math.round(Number(value));
-
   function number(value, onChange, key) {
-    const control = input('number', value, onChange, app.badNumber);
+    const control = input(
+      'number',
+      value,
+      (text) => onChange(Math.round(Number(text))),
+      app.badNumber,
+    );
+    control.required = true;
     control.dataset.key = key;
     return control;
   }
@@ -152,9 +155,7 @@ export function createMotion(app, canvasFrame) {
               point[axis],
               (value) =>
                 setPath((path) =>
-                  path.map((entry, i) =>
-                    i === n ? { ...entry, [axis]: whole(value, entry[axis]) } : entry,
-                  ),
+                  path.map((entry, i) => (i === n ? { ...entry, [axis]: value } : entry)),
                 ),
               `${key}-${axis}${n}`,
             ),
@@ -258,16 +259,12 @@ export function createMotion(app, canvasFrame) {
         ),
         field(
           t.duration,
-          number(
-            track.durationMs,
-            (value) => set({ durationMs: whole(value, 400) }),
-            `${key}-duration`,
-          ),
+          number(track.durationMs, (value) => set({ durationMs: value }), `${key}-duration`),
           `${key}-duration`,
         ),
         field(
           t.delay,
-          number(track.delayMs, (value) => set({ delayMs: whole(value, 0) }), `${key}-delay`),
+          number(track.delayMs, (value) => set({ delayMs: value }), `${key}-delay`),
           `${key}-delay`,
         ),
         field(
@@ -348,7 +345,7 @@ export function createMotion(app, canvasFrame) {
           t.duration,
           number(
             current.durationMs,
-            (value) => set(() => ({ durationMs: whole(value, 500) })),
+            (value) => set(() => ({ durationMs: value })),
             'transition-duration',
           ),
           'transition-duration',
