@@ -31,6 +31,11 @@ Release mechanics and the compatibility contract live in
   labels fit the cards in both the editor and published diagrams.
   (#273, #483, #484, #485, #489)
 
+- The opt-in [local Canvas registry](./experiments/canvas-registry/README.md)
+  supports private and community libraries, independent review, caller-scoped
+  discovery, offline pins, rollback and revocation. Each extension release
+  needs a separate CLI grant for its declared built-in operations. Library
+  listings accept only the name and type of each required token. (#274, #486)
 - The [Canvas source diff experiment](./experiments/canvas-sync/README.md)
   maps reviewed edits back to HTML, TSX and CSS literals. It stages new
   copies, checks build, behavior and visual evidence against the candidate

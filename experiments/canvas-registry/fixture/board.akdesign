@@ -1,0 +1,19 @@
+{
+  "format": "akdesign",
+  "version": 1,
+  "id": "example",
+  "children": ["board"],
+  "nodes": {
+    "board": {
+      "id": "board", "type": "artboard", "name": "Gói dịch vụ",
+      "x": 0, "y": 0, "width": 320, "height": 240,
+      "fills": [{"kind": "solid", "color": "#fffcf7"}],
+      "children": ["accent"]
+    },
+    "accent": {
+      "id": "accent", "type": "shape", "shape": "rectangle",
+      "x": 0, "y": 0, "width": 12, "height": 240,
+      "fills": [{"kind": "solid", "color": "#ecb151"}]
+    }
+  }
+}
