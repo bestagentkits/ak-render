@@ -40,7 +40,7 @@ export function createInspector(app) {
     return control;
   };
 
-  function slidePanel(slide) {
+  function slidePanel(slide, previous) {
     const update = (changes) => app.apply((ops, deck) => ops.updateSlide(deck, slide.id, changes));
     const duration = number(slide.duration, (value) => update({ duration: value }), { min: '0' });
     return [
@@ -72,6 +72,7 @@ export function createInspector(app) {
           app.apply((ops, deck) => ops.resetSlide(deck, slide.id)),
         ),
       ),
+      ...app.motionUi.slideSection(slide, previous),
     ];
   }
 
@@ -102,6 +103,7 @@ export function createInspector(app) {
 
   function cellInput(type, value, label, key, onChange) {
     const control = input(type, value, onChange, app.badNumber);
+    control.required = type === 'number';
     control.setAttribute('aria-label', label);
     control.dataset.key = key;
     return control;
@@ -153,17 +155,14 @@ export function createInspector(app) {
           entry.values[c],
           `${entry.name}, ${category}`,
           `value-${s}-${c}`,
-          (text) => {
-            // An emptied cell keeps its figure: a chart has no missing values.
-            const kept = text.trim() === '';
+          (text) =>
             update((now) => ({
               series: now.series.map((o, k) =>
                 k === s
-                  ? { ...o, values: o.values.map((v, i) => (i === c && !kept ? Number(text) : v)) }
+                  ? { ...o, values: o.values.map((v, i) => (i === c ? Number(text) : v)) }
                   : o,
               ),
-            }));
-          },
+            })),
         ),
       ),
       categories.length > 1
@@ -389,19 +388,41 @@ export function createInspector(app) {
       });
     const frame = placed.frame;
     const position = el('div', 'ak-de-position');
+    const how =
+      placed.slot === undefined ? t.free : object.frame === undefined ? t.fromLayout : t.byHand;
     for (const key of ['x', 'y', 'w', 'h']) {
       position.append(
         field(
           key.toUpperCase(),
-          number(Math.round(frame[key]), (value) => {
-            // An object is always somewhere: an emptied figure shows it again.
-            if (value === null) app.redraw();
-            else app.apply((ops, deck) => ops.moveObject(deck, id, { frame: { [key]: value } }));
-          }),
+          number(
+            Math.round(frame[key]),
+            (value) =>
+              app.apply((ops, deck) => ops.moveObject(deck, id, { frame: { [key]: value } })),
+            { required: true },
+          ),
           `frame-${key}`,
         ),
       );
     }
+    position.append(
+      field(
+        t.rotation,
+        number(frame.rotation, (value) => app.rotateTo(id, value), {
+          step: '15',
+          required: true,
+        }),
+        'frame-rotation',
+      ),
+    );
+    const end = (to) =>
+      app.apply((ops, deck) =>
+        ops.reorderObject(deck, id, to === 'front' ? objectsIn(deck).length - 1 : 0),
+      );
+    // PowerPoint draws these upright, so the export says it dropped the turn.
+    const upright =
+      frame.rotation !== 0 && (object.type === 'table' || object.type === 'chart')
+        ? [el('p', 'ak-ed-panel-help', t.noTurnInPowerPoint)]
+        : [];
     const locks = el('fieldset', 'ak-de-locks');
     locks.append(el('legend', 'ak-de-label', t.locks));
     for (const kind of LOCK_KINDS) {
@@ -431,27 +452,33 @@ export function createInspector(app) {
       heading(t.types[object.type]),
       ...contentOf(object, update, placed),
       heading(t.position),
+      el('p', 'ak-ed-panel-help ak-de-how', how),
       position,
+      ...upright,
       actionRow(
         action('reset-object', t.resetLayout, () =>
           app.apply((ops, deck) => ops.resetObject(deck, id)),
         ),
         action('forward', t.forward, () => reorder(1)),
         action('backward', t.backward, () => reorder(-1)),
+        action('to-front', t.toFront, () => end('front')),
+        action('to-back', t.toBack, () => end('back')),
       ),
       field(
         t.step,
         number(object.step ?? 0, (value) => update({ step: value === 0 ? null : value }), {
           min: '0',
+          required: true,
         }),
         'step',
       ),
       hidden,
       locks,
+      ...app.motionUi.objectSection(slide, object),
     ];
   }
 
-  function manyPanel(chosen) {
+  function manyPanel(slide, chosen) {
     const row = el('div', 'ak-de-row');
     for (const edge of ALIGN_EDGES) {
       row.append(
@@ -460,21 +487,111 @@ export function createInspector(app) {
         ),
       );
     }
-    return [heading(t.selection(chosen.length)), row];
+    // A group moves as one, so it counts once.
+    const units = new Set(
+      chosen.map((id) => slide.groups?.find((g) => g.members.includes(id))?.id ?? id),
+    ).size;
+    const spread = el('div', 'ak-de-row');
+    for (const axis of ['horizontal', 'vertical']) {
+      const control = action(`distribute-${axis}`, t.distribute(axis), () =>
+        app.apply((ops, deck) => ops.distributeObjects(deck, chosen, axis)),
+      );
+      control.disabled = units < 3;
+      spread.append(control);
+    }
+    const turn = actionRow(
+      ...[-15, 15, 90].map((by) => action(`turn${by}`, t.turnBy(by), () => app.rotate(chosen, by))),
+    );
+    return [heading(t.selection(chosen.length)), row, spread, turn];
   }
 
-  function render({ slide, objects, selection }) {
+  function conflictList(conflicts) {
+    if (conflicts.length === 0) return [];
+    const list = el('ul', 'ak-de-conflicts');
+    for (const [i, { text, reset }] of conflicts.entries()) {
+      const item = el('li', '', text);
+      if (reset !== null) {
+        const control = action(`reset-conflict-${i}`, t.resetLayout, () =>
+          app.apply((ops, deck) => ops.resetObject(deck, reset)),
+        );
+        control.dataset.action = 'reset-conflict';
+        control.dataset.key = `reset-conflict-${reset}`;
+        item.append(control);
+      }
+      list.append(item);
+    }
+    return [heading(t.conflicts), list];
+  }
+
+  /** Every object of the slide, the front one first. */
+  function layers(slide, objects, selection) {
+    const all = slide.objects ?? [];
+    if (all.length === 0) return [];
+    const list = el('ol', 'ak-de-layers');
+    list.setAttribute('aria-label', t.layers);
+    for (const object of [...all].reverse()) {
+      const { id } = object;
+      const name = app.objectName(object);
+      const item = el('li', 'ak-de-layer');
+      item.dataset.layer = id;
+      const several = input('checkbox', selection.includes(id), () => app.select([id], 'toggle'));
+      several.setAttribute('aria-label', t.selectNamed(name));
+      several.dataset.key = `layer-check-${id}`;
+      const pick = textButton('', () => app.select([id]), 'ak-de-layer-name');
+      pick.append(el('span', 'ak-de-layer-words', name));
+      pick.dataset.key = `layer-${id}`;
+      pick.setAttribute('aria-pressed', String(selection.includes(id)));
+      const notes = [
+        ...(slide.groups?.some((g) => g.members.includes(id)) ? [t.grouped] : []),
+        ...(object.hidden ? [t.hiddenBadge] : []),
+        ...(object.locks?.length ? [t.lockedBadge] : []),
+        ...(object.frame !== undefined && objects.find((o) => o.id === id)?.slot !== undefined
+          ? [t.movedBadge]
+          : []),
+      ];
+      if (notes.length > 0) pick.append(el('span', 'ak-de-layer-note', notes.join(' · ')));
+      const move = (by, label, text) => {
+        const control = textButton(
+          text,
+          () =>
+            app.apply((ops, deck) => {
+              const now = deck.slides.find((s) => s.id === slide.id).objects;
+              return ops.reorderObject(deck, id, now.findIndex((o) => o.id === id) + by);
+            }),
+          'ak-de-mini',
+        );
+        control.setAttribute('aria-label', `${label}: ${name}`);
+        control.title = label;
+        control.dataset.key = `layer-${by > 0 ? 'up' : 'down'}-${id}`;
+        return control;
+      };
+      item.append(several, pick, move(1, t.forward, '↑'), move(-1, t.backward, '↓'));
+      list.append(item);
+    }
+    return [heading(t.layers), list];
+  }
+
+  function render({ slide, previous, objects, selection, conflicts }) {
     const chosen = selection
       .map((id) => slide.objects?.find((object) => object.id === id))
       .filter(Boolean);
     let nodes;
-    if (chosen.length === 0) nodes = slidePanel(slide);
+    if (chosen.length === 0) nodes = slidePanel(slide, previous);
     else if (chosen.length === 1) {
       const placed = objects.find((object) => object.id === chosen[0].id);
       nodes = objectPanel(slide, chosen[0], placed);
-    } else nodes = manyPanel(selection);
+    } else nodes = manyPanel(slide, selection);
+    const tail = el('div', 'ak-de-tail');
+    tail.append(...conflictList(conflicts), ...layers(slide, objects, selection));
+    nodes.push(tail);
     // Another slide or selection gets controls of its own.
-    redraw(root, nodes, JSON.stringify([slide.id, chosen.map((o) => [o.id, o.type])]));
+    const scope = JSON.stringify([slide.id, chosen.map((o) => [o.id, o.type])]);
+    // While the panel shows the same thing its end never shrinks: a collision
+    // that is gone would otherwise pull the page from under a press.
+    const held = root.dataset.scope === scope ? root.querySelector('.ak-de-tail')?.offsetHeight : 0;
+    redraw(root, nodes, scope);
+    const end = root.querySelector('.ak-de-tail');
+    end.style.minHeight = held ? `${held}px` : '';
   }
 
   return { root, render };

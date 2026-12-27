@@ -33,6 +33,7 @@
 import { ownLocks } from '../../design/commands/locks.js';
 import { parentIndex, subtreeIds } from '../../design/tree.js';
 import type { DesignDocument } from '../../design/types.js';
+import { nearby } from '../render/nearby.js';
 import { overlap, type Rect, union } from '../render/painted.js';
 import type { ResolvedScene, SceneItem } from '../render/resolved.js';
 import { clip } from './answers.js';
@@ -179,7 +180,16 @@ export function checkCovers(
     const painter = shared ? (key: string) => moved.has(key) : edited;
     // Only layers that are a target can be covered. The latest of them in the
     // old order tells, without trying each, whether all of them were lower.
-    const below: string[] = [];
+    const targets = new Map<string, Rect[]>();
+    for (const { key } of painted) {
+      const pieces = later.get(key);
+      if (pieces?.length && target(key))
+        targets.set(
+          key,
+          pieces.map((piece) => piece.core ?? piece.box),
+        );
+    }
+    const near = nearby([...targets.keys()], (key) => boundsOf(targets.get(key) as Rect[]));
     let latest = -1;
     // What opaque layers hide, by the parent they are in, and each one's place.
     const bodies = new Map<string | null, Array<{ at: number; certain: Rect[] }>>();
@@ -213,9 +223,9 @@ export function checkCovers(
         const covers = (under: string): boolean => {
           if (chain.includes(under) || (shared && ownerOf(under) === owner)) return false;
           // What of the layer below paint could hide.
-          const targets = (later.get(under) as Piece[]).map((piece) => piece.core ?? piece.box);
+          const targetBoxes = targets.get(under) as Rect[];
           const wasLower = lower(under, source);
-          const inner = targets.map(within);
+          const inner = targetBoxes.map(within);
           const fresh = wasLower ? changed : area;
           const touching = fresh.filter((piece) =>
             inner.some((target) => meets(piece.box, target)),
@@ -227,7 +237,7 @@ export function checkCovers(
             backdrop(
               was.items.get(under),
               sure(earlier.get(under) ?? []),
-              targets,
+              targetBoxes,
               sure(later.get(under) as Piece[]),
               boxes(lay),
               boxes(spread),
@@ -263,7 +273,10 @@ export function checkCovers(
             );
           });
         };
-        if (!settled) for (const under of below) if (covers(under)) found(item.key, under);
+        if (!settled) {
+          for (const under of near(boundsOf(boxes(area)) as Rect))
+            if (place.has(under) && covers(under)) found(item.key, under);
+        }
       }
       const pieces = later.get(item.key);
       if (!pieces?.length) continue;
@@ -275,8 +288,7 @@ export function checkCovers(
         if (beside.length < BODIES) beside.push({ at, certain: opaque });
         bodies.set(item.shown.parent, beside);
       }
-      if (target(item.key)) {
-        below.push(item.key);
+      if (targets.has(item.key)) {
         latest = Math.max(latest, order.get(item.key) ?? 0);
       }
     }
@@ -332,12 +344,22 @@ export function checkCovers(
       here.signature = signature(here);
       return then.signature !== here.signature;
     });
+    // Both extents matter: a layer leaving the target can offset a new coat.
+    const extentOf = (key: string) => {
+      const then = old.by.get(key)?.all;
+      const here = next.by.get(key)?.all;
+      return here ? union(then, here) : then;
+    };
+    const near = nearby(keys, extentOf);
+    // A small distant edit cannot change a dense pile of unchanged layers.
+    const changesNear = changing.length === keys.length ? near : nearby(changing, extentOf);
     const bodies = painted.flatMap((item, at) => {
       const solid = (later.get(item.key) ?? []).filter((p) => !p.glyph && p.sure >= 1 - NOISE);
       return solid.length > 0 && outside(item.key) && !moved.has(item.key)
         ? [{ at, certain: sure(solid) }]
         : [];
     });
+    const opaqueNear = nearby(bodies, (body) => boundsOf(body.certain));
     // What a variant brings: its copy, no larger than what it was copied from.
     const brought = [...variants].flatMap((root) => {
       const source = judged.sources.get(root);
@@ -373,7 +395,8 @@ export function checkCovers(
       };
       const differs: Rect[] = [];
       let top: string | undefined;
-      for (const key of restacked.has(under) ? keys : changing) {
+      const neighbors = restacked.has(under) ? near(bounds) : undefined;
+      for (const key of neighbors ?? changesNear(bounds)) {
         const then = above(old, order, key);
         const here = above(next, after, key);
         if (then?.signature === here?.signature && !restacked.has(under)) continue;
@@ -381,13 +404,14 @@ export function checkCovers(
         if (here) top = key;
       }
       if (top === undefined) continue;
-      const had = keys.flatMap((key) => above(old, order, key) ?? []);
-      const is = keys.flatMap((key) => above(next, after, key) ?? []);
+      const all = neighbors ?? near(bounds);
+      const had = all.flatMap((key) => above(old, order, key) ?? []);
+      const is = all.flatMap((key) => above(next, after, key) ?? []);
       // A single layer is judged where it paints.
       if (is.length < 2) continue;
       // Only where paint differs can the levels differ.
       const changed = overlap(boundsOf(differs) as Rect, bounds);
-      const behind = bodies
+      const behind = opaqueNear(bounds)
         .filter((body) => body.at > (after.get(under) ?? 0))
         .flatMap((body) => body.certain.filter((rect) => meets(rect, bounds)));
       const coats = (list: typeof old.list, over: Rect): Coat[] =>

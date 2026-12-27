@@ -107,6 +107,18 @@ describe('a locked layer under paint that was moved, faint or copied', () => {
     expect(reasons(answer).join()).toContain(':covers');
   });
 
+  it('credits the old positions of faint layers that leave as others arrive', async () => {
+    const coats = many(4, (at) =>
+      shape(`coat${at}`, at < 2 ? 100 : 700, 100, 400, 300, { opacity: 0.019 }),
+    );
+    use([photo(), ...coats]);
+    (ws as Workspace).grant(ids(coats));
+    const arrive = [set('coat2', { x: 100 }), set('coat3', { x: 100 })];
+    const leave = [set('coat0', { x: 700 }), set('coat1', { x: 700 })];
+    expect(reasons(await preview([...leave, ...arrive]))).toEqual([]);
+    expect(reasons(await preview([leave[0] as Command, ...arrive])).join()).toContain(':covers');
+  });
+
   it('adds up paint that is too faint to see alone', async () => {
     use([photo(), holder('veil', 'frame', [], { x: 100, y: 100 })]);
     ws!.grant(['veil']);

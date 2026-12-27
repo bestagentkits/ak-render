@@ -7,6 +7,7 @@
 import { MOTION_EASINGS, type MotionEasing } from '../../motion/recipes.js';
 import type { Schema } from '../schema.js';
 import type { DeckDocument } from '../types.js';
+import { presetNames } from './presets.js';
 
 export const ANIMATION_KINDS = ['entrance', 'emphasis', 'exit'] as const;
 export const ANIMATION_TRIGGERS = ['click', 'with', 'after'] as const;
@@ -44,6 +45,8 @@ export interface Animation {
   easing: MotionEasing;
   /** Tracks sharing a group are edited together. */
   group?: string;
+  /** Running order among the slide's tracks, lowest first; 0 when omitted. */
+  order?: number;
 }
 
 /** How a slide is entered. */
@@ -113,6 +116,7 @@ export const ANIMATION_SCHEMA: Schema = {
     durationMs: ms,
     easing,
     group: ID,
+    order: { type: 'integer', minimum: 0, maximum: 1000 },
   },
 };
 
@@ -153,6 +157,14 @@ export function checkMotion(
           report(`${at}.id`, `id "${track.id}" is already used on this slide`, 'deck/duplicate-id');
         }
         seen.add(track.id);
+        if (track.preset !== undefined && !presetNames(track.kind).includes(track.preset)) {
+          report(
+            `${at}.preset`,
+            `"${track.preset}" is not a preset for ${track.kind}; it plays as the default. Use ${presetNames(track.kind).join(', ')}`,
+            'deck/unknown-preset',
+            'warning',
+          );
+        }
         const offsets = (track.keyframes ?? []).map((frame) => frame.offset);
         if (offsets.some((offset, n) => n > 0 && offset <= (offsets[n - 1] as number))) {
           report(`${at}.keyframes`, 'offsets must ascend', 'deck/keyframe-order');

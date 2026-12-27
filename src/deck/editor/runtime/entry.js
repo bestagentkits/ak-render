@@ -10,7 +10,7 @@
 import { documentIdFrom } from '../../../document/document-identity.ts';
 import { button } from '../../../editor/runtime/button.js';
 import { createHistory } from '../../../editor/runtime/history.js';
-import { uiLanguage } from '../../../editor/runtime/host.js';
+import { connectHost, uiLanguage } from '../../../editor/runtime/host.js';
 import {
   admitAsset,
   assetEntry,
@@ -26,6 +26,7 @@ import { createCanvas } from './canvas.js';
 import { el, flushField } from './dom.js';
 import { createFrames } from './frames.js';
 import { createInspector } from './inspector.js';
+import { createMotion } from './motion.js';
 import { createRail } from './rail.js';
 import { deckStringsFor } from './strings.js';
 import { openTextEditor } from './text-editor.js';
@@ -98,6 +99,7 @@ async function boot() {
   let editing = null;
   let drawTimer = 0;
   let outcome = '';
+  let afterRefusal = null;
   let outcomeDeck = null;
   let locked = false;
   let session = 0;
@@ -130,10 +132,25 @@ async function boot() {
   }
 
   // --- changing the deck -----------------------------------------------------
-  function say(text) {
+  function say(text, remaining = null) {
+    afterRefusal = remaining;
     outcome = text;
     outcomeDeck = deck;
     renderStatus();
+  }
+
+  // A refusal belongs to the field or selection that caused it. Keep save
+  // and draft notices when the user moves to a different part of the deck.
+  function clearRefusal() {
+    if (afterRefusal === null) return;
+    outcome = afterRefusal;
+    afterRefusal = null;
+    unsaid = '';
+    renderStatus();
+  }
+
+  function refuse(why) {
+    say(t.refused(why), '');
   }
 
   /** Make `next` the open deck, one undo step per `key`. */
@@ -149,6 +166,7 @@ async function boot() {
     deck = next;
     if (outcomeDeck !== null) outcome = '';
     outcomeDeck = null;
+    afterRefusal = null;
     docHistory.change(deck);
     changed();
   }
@@ -183,12 +201,15 @@ async function boot() {
       try {
         result = step(tools.ops, next);
       } catch (error) {
-        say(t.refused(error instanceof Error ? error.message : String(error)));
+        refuse(error instanceof Error ? error.message : String(error));
         draw();
         return null;
       }
       if (!result.ok) {
-        say(t.refused(result.diagnostics.find((d) => d.severity === 'error')?.message ?? ''));
+        const failure = result.diagnostics.find((d) => d.severity === 'error');
+        const { lock, object } = failure?.details ?? {};
+        const item = lock && objectOf(object);
+        refuse(item ? t.unlockFirst(t.lockName[lock], objectName(item)) : (failure?.message ?? ''));
         draw();
         return null;
       }
@@ -196,7 +217,7 @@ async function boot() {
       created.push(...result.created);
     }
     if (!audienceSees(next)) {
-      say(t.lastSlide);
+      say(t.lastSlide, '');
       draw();
       return null;
     }
@@ -233,6 +254,7 @@ async function boot() {
     ({ deck, slideId, selection } = next);
     lastKey = null;
     outcome = '';
+    afterRefusal = null;
     docHistory.change(deck);
     changed();
     draw();
@@ -246,6 +268,7 @@ async function boot() {
 
   // --- choosing --------------------------------------------------------------
   function showSlide(id) {
+    if (id !== slideId) clearRefusal();
     flushField();
     if (id === slideId) return;
     closeText();
@@ -265,6 +288,7 @@ async function boot() {
     slide().groups?.find((group) => group.members.includes(id))?.members ?? [id];
 
   function select(ids, mode = 'set') {
+    clearRefusal();
     // Choosing redraws the panel, which would take a typed value with it.
     flushField();
     closeText();
@@ -378,7 +402,8 @@ async function boot() {
       const old = held?.src?.replace(/^asset:/u, '');
       // The replaced picture goes when nothing else shows it; undo brings it back.
       const rest = result.ok ? JSON.stringify({ ...result.deck, assets: undefined }) : '';
-      if (result.ok && old !== undefined && !rest.includes(`"asset:${old}"`)) {
+      const branded = result.ok && result.deck.brand?.logos?.includes(old);
+      if (result.ok && old !== undefined && !branded && !rest.includes(`"asset:${old}"`)) {
         delete result.deck.assets?.[old];
       }
       return result;
@@ -405,7 +430,17 @@ async function boot() {
   function nudge(dx, dy) {
     if (selection.length > 0) apply((ops, d) => ops.nudgeObjects(d, selection, dx, dy));
   }
-  const resize = (id, w, h) => apply((ops, d) => ops.moveObject(d, id, { frame: { w, h } }));
+  /** Write the sides of `next` that differ from where the object is drawn. */
+  function reframe(id, next) {
+    const now = resolved.slides[slideIndex()].objects.find((o) => o.id === id)?.frame;
+    const changes = Object.fromEntries(
+      ['x', 'y', 'w', 'h'].filter((key) => next[key] !== now?.[key]).map((key) => [key, next[key]]),
+    );
+    if (Object.keys(changes).length > 0) {
+      apply((ops, d) => ops.moveObject(d, id, { frame: changes }));
+    }
+  }
+  const rotate = (ids, degrees) => apply((ops, d) => ops.rotateObjects(d, ids, degrees));
   function group() {
     apply((ops, d) => ops.groupObjects(d, selection));
   }
@@ -432,7 +467,7 @@ async function boot() {
     }
     if (object.locks?.includes('content')) {
       select([id]);
-      say(t.refused(`${t.lockedBadge}: ${t.lockName.content}`));
+      refuse(`${t.lockedBadge}: ${t.lockName.content}`);
       return;
     }
     closeText();
@@ -547,10 +582,52 @@ async function boot() {
     }
   }
 
+  // --- collisions ------------------------------------------------------------
+  /**
+   * Why objects of this slide collide with each other or the edge, as the
+   * compiler found it: `list` for the inspector, `badges` for the canvas.
+   */
+  function collisions(current, objects) {
+    const list = [];
+    const badges = new Map();
+    const named = (id) => `“${objectName(current.objects.find((o) => o.id === id))}”`;
+    /** Whether "Reset to layout" would undo the hand placement. */
+    const resettable = (id) =>
+      objects.some((o) => o.id === id && o.slot !== undefined && o.source.frame !== undefined);
+    const badge = (id, text) => badges.set(id, badges.get(id) ?? text);
+    for (const found of preview.diagnostics ?? []) {
+      const rule = found.details?.rule;
+      if (rule === 'deck/overlap' && found.details.slide === current.id) {
+        for (const pair of found.details.pairs) {
+          const [under, over] = pair;
+          const hand = [over, under].find((id) => found.details.manual.includes(id));
+          list.push({
+            text:
+              hand === undefined
+                ? t.covers(named(over), named(under))
+                : t.coversByHand(named(hand), named(hand === over ? under : over)),
+            reset: hand !== undefined && resettable(hand) ? hand : null,
+          });
+          badge(over, t.overlapBadge(named(under)));
+          badge(under, t.overlapBadge(named(over)));
+        }
+      } else if (rule === 'deck/bounds') {
+        const at = /^slides\[(\d+)\]\.objects\[(\d+)\]/u.exec(found.path ?? '');
+        const id = Number(at?.[1]) === slideIndex() ? current.objects[Number(at[2])]?.id : null;
+        if (id == null) continue;
+        list.push({ text: t.offStage(named(id)), reset: resettable(id) ? id : null });
+        badge(id, t.offStageBadge);
+      }
+    }
+    return { list, badges };
+  }
+
   // --- the page --------------------------------------------------------------
   const app = {
     strings: t,
-    layouts: tools.layouts,
+    get layouts() {
+      return tools.layoutsOf(deck);
+    },
     limits: tools.limits,
     frames: createFrames(NONCE),
     slideName,
@@ -559,11 +636,15 @@ async function boot() {
     select,
     editText,
     nudge,
-    resize,
+    reframe,
+    rotate,
+    // The inspector keeps its listeners across draws. Read the angle at
+    // the time of the edit, including any change made by Undo or a drag.
+    rotateTo: (id, angle) => rotate([id], angle - (objectOf(id)?.frame?.rotation ?? 0)),
     apply,
     redraw: draw,
     replaceImage,
-    badNumber: () => say(t.refused(t.badNumber)),
+    badNumber: () => refuse(t.badNumber),
     showSlide,
     stepSlide,
     addSlide,
@@ -573,6 +654,7 @@ async function boot() {
     moveSlide,
     moveSlideTo,
     canvasResized: () => closeText(),
+    motion: (id) => tools.motion(deck, id),
   };
 
   const shell = el('div', 'ak-de');
@@ -593,6 +675,7 @@ async function boot() {
   const rail = createRail(app);
   const canvas = createCanvas(app);
   canvas.root.tabIndex = -1;
+  app.motionUi = createMotion(app, () => canvas.frame);
   const inspector = createInspector(app);
   const center = el('main', 'ak-de-center');
   const tools2 = el('div', 'ak-de-tools');
@@ -715,6 +798,32 @@ async function boot() {
     return t.lockedRestore(names.join(', '));
   }
 
+  /** Set when a program that owns the file, such as Docs Studio, serves it. */
+  const host = connectHost();
+  /** The locks taken off since the saved file, which saving has to say. */
+  function unlockedSince(spec) {
+    return origin.slides
+      .flatMap((s) => s.objects ?? [])
+      .map((object) => ({
+        object: object.id,
+        locks: (object.locks ?? []).filter((lock) => !locksIn(spec, object.id).includes(lock)),
+      }))
+      .filter((entry) => entry.locks.length > 0);
+  }
+  const adapter =
+    host === null
+      ? null
+      : {
+          ...host,
+          save(spec, options) {
+            window.parent.postMessage(
+              { type: 'ak-render:unlocked', unlocked: unlockedSince(spec) },
+              window.location.origin,
+            );
+            return host.save(spec, options);
+          },
+        };
+
   const docHistory = createHistory({
     documentId: identity,
     origin,
@@ -740,9 +849,12 @@ async function boot() {
     onStatus: () => renderStatus(),
     onOpen: () => {},
     editorStrings: { statusClean: t.statusClean, kinds: t.kinds },
-    hosted: false,
-    owner: null,
-    saveAsNew: null,
+    hosted: host !== null,
+    remote: host?.remote === true,
+    scope: host?.scope,
+    owner: host,
+    fileMissing: host?.missing === true,
+    saveAsNew: host === null ? null : (spec) => host.saveCopy(spec),
     download: downloadSource,
     diff: tools.diff,
     strings: t.history,
@@ -765,12 +877,13 @@ async function boot() {
       renderStatus();
     },
     history: docHistory,
-    adapter: null,
+    adapter,
   });
   // Kept until the next change: "Saving…" must not be the only report of it.
-  const notify = (text) => say(unsaid === '' ? text : `${unsaid} · ${text}`);
+  const notify = (text) => (unsaid === '' ? say(text) : say(`${unsaid} · ${text}`, text));
   const saveMenu = createSaveMenu(saver, { notify, history: docHistory });
-  actions.append(docHistory.button);
+  // Studio owns the history of a file it serves, and lists it itself.
+  if (host === null) actions.append(docHistory.button);
   const download = make(actions, 'download', t.download, () => {
     settle();
     downloadSource(deck);
@@ -794,7 +907,10 @@ async function boot() {
     true,
   );
   // The first thing typed can already be undone.
-  inspector.root.addEventListener('input', () => {
+  inspector.root.addEventListener('input', (event) => {
+    // Scrubbing only changes the preview. No pending deck edit can be undone.
+    if (event.target.dataset.key === 'motion-scrub') return;
+    clearRefusal();
     undoButton.disabled = false;
   });
   // Before the history module's own listeners, which write the draft.
@@ -834,24 +950,43 @@ async function boot() {
   }
 
   function draw() {
+    app.motionUi?.stop();
     clearTimeout(drawTimer);
     drawTimer = 0;
     try {
       resolved = tools.resolve(deck);
       preview = tools.preview(deck);
     } catch (error) {
-      say(t.refused(error instanceof Error ? error.message : String(error)));
+      refuse(error instanceof Error ? error.message : String(error));
       return;
     }
     const current = slide();
     slideId = current.id;
     const objects = resolved.slides[slideIndex()].objects;
+    const conflicts = collisions(current, objects);
     name.textContent = deck.meta.title;
     const lang = deck.meta.lang ?? 'en';
     rail.render({ deck, preview, slideId, lang });
-    canvas.render({ objects, preview, slideId, lang, selection, editing });
+    const layout = app.layouts.find((entry) => entry.name === current.layout);
+    canvas.render({
+      objects,
+      preview,
+      slideId,
+      lang,
+      selection,
+      editing,
+      boxes: (layout?.slots ?? []).map((slot) => slot.box),
+      conflicts: conflicts.badges,
+    });
     // Redrawing would drop a caret; the field already holds what was typed.
-    if (textEditor === null) inspector.render({ slide: current, objects, selection });
+    if (textEditor === null)
+      inspector.render({
+        slide: current,
+        previous: deck.slides[slideIndex() - 1],
+        objects,
+        selection,
+        conflicts: conflicts.list,
+      });
     // The field never keeps the notes of another slide, focused or not.
     if (document.activeElement !== notes || notes.dataset.slide !== current.id) {
       notes.value = current.notes ?? '';
@@ -954,6 +1089,37 @@ async function boot() {
       },
     }),
   });
+
+  // What the host asks of an open editor, as a page's editor answers it.
+  if (host !== null) {
+    Object.defineProperty(window, 'akEditor', {
+      value: Object.freeze({
+        spec: () => {
+          settle();
+          return structuredClone(deck);
+        },
+        // Words neither the file nor a stored draft holds: leaving could lose them.
+        unstored: () => {
+          settle();
+          return specHash(deck) !== originHash && !docHistory.held();
+        },
+        status: () => {
+          settle();
+          return { mode: 'edit', dirty: specHash(deck) !== originHash, problems: [] };
+        },
+        setMode: () => {},
+        history: () => docHistory.debug(),
+        flushDraft: () => {
+          settle();
+          return docHistory.flush();
+        },
+        keepDraft: () => {
+          settle();
+          return docHistory.keep();
+        },
+      }),
+    });
+  }
 
   root.classList.add('ak-de-on');
   draw();

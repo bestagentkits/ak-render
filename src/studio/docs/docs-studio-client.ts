@@ -27,6 +27,7 @@ function reason(value) {
   // Deleting a block a drawing links to is the one invalid document that a
   // person can make by editing, so it is named.
   if (String(value.message).indexOf('or delete this drawing') >= 0) return t('errorDrawingLink');
+  if (value.code === 'EXPORT_REFUSED') return t('errorExportRefused', value.message);
   var file = { lost: 'errorBlockedLost', sealed: 'errorBlockedSealed' }[value.file];
   return t((value.heldDeck && 'errorHeldDeck') || file || ERRORS[value.code] || 'requestFailed', value.held);
 }
@@ -285,7 +286,8 @@ function closeStale(id) {
 }
 // The line under a title: the file, or in Cloud the revision.
 function line(info) {
-  return cloud && info.revision ? t('cloudRevision', info.revision.id) : info.path;
+  var role = { manager: 'roleManager', editor: 'roleEditor', reviewer: 'roleReviewer', viewer: 'roleViewer' }[info.role];
+  return cloud && info.revision ? t('cloudRevision', info.revision.id) + (role ? ' · ' + t(role) : '') : info.path;
 }
 function renderList() {
   var list = $('docs');
@@ -389,14 +391,27 @@ function retry() {
 }
 
 function openable(info) {
-  return !info.deck && !info.unopened && info.status !== 'unreadable' && info.status !== 'damaged';
+  // A deck opens where Studio could draw it and save it back.
+  return (!info.deck || info.editable === true || (cloud && info.readOnly)) && !info.unopened && info.status !== 'unreadable' && info.status !== 'damaged';
+}
+// A sound deck that cannot be drawn has no page, but its history, name and
+// copies still work: a restore is how it gets its page back.
+function kept(info) {
+  return openable(info) || Boolean(info.deck && info.commands && !info.unwritable && !info.unopened && !info.blocked
+    && ['clean', 'changed', 'untracked'].indexOf(info.status) >= 0);
 }
 function setHead(info) {
+  // The list does not judge whether a deck opens; what its document said holds.
+  if (info.deck && info.editable === undefined && frame && current && current.id === info.id) {
+    info = Object.assign({}, info, { editable: true });
+  }
   if (current && current.id === info.id) current.info = info;
   $('title').textContent = info.title;
   $('path').textContent = line(info);
-  var usable = openable(info);
-  ['history-toggle', 'export', 'rename'].forEach(function (id) { $(id).disabled = !usable; });
+  var usable = kept(info);
+  ['history-toggle', 'rename', 'duplicate'].forEach(function (id) { $(id).disabled = !usable; });
+  $('export').disabled = !openable(info) || info.canExport === false;
+  $('review-toggle').hidden = !(cloud && info.deck && frame);
 }
 // The chosen scheme for a framed page: a view setting, never saved into the
 // document or into the page's own stored preference.
@@ -633,7 +648,10 @@ function open(id, force, path, consented, quiet) {
         if (current && current.id !== id && (down || (cloud && code === 'RATE_LIMITED'))) {
           throw refusal(JSON.parse(page.contentDocument.body.textContent));
         }
-        if (broken === null && outdated(page)) {
+        // A role changed during loading. The page must have exactly the
+        // capabilities of the grant Studio just confirmed for this document.
+        var marker = cloud && info.deck && page && page.contentDocument.getElementById('ak-edit-host');
+        if (broken === null && (outdated(page) || (marker && JSON.parse(marker.textContent).role !== info.role))) {
           page.remove();
           if (frame === page) frame = null;
           mine.page = null;
@@ -654,7 +672,7 @@ function open(id, force, path, consented, quiet) {
         if (broken !== null && openable(info)) showPanel(info.path, t('requestFailed'), t('nextRetry'), broken);
         // A document opens ready to write in, with nothing taking keystrokes yet.
         // What cannot be saved can still be typed: it stays as a draft.
-        current.writable = Boolean(editor()) && (info.status === 'clean' || Boolean(info.unrecorded));
+        current.writable = !info.deck && Boolean(editor()) && (info.status === 'clean' || Boolean(info.unrecorded));
         if (page) page.akUnready = false;
         var ready = current.writable ? standBy() : Promise.resolve(keepFocus());
         return ready.then(refreshList).then(renderHistory);
@@ -695,11 +713,15 @@ function accept(info, page, broken, down) {
   dismiss();
   $('problem').hidden = true;
   moved = held;
-  if (!page) toggleHistory(false, true);
+  if (!page && !kept(info)) toggleHistory(false, true);
   present(page);
   $('welcome').hidden = true;
   current = { id: info.id };
   current.base = info.revision && info.revision.id;
+  // An edit while the iframe was loading does not move its base revision.
+  var marker = cloud && info.deck && page && page.contentDocument.getElementById('ak-edit-host');
+  if (marker) current.base = JSON.parse(marker.textContent).base;
+  if (changed || !info.deck) showReviews(false);
   current.path = info.path;
   current.status = info.status;
   current.blocked = info.blocked;
@@ -827,7 +849,8 @@ function showDeck(info) {
 // What is wrong with the open file, if anything: a panel when there is no page
 // to show, a banner above the page otherwise.
 function report(info) {
-  if (info.deck) showDeck(info);
+  // A deck with an editor on screen is spoken of above it, as a page is.
+  if (info.deck && !frame) showDeck(info);
   else if (info.unopened || info.status === 'unreadable') showProblem(info);
   else if (info.status !== 'clean' || current.renamed || info.unwritable) showBanner(info);
 }
@@ -989,6 +1012,13 @@ function poll() {
       info.stamp = current.stamp;
       if (info.unrecorded && info.revision) info.revision.id = current.base;
     }
+    if (cloud && info.deck && (current.revoked || current.info.role !== info.role || current.info.canExport !== info.canExport)) {
+      var switchEditor = current.info.readOnly !== info.readOnly;
+      current.revoked = false;
+      setHead(info);
+      if (switchEditor && !dirty()) { current.due = true; takeOwed(); return; }
+      renderHistory();
+    }
     current.status = info.status;
     // A promised check only runs when the list is asked for.
     if (info.note && noteReason(info.note) === 'noteChecking') refreshList();
@@ -1070,6 +1100,14 @@ function show(box, detail) {
 // The document is no longer there for this person. What is open in the editor
 // can still be taken away as a file.
 function gone() {
+  if (cloud && current && current.info && current.info.deck) {
+    current.revoked = true;
+    toggleHistory(false, true);
+    $('review-list').replaceChildren();
+    $('revisions').replaceChildren();
+    $('review-toggle').hidden = true;
+    $('export').disabled = $('history-toggle').disabled = true;
+  }
   if (editor()) notice(t('bannerGone', commandSuffix), '', 'keep-text');
   else notice(t('errorGone'));
 }
@@ -1152,6 +1190,8 @@ function showConflict(id, base, head, spec) {
 window.addEventListener('message', function (event) {
   if (!frame || event.source !== frame.contentWindow || event.origin !== location.origin) return;
   var data = event.data || {};
+  // Said by a deck editor ahead of a save: the locks its person took off.
+  if (data.type === 'ak-render:unlocked') { frame.akUnlocked = data.unlocked; return; }
   var route = { 'ak-render:save': 'api/save', 'ak-render:save-copy': 'api/copy' }[data.type];
   if (!route || !current) return;
   var page = frame;
@@ -1167,6 +1207,7 @@ window.addEventListener('message', function (event) {
   var copyName = null;
   var send = function () {
     var body = { id: id, opened: doc.path, spec: data.spec, base: data.base, overwrite: data.overwrite === true };
+    if (page.akUnlocked) body.unlocked = page.akUnlocked;
     if (!cloud || route !== 'api/copy') return api(route, body);
     // A new document in a list of names needs its own: the person chooses it.
     var named = copyName !== null ? Promise.resolve(copyName)
@@ -1241,6 +1282,11 @@ window.addEventListener('message', function (event) {
         hideConflict();
         done('save');
         current.base = reply.revision;
+        // A grant can open a Personal deck which only its owner sees listed.
+        // The save itself names the revision, independent of any list filter.
+        if (cloud && current.info.deck) setHead(Object.assign({}, current.info, {
+          revision: { id: reply.revision }, title: data.spec.meta.title
+        }));
         current.unrecorded = false;
         current.renamed = '';
         // The page on screen is what was written: nothing is left to reload.
@@ -1252,7 +1298,7 @@ window.addEventListener('message', function (event) {
       }
       refreshList().then(function () {
         var info = docs.filter(function (item) { return item.id === id; })[0];
-        if (info && onScreen(h) && route !== 'api/copy') setHead(info);
+        if (info && onScreen(h) && route !== 'api/copy' && !(cloud && current.info.deck)) setHead(info);
         renderHistory();
       });
     });
@@ -1295,6 +1341,13 @@ function lockNames(locks) {
   }).join(', ');
   return locks.length > 10 ? named + ' ' + t('andMore', locks.length - 10) : named;
 }
+// The files that version of a deck draws and the folder no longer holds. A
+// check that cannot be made does not stand in the way of the restore.
+function undrawn(h, revision) {
+  if (cloud || !current.info || !current.info.deck) return Promise.resolve([]);
+  return api('api/restore-check?id=' + encodeURIComponent(h.id) + '&revision=' + encodeURIComponent(revision.id))
+    .then(function (reply) { return reply.missing || []; }, function () { return []; });
+}
 function restore(h, revision) {
   var overwrite = h.status === 'invalid' || h.status === 'missing';
   var text = t('restoreText', when(revision.at));
@@ -1302,7 +1355,11 @@ function restore(h, revision) {
   unstored().then(function (lost) {
     if (!onScreen(h)) { toast(t('nothingDone')); return false; }
     if (dirty()) text += t(lost ? 'restoreLost' : 'restoreDirty');
-    return ask(t('restoreTitle'), text, t(lost ? 'restoreLose' : 'restore'), lost ? copier() : null, h.id);
+    return undrawn(h, revision).then(function (missing) {
+      if (!onScreen(h)) { toast(t('nothingDone')); return false; }
+      if (missing.length) text += ' ' + t('restoreMissing', missing.join(', '));
+      return ask(t('restoreTitle'), text, t(lost ? 'restoreLose' : 'restore'), lost ? copier() : null, h.id);
+    });
   }).then(function (yes) {
     if (!yes || !onScreen(h)) return null;
     var agreed = dirty() ? words() : '';
@@ -1349,6 +1406,7 @@ function loadHistory(id) {
 var historyDown = false;
 function renderHistory() {
   if ($('history').hidden || !current) return;
+  if (!$('review-panel').hidden) { refreshReviews(); return; }
   var id = current.id;
   loadHistory(id).then(function (value) {
     if (!current || current.id !== id) return;
@@ -1373,7 +1431,7 @@ function renderHistory() {
       changes.setAttribute('aria-expanded', 'false');
       // A row acts on the document it was listed for, or not at all.
       actions.append(button(t('preview'), function () { if (current && current.id === id) preview(id, revision); }), changes);
-      if (index > 0 && !current.blocked) actions.append(button(t('restore'), function () { if (current && current.id === id) restore(handle(), revision); }));
+      if (index > 0 && !current.blocked && !current.info.readOnly) actions.append(button(t('restore'), function () { if (current && current.id === id) restore(handle(), revision); }));
       item.append(actions);
       list.append(item);
     });
@@ -1386,12 +1444,85 @@ function renderHistory() {
     fail(error, 'history');
   });
 }
-function toggleHistory(show, quiet) {
+// The open slide is the anchor. Unsent comments stay with that slide when
+// the person navigates, including on a failed post or a stale revision.
+var reviewDrafts = new Map();
+var reviewKey = '';
+var reviews = [];
+var reviewRequest = 0;
+var reviewTimer = 0;
+function reviewSlide() {
+  var view = frame && frame.contentWindow;
+  var deck = view && (view.akDeckEditor || view.akDeck);
+  return deck && deck.state().slideId;
+}
+function drawReviews(force) {
+  if ($('review-panel').hidden || !current) return;
+  var slide = reviewSlide();
+  if (!slide) return;
+  var key = JSON.stringify([current.id, slide]);
+  if (!force && key === reviewKey) return;
+  reviewKey = key;
+  $('review-text').value = reviewDrafts.get(key) || '';
+  $('review-form').hidden = current.info.role === 'viewer';
+  $('review-slide').textContent = t('reviewSlide', slide, current.base);
+  var list = $('review-list');
+  list.replaceChildren();
+  reviews.forEach(function (entry) {
+    if (entry.slideId !== slide) return;
+    var row = el('li');
+    row.append(el('span', 'eyebrow', entry.author + ' · ' + t('cloudRevision', entry.revision) + ' · ' + when(entry.at)), entry.text);
+    list.append(row);
+  });
+}
+function refreshReviews() {
+  var h = handle();
+  var request = ++reviewRequest;
+  drawReviews(true);
+  api('api/reviews?id=' + encodeURIComponent(h.id)).then(function (value) {
+    if (request !== reviewRequest || !live(h)) return;
+    reviews = value.reviews;
+    drawReviews(true);
+    done('reviews');
+  }).catch(function (error) { if (request === reviewRequest) failFor(h, error, 'reviews'); });
+}
+function showReviews(show) {
+  clearInterval(reviewTimer);
+  reviewRequest += 1;
+  reviewKey = '';
+  reviews = [];
+  $('review-list').replaceChildren();
+  $('review-text').value = '';
+  $('review-panel').hidden = !show;
+  $('revisions').hidden = show;
+  $('review-toggle').setAttribute('aria-expanded', String(show));
+  $('history-title').textContent = t(show ? 'review' : 'history');
+  if (show) reviewTimer = setInterval(function () { drawReviews(false); }, 300);
+}
+$('review-text').addEventListener('input', function () { reviewDrafts.set(reviewKey, this.value); });
+$('review-refresh').addEventListener('click', refreshReviews);
+$('review-form').addEventListener('submit', function (event) {
+  event.preventDefault();
+  var h = handle();
+  var text = $('review-text').value;
+  var key = reviewKey;
+  var slide = reviewSlide();
+  if (!text.trim() || !slide || key !== JSON.stringify([h.id, slide])) return;
+  var button = this.querySelector('button');
+  button.disabled = true;
+  api('api/review', { id: h.id, base: h.base, slideId: slide, text: text }).then(function () {
+    if (reviewDrafts.get(key) === text) reviewDrafts.delete(key);
+    if (live(h) && !$('review-panel').hidden) refreshReviews();
+  }).catch(function (error) { failFor(h, error, 'reviews'); }).finally(function () { button.disabled = false; });
+});
+function toggleHistory(show, quiet, reviewing) {
+  var wasReviewing = !$('review-panel').hidden;
+  showReviews(show && Boolean(reviewing));
   $('history').hidden = !show;
   document.body.classList.toggle('with-history', show);
-  $('history-toggle').setAttribute('aria-expanded', String(show));
+  $('history-toggle').setAttribute('aria-expanded', String(show && !reviewing));
   if (quiet) return;
-  if (show) { renderHistory(); $('history-close').focus(); } else $('history-toggle').focus();
+  if (show) { renderHistory(); $('history-close').focus(); } else $(wasReviewing ? 'review-toggle' : 'history-toggle').focus();
 }
 
 var naming = null;
@@ -1406,16 +1537,19 @@ function nameDialog(mode, h) {
   var form = $('name-form');
   var renaming = mode === 'rename';
   var copying = mode === 'copy';
-  $('name-title').textContent = t(copying ? 'copyHeading' : renaming ? 'renameTitle' : 'newDocument');
-  $('name-submit').textContent = t(copying ? 'copyCreate' : renaming ? 'rename' : 'create');
-  $('title-field').hidden = renaming;
+  var duplicating = mode === 'duplicate';
+  $('name-title').textContent = t(copying ? 'copyHeading' : renaming ? 'renameTitle' : duplicating ? 'duplicateTitle' : 'newDocument');
+  $('name-submit').textContent = t(copying ? 'copyCreate' : renaming ? 'rename' : duplicating ? 'duplicate' : 'create');
+  $('title-field').hidden = renaming || duplicating;
+  $('kind-field').hidden = mode !== 'new';
   $('path-field').hidden = copying;
   form.elements.path.required = !copying;
   nameError('');
   form.reset();
   if (renaming) form.elements.path.value = h.path;
+  if (duplicating) form.elements.path.value = h.path.replace(/(.[^./]+)$/, '-copy$1');
   $('name-dialog').showModal();
-  (renaming ? form.elements.path : form.elements.title).focus();
+  (renaming || duplicating ? form.elements.path : form.elements.title).focus();
 }
 // The title for a copy, or null when the person makes none.
 var copyDone = null;
@@ -1466,6 +1600,7 @@ $('name-form').addEventListener('submit', function (event) {
   var path = form.elements.path.value.trim();
   if (!/\\.(ya?ml|json)$/i.test(path)) path += '.yaml';
   var renaming = naming.mode === 'rename';
+  var duplicating = naming.mode === 'duplicate';
   var mine = naming;
   var h = mine.h;
   var made = picks;
@@ -1474,7 +1609,9 @@ $('name-form').addEventListener('submit', function (event) {
   $('name-dialog').akBusy = true;
   var send = renaming
     ? api('api/rename', { id: h.id, opened: h.path, path: path })
-    : api('api/create', { path: path, title: form.elements.title.value, lang: lang });
+    : duplicating
+      ? api('api/duplicate', { id: h.id, opened: h.path, path: path })
+      : api('api/create', { path: path, title: form.elements.title.value, lang: lang, kind: form.elements.kind.value });
   send.then(function (reply) {
     if (reply.status !== 'saved') {
       if (asking()) { $('name-dialog').akBusy = false; nameError(reason(reply), reply.message); }
@@ -1483,7 +1620,15 @@ $('name-form').addEventListener('submit', function (event) {
       return null;
     }
     if (asking()) $('name-dialog').close();
-    if (!renaming) return openMade(reply.id, made, t('aboutDoc', path, t('savedDoc')));
+    // Said beside the outcome: files the deck draws went with it.
+    var carried = reply.files ? ' ' + t('filesCopied', reply.files) : '';
+    var gone = reply.missing ? ' ' + t('filesMissing', reply.missing.join(', ')) : '';
+    if (!renaming) {
+      return openMade(reply.id, made, t('aboutDoc', path, t('savedDoc')) + carried + gone).then(function () {
+        if (gone) toast(t('aboutDoc', path, gone.trim()));
+      });
+    }
+    if (carried || gone) toast(t('aboutDoc', path, (carried + gone).trim()));
     if (!live(h)) outcome(h, t('renamedDoc', path));
     if (!onScreen(h)) return refreshList();
     current.id = reply.id;
@@ -1551,6 +1696,10 @@ var exporting = null;
 $('export').addEventListener('click', function () {
   var h = exporting = handle();
   $('export-form').reset();
+  var deck = Boolean(current.info && current.info.deck);
+  Array.prototype.forEach.call($('export-form').querySelectorAll('[data-deck]'), function (node) { node.hidden = !deck || cloud; });
+  $('export-form').querySelector('[value="editable"]').closest('label').hidden = Boolean(current.info.readOnly);
+  $('history-choice').hidden = deck;
   $('export-from').hidden = true;
   $('export-saved').replaceChildren();
   syncExport();
@@ -1667,6 +1816,11 @@ $('import-file').addEventListener('change', function () {
     else fail(error);
   }).then(importEnded);
 });
+$('duplicate').addEventListener('click', function () {
+  if (!current) return;
+  if (dirty()) { toast(t('saveBeforeDuplicate')); return; }
+  nameDialog('duplicate', handle());
+});
 $('rename').addEventListener('click', function () {
   if (dirty()) { toast(t('saveBeforeRename')); return; }
   nameDialog('rename', handle());
@@ -1759,7 +1913,8 @@ $('language').addEventListener('click', function () {
     refreshList().then(renderHistory);
   }).catch(fail);
 });
-$('history-toggle').addEventListener('click', function () { toggleHistory($('history').hidden); });
+$('history-toggle').addEventListener('click', function () { toggleHistory($('history').hidden || !$('review-panel').hidden); });
+$('review-toggle').addEventListener('click', function () { toggleHistory($('review-panel').hidden, false, true); });
 $('history-close').addEventListener('click', function () { toggleHistory(false); });
 $('theme').addEventListener('click', function () {
   var root = document.documentElement;
@@ -1811,6 +1966,7 @@ function discardDrafts() {
     // Chosen and not here yet: it is still opened afterwards.
     var want = intent;
     var made = picks;
+    reviewDrafts.clear();
     var open_ = Boolean(frame && current);
     // A page still loading would keep a database open.
     intent = null;

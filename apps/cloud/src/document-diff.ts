@@ -15,6 +15,8 @@
  * No Node-only import: the Worker bundles this module.
  */
 
+import { deckOutline } from '../../../src/deck/outline.js';
+import { diffByKind, isDeckSpec } from '../../../src/document/document-kind.js';
 import { outlineOf } from '../../../src/live/live-outline.js';
 import { canonicalStringify, isPlainObject, type JsonValue } from '../../../src/json.js';
 import { type JsonPatchOperation, patch } from '../../../src/spec/patch.js';
@@ -35,6 +37,11 @@ export function changedBlocks(
   before: JsonValue | undefined,
   after: JsonValue,
 ): { changedBlocks: string[]; changedFrame: boolean } {
+  if (isDeckSpec(after)) {
+    if (before === undefined) return { changedBlocks: deckOutline(after).map(node => node.key), changedFrame: true };
+    const diff = diffByKind(before, after);
+    return { changedBlocks: diff.blocks.map(node => node.id), changedFrame: diff.document.length > 0 };
+  }
   const previous = before === undefined ? [] : outlineOf(before);
   const next = outlineOf(after);
   const old = new Map(previous.map((block) => [block.key, block.hash]));

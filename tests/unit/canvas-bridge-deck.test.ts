@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
 import { resolveCanvasFrame } from '../../src/blocks/canvas/drawing.js';
+import { prepareFrame } from '../../src/canvas/io/export-frame.js';
+import { reportFrame } from '../../src/canvas/io/export-judge.js';
 import { audienceDeck } from '../../src/deck/audience.js';
 import { resolveDeck, TEXT_INSET } from '../../src/deck/geometry.js';
 import { compileDeck } from '../../src/deck/html/compile.js';
@@ -10,7 +12,7 @@ import { createMeasurer, wrapParagraph } from '../../src/deck/text-metrics.js';
 import type { BlockObject, DeckDocument } from '../../src/deck/types.js';
 import { validateDeck } from '../../src/deck/validate.js';
 import { designText, type Folder, folder, full, PAGE } from './canvas-bridge-fixtures.js';
-import { board, text } from './canvas-export-fixtures.js';
+import { board, fontAsset, text } from './canvas-export-fixtures.js';
 
 let dir: Folder;
 let block: Record<string, unknown>;
@@ -55,6 +57,47 @@ const errors = (value: DeckDocument) =>
 describe('a design frame on a slide', () => {
   it('is valid as the block object a deck already has', () => {
     expect(errors(deck())).toEqual([]);
+  });
+
+  it('reports estimated widths once per visible layer and once per deck drawing', () => {
+    const style = { textStyle: { fontFamily: 'Mine' } };
+    const artwork = board(
+      [text('visible', 'بت بت', style), text('private', 'بت', { ...style, hidden: true })],
+      { assets: { mine: fontAsset(0, 0x628) } },
+    );
+    for (const format of ['pdf', 'png', 'svg', 'html'] as const) {
+      const frame = prepareFrame(artwork, 'board', format);
+      const found = frame.warnings.filter((w) => w.code === 'JOINED_WIDTH_ESTIMATED');
+      expect(found.map((w) => w.path)).toEqual(['nodes.visible']);
+      const layers = reportFrame(frame, format).report.layers;
+      expect(
+        layers.filter((l) => l.reason?.includes('joined-width-estimated')).map((l) => l.id),
+      ).toEqual(['visible']);
+    }
+    dir.write('joined.akdesign', designText(artwork));
+    dir.write('joined.yaml', PAGE);
+    dir.cli(
+      'canvas',
+      'frame',
+      'embed',
+      dir.at('joined.yaml'),
+      dir.at('joined.akdesign'),
+      '--frame',
+      'board',
+      '--alt',
+      'Lettering',
+    );
+    const embedded = parse(dir.read('joined.yaml'));
+    block = embedded.blocks.at(-1);
+    assets = embedded.assets;
+    const diagnostics = compileDeck(deck()).diagnostics;
+    const estimates = diagnostics.filter((d) => d.details?.rule === 'joined-width-estimated');
+    expect(estimates).toHaveLength(1);
+    expect(estimates[0]).toMatchObject({
+      path: 'slides[0].objects[0].block',
+      severity: 'warning',
+      message: expect.stringContaining('joined-width-estimated'),
+    });
   });
 
   it('points at the object when its pinned copy is gone', () => {
@@ -204,7 +247,10 @@ describe('a design frame in the web deck', () => {
 
 /** A drawing of `size` pinned into a page, whose text is set at the default 16 px. */
 const drawingOf = (size: { width: number; height: number }, caption = '') => {
-  dir.write('sized.akdesign', designText(full('Slide headline', size)));
+  const source = full('Slide headline', size);
+  // The widget has its own smaller label. Measure the 16 px body alone.
+  source.nodes.numbers = { ...source.nodes.numbers, hidden: true } as (typeof source.nodes)[string];
+  dir.write('sized.akdesign', designText(source));
   dir.write('sized.yaml', PAGE);
   dir.cli(
     'canvas',
@@ -268,7 +314,7 @@ describe('text of a design frame drawn too small', () => {
 });
 
 /** A 960 by 540 drawing of the given text layers, one box unit for each pixel. */
-const drawingWith = (...layers: ReturnType<typeof text>[]) => {
+const drawingWith = (...layers: Parameters<typeof board>[0]) => {
   dir.write('sized.akdesign', designText(board(layers, {}, { width: 960, height: 540 })));
   dir.write('sized.yaml', PAGE);
   dir.cli(
@@ -317,6 +363,101 @@ describe('which text of a design frame counts as too small', () => {
     expect(smallText(value)).toEqual([]);
   });
 
+  it('checks the actual placeholder label and font size of a widget', () => {
+    const value = drawingWith({
+      id: 'sales',
+      name: 'Other',
+      type: 'widget',
+      x: 10,
+      y: 10,
+      width: 140,
+      height: 40,
+      ref: { kind: 'page-spec', document: 'plan', block: 'revenue' },
+    });
+    const [warning] = smallText(value);
+    expect(warning?.message).toContain('"revenue"');
+    expect(warning?.message).toContain('is 10 units on the slide');
+  });
+  it('keeps a placeholder whose label reaches past a covered widget', () => {
+    const narrow = {
+      id: 'sales',
+      type: 'widget',
+      x: 120,
+      y: 60,
+      width: 20,
+      height: 40,
+      ref: { kind: 'page-spec', document: 'plan', block: 'very-long-widget-name' },
+    };
+    const cover = {
+      id: 'cover',
+      type: 'shape',
+      shape: 'rectangle',
+      x: 119,
+      y: 58,
+      width: 22,
+      height: 44,
+      fills: [{ kind: 'solid', color: '#000000' }],
+    };
+    expect(smallText(drawingWith(narrow, cover))[0]?.message).toContain('"very-long-widget-name"');
+    expect(smallText(drawingWith(narrow, { ...cover, x: 0, width: 300 }))).toEqual([]);
+  });
+
+  it('checks each run at its own baseline when a layer covers only part of a text box', () => {
+    const twoLines = sized('note', 'tiny\nBIG', 8, {
+      height: 160,
+      runs: [{ start: 5, end: 8, textStyle: { fontSize: 32 } }],
+    });
+    const cover = {
+      id: 'cover',
+      type: 'shape',
+      shape: 'rectangle',
+      x: 0,
+      y: 0,
+      width: 130,
+      height: 30,
+      fills: [{ kind: 'solid', color: '#000000' }],
+    };
+    const hidden = drawingWith(twoLines, cover);
+    expect(smallText(hidden)).toEqual([]);
+    expect(() => compileDeck(hidden, { strict: true })).not.toThrow();
+    const aligned = { ...twoLines, verticalAlign: 'bottom' };
+    expect(smallText(drawingWith(aligned, cover))[0]?.message).toContain('"tiny"');
+    expect(smallText(drawingWith(twoLines, { ...cover, height: 1 }))[0]?.message).toContain(
+      '"tiny"',
+    );
+  });
+
+  it('quotes only a contiguous small run on a line', () => {
+    const value = drawingWith(
+      sized('mixed', 'Tiny middle last', 10, {
+        runs: [{ start: 4, end: 12, textStyle: { fontSize: 24 } }],
+      }),
+    );
+    expect(smallText(value)[0]?.message).toContain('"Tiny"');
+  });
+  it('ignores fully transparent glyphs, and counts even faintly visible ones', () => {
+    const note = (color: string) =>
+      sized('note', 'Small', 8, { textStyle: { color, fontSize: 8 } });
+    expect(smallText(drawingWith(note('#00000000')))).toEqual([]);
+    expect(smallText(drawingWith(note('#00000001')))).toHaveLength(1);
+  });
+  it('leaves out fully covered ink only when the cover is opaque and on top', () => {
+    const note = sized('note', 'Small text', 8);
+    const cover = {
+      id: 'cover',
+      type: 'shape',
+      shape: 'rectangle',
+      x: 0,
+      y: 0,
+      width: 120,
+      height: 50,
+      fills: [{ kind: 'solid', color: '#000000' }],
+    };
+    expect(smallText(drawingWith(note, cover))).toEqual([]);
+    expect(smallText(drawingWith(cover, note))).toHaveLength(1);
+    expect(smallText(drawingWith(note, { ...cover, opacity: 0.8 }))).toHaveLength(1);
+    expect(smallText(drawingWith(note, { ...cover, width: 14 }))).toHaveLength(1);
+  });
   it('quotes the text it means', () => {
     const [found] = smallText(
       drawingWith(

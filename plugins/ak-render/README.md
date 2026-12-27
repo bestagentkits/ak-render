@@ -4,8 +4,8 @@ AK Render turns a report, dashboard or architecture review into one polished,
 self-contained HTML page. Claude writes a short YAML Page Spec that describes
 what the page says, validates it, and compiles it with the open-source
 [`@bestagentkits/render`](https://www.npmjs.com/package/@bestagentkits/render)
-compiler. The page opens offline from your disk, makes no network request,
-and renders the same bytes every time for the same spec. Claude never
+compiler. By default, the page opens offline from your disk without a network
+request. The same spec and compiler version give the same bytes. Claude never
 hand-writes HTML, CSS or JavaScript, and the spec has no field that could
 inject them.
 
@@ -26,8 +26,8 @@ Inside a session, `/plugin` opens the same marketplace and install flow.
 
 | Component | What it does |
 | --- | --- |
-| Skill `ak-render` | Teaches Claude the loop: brief, Page Spec, validate, render, inspect. Includes three example specs (report, dashboard, architecture review). |
-| Local MCP server `ak-render` | Runs `npx -y @bestagentkits/render@0.7.0 mcp` on your machine and exposes its tools, among them `catalog`, `search-catalog`, `describe`, `recipes`, `recipe`, `validate`, `render` and `themes`, which the skill uses. |
+| Skill `ak-render` | Teaches Claude the loop: brief, Page Spec, validate, render, inspect. Includes three example specs (report, dashboard, architecture review) and instructions for slide decks, presenter view and video export. |
+| Local MCP server `ak-render` | Runs `npx -y @bestagentkits/render@0.8.0 mcp` on your machine and exposes its tools, among them `catalog`, `search-catalog`, `describe`, `recipes`, `recipe`, `validate`, `render` and `themes`, which the skill uses. |
 
 There are no hooks, commands, agents or remote servers.
 
@@ -47,7 +47,7 @@ AK Render service needs an AgentKit account and is not part of this plugin.
 
 - Node.js 20.11 or later, with `npx` on `PATH`.
 - Network access to the npm registry the first time `npx` fetches
-  `@bestagentkits/render@0.7.0`. After that, compiling is fully offline.
+  `@bestagentkits/render@0.8.0`. After that, compiling is fully offline.
 
 If Node is missing or too old, the MCP server fails to start and the skill
 tells you to install Node.js; it does not fall back to hand-written HTML.
@@ -78,22 +78,27 @@ data.
 
 ## What runs, what is sent, and privacy
 
-- **What runs:** `npx` downloads the pinned package `@bestagentkits/render@0.7.0`
-  and its runtime dependencies from the npm registry, then runs it as a local
-  process. The package version is pinned so the skill text and the compiler
-  always match; its own dependencies resolve when npm installs it.
-- **What is sent:** nothing from your specs or pages. The compiler reads specs
-  and writes HTML on your machine, needs no account, and makes no network
-  request. The only network traffic is the npm download.
-- **What the page does:** the emitted HTML contains no remote fonts, scripts or
-  images unless your spec opts in through `policy.network`, and it never runs
-  page-authored JavaScript.
-- **Data:** the plugin collects no telemetry and stores nothing outside the
-  files you ask it to write.
+- **Local compilation.** `npx` downloads the pinned package
+  `@bestagentkits/render@0.8.0` and its runtime dependencies from npm. The
+  compiler reads specs and writes HTML locally without an account or uploads.
+  The plugin collects no telemetry. A page can load remote media only when
+  its spec opts in through `policy.network`.
+- **Phone remote.** Running `present` starts an HTTPS listener on the private
+  LAN address you select. Pair one phone with a single-use QR code and confirm
+  the matching digits on the laptop. The phone receives slide position and
+  timing. Sharing current speaker notes is optional and off by default.
+  Standalone decks and `--presenter` files start no listener.
+- **Docs Studio.** Studio runs locally and can retain unsaved drafts in your
+  browser. On a shared device, discard drafts before leaving.
+- **Cloud Docs.** On an enabled staging server, use `docs cloud push` only
+  with permission to upload the selected source, including any notes, hidden
+  slides and embedded media. Cloud Studio reads from that service and sends
+  saved revisions and posted comments to it. Share the published copy if the
+  audience should see only the presentation.
 
 ## Output guarantees
 
-- **Offline:** the page opens from `file://` with zero network requests.
+- **Offline by default.** A page opens from `file://` without network requests.
 - **Deterministic:** the same spec and compiler version produce identical bytes.
 - **Safe input:** spec input is treated as untrusted. Raw HTML, CSS, JavaScript,
   iframes and `javascript:` links are rejected at validation.

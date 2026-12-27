@@ -1,6 +1,6 @@
 {
   "name": "@bestagentkits/render",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "private": false,
   "description": "Declarative Page Spec compiler: deterministic, offline, interactive standalone HTML from JSON/YAML.",
   "keywords": [
@@ -126,6 +126,7 @@
     "@types/node": "^22.15.0",
     "ajv": "^8.17.1",
     "esbuild": "0.24.0",
+    "jsqr": "1.4.0",
     "three": "0.170.0",
     "typescript": "^6.0.3",
     "vitest": "^4.1.5"
@@ -143,6 +144,7 @@
     "micromark-util-decode-numeric-character-reference": "2.0.2",
     "micromark-util-subtokenize": "2.1.0",
     "micromark-util-types": "2.0.3",
+    "qrcode-generator": "2.0.4",
     "yaml": "^2.8.3"
   },
   "optionalDependencies": {

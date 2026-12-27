@@ -272,6 +272,27 @@ describe('pptx chart value labels', () => {
     expect(written).toBeGreaterThan(500);
   });
 
+  it('writes one value at a shared marker in both web sizes and PowerPoint', () => {
+    const spec: Spec = {
+      kind: 'line',
+      values: [
+        [20, 40, 70],
+        [75, 40, 23],
+      ],
+    };
+    const { html, diagnostics } = compileDeck(chartDeck(spec));
+    expect(diagnostics.map((d) => d.details?.rule)).not.toContain('deck/chart-label-omitted');
+    const drawings = html.split('<svg').filter((svg) => svg.includes('ak-chart-point '));
+    expect(drawings).toHaveLength(2);
+    for (const svg of drawings) {
+      expect(svg.match(/<text class="ak-chart-value"[^>]*>40<\/text>/gu)).toHaveLength(1);
+    }
+    const native = read(spec);
+    expect(native.labels.filter((l) => l.point === 1)).toHaveLength(1);
+    expect(native.result.report?.deck.map((n) => n.code)).not.toContain('chart-labels-omitted');
+    expect(read({ ...spec, kind: 'column' }).labels.filter((l) => l.point === 1)).toHaveLength(2);
+  });
+
   it('writes every label that has room', () => {
     for (const kind of ['column', 'bar', 'line'] as const) {
       expect(read({ kind, values: [[120, 80, 200]] }).labels, kind).toHaveLength(3);

@@ -14,22 +14,19 @@ typography, motion, accessibility, and security.
 
 Use `ak-render` if it is on `PATH`. Otherwise prefix every command with
 `npx -y @bestagentkits/render`. Node.js 20.11 or later is required. This guide
-teaches 0.7.0; older releases lack slide decks, design frames in pages and agent
-edits of design files, releases before 0.6.0 also lack `document`, span lists in
-prose, declared media size and embedded files, releases before 0.5.0 also lack
-`mcp --live`, and releases before 0.4.0 also lack `compose`, `repair`, `patch`,
-`publish`, `audit-ui` and the motion commands, so check
-`npx -y @bestagentkits/render --version` first. Every command except `mcp`
-accepts `--json`, and none prompts.
+covers 0.8.0. Check `ak-render --version` before starting. Use 0.8.0 for
+presenter view, the phone remote, deck design commands and video export.
+Slide decks, design frames in pages and agent edits of design files require
+at least 0.7.0.
 
-Everything above [Newer than 0.7.0](#newer-than-070) works with 0.7.0, the
-version the plugins pin and npm serves as `latest`. Use a command from that
-section only when `--version` reports a newer release.
+Everything above [Newer than 0.8.0](#newer-than-080) works with 0.8.0, the
+version the plugins pin. Use a command from that section only when
+`--version` reports a newer release.
 
 ## The loop
 
 1. **Find the blocks.** Search by intent, or list one category. The full
-   catalog of block types (108 in 0.7.0) and every action is about 8 kB:
+   catalog of block types (108 in 0.8.0) and every action is about 8 kB:
 
    ```bash
    npx -y @bestagentkits/render search-catalog sortable table
@@ -151,7 +148,7 @@ the compile command:
 npx -y @bestagentkits/render themes
 ```
 
-The twelve built-in presets in 0.7.0 are `blueprint`, `crimson-press`,
+The twelve built-in presets in 0.8.0 are `blueprint`, `crimson-press`,
 `data-console`, `editorial`, `executive-report`, `newspaper`, `paper-ink`,
 `product-studio`, `research-notebook`, `swiss-clean`, `terminal-mono`, and
 `warm-signal`, and
@@ -221,7 +218,31 @@ gives a static review. MCP `validate`, `audit-ui` and `render` take a deck;
 `ak-render export talk.yaml --format pdf --out talk.pdf` (or `png`) writes one
 page or picture per visible slide with a local browser. `ak-render talk.yaml
 --editable --out edit.html` writes an offline editor for a person to change the
-deck in a browser.
+deck in a browser, including object placement and motion. Keep this copy
+private. PowerPoint and Keynote desktop playback remain unverified.
+
+Use `ak-render talk.yaml --presenter --out speaker.html` for private notes and
+rehearsal. Share only the audience copy. For a phone remote on a private LAN,
+read `ak-render present --help` and the
+[HTTPS setup](https://github.com/bestagentkits/ak-render/blob/main/docs/deck-phone.md).
+Only start it on request. Pair by QR code and confirm both screens match.
+
+For video, check the local browser and ffmpeg with `ak-render export doctor`.
+Run `ak-render export talk.yaml --format mp4 --out talk.mp4` or use `webm`.
+Give every slide narration, a `duration` or a time from `--rehearsal`.
+Cue each narrated click. On silent slides clicks are evenly spaced. Include
+the companion WebVTT file when sharing captions, or use `--captions burned-in`.
+
+Use `ak-render docs studio [folder]` for local decks. Cloud documents are
+available on enabled staging servers only. Upload a deck only with permission
+using `ak-render docs cloud push talk.yaml`. Open `ak-render docs cloud studio`
+locally for review and revisions. If the remote revision changed, keep the
+draft and ask the user which version to use.
+
+For a brand, `ak-render design brand talk.yaml kit.yaml --out branded.yaml`
+imports a kit its owner approved; never set `approved` yourself. `design variants`
+writes three looks of the same facts and `design repair` makes at most two passes;
+report what it leaves unresolved.
 
 ## Design files
 
@@ -334,6 +355,6 @@ These go beyond the core loop above. Reach for one when it saves a round trip.
   revision only if they choose it. The MCP `document` tool needs
   `AK_RENDER_DOCUMENTS_DIR`.
 
-## Newer than 0.7.0
+## Newer than 0.8.0
 
-Nothing yet: every command in this guide works with 0.7.0.
+No additional commands yet.

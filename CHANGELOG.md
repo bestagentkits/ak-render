@@ -9,6 +9,148 @@ Release mechanics and the compatibility contract live in
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-27
+
+This release adds presenter view, a phone remote, brand tools, motion and
+video export to slide decks. Edit a deck in Docs Studio, locally or with an
+enabled Cloud staging server. Cloud documents remain disabled in production.
+Desktop playback in PowerPoint and Keynote and physical phone checks remain
+unverified. See [deck support](./docs/deck-support.md) for the release matrix.
+
+### Changed
+
+- The web deck now plays the `animation` tracks and slide `transition` that 0.7.0
+  accepted and ignored. Such decks may take more clicks. Shared player CSS
+  changes the HTML bytes of all web decks, even those without motion, a brand
+  kit or custom layouts. (#241, #438)
+
+### Added
+
+- Cloud Docs accepts slide decks through an explicit `docs cloud push`. Local
+  Studio shows the caller's role, comments on the current slide, revision
+  comparisons and restore. It keeps drafts separate by account and asks before
+  replacing a newer revision. Download an editable deck for offline work or a
+  published copy for the audience. See
+  [Cloud decks](./docs/cloud-docs-editing.md#slide-decks). Cloud refuses a
+  deck without a visible slide before storing a revision. (#243, #424)
+- A [phone remote](./docs/deck-phone.md) for slide decks. `ak-render present`
+  uses an explicit HTTPS LAN address, a one-use QR code and approval on the
+  laptop. One phone can move through reveals, jump to a slide and control
+  timing. Sharing speaker notes is optional. Standalone playback is unchanged.
+  Physical iOS and Android checks are pending. (#242, #420)
+- Narrated video of a deck: `ak-render export talk.yaml --format mp4|webm` plays
+  its animations and clicks to the recorded narration, soundtrack and cue times,
+  or to `duration` and rehearsal timing (`--rehearsal`), and writes captions as
+  WebVTT or into the picture (`--captions`). A deck whose timing is unresolved is
+  refused with the field to fill. Needs a local ffmpeg (`--ffmpeg`), which is
+  never bundled or downloaded; `export doctor` reports it. See
+  [docs/slides.md](./docs/slides.md#video-export). (#244)
+- Video export protects the deck and rehearsal file from both outputs and
+  rolls back captions if replacing the video fails. It reports damaged images,
+  clicks and burned captions that have no frame, and animations cut short by
+  another click. (#414, #415)
+- Cancelling a video export during browser startup now gives a pending local
+  response up to one second to finish before closing Chromium. (#417)
+- Brand-aware deck design: decks now draw the `brand` palette, fonts and logo
+  and the deck-local `layouts` a slide names; `ak-render design brand` imports an
+  approved kit from local files, `design variants` writes three looks with the
+  same facts, `design repair` makes at most two passes without overriding locks,
+  and `audit-ui` on a deck reports contrast, density, reading distance,
+  hierarchy, brand, pacing and unsourced-figure warnings. See
+  [docs/slides.md](./docs/slides.md#brand-kits-layouts-and-design-checks). (#240)
+- Slide decks in Docs Studio: create, search, edit in the deck editor, rename,
+  duplicate, restore versions and export (published, editable and presenter
+  copies, PowerPoint, PDF, PNG), with the same bytes the command line writes.
+  Files a deck draws from beside itself go along when it moves to another folder.
+  See [docs/docs-studio.md](./docs/docs-studio.md#slide-decks). (#239)
+- Motion for decks: entrance, emphasis and exit tracks with click, with-previous
+  and after-previous cues, typed presets (chart and diagram objects wipe in),
+  keyframes and paths, `order` to arrange cues, and fade or morph transitions
+  with split mappings and reverse playback. Reduced motion, phones, print and
+  capture show every object at its frame. The deck editor gains track and
+  transition controls with preview and scrubbing; the deck API gains `addTrack`,
+  `updateTrack`, `removeTrack`, `moveTrack` and `choreographSlide`, all refused
+  by a motion lock. PowerPoint, PDF and PNG exports name what they do not play.
+  See [docs/slides.md](./docs/slides.md#motion). (#241)
+- Presenter view and rehearsal for decks: `ak-render deck.yaml --presenter`
+  writes a private console with notes, current and next slide, clock, elapsed
+  and remaining time, per-slide timing, slide picker, laser pointer and ink, and
+  opens an audience window that holds only the published deck. Timing is written
+  only on request. See
+  [docs/slides.md](./docs/slides.md#presenter-view-and-rehearsal). (#237)
+- Freeform editing over deck layouts: resize from any side, turn, snap, sweep
+  selection, space out, group turns, a layer list and collision explanations in
+  the deck editor; `rotateObjects` in the deck API. Hand-placed objects keep
+  their slot, so neighbours do not move and reset returns them; reset leaves free
+  objects where they are. A content lock now also refuses hiding the object. See
+  [docs/slides.md](./docs/slides.md#placing-by-hand). (#236)
+
+### Fixed
+
+- The Claude plugin guide now explains when phone pairing and Cloud Docs
+  send data and where Docs Studio keeps drafts. (#495)
+- Tagged deck PDFs now keep table header IDs and references stable across
+  browser inspections. The ID bytes change once. Page content stays intact.
+  (#449)
+- Cancelling a Canvas frame export now waits for the original browser shutdown
+  before reporting cancellation and leaving the output folder clean. (#450)
+- Canvas export rejects a nested frame inside a hidden or fully transparent
+  ancestor, even when selected directly by ID or name. (#452)
+- The cloud pull test now closes its output pipe portably so that macOS
+  can check the CLI's JSON error without a second diagnostic. (#443)
+- The deck matrix now leaves the performance baseline untouched when a
+  required check fails, is blocked or records no result, even if Playwright
+  exits successfully. (#245, #442)
+- Canvas checks large edits against nearby paint first, retaining the same
+  covering limits, lock checks and order of findings. (#413)
+- A line or area chart can label one marker shared by several series on the
+  web and in PowerPoint. In a language that groups digits with spaces, a
+  category such as `T4` no longer turns `0 125` into a grouped number. (#413)
+- Deck frame readability checks now include widget placeholders, skip
+  transparent text and text behind solid rectangles, and quote only the
+  small run. On phones a tall drawing's panel now fits its contents. (#413)
+- A cover over one line no longer triggers a small-text warning for that
+  line. A placeholder label extending past a cover still gets checked. (#440)
+- The Turn field uses the angle you enter after earlier turns or Undo.
+  Scrubbing a motion preview leaves Undo and Redo alone. (#434, #436)
+- Presentation controls leave room for captions on short screens. Chart
+  labels stay in place when the window changes size. Saving the audience
+  window no longer embeds the presenter's file address.
+  (#413, #438)
+- The deck editor names the lock that stopped an edit and clears that notice
+  when you move on. Incomplete required numbers keep their old values and
+  leave Undo intact. Hiding or removing a neighbour in a shared slot preserves
+  a locked figure's position. (#413)
+- A Cloud pull to a pipe no longer suggests pushing the pipe. A closed pipe
+  reports one JSON error on stderr. `--profile` keeps joined output streams
+  clean, and PDF `--out -` streams the PDF to stdout. (#413)
+- When a JSON receipt shares stderr, compile and page export include warnings
+  in the JSON without appending a second copy as plain text. (#433)
+- Deck PDFs now include structure tags and count pages from the PDF index.
+  Picture-heavy decks get 120 seconds by default for PDF export. A full-slide
+  solid fill can be saved as PNG. Canvas and deck export reports warn when
+  joined letters use estimated widths. (#413)
+- The motion catalog now explains that visible `edge-flow` diagrams can run
+  together and that selecting a route keeps the flow running. (#427)
+- Slide morphs preserve a reveal in progress, and a delayed entrance holds
+  back emphasis on the same click. The deck editor keeps keyboard focus when
+  adding or removing a path and skips empty undo steps at the ends of the
+  track list. (#411)
+- Cloud Studio hides the folder-only Duplicate command. Use Save as new in
+  the editor to create a Cloud copy. Deck review and export controls also
+  follow changes to access and Workspace policy in an open tab. After saving
+  a directly shared deck, the revision label updates even when the deck is
+  absent from the current list. (#421, #425, #426)
+- Studio browser tests wait for the document to open before checking the
+  banner for an unwritable folder. (#418)
+- The rehearsal clock now counts whole seconds accurately across repeated
+  timer ticks in the private presenter file. (#422, #423)
+- Deck design repair checks every text object on the edited slide in both
+  palettes. It keeps the original placement, size or colour and explains why
+  when a change would introduce or worsen low contrast. (#416)
+- `deck-outline`: a report with several top-level headings and no `title` names
+  the deck after its first one instead of "Untitled". (#409)
+
 ## [0.7.0] - 2026-12-25
 
 This release makes slide decks usable: a `kind: deck` file now compiles to a web

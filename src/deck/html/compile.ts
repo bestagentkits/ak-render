@@ -11,7 +11,8 @@ import { stableHash } from '../../hash.js';
 import { inlinePlainText } from '../../inline-text.js';
 import type { IrDocument } from '../../ir.js';
 import type { JsonValue } from '../../json.js';
-import { escapeAttribute, escapeText } from '../../render/escape.js';
+import { MOTION_EASINGS } from '../../motion/recipes.js';
+import { escapeAttribute, escapeText, serializeJsonForScript } from '../../render/escape.js';
 import { embeddedFamilies, embeddedFontCss } from '../../render/font-faces.js';
 import {
   applyMotionPolicy,
@@ -24,8 +25,23 @@ import { verifyDocument } from '../../render/verify.js';
 import { parseEmbeddedAssets } from '../../spec/embedded-assets.js';
 import { VERSION } from '../../version.js';
 import { audienceDeck } from '../audience.js';
+import { brandLogo, brandTheme, logoAlignsRight, logoBox } from '../design/brand.js';
 import { type EditableDeckOptions, editableParts } from '../editor/editable-page.js';
-import { likelyCutText, type ResolvedDeck, resolveDeck, resolveDeckTheme } from '../geometry.js';
+import { hostResolvers } from '../editor/host-files.js';
+import {
+  handPlacedNote,
+  likelyCutText,
+  type ResolvedDeck,
+  resolveDeck,
+  resolveDeckTheme,
+} from '../geometry.js';
+import {
+  entranceBuild,
+  type SlideTransition,
+  slideTimeline,
+  slideTransition,
+  type Timeline,
+} from '../motion/timeline.js';
 import { seriesCss } from '../series-colors.js';
 import { STAGE } from '../stage.js';
 import { fontFromStack } from '../text-metrics.js';
@@ -40,6 +56,7 @@ import { proseMeasure, useFaces } from './face-widths.js';
 import { columnRules, fitBlock, fitFinding, refusal, refusedTypes } from './fit.js';
 import { frameArtRule, isFrameBlock, LEAST_DRAWING, type SmallText, slideFrame } from './frames.js';
 import { identified } from './layout.js';
+import { MOTION_PLAYER, MOTION_PLAYER_CSS } from './motion-player.js';
 import {
   frameRules,
   type ObjectContext,
@@ -49,8 +66,8 @@ import {
   tableRules,
   textRules,
 } from './objects.js';
-import { arrangeCards, fitRows } from './rows.js';
-import { DECK_RUNTIME } from './runtime.js';
+import { fitRows } from './rows.js';
+import { DECK_RUNTIME, deckRuntime } from './runtime.js';
 import { deckCss } from './styles.js';
 import { LABEL_FLOOR } from './type-floor.js';
 
@@ -219,6 +236,38 @@ function advice(resolved: ResolvedDeck): Diagnostic[] {
   return out;
 }
 
+/**
+ * The timelines and transitions of the slides in the file, or nothing for a deck
+ * without motion, which is then written exactly as before.
+ */
+function deckMotion(deck: DeckDocument, slides: readonly AudienceSlide[], standard = 'ease') {
+  const easings = { ...MOTION_EASINGS, standard };
+  const cued = new Map<string, number>();
+  const moving: Record<string, Timeline & { transition?: SlideTransition }> = {};
+  slides.forEach((slide, i) => {
+    const authored = deck.slides[slide.source]?.transition;
+    const animated = slide.objects.some((o) => (o.source.animation?.length ?? 0) > 0);
+    if (!animated && authored === undefined) return;
+    const timeline = slideTimeline(slide.objects, easings);
+    for (const object of slide.objects) {
+      if ((object.source.animation?.length ?? 0) > 0) {
+        cued.set(object.id, entranceBuild(timeline, object));
+      }
+    }
+    const transition =
+      authored === undefined || i === 0
+        ? undefined
+        : slideTransition(authored, slides[i - 1]?.objects ?? [], slide.objects, easings);
+    if (!animated && transition === undefined) return;
+    moving[slide.id] = {
+      builds: timeline.builds,
+      cues: timeline.cues,
+      ...(transition === undefined ? {} : { transition }),
+    };
+  });
+  return Object.keys(moving).length === 0 ? undefined : { slides: moving, cued };
+}
+
 /** A block type without a bounded static form is an error on a slide. */
 function refuseBlocks(slides: readonly AudienceSlide[], before: readonly Diagnostic[]): void {
   const refused: Diagnostic[] = slides.flatMap((slide) =>
@@ -322,9 +371,13 @@ export function everySlide(deck: DeckDocument): DeckDocument {
  * the source. A deck it could not draw that way is refused when it is built,
  * not found out when it is opened.
  */
-function assertRebuildable(deck: DeckDocument): void {
+function assertRebuildable(deck: DeckDocument, files: CompileDeckOptions['hostFiles']): void {
   try {
-    compileDeck(everySlide(deck), { allowOverflow: true, parts: true });
+    compileDeck(everySlide(deck), {
+      allowOverflow: true,
+      parts: true,
+      ...(files === undefined ? {} : hostResolvers(files)),
+    });
   } catch (error) {
     if (!isRenderError(error)) throw error;
     throw new RenderError(
@@ -353,7 +406,7 @@ export function compileDeck(input: unknown, options: CompileDeckOptions = {}): C
       },
     );
   }
-  if (options.editable === true) assertRebuildable(deck);
+  if (options.editable === true) assertRebuildable(deck, options.hostFiles);
   const resolved = resolveDeck(deck);
   const theme = resolveDeckTheme(deck, new DiagnosticBag());
   useFaces(
@@ -391,8 +444,13 @@ export function compileDeck(input: unknown, options: CompileDeckOptions = {}): C
   const shared = audienceDeck(deck);
   // A widget is compiled as part of a finished page: `editable` and the editor
   // bundles must never reach it.
-  const { modelResolver, pointCloudResolver, localAssetCheck } = options;
-  const rendered = renderSlideBlocks(shared, widgets, {
+  const { localAssetCheck } = options;
+  const { modelResolver, pointCloudResolver } =
+    options.hostFiles === undefined ? options : { ...options, ...hostResolvers(options.hostFiles) };
+  // Widgets take the brand's colours and faces, as the slides do.
+  const themedDeck =
+    deck.brand === undefined ? shared : { ...shared, theme: brandTheme(deck) as never };
+  const rendered = renderSlideBlocks(themedDeck, widgets, {
     ...(modelResolver === undefined ? {} : { modelResolver }),
     ...(pointCloudResolver === undefined ? {} : { pointCloudResolver }),
     ...(localAssetCheck === undefined ? {} : { localAssetCheck }),
@@ -422,6 +480,16 @@ export function compileDeck(input: unknown, options: CompileDeckOptions = {}): C
       const drawn = slideFrame(object.source.block, shared.assets, object.frame, ids, faces);
       context.widgets = new Map(context.widgets).set(object.id, drawn.markup);
       framed.push(frameArtRule(`#${objectDomId(object.id)}`, drawn, object.frame));
+      if (drawn.joinedWidth) {
+        frameFindings.push({
+          code: 'SPEC_BOUNDS_ERROR',
+          severity: 'warning',
+          path: `slides[${slide.source}].objects[${object.paint}].block`,
+          nodeId: object.id,
+          message: drawn.joinedWidth,
+          details: { rule: 'joined-width-estimated', slide: slide.id },
+        });
+      }
       /* A short drawing needs no more than its own height at the box's width. */
       const needed = Math.min(LEAST_DRAWING, object.frame.w / drawn.ratio);
       if (drawn.below === 0 || object.frame.h - drawn.below >= needed - 0.5) {
@@ -482,7 +550,7 @@ export function compileDeck(input: unknown, options: CompileDeckOptions = {}): C
   const judged = new Set<string>();
   /* What the layout draws around text is measured before anything is written. */
   const fitted = slides.map((slide) =>
-    arrangeCards(slide.layout, slide.objects, headingFont).map((object) => {
+    slide.objects.map((object) => {
       const fit = fitRows(slide.layout, object, headingFont);
       if (fit.overflow !== undefined) {
         const what = object.table === undefined ? 'text' : 'table';
@@ -491,7 +559,7 @@ export function compileDeck(input: unknown, options: CompileDeckOptions = {}): C
           severity: 'error',
           path: `slides[${slide.source}].objects[${object.paint}]`,
           nodeId: object.id,
-          message: `the ${what} does not fit the "${slide.layout}" layout at the smallest readable size: it needs ${fit.overflow.needed} of ${Math.round(object.frame.h)} units of height. To split: copy the slide and divide it between the two, or shorten the text`,
+          message: `the ${what} does not fit the "${slide.layout}" layout at the smallest readable size: it needs ${fit.overflow.needed} of ${Math.round(object.frame.h)} units of height. To split: copy the slide and divide it between the two, or shorten the text${handPlacedNote(object.id, object.source)}`,
           details: { rule: fit.overflow.rule, slide: slide.id },
         });
       }
@@ -503,7 +571,7 @@ export function compileDeck(input: unknown, options: CompileDeckOptions = {}): C
           severity: 'warning',
           path: `slides[${slide.source}].objects[${object.paint}]`,
           nodeId: object.id,
-          message: likelyCutText(what, fit.likely, object.frame.h),
+          message: `${likelyCutText(what, fit.likely, object.frame.h)}${handPlacedNote(object.id, object.source)}`,
           details: { rule: 'deck/text-likely-cut', slide: slide.id },
         });
       } else if (fit.tight !== undefined) {
@@ -519,6 +587,26 @@ export function compileDeck(input: unknown, options: CompileDeckOptions = {}): C
       return { ...fit.object, paint: object.paint };
     }),
   );
+  const logo = brandLogo(deck);
+  if (logo !== undefined) {
+    for (const slide of slides) {
+      const box = logoBox(slide.layout);
+      if (box === undefined) continue;
+      // Over every object, as the PowerPoint file stacks it.
+      const above = slide.objects.length + 1;
+      geometry.push(
+        `#s-${slide.id} .ak-brand-logo{z-index:${above};pointer-events:none;position:absolute;left:${box.x}px;top:${box.y}px;width:${box.w}px;height:${box.h}px;object-fit:contain;object-position:${logoAlignsRight(box) ? 'right' : 'left'} center}`,
+      );
+    }
+    // A phone reflows each slide into a column and drops the decoration.
+    ink.push('@media screen and (max-width:600px){.ak-brand-logo{display:none}}');
+  }
+  /* Motion is for the player only: the editor's canvas draws the still slide. */
+  const played =
+    options.editable === true || options.parts === true
+      ? undefined
+      : deckMotion(deck, slides, theme.light['motion-easing']);
+  if (played !== undefined) context.cued = played.cued;
   let section = 0;
   const shapes: (ShapeText & { path: string; slideId: string; nodeId: string })[] = [];
   const body = slides.map((slide, i) => {
@@ -526,6 +614,10 @@ export function compileDeck(input: unknown, options: CompileDeckOptions = {}): C
     const objects = fitted[i] ?? [];
     for (const object of objects) {
       geometry.push(frameRules(object));
+      // Print resets a turn that motion changed to the angle of the frame.
+      if (played !== undefined && object.frame.rotation !== 0) {
+        geometry.push(`#${objectDomId(object.id)}{--ak-turn:${object.frame.rotation}deg}`);
+      }
       ink.push(textRules(object), shapeRules(object), tableRules(object));
       const shape = object.source;
       if (shape.type === 'shape') {
@@ -548,11 +640,15 @@ export function compileDeck(input: unknown, options: CompileDeckOptions = {}): C
     }
     const name = slideName(slide);
     const label = `Slide ${i + 1} of ${slides.length}${name === '' ? '' : `: ${name}`}`;
+    const steps = played?.slides[slide.id]?.builds ?? slide.stepCount;
     return [
-      `<section class="ak-slide ak-l-${slide.layout}" id="s-${slide.id}" data-ak-slide="${slide.id}" data-ak-step="${slide.stepCount}" aria-roledescription="slide" aria-label="${escapeAttribute(label)}" data-steps="${slide.stepCount}">`,
+      `<section class="ak-slide ak-l-${slide.layout}" id="s-${slide.id}" data-ak-slide="${slide.id}" data-ak-step="${steps}" aria-roledescription="slide" aria-label="${escapeAttribute(label)}" data-steps="${steps}">`,
       `<div class="ak-frame ak-bg-${slide.background}"><div class="ak-stage">`,
       decor(slide, i + 1, section, deck.meta.title),
       ...objects.map((object) => objectMarkup(object, context)),
+      logo === undefined || logoBox(slide.layout) === undefined
+        ? ''
+        : `<img class="ak-brand-logo" src="${logo.uri}" alt="">`,
       `</div></div><button type="button" class="ak-pick" aria-label="${escapeAttribute(`Go to ${label}`)}"></button></section>`,
     ].join('');
   });
@@ -589,7 +685,7 @@ export function compileDeck(input: unknown, options: CompileDeckOptions = {}): C
         shapeInks.css +
         `\n.ak-obj-block{--ak-measure:${proseMeasure()}}`,
       framed.length > 0,
-    ),
+    ) + (played === undefined ? '' : `\n${MOTION_PLAYER_CSS}`),
     policy,
   );
   const unguarded = motionDiagnostics(sheet);
@@ -602,7 +698,16 @@ export function compileDeck(input: unknown, options: CompileDeckOptions = {}): C
   }
   const themed = new Set(embeddedFamilies(theme).map((font) => font.family));
   const editor = options.editable === true ? editableParts(deck, options) : undefined;
-  const script = editor?.runtime ?? DECK_RUNTIME;
+  const player =
+    played === undefined
+      ? DECK_RUNTIME
+      : deckRuntime(
+          MOTION_PLAYER.replace(
+            '(AK_MOTION)',
+            () => `(${serializeJsonForScript(played.slides as unknown as JsonValue)})`,
+          ),
+        );
+  const script = editor?.runtime ?? player;
   const css = [
     embeddedFontCss(theme, markup),
     ...[...faces.keys()]
@@ -720,7 +825,7 @@ export function compileDeck(input: unknown, options: CompileDeckOptions = {}): C
           scriptNonce,
           features: new Set(),
           css,
-          js: DECK_RUNTIME,
+          js: player,
           deck: true,
         });
   if (broken !== undefined) {

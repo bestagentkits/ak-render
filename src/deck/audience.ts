@@ -94,6 +94,7 @@ export const DECK_FIELD_VISIBILITY: Readonly<Record<string, Readonly<Record<stri
     listItem: { text: 'public', level: 'public' },
     series: { name: 'public', values: 'public' },
     animation: {
+      order: 'public',
       id: 'public',
       kind: 'public',
       preset: 'public',

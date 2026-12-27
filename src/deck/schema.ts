@@ -280,7 +280,10 @@ const SLIDE: Schema = {
   required: ['layout'],
   properties: {
     id: ID,
-    layout: oneOfStrings(LAYOUT_NAMES),
+    layout: {
+      ...ID,
+      description: `A built-in layout (${LAYOUT_NAMES.join(', ')}) or one the deck declares in \`layouts\`.`,
+    },
     objects: {
       type: 'array',
       maxItems: DECK_LIMITS.maxObjects,

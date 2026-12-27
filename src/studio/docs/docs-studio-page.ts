@@ -41,8 +41,10 @@ export const DOCS_STUDIO_HTML = `<!doctype html>
     </div>
     <div class="actions" role="toolbar" aria-label="Document" data-t-label="documentActions">
       <button type="button" id="write" class="btn primary" data-t="write" data-t-title="writeHint" hidden>Write</button>
+      <button type="button" id="review-toggle" class="btn" aria-controls="history" aria-expanded="false" hidden data-t="review">Review</button>
       <button type="button" id="history-toggle" class="btn" aria-expanded="false" aria-controls="history" disabled data-t="history">History</button>
       <button type="button" id="export" class="btn" disabled data-t="exportDoc">Export</button>
+      <button type="button" id="duplicate" class="btn" disabled data-t="duplicate">Duplicate</button>
       <button type="button" id="rename" class="btn" disabled data-t="rename">Rename</button>
       <button type="button" id="theme" class="btn" data-t="theme">Theme</button>
     </div>
@@ -79,6 +81,16 @@ export const DOCS_STUDIO_HTML = `<!doctype html>
 </main>
 <aside id="history" class="history" aria-labelledby="history-title" hidden>
   <header><h2 id="history-title" data-t="history">History</h2><button type="button" id="history-close" class="btn" data-t="close">Close</button></header>
+  <section id="review-panel" hidden>
+    <h3 id="review-slide"></h3>
+    <form id="review-form">
+      <label for="review-text" data-t="reviewComment">Comment on this slide</label>
+      <textarea rows="3" maxlength="1000" id="review-text" required></textarea>
+      <button type="submit" class="btn primary" data-t="reviewPost">Post comment</button>
+    </form>
+    <button type="button" class="btn" id="review-refresh" data-t="reviewRefresh">Refresh comments</button>
+    <ul id="review-list" aria-live="polite"></ul>
+  </section>
   <ol id="revisions"></ol>
 </aside>
 <p id="toast" class="toast" role="status" aria-live="polite" hidden></p>
@@ -86,6 +98,10 @@ export const DOCS_STUDIO_HTML = `<!doctype html>
 <dialog id="name-dialog" aria-labelledby="name-title">
   <form method="dialog" id="name-form">
     <h2 id="name-title">New document</h2>
+    <fieldset id="kind-field"><legend data-t="kind">Kind</legend>
+      <label class="choice"><input type="radio" name="kind" value="page" checked><span data-t="kindPage">Page</span></label>
+      <label class="choice"><input type="radio" name="kind" value="deck"><span data-t="kindDeck">Slide deck</span></label>
+    </fieldset>
     <label id="title-field"><span data-t="titleField">Title</span><input name="title" autocomplete="off" maxlength="200"></label>
     <label id="path-field"><span data-t="fileField">File name</span><input name="path" autocomplete="off" required maxlength="400" placeholder="report.yaml"></label>
     <p class="error" id="name-error" role="alert"></p>
@@ -100,6 +116,10 @@ export const DOCS_STUDIO_HTML = `<!doctype html>
     <fieldset><legend data-t="what">What</legend>
       <label class="choice"><input type="radio" name="kind" value="published" checked><span><b data-t="publishedCopy">Published copy</b><small data-t="publishedHelp">A clean page to send: no editor, no history.</small></span></label>
       <label class="choice"><input type="radio" name="kind" value="editable"><span><b data-t="editableCopy">Editable copy</b><small data-t="editableHelp">Carries the editor, so it can be changed offline.</small></span></label>
+      <label class="choice" data-deck hidden><input type="radio" name="kind" value="presenter"><span><b data-t="presenterCopy">Presenter copy</b><small data-t="presenterHelp">Speaker view and timing. It holds your notes: keep it to yourself.</small></span></label>
+      <label class="choice" data-deck hidden><input type="radio" name="kind" value="pptx"><span><b data-t="pptxCopy">PowerPoint</b><small data-t="pptxHelp">Editable slides for PowerPoint. Not verified in PowerPoint or Keynote.</small></span></label>
+      <label class="choice" data-deck hidden><input type="radio" name="kind" value="pdf"><span><b data-t="pdfCopy">PDF</b><small data-t="pdfHelp">One page per slide. Uses a browser installed on this computer.</small></span></label>
+      <label class="choice" data-deck hidden><input type="radio" name="kind" value="png"><span><b data-t="pngCopy">Images</b><small data-t="pngHelp">One PNG per slide, in a ZIP file. Uses a browser installed on this computer.</small></span></label>
     </fieldset>
     <fieldset id="history-choice" disabled><legend data-t="historyInCopy">History in the editable copy</legend>
       <label class="choice"><input type="radio" name="history" value="none" checked><span data-t="historyNone">None</span></label>
@@ -187,7 +207,7 @@ input[type="search"], input:not([type]) { width: 100%; min-height: 34px; padding
 .heading h2 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .banner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 16px; background: var(--warn); color: var(--warn-ink); }
-body.cloud :is(#new, #import, #rename) { display: none; }
+body.cloud :is(#new, #import, #rename, #duplicate) { display: none; }
 .opening-slot { position: relative; height: 0; z-index: 4; }
 .opening.passing { pointer-events: none; }
 .opening { position: absolute; top: 0; left: 0; right: 0; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 16px; background: var(--soft); border-bottom: 1px solid var(--line); }
@@ -215,6 +235,13 @@ body.cloud :is(#new, #import, #rename) { display: none; }
 #problem .technical { margin-top: 16px; }
 .history { display: flex; flex-direction: column; min-height: 0; border-left: 1px solid var(--line); background: var(--panel); }
 .history > header, #preview-dialog > header { display: flex; justify-content: space-between; align-items: center; padding: 10px 14px; border-bottom: 1px solid var(--line); }
+#review-panel { padding: 14px; overflow-y: auto; overflow-wrap: anywhere; }
+#review-panel h3 { margin: 0 0 12px; }
+#review-form { display: grid; gap: 6px; margin-bottom: 8px; }
+#review-text { min-width: 0; width: 100%; resize: vertical; padding: 8px; font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; }
+#review-list { padding: 0; list-style: none; }
+#review-list li { padding: 10px 0; border-top: 1px solid var(--line); white-space: pre-wrap; }
+#review-list .eyebrow { display: block; white-space: normal; }
 .history ol { list-style: none; margin: 0; padding: 8px 14px 24px; overflow-y: auto; }
 .rev { position: relative; padding: 10px 0 12px 18px; border-left: 2px solid var(--line); }
 .rev::before { content: ""; position: absolute; left: -5px; top: 15px; width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
@@ -238,6 +265,7 @@ dialog label.choice { display: flex; gap: 8px; align-items: flex-start; padding:
 .ticks.saved { padding: 0; }
 #export-refused { margin: 0 0 4px; overflow-wrap: anywhere; }
 #export-dialog { overflow-y: auto; }
+#kind-field label { display: flex; }
 .row { display: flex; justify-content: flex-end; gap: 8px; }
 .error { margin: 0; color: var(--danger); min-height: 1em; }
 dialog.wide { width: min(1100px, 95vw); height: 90vh; padding: 0; }

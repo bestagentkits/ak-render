@@ -17,7 +17,7 @@
  *   POST   /v1/documents/:id/transfer        { owner: { kind, workspaceId? }, confirm: true }
  *   POST   /v1/documents/:id/visibility      { visibility, confirm: true }
  *   GET    /v1/documents/:id/grants          grants and managers
- *   POST   /v1/documents/:id/grants          { userId, role: viewer | editor, confirm: true }
+ *   POST   /v1/documents/:id/grants          { userId, role: viewer | reviewer | editor, confirm: true }
  *   DELETE /v1/documents/:id/grants/:userId  revoke a grant
  *   POST   /v1/documents/:id/managers        { userId, confirm: true } by a Workspace Admin, where policy allows
  *   GET    /v1/documents/:id/shares          link shares
@@ -122,6 +122,8 @@ export const DOCUMENT_ROUTES: readonly DocumentRoute[] = [
   { method: 'POST', path: '/:id/undelete', op: 'undelete' },
   { method: 'GET', path: '/:id/revisions', op: 'history' },
   { method: 'POST', path: '/:id/revisions', op: 'write' },
+  { method: 'GET', path: '/:id/reviews', op: 'reviews' },
+  { method: 'POST', path: '/:id/reviews', op: 'review' },
   { method: 'GET', path: '/:id/diff', op: 'diff' },
   { method: 'GET', path: '/:id/export', op: 'export' },
   { method: 'POST', path: '/:id/restore', op: 'restore' },
@@ -227,6 +229,8 @@ export async function handleDocuments(request: Request, env: Env, deps: Document
   }
   if (route.op === 'create') return answered(await createFromSpec(env, caller, actor, args, now));
   if (route.op === 'import') return answered(await importBundle(env, caller, actor, args, now));
+  const workspace = url.searchParams.get('workspaceId');
+  if (workspace !== null) args.workspaceId = workspace;
   if (route.ref !== undefined) {
     try {
       args = { ...args, [route.ref]: decodeURIComponent(found.ref) };

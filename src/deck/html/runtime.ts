@@ -9,7 +9,11 @@
  * export); `docs/slides.md` documents it.
  */
 
-export const DECK_RUNTIME = `(function () {
+export function deckRuntime(motion?: string): string {
+  // Keep the outgoing slide visible until motion has sampled its CSS transitions.
+  // The hook is private to the player and absent from decks without motion.
+  const capture = motion ? '\n    if (was !== index && beforeLeave) beforeLeave(state());' : '';
+  return `(function () {
   'use strict';
   var root = document.documentElement;
   var slides = Array.prototype.slice.call(document.querySelectorAll('.ak-doc > .ak-slide'));
@@ -151,7 +155,7 @@ export const DECK_RUNTIME = `(function () {
     var had = step;
     typed = '';
     index = Math.min(slides.length - 1, whole(i));
-    step = Math.min(stepsOf(index), whole(s));
+    step = Math.min(stepsOf(index), whole(s));${capture}
     render(true);
     if (index !== was) slides[index].scrollTop = 0;
     else if (step !== had) reveal();
@@ -483,5 +487,8 @@ export const DECK_RUNTIME = `(function () {
     },
     freeze: freeze,
     ready: Promise.resolve(document.fonts && document.fonts.ready).then(images).then(state)
-  };
+  };${motion ? `\n  var beforeLeave = ${motion}` : ''}
 }());`;
+}
+
+export const DECK_RUNTIME = deckRuntime();

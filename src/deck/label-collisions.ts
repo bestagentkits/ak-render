@@ -63,9 +63,11 @@ export function labelSpace(area: Box): LabelSpace {
     checkpoint: () => {
       const taken = blocked.length;
       const written = words.length;
+      const drawn = lines.length;
       return () => {
         blocked.length = taken;
         words.length = written;
+        lines.length = drawn;
       };
     },
     block: (box) => {

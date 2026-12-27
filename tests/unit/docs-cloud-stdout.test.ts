@@ -91,12 +91,40 @@ describe.skipIf(process.platform === 'win32')('docs cloud to standard output', (
   it.each(['', ' --overwrite', ' --json'])('pull%s keeps the log', async (options) => {
     const { log, stderr } = await appended(`docs cloud pull ${id} --out /dev/stdout${options}`);
     expectDocument(log);
+    expect(stderr).not.toContain('cloud push');
+    if (options === ' --json') expect(JSON.parse(stderr)).not.toHaveProperty('next');
     expect(stderr).toContain(options === ' --json' ? '"revision"' : 'wrote revision 1');
   });
 
   it('says nothing when standard error joins the output', async () => {
     const { log } = await appended(`docs cloud pull ${id} --out /dev/stdout 2>&1`);
     expectDocument(log);
+  });
+
+  it('reports a broken pipe once as JSON on stderr and exits 2', async () => {
+    // The POSIX shell's `:` closes the pipe without reading or adding a diagnostic.
+    const child = spawn(
+      'sh',
+      [
+        '-c',
+        `{ "${process.execPath}" "${built}" docs cloud pull ${id} --out /dev/stdout --json; echo $? > status; } | :`,
+      ],
+      {
+        cwd: dir,
+        env: { ...process.env, AK_RENDER_CLOUD_URL: url, AK_RENDER_API_KEY: TOKEN },
+      },
+    );
+    let stderr = '';
+    child.stderr.setEncoding('utf8').on('data', (text) => {
+      stderr += text;
+    });
+    await new Promise((done) => child.on('close', done));
+    expect(readFileSync(join(dir, 'status'), 'utf8').trim()).toBe('2');
+    expect(JSON.parse(stderr)).toMatchObject({
+      ok: false,
+      code: 'IO_ERROR',
+      message: expect.stringContaining('EPIPE'),
+    });
   });
 
   it('export appends the page and nothing else', async () => {

@@ -9,6 +9,7 @@ import type { JsonValue } from '../../json.js';
 import { parseEmbeddedAssets } from '../../spec/embedded-assets.js';
 import { parseSpec } from '../../spec/parse.js';
 import { audienceDeck } from '../audience.js';
+import { brandLogo, brandTheme, logoBox } from '../design/brand.js';
 import {
   type ResolvedDeck,
   type ResolvedObject,
@@ -271,6 +272,13 @@ function deckNotes(
   if (selection.audience.meta.author !== undefined && !includeAuthor) {
     note('author-omitted', 'the author name was left out of the file properties');
   }
+  const moved = slides.flatMap((s) =>
+    s.transition === undefined || s.transition.kind === 'none'
+      ? []
+      : [`"${s.id}" (${s.transition.kind})`],
+  );
+  if (moved.length > 0)
+    note('transitions', `slide transitions are not exported: ${moved.join(', ')}`);
   if (slides.some((s) => s.duration !== undefined)) {
     note('timing-dropped', 'speaking-time targets have no PowerPoint form', 'minor');
   }
@@ -339,6 +347,14 @@ function buildSlide(
     const outcome = objectXml(local, state, object, object === title);
     if (object.step > 0) {
       degrade(outcome.report, 'none', `reveal step ${object.step} dropped; shown at once`);
+    }
+    const tracks = object.source.animation ?? [];
+    if (tracks.length > 0) {
+      degrade(
+        outcome.report,
+        'none',
+        `animation not exported (${tracks.map((t) => `${t.kind} ${t.path !== undefined ? 'path' : t.keyframes !== undefined ? 'keyframes' : (t.preset ?? 'default')}`).join(', ')}); shown at its frame`,
+      );
     }
     if (hrefs(object).some((href) => state.context.link(href) === undefined)) {
       degrade(
@@ -452,6 +468,21 @@ function pageSpec(input: unknown): Diagnostic[] | undefined {
 
 const LOCALES: Readonly<Record<string, string>> = { en: 'en-US', vi: 'vi-VN' };
 
+const OFFICE_PICTURES = new Set(['image/png', 'image/jpeg', 'image/gif']);
+
+/** The brand logo as one more picture on top of a slide, drawn whole. */
+function logoObject(asset: string, box: Box): ResolvedObject {
+  return {
+    id: 'ak-brand-logo',
+    type: 'image',
+    frame: { ...box, rotation: 0 },
+    step: 0,
+    hidden: false,
+    locks: [],
+    source: { type: 'image', src: `asset:${asset}`, alt: 'Logo', fit: 'contain' },
+  };
+}
+
 /** Export a deck (an object, or JSON or YAML text) to `.pptx` bytes and a report. */
 export function exportDeckPptx(input: unknown, options: PptxOptions = {}): PptxResult {
   let document = input;
@@ -467,8 +498,16 @@ export function exportDeckPptx(input: unknown, options: PptxOptions = {}): PptxR
   const deck = validation.deck as DeckDocument;
   const selection = select(deck, options.includeHidden === true);
   const { audience } = selection;
-  const resolved = resolveDeck(audience);
-  const theme = resolveDeckTheme(audience, new DiagnosticBag());
+  const logo = brandLogo(deck);
+  // The audience copy keeps the brand private; what it looks like travels on.
+  const styled =
+    deck.brand === undefined ? audience : { ...audience, theme: brandTheme(deck) as never };
+  const assets =
+    logo === undefined
+      ? audience.assets
+      : { ...audience.assets, [logo.id]: deck.assets?.[logo.id] };
+  const resolved = resolveDeck(styled);
+  const theme = resolveDeckTheme(styled, new DiagnosticBag());
   const scheme = options.scheme ?? 'light';
   const palette = resolved.theme[scheme];
   const mono = fontFromStack(theme[scheme]['font-mono'] ?? 'Consolas').family;
@@ -477,7 +516,7 @@ export function exportDeckPptx(input: unknown, options: PptxOptions = {}): PptxR
   const build: Build = {
     resolved,
     palette,
-    assets: parseEmbeddedAssets(audience.assets).assets,
+    assets: parseEmbeddedAssets(assets).assets,
     media: new Map(),
     charts: [],
     radius: Number.parseFloat(theme[scheme]['radius-medium'] ?? '') || 0,
@@ -507,9 +546,14 @@ export function exportDeckPptx(input: unknown, options: PptxOptions = {}): PptxR
     const sized = fitSlide(slide, authored.layout, resolved, resolved.theme.heading);
     const position = selection.authored[i] as number;
     const noted = options.notes === true;
+    const box = logo === undefined ? undefined : logoBox(authored.layout);
+    const shownSlide =
+      logo === undefined || box === undefined || !OFFICE_PICTURES.has(logo.type)
+        ? sized.slide
+        : { ...sized.slide, objects: [...sized.slide.objects, logoObject(logo.id, box)] };
     const built = buildSlide(
       build,
-      sized.slide,
+      shownSlide,
       authored,
       i,
       slideIds,
@@ -554,6 +598,13 @@ export function exportDeckPptx(input: unknown, options: PptxOptions = {}): PptxR
     includeAuthor,
     slides.flatMap((s) => s.notices),
   );
+  if (logo !== undefined && !OFFICE_PICTURES.has(logo.type)) {
+    notes.push({
+      code: 'brand-logo',
+      message: `the ${logo.type} logo is not drawn in PowerPoint; give the brand kit a PNG or JPEG logo`,
+      loss: 'minor',
+    });
+  }
   const stepped = slides.flatMap((s) => s.stepped);
   if (stepped.length > 0) {
     notes.push({

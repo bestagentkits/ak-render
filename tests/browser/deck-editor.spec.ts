@@ -247,6 +247,52 @@ test.describe('standalone deck editor', () => {
     await expect(page.locator('.ak-de-slide')).toHaveCount(5);
   });
 
+  for (const [lang, lock, refusal] of [
+    ['en', 'Content', 'Not changed'],
+    ['vi', 'Nội dung', 'Không thay đổi'],
+  ] as const) {
+    test(`refuses to hide a protected slide and names the lock in ${lang}`, async ({ page }) => {
+      const d = editorDeck();
+      d.meta.lang = lang;
+      await open(page, editable(d).url);
+      await tool(page, 'slide-hide').click();
+      expect((await spec(page)).slides[0]?.hidden).toBeUndefined();
+      await expect(tool(page, 'undo')).toBeDisabled();
+      await expect(status(page)).toContainText(refusal);
+      await expect(status(page)).toContainText(lock);
+      await expect(status(page)).toContainText('Where we are');
+      await expect(status(page)).not.toContainText('remove it from locks');
+      await page.screenshot({ path: test.info().outputPath('lock.png') });
+      await slide(page, 1).click();
+      await expect(status(page)).not.toContainText(refusal);
+    });
+  }
+
+  test('clearing or half typing a chart number restores the figure without an undo step', async ({
+    page,
+  }) => {
+    await open(page, editable().url);
+    await slide(page, 1).click();
+    await object(page, 'chart').click();
+    const jan = page.getByLabel('Imports, Jan');
+    for (const text of ['', '1e']) {
+      await jan.fill('');
+      if (text) await page.keyboard.type(text);
+      await jan.press('Tab');
+      await expect(jan).toHaveValue('120');
+      await expect(status(page)).toContainText('Not changed');
+      await expect(tool(page, 'undo')).toBeDisabled();
+      expect((await state(page)).dirty).toBe(false);
+    }
+    await jan.fill('0');
+    await jan.press('Tab');
+    await expect(status(page)).not.toContainText('Not changed');
+    await expect(tool(page, 'undo')).toBeEnabled();
+    await tool(page, 'undo').click();
+    await expect(jan).toHaveValue('120');
+    await expect(tool(page, 'undo')).toBeDisabled();
+  });
+
   test('locks hold against typing, pasting over and restoring', async ({ page }) => {
     await open(page, editable().url);
     await object(page, 'title').dblclick();
@@ -867,6 +913,9 @@ test.describe('standalone deck editor', () => {
     await expect(status(page)).toContainText('Saved to review.html', { timeout: 20000 });
     await expect(status(page)).toContainText('Not changed');
     await expect.poll(typed).toEqual(['', false]);
+    await slide(page, 1).click();
+    await expect(status(page)).not.toContainText('Not changed');
+    await expect(status(page)).toContainText('Saved to review.html');
   });
 
   for (const lang of ['en', 'vi']) {

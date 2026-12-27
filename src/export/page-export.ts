@@ -44,6 +44,8 @@ export {
 } from './export-errors.js';
 
 export const DEFAULT_EXPORT_TIMEOUT_MS = 60_000;
+/** Printing all slides as one tagged document can involve hundreds of decoded pictures. */
+export const DEFAULT_DECK_PDF_TIMEOUT_MS = 120_000;
 export const MAX_EXPORT_TIMEOUT_MS = 300_000;
 
 /**
@@ -242,6 +244,26 @@ const firstLine = (error: unknown): string =>
 const isTimeout = (error: unknown): boolean =>
   error instanceof Error && (error.name === 'TimeoutError' || /timeout/iu.test(error.message));
 
+/** The browser an export drives: offline flags, and no signal handlers of Playwright's own. */
+export async function launchExportBrowser(
+  executablePath: string | undefined,
+  timeoutMs: number,
+): Promise<{ browser: ExportBrowser & { version(): string }; choice: BrowserCandidate }> {
+  const choice = await pickBrowser(executablePath);
+  if (!(await driverAvailable())) throw new ExportError('driver-unavailable', DRIVER_MISSING);
+  try {
+    const browser = (await launchPlaywrightChromium(choice.path, timeoutMs, [...EXPORT_ARGS], {
+      handleSignals: false,
+    })) as unknown as ExportBrowser & { version(): string };
+    return { browser, choice };
+  } catch (error) {
+    throw new ExportError(
+      'browser-unavailable',
+      `${choice.path} did not start: ${firstLine(error)}`,
+    );
+  }
+}
+
 export async function exportPage(options: ExportOptions): Promise<ExportReceipt> {
   // A signal closes the browser; `end`, after every cleanup, ends the process by it.
   const signals = guardSignals();
@@ -259,6 +281,9 @@ export async function exportPage(options: ExportOptions): Promise<ExportReceipt>
       drop();
       await signals.end();
       writeAtomically(options.out, bytes);
+      // The temporary capture is already gone. A deck's receipt names the
+      // same destination in both fields.
+      if (receipt.deck) receipt.deck.files = [options.out];
       return { ...receipt, out: options.out };
     } finally {
       drop();
@@ -271,7 +296,11 @@ export async function exportPage(options: ExportOptions): Promise<ExportReceipt>
 
 async function exportToFile(options: ExportOptions, signals: SignalGuard): Promise<ExportReceipt> {
   const started = Date.now();
-  const timeoutMs = options.timeoutMs ?? DEFAULT_EXPORT_TIMEOUT_MS;
+  const timeoutMs =
+    options.timeoutMs ??
+    (options.deck && options.format === 'pdf'
+      ? DEFAULT_DECK_PDF_TIMEOUT_MS
+      : DEFAULT_EXPORT_TIMEOUT_MS);
   const deadline = started + timeoutMs;
   const remaining = (): number => Math.max(1, deadline - Date.now());
   const late = (step: string) =>

@@ -6,13 +6,14 @@
 
 import type { Diagnostic } from '../../diagnostics.js';
 import { deckCollisions } from '../collisions.js';
+import { reviewDesign } from '../design/review.js';
 import { deckNodes } from '../outline.js';
 import { validateDeck } from '../validate.js';
 
 export const AUDIT_FINDINGS = 25;
 
 export const AUDIT_SCOPE =
-  'static deck audit: layout, text fit and alternative text; no browser, preset or publication check ran';
+  'static deck audit: layout, text fit, alternative text and design; no browser, preset or publication check ran';
 
 export interface DeckFinding {
   rule: string;
@@ -57,6 +58,11 @@ export function auditDeck(input: unknown): DeckAudit {
         message: `${block.type} "${block.id}" has no alternative text`,
         fix: 'add a short "alt" that says what it shows',
       });
+    }
+  }
+  if (deck !== undefined) {
+    for (const { rule, severity, objects, message, fix } of reviewDesign(deck)) {
+      findings.push({ rule, severity, objects, message, fix });
     }
   }
   findings.sort((a, b) => Number(b.severity === 'error') - Number(a.severity === 'error'));

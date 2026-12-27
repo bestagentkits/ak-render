@@ -107,15 +107,6 @@ describe('commands printed for a deck', () => {
     expect(readFileSync(file, 'utf8')).toContain('quý 3');
   });
 
-  it('from a Docs Studio refusal', async () => {
-    const info = await panel();
-    const refused = await fetch(new URL(`api/view?id=${encodeURIComponent(info.id)}`, studio?.url));
-    expect(refused.status).toBe(409);
-    const commands = inTicks(((await refused.json()) as Any).message);
-    expect(commands).toHaveLength(3);
-    for (const command of commands) await succeeds(command);
-  });
-
   it('from the panel of a deck that cannot be drawn: no render command', async () => {
     writeFileSync(file, stringify(STATES.overflowing));
     const { commands } = await panel();

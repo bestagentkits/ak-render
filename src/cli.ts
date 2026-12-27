@@ -36,6 +36,7 @@ import {
   themedDeckText,
   unusedDeckFlag,
 } from './cli-deck.js';
+import { DESIGN_USAGE, runDesign } from './cli-deck-design.js';
 import {
   DECK_EXPORT_FLAGS,
   deckOmissions,
@@ -51,10 +52,20 @@ import {
   repairRefusal,
   validateStep,
 } from './cli-deck-steps.js';
+import {
+  isVideoFormat,
+  runVideoExport,
+  VIDEO_EXPORT_FLAGS,
+  VIDEO_ONLY_FLAGS,
+  VIDEO_USAGE,
+  videoDoctor,
+  videoDoctorLine,
+} from './cli-deck-video.js';
 import { DESTINATION_USAGE, runDestinationCommand } from './cli-destination.js';
 import { DOCS_USAGE, runDocsCommand } from './cli-docs.js';
 import { DOCUMENT_SUMMARY, DOCUMENT_USAGE, runDocumentCommand } from './cli-document.js';
 import { inputOverwrite } from './cli-output-guard.js';
+import { PRESENT_USAGE, runPresentCommand } from './cli-present.js';
 import { PUBLISH_USAGE, runPublishCommand } from './cli-publish.js';
 import { COMPOSE_INTENTS, compose, composeIntents } from './compose/compose.js';
 import { DECK_OUTLINE_INTENT } from './deck/agent/outline-compose.js';
@@ -129,13 +140,21 @@ import { repair } from './spec/repair.js';
 import { validate } from './spec/validate.js';
 import { buildThemeCatalog, type ThemeCatalog } from './theme/theme-catalog.js';
 import { PACKAGE_NAME, VERSION } from './version.js';
-import { isPipeOrDevice, isStandardOutput, takesStandardError, writeNamed } from './write-whole.js';
+import {
+  isPipeOrDevice,
+  isStandardOutput,
+  standardStreamsMerged,
+  takesStandardError,
+  writeNamed,
+} from './write-whole.js';
 
 export interface CliIo {
   stdout: (text: string) => void;
   stderr: (text: string) => void;
   /** Reads the whole of standard input; used when the spec path is `-`. */
   stdin?: () => string;
+  /** In a real shell these streams may lead to one file or pipe. */
+  merged?: boolean;
 }
 
 const defaultIo: CliIo = {
@@ -158,6 +177,8 @@ interface Flags {
   dryRun: boolean;
   stableIds?: boolean;
   editable?: boolean;
+  /** Decks only: write the presenter console. */
+  presenter?: boolean;
   strict?: boolean;
   includeNotes?: boolean;
   includeHidden?: boolean;
@@ -183,6 +204,10 @@ interface Flags {
   evidenceDir?: string;
   timeout?: string;
   chromium?: string;
+  /** Video export only. */
+  rehearsal?: string;
+  captions?: string;
+  ffmpeg?: string;
   baseHash?: string;
   quality?: string;
   idempotencyKey?: string;
@@ -288,6 +313,30 @@ function receiptStream(io: CliIo, ...outputs: (string | undefined)[]): CliIo['st
   return outputs.some((out) => out !== undefined && isStandardOutput(out)) ? io.stderr : io.stdout;
 }
 
+function designCommand(args: string[], io: CliIo, flags: Flags): number {
+  const [action, file, ...rest] = args;
+  const unused = unusedDeckFlag(flags, ['out', 'json']);
+  if (unused !== undefined) return refuseOutput(unused, flags, io);
+  if (file === undefined) {
+    io.stderr(`ak-render: design needs an action and a deck\n  ${DESIGN_USAGE}\n`);
+    return 2;
+  }
+  // The input is never written over, so a repair can always be compared.
+  const clash = inputOverwrite(file, { '--out': flags.out });
+  if (clash !== undefined) return refuseOutput(clash, flags, io);
+  const text = readSpecFile(file, io);
+  if (text === undefined) return 2;
+  return runDesign(action, rest, {
+    io,
+    json: flags.json,
+    ...(flags.out === undefined ? {} : { out: flags.out }),
+    input: file,
+    text,
+    dir: file === '-' ? process.cwd() : dirname(resolve(file)),
+    write: (path, data) => writeOutput(path, data, io),
+  });
+}
+
 function repairCommand(args: string[], io: CliIo, flags: Flags): number {
   const file = args[0];
   if (file === undefined) {
@@ -315,6 +364,15 @@ function repairCommand(args: string[], io: CliIo, flags: Flags): number {
     }
   }
 
+  // A parsed spec is written even when some errors remain (exit 1).
+  // The change log must never become part of that spec.
+  if (parsed && io.merged) {
+    if (flags.out === undefined && !flags.json) {
+      io.stdout(repaired);
+      return result.ok ? 0 : 1;
+    }
+    if (flags.out !== undefined && isStandardOutput(flags.out)) return result.ok ? 0 : 1;
+  }
   if (flags.json) {
     const { spec: _spec, text: _text, ...report } = result;
     say(
@@ -367,6 +425,7 @@ function deckText(
 }
 
 const STRICT_SCOPE = '--strict only applies to a deck and to export --format pptx';
+const PRESENTER_SCOPE = '--presenter only applies to a deck';
 const PAGE_OVERFLOW = '--allow-overflow has no effect on a page; run the command without it';
 
 /** What the deck commands need from an invocation. */
@@ -396,19 +455,31 @@ function compileCommand(args: string[], io: CliIo, flags: Flags): number {
   const text = staged(flags, 'read', () => readSpecFile(file, io));
   if (text === undefined) return 2;
   if (isDeckSource(text)) {
-    const options = ['out', 'theme', 'json', 'editable', 'allowOverflow', 'strict'];
+    const options = ['out', 'theme', 'json', 'editable', 'presenter', 'allowOverflow', 'strict'];
     if (deckText(text, io, flags, options) === undefined) return 2;
+    if (flags.editable === true && flags.presenter === true) {
+      return refuseOutput(
+        '--editable and --presenter write two different files; run the command once for each',
+        flags,
+        io,
+      );
+    }
     return renderDeckCommand({
       ...deckContext(file, text, io, flags),
       ...(flags.editable === true ? { editable: true } : {}),
+      ...(flags.presenter === true ? { presenter: true } : {}),
     });
   }
 
   if (flags.strict === true) return refuseOutput(STRICT_SCOPE, flags, io);
   if (flags.allowOverflow === true) return refuseOutput(PAGE_OVERFLOW, flags, io);
+  if (flags.presenter === true) return refuseOutput(PRESENTER_SCOPE, flags, io);
 
   // When the page goes to standard output, the receipt does not.
   const say = flags.out === undefined ? io.stderr : receiptStream(io, flags.out);
+  // When the receipt itself occupies stderr, a warning line would spoil JSON.
+  const together = flags.json && (io.merged || say === io.stderr);
+  const warnings: Diagnostic[] = [];
   try {
     const result = staged(flags, 'compile', () =>
       (flags.editable === true ? compileEditable : compile)(text, {
@@ -417,7 +488,7 @@ function compileCommand(args: string[], io: CliIo, flags: Flags): number {
         modelResolver: createModelResolver(specDir(file)),
         pointCloudResolver: createPointCloudResolver(specDir(file)),
         localAssetCheck: createLocalAssetCheck(specDir(file)),
-        themeCatalog: themeCatalogFor(flags, io),
+        themeCatalog: themeCatalogFor(flags, io, together ? warnings : undefined),
         ...(flags.theme === undefined ? {} : { theme: flags.theme }),
       }),
     );
@@ -460,7 +531,7 @@ function compileCommand(args: string[], io: CliIo, flags: Flags): number {
             themeChain: result.theme.chain,
             features: result.features,
             nodes: result.ir.nodes.length,
-            warnings: result.warnings,
+            warnings: [...warnings, ...result.warnings],
           },
           null,
           2,
@@ -471,9 +542,10 @@ function compileCommand(args: string[], io: CliIo, flags: Flags): number {
         `wrote ${result.bytes} bytes to ${flags.out} (${result.features.length} runtime features, hash ${result.hash})\n`,
       );
     }
-    for (const warning of result.warnings) {
-      io.stderr(`warning: ${warning.path}: ${warning.message}\n`);
-    }
+    if (!together)
+      for (const warning of result.warnings) {
+        io.stderr(`warning: ${warning.path}: ${warning.message}\n`);
+      }
     return 0;
   } catch (error) {
     if (isRenderError(error)) {
@@ -1002,7 +1074,9 @@ async function exportCommand(args: string[], io: CliIo, flags: Flags): Promise<n
     else io.stderr(`ak-render: ${message}\n`);
     return 2;
   };
-  const timeoutMs = flags.timeout === undefined ? DEFAULT_EXPORT_TIMEOUT_MS : Number(flags.timeout);
+  const video = isVideoFormat(flags.format);
+  const timeoutMs =
+    video || flags.timeout === undefined ? DEFAULT_EXPORT_TIMEOUT_MS : Number(flags.timeout);
   if (!Number.isInteger(timeoutMs) || timeoutMs <= 0 || timeoutMs > MAX_EXPORT_TIMEOUT_MS) {
     return bad(
       `--timeout must be a whole number of milliseconds from 1 to ${MAX_EXPORT_TIMEOUT_MS}`,
@@ -1010,7 +1084,8 @@ async function exportCommand(args: string[], io: CliIo, flags: Flags): Promise<n
   }
   if (args[0] === 'doctor' && args.length === 1) {
     const report = await exportDoctor(flags.chromium, timeoutMs);
-    if (flags.json) io.stdout(`${JSON.stringify(report, null, 2)}\n`);
+    const videos = await videoDoctor(flags.ffmpeg);
+    if (flags.json) io.stdout(`${JSON.stringify({ ...report, video: videos }, null, 2)}\n`);
     else {
       for (const c of report.candidates)
         io.stdout(`${c.exists ? 'found  ' : 'missing'} ${c.source}: ${c.path}\n`);
@@ -1022,6 +1097,7 @@ async function exportCommand(args: string[], io: CliIo, flags: Flags): Promise<n
           ? `no usable browser: ${report.problem ?? 'unknown'}\n`
           : `export uses ${report.chosen.path} ${report.version ?? ''}; WebGL 2: ${report.webgl2 ? report.renderer : `no (${report.problem ?? 'unknown'})`}\n`,
       );
+      io.stdout(videoDoctorLine(videos));
     }
     return report.webgl2 ? 0 : 1;
   }
@@ -1030,10 +1106,15 @@ async function exportCommand(args: string[], io: CliIo, flags: Flags): Promise<n
   if (file === undefined || extra.length > 0 || flags.out === undefined || format === undefined) {
     return bad(`usage: ${COMMANDS.export?.usage ?? 'ak-render export <spec>'}`);
   }
-  const clash = inputOverwrite(file, { '--out': flags.out });
+  const target = format === 'pdf' && flags.out === '-' ? '/dev/stdout' : flags.out;
+  const clash = inputOverwrite(file, { '--out': target });
   if (clash !== undefined) return bad(clash);
-  if (format !== 'pptx' && !(EXPORT_FORMATS as readonly string[]).includes(format)) {
-    return bad(`--format must be one of ${EXPORT_FORMATS.join(', ')}, pptx`);
+  if (format !== 'pptx' && !video && !(EXPORT_FORMATS as readonly string[]).includes(format)) {
+    return bad(`--format must be one of ${EXPORT_FORMATS.join(', ')}, pptx, mp4, webm`);
+  }
+  const videoOnly = Object.entries(VIDEO_ONLY_FLAGS).find(([, key]) => flags[key] !== undefined);
+  if (!video && videoOnly !== undefined) {
+    return bad(`${videoOnly[0]} only applies to export --format mp4 or webm`);
   }
   if (format === 'pptx') {
     const ignored = flags.given.filter((flag) => !PPTX_FLAGS.has(flag));
@@ -1083,19 +1164,25 @@ async function exportCommand(args: string[], io: CliIo, flags: Flags): Promise<n
     };
     return runPptxExport(text, flags.out, options, flags.json, io);
   }
+  if (video && !isDeckSource(text)) {
+    return bad(`--format ${format} exports a deck (kind: deck); a page has no video export`);
+  }
   if (isDeckSource(text)) {
-    return exportDeckCommand(file, flags.out, format as ExportFormat, text, io, flags, {
+    return exportDeckCommand(file, target, format as ExportFormat, text, io, flags, {
       timeoutMs,
       scale,
       fail,
     });
   }
-  const out = resolve(flags.out);
+  const out = target === '/dev/stdout' ? target : resolve(target);
   // When the file goes to standard output, the receipt does not, and nothing
   // is said where standard error joins it. Asked before the export, which may
   // replace the file standard output is.
   const merged = takesStandardError(out);
   const warn: CliIo = merged ? { ...io, stderr: () => {} } : io;
+  const say = merged ? () => {} : receiptStream(io, out);
+  const together = flags.json && (io.merged || say === io.stderr);
+  const warnings: Diagnostic[] = [];
   let html: string;
   try {
     const result = staged(flags, 'compile', () =>
@@ -1106,12 +1193,14 @@ async function exportCommand(args: string[], io: CliIo, flags: Flags): Promise<n
         pointCloudResolver: createPointCloudResolver(specDir(file)),
         localAssetCheck: createLocalAssetCheck(specDir(file)),
         ...(flags.theme === undefined ? {} : { theme: flags.theme }),
-        themeCatalog: themeCatalogFor(flags, warn),
+        themeCatalog: themeCatalogFor(flags, warn, together ? warnings : undefined),
       }),
     );
     html = result.html;
-    for (const warning of result.warnings)
-      warn.stderr(`warning: ${warning.path}: ${warning.message}\n`);
+    if (together) warnings.push(...result.warnings);
+    else
+      for (const warning of result.warnings)
+        warn.stderr(`warning: ${warning.path}: ${warning.message}\n`);
   } catch (error) {
     if (!isRenderError(error)) throw error;
     const renderError = error as RenderError;
@@ -1127,7 +1216,6 @@ async function exportCommand(args: string[], io: CliIo, flags: Flags): Promise<n
     if (!flags.json) reportDiagnostics(io, diagnostics);
     return 1;
   }
-  const say = merged ? () => {} : receiptStream(io, out);
   try {
     const browserExport = () =>
       exportPage({
@@ -1146,9 +1234,12 @@ async function exportCommand(args: string[], io: CliIo, flags: Flags): Promise<n
       flags.profiler === undefined
         ? await browserExport()
         : await flags.profiler.timeAsync('export', browserExport);
-    if (receipt.missingAssets > 0 && !merged)
+    if (receipt.missingAssets > 0 && !merged && !together)
       io.stderr(`warning: ${receipt.missingAssets} asset(s) were not found next to the spec\n`);
-    if (flags.json) say(`${JSON.stringify({ ok: true, ...receipt }, null, 2)}\n`);
+    if (flags.json)
+      say(
+        `${JSON.stringify({ ok: true, ...receipt, ...(warnings.length ? { warnings } : {}) }, null, 2)}\n`,
+      );
     else {
       const issues = [
         receipt.missingAssets > 0 ? `${receipt.missingAssets} missing asset(s)` : '',
@@ -1187,7 +1278,13 @@ async function exportDeckCommand(
 ): Promise<number> {
   const { fail } = given;
   // --scale sizes pixels, so a PDF has no use for it.
-  const allowed = format === 'png' ? [...DECK_EXPORT_FLAGS, 'scale'] : DECK_EXPORT_FLAGS;
+  const video = isVideoFormat(format) ? format : undefined;
+  const allowed =
+    video !== undefined
+      ? VIDEO_EXPORT_FLAGS
+      : format === 'png'
+        ? [...DECK_EXPORT_FLAGS, 'scale']
+        : DECK_EXPORT_FLAGS;
   const unused = unusedDeckFlag(flags, allowed);
   if (unused !== undefined) return refuseOutput(unused, flags, io);
   if (format === 'png' && (target === STDIN_PATH || isPipeOrDevice(target))) {
@@ -1199,7 +1296,7 @@ async function exportDeckCommand(
   }
   const themed = themedDeckText(text, flags.theme);
   if ('refused' in themed) return refuseOutput(themed.refused, flags, io);
-  const out = resolve(target);
+  const out = target === '/dev/stdout' ? target : resolve(target);
   const merged = format === 'pdf' && takesStandardError(out);
   const warn: CliIo = merged ? { ...io, stderr: () => {} } : io;
   let compiled: ReturnType<typeof compileDeckContext>;
@@ -1215,6 +1312,27 @@ async function exportDeckCommand(
     return 1;
   }
   if (!flags.json) reportDiagnostics(warn, compiled.diagnostics);
+  if (video !== undefined) {
+    if (target === STDIN_PATH) return refuseOutput('a video needs a file for --out', flags, io);
+    return runVideoExport({
+      inputFile: file,
+      html: compiled.html,
+      warnings: compiled.diagnostics,
+      text: themed.text,
+      format: video,
+      out,
+      baseDir: specDir(file),
+      ...(flags.rehearsal === undefined ? {} : { rehearsalFile: flags.rehearsal }),
+      ...(flags.captions === undefined ? {} : { captions: flags.captions }),
+      ...(flags.ffmpeg === undefined ? {} : { ffmpeg: flags.ffmpeg }),
+      ...(flags.chromium === undefined ? {} : { chromium: flags.chromium }),
+      ...(flags.timeout === undefined ? {} : { timeout: flags.timeout }),
+      ...(flags.scale === undefined ? {} : { scale: flags.scale }),
+      ...(flags.scheme === undefined ? {} : { scheme: flags.scheme as 'light' | 'dark' }),
+      json: flags.json,
+      io,
+    });
+  }
   const omitted = deckOmissions(text);
   const say = merged ? () => {} : receiptStream(io, out);
   try {
@@ -1224,7 +1342,7 @@ async function exportDeckCommand(
       format,
       out,
       baseDir: specDir(file),
-      timeoutMs: given.timeoutMs,
+      ...(flags.timeout === undefined ? {} : { timeoutMs: given.timeoutMs }),
       scale: given.scale,
       ...(flags.scheme === undefined ? {} : { colorScheme: flags.scheme as 'light' | 'dark' }),
       ...(flags.chromium === undefined ? {} : { executablePath: flags.chromium }),
@@ -1372,7 +1490,7 @@ function composeCommand(args: string[], io: CliIo, flags: Flags): number {
       dryRun: flags.dryRun === true,
       json: flags.json,
       write: (path, data) => writeOutput(path, data, io),
-      io,
+      io: { ...io, stdout: receiptStream(io, flags.specOut, flags.dryRun ? undefined : flags.out) },
       ...(flags.theme === undefined ? {} : { theme: flags.theme }),
       ...(flags.specOut === undefined ? {} : { specOut: flags.specOut }),
       ...(flags.out === undefined ? {} : { out: flags.out }),
@@ -1589,8 +1707,19 @@ const COMMANDS: Record<string, Command> = {
   compile: {
     summary: 'Compile a Page Spec to a standalone HTML artifact.',
     usage:
-      'ak-render <spec.yaml|spec.json|-> [--out <file.html>] [--theme <preset>] [--editable] [--allow-overflow] [--strict] [--json]',
+      'ak-render <spec.yaml|spec.json|-> [--out <file.html>] [--theme <preset>] [--editable] [--presenter] [--allow-overflow] [--strict] [--json]',
     run: compileCommand,
+  },
+  present: {
+    summary: 'Present a deck with a phone remote on a trusted local network.',
+    usage: PRESENT_USAGE,
+    run: runPresentCommand,
+  },
+  design: {
+    summary:
+      'Three looks of one deck, an approved brand kit from local files, and bounded repairs. Review a deck with `audit-ui`.',
+    usage: DESIGN_USAGE,
+    run: designCommand,
   },
   compose: {
     summary:
@@ -1824,8 +1953,8 @@ const COMMANDS: Record<string, Command> = {
   },
   export: {
     summary:
-      'Export a spec or a deck to PNG or PDF through a local Chrome, Edge or Playwright Chromium (never downloaded); 3D scenes on a page must draw a live WebGL frame. A deck gives one PDF page, or one numbered PNG, per visible slide. `export doctor` reports the browser and its WebGL 2 support.',
-    usage: `ak-render export <spec|-> --format <png|pdf> --out <file> [--scheme <light|dark>] [--width <px>] [--scale <1-3>] [--chromium <path>] [--timeout <ms>] [--theme <preset>] [--json]\n  ${PPTX_USAGE}\n  ak-render export doctor [--chromium <path>] [--json]`,
+      'Export a spec or a deck to PNG or PDF through a local Chrome, Edge or Playwright Chromium (never downloaded); 3D scenes on a page must draw a live WebGL frame. A deck gives one PDF page, or one numbered PNG, per visible slide, or a narrated MP4 or WebM video through a local ffmpeg. `export doctor` reports the browser and its WebGL 2 support.',
+    usage: `ak-render export <spec|-> --format <png|pdf> --out <file> [--scheme <light|dark>] [--width <px>] [--scale <1-3>] [--chromium <path>] [--timeout <ms>] [--theme <preset>] [--json]\n  ${PPTX_USAGE}\n  ${VIDEO_USAGE}\n  ak-render export doctor [--chromium <path>] [--ffmpeg <path>] [--json]`,
     run: exportCommand,
   },
   'resolve-post': {
@@ -1854,7 +1983,7 @@ const COMMANDS: Record<string, Command> = {
       serveMcp({
         cwd: process.cwd(),
         home: homedir(),
-        ...profileSinkFor(flags.profile, (line) => io.stderr(line)),
+        ...(io.merged ? {} : profileSinkFor(flags.profile, (line) => io.stderr(line))),
         ...(flags.live ? { live: createLocalLiveHost(process.cwd(), homedir(), port) } : {}),
       });
       return 0;
@@ -1935,6 +2064,9 @@ const VALUE_FLAGS = [
   '--evidence-dir',
   '--timeout',
   '--chromium',
+  '--rehearsal',
+  '--captions',
+  '--ffmpeg',
   '--base-hash',
   '--quality',
   '--idempotency-key',
@@ -1956,7 +2088,7 @@ const VALUE_FLAGS = [
 ] as const;
 
 /** Build the preset catalog for this invocation from flags and discovery. */
-function themeCatalogFor(flags: Flags, io: CliIo): ThemeCatalog {
+function themeCatalogFor(flags: Flags, io: CliIo, warnings?: Diagnostic[]): ThemeCatalog {
   const catalog = buildThemeCatalog({
     cwd: process.cwd(),
     home: homedir(),
@@ -1964,7 +2096,8 @@ function themeCatalogFor(flags: Flags, io: CliIo): ThemeCatalog {
     discovery: flags.themeDiscovery,
   });
   for (const problem of catalog.problems) {
-    io.stderr(`warning: ${problem.path}: ${problem.message}\n`);
+    if (warnings) warnings.push({ code: 'SPEC_VALIDATION_ERROR', severity: 'warning', ...problem });
+    else io.stderr(`warning: ${problem.path}: ${problem.message}\n`);
   }
   return catalog;
 }
@@ -2007,6 +2140,10 @@ function parseArgs(args: string[]): ParsedArgs | { error: string } {
     }
     if (arg === '--editable') {
       flags.editable = true;
+      continue;
+    }
+    if (arg === '--presenter') {
+      flags.presenter = true;
       continue;
     }
     if (arg === '--strict') {
@@ -2063,6 +2200,9 @@ function parseArgs(args: string[]): ParsedArgs | { error: string } {
       else if (valueFlag === '--evidence-dir') flags.evidenceDir = value;
       else if (valueFlag === '--timeout') flags.timeout = value;
       else if (valueFlag === '--chromium') flags.chromium = value;
+      else if (valueFlag === '--rehearsal') flags.rehearsal = value;
+      else if (valueFlag === '--captions') flags.captions = value;
+      else if (valueFlag === '--ffmpeg') flags.ffmpeg = value;
       else if (valueFlag === '--base-hash') flags.baseHash = value;
       else if (valueFlag === '--quality') flags.quality = value;
       else if (valueFlag === '--idempotency-key') flags.idempotencyKey = value;
@@ -2127,6 +2267,8 @@ export function run(argv: readonly string[], to: CliIo = defaultIo): number | Pr
     return 0;
   }
 
+  if (first === 'present') return runPresentCommand(args.slice(1), io);
+
   // `document` owns its options, so they reach it unparsed.
   if (first === 'document' || first === 'docs') {
     const answers = args.includes('--json') ? jsonSafe(io) : io;
@@ -2161,12 +2303,29 @@ export function run(argv: readonly string[], to: CliIo = defaultIo): number | Pr
       return refuseOutput(message, parsed.flags, io);
     }
   }
+  const merged = to === defaultIo && standardStreamsMerged();
+  if (merged) io.merged = true;
   const profiled =
-    name !== 'mcp' && (parsed.flags.profile || profilingRequested(process.env.AK_RENDER_PROFILE));
+    !merged &&
+    name !== 'mcp' &&
+    (parsed.flags.profile || profilingRequested(process.env.AK_RENDER_PROFILE));
   if (profiled) {
     parsed.flags.profiler = createStageProfiler({ operation: name, memory: nodeMemorySampler() });
   }
+  // A receipt on a joined pipe would append text to the HTML or spec.
+  // Preserve diagnostics on failure.
+  const messages =
+    merged &&
+    ['compile', 'compose'].includes(name) &&
+    (parsed.flags.out === undefined ||
+      isStandardOutput(parsed.flags.out) ||
+      (name === 'compose' &&
+        parsed.flags.specOut !== undefined &&
+        isStandardOutput(parsed.flags.specOut)))
+      ? ([] as string[])
+      : undefined;
   const finish = (code: number): number => {
+    if (messages && code !== 0) io.stderr(messages.join(''));
     if (parsed.flags.profiler !== undefined) {
       writeProfile(parsed.flags.profiler.report(code === 0 ? 'ok' : 'failed'), (line) =>
         io.stderr(line),
@@ -2175,7 +2334,8 @@ export function run(argv: readonly string[], to: CliIo = defaultIo): number | Pr
     return code;
   };
 
-  const output = parsed.flags.json ? jsonSafe(io) : io;
+  const answers = messages ? { ...io, stderr: (line: string) => messages.push(line) } : io;
+  const output = parsed.flags.json ? jsonSafe(answers) : answers;
 
   let outcome: number | Promise<number>;
   try {
@@ -2209,12 +2369,17 @@ function isMainModule(): boolean {
 if (isMainModule()) {
   // Where standard error cannot be written either, the exit code still says it.
   process.stderr.on('error', () => {});
+  // A consumer can also close a pipe while a receipt is draining.
+  process.stdout.on('error', (error: NodeJS.ErrnoException) => {
+    if (error.code !== 'EPIPE') throw error;
+    process.exitCode = 2;
+  });
   const code = run(process.argv.slice(2));
   if (typeof code === 'number') process.exitCode = code;
   else {
     code.then(
       (value) => {
-        process.exitCode = value;
+        process.exitCode ??= value;
       },
       (error: unknown) => {
         const message = error instanceof Error ? error.message : String(error);

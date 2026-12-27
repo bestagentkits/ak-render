@@ -79,16 +79,16 @@ export function brokenFontAsset() {
 }
 
 /**
- * A font that can be measured (it maps `a` and `b`) and has no outlines, so a
+ * A measurable font (it maps two letters, by default `a` and `b`) and has no outlines, so a
  * browser refuses to load it. `fsType` is its embedding permission.
  */
-export function fontAsset(fsType: number) {
+export function fontAsset(fsType: number, first = 0x61) {
   const tables: Array<[string, Buffer]> = [
     [
       'cmap',
       Buffer.concat([
         be([2, 0], [2, 1], [2, 3], [2, 10], [4, 12]),
-        be([2, 12], [2, 0], [4, 28], [4, 0], [4, 1], [4, 0x61], [4, 0x62], [4, 1]),
+        be([2, 12], [2, 0], [4, 28], [4, 0], [4, 1], [4, first], [4, first + 1], [4, 1]),
       ]),
     ],
     ['head', at(54, { 18: 1000, 38: -200, 42: 900 })],
@@ -192,4 +192,15 @@ export function awkwardLayout(): DesignDocument {
     {},
     { width: 420, height: 300 },
   );
+}
+
+/** The chosen frame sits two levels below the layer that controls visibility. */
+export function nestedFrame(visibility: { hidden?: boolean; opacity?: number }) {
+  const box = { type: 'frame', x: 0, y: 0, width: 180, height: 90 };
+  return board([
+    { ...box, id: 'outer', children: ['middle'], ...visibility },
+    { ...box, id: 'middle', children: ['inner'] },
+    { ...box, id: 'inner', name: 'Inside', children: ['note'] },
+    text('note', 'Private draft'),
+  ]);
 }
