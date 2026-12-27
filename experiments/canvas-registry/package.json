@@ -1,0 +1,13 @@
+{
+  "name": "ak-render-canvas-registry",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@9.15.0",
+  "engines": {
+    "node": ">=22.24"
+  },
+  "scripts": {
+    "test": "node --test --test-concurrency=1 registry.test.mjs",
+    "example": "node example.mjs"
+  }
+}
