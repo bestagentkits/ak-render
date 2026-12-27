@@ -90,6 +90,11 @@ describe('a page in another language', () => {
     expect(toEnglishMarks('-0.125', vi)).toBe('-0.125');
     expect(toEnglishMarks('10.125', vi)).toBe('10,125');
     expect(toEnglishMarks('1.000.480', vi)).toBe('1,000,480');
+    for (const sep of [' ', '\u00a0', '\u202f']) {
+      const text = ['T4', '0', '125'].join(sep);
+      expect(toEnglishMarks(text, numberMarks('fr'))).toBe(text);
+      expect(toEnglishMarks(['10', '000', '125'].join(sep), numberMarks('fr'))).toBe('10,000,125');
+    }
     expect(toEnglishMarks('0 125', numberMarks('fr'))).toBe('0 125');
     expect(toEnglishMarks('10 000 000', numberMarks('fr'))).toBe('10,000,000');
     expect(toEnglishMarks('1 000 000', numberMarks('fr'))).toBe('1,000,000');

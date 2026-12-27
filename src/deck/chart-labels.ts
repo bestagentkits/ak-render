@@ -8,6 +8,7 @@
  */
 
 import type { LabelSpace } from './label-collisions.js';
+import type { ChartSeries } from './types.js';
 
 /** The points a series is labelled at: all when they all fit, else the key ones. */
 export interface SeriesLabels {
@@ -38,26 +39,37 @@ export function wantedLabels(kind: string, series: readonly (readonly number[])[
 
 /**
  * Place the labels in `space`, series by series. `place` returns what it wrote,
- * or `undefined` for a label with no room.
+ * or `undefined` for a label with no room. Lines and areas share a single
+ * label at an identical value in the same category. A null entry means the
+ * figure is already present on another series, not an omitted value.
  */
 export function placeLabels<T>(
   wanted: readonly SeriesLabels[],
   space: LabelSpace,
   place: (series: number, point: number) => T | undefined,
-): (T | undefined)[][] {
-  const out: (T | undefined)[][] = wanted.map(() => []);
+  pointed?: readonly ChartSeries[],
+): (T | null | undefined)[][] {
+  const out: (T | null | undefined)[][] = wanted.map(() => []);
+  // Check committed labels only. An attempt to fit the rest of a series may
+  // be rolled back, in which case another series can still label its point.
+  const shared = (s: number, i: number) =>
+    pointed?.some(
+      (series, other) =>
+        other !== s && series.values[i] === pointed[s]?.values[i] && out[other]?.[i] != null,
+    );
+  const write = (s: number, i: number) => (shared(s, i) ? null : place(s, i));
   // The key points of every series come first, so none is crowded out.
   wanted.forEach(({ key }, s) => {
-    for (const i of key) (out[s] as (T | undefined)[])[i] = place(s, i);
+    for (const i of key) (out[s] as (T | null | undefined)[])[i] = write(s, i);
   });
   wanted.forEach(({ all, key }, s) => {
-    const placed = out[s] as (T | undefined)[];
+    const placed = out[s] as (T | null | undefined)[];
     const rest = all.filter((i) => !key.includes(i));
     if (rest.length === 0 || key.some((i) => placed[i] === undefined)) return;
     const restore = space.checkpoint();
-    const others: T[] = [];
+    const others: (T | null)[] = [];
     for (const i of rest) {
-      const label = place(s, i);
+      const label = write(s, i);
       if (label === undefined) {
         restore();
         return;
@@ -66,6 +78,12 @@ export function placeLabels<T>(
     }
     rest.forEach((i, at) => {
       placed[i] = others[at];
+    });
+  });
+  pointed?.forEach((series, s) => {
+    const placed = out[s] as (T | null | undefined)[];
+    series.values.forEach((_, i) => {
+      if (placed[i] === undefined && shared(s, i)) placed[i] = null;
     });
   });
   return out;

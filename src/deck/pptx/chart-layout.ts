@@ -418,8 +418,10 @@ export function planChart(
     const below = value < 0;
     if (pointed) {
       const point = points[s]?.[i] ?? { x: 0, y: 0 };
-      const others = points.flat().filter((p) => p !== point);
-      const rivals = points.flatMap((series, other) => (other === s ? [] : series));
+      const others = points.flatMap((row, other) =>
+        row.filter((_, j) => j !== i || chart.series[other]?.values[j] !== value),
+      );
+      const rivals = others.filter((p) => !points[s]?.includes(p));
       for (const spot of pointSpots(point, wide, 17, others)) {
         if (!readsAsOwn(spot.box, point, rivals)) continue;
         const label = place(spot.box, spot.side);
@@ -470,8 +472,11 @@ export function planChart(
     ),
     space,
     decide,
+    pointed ? chart.series : undefined,
   );
-  const kept = chart.series.map((_, s) => Array.from({ length: n }, (_, i) => placed[s]?.[i]));
-  const written = kept.flat().filter((label) => label !== undefined).length;
+  const kept = chart.series.map((_, s) =>
+    Array.from({ length: n }, (_, i) => placed[s]?.[i] ?? undefined),
+  );
+  const written = placed.flat().filter((label) => label !== undefined).length;
   return { ...plan, labels: kept, omitted: candidates - written, candidates };
 }

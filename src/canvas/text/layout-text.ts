@@ -173,8 +173,17 @@ function placeLine(
       const scale = style.fontSize / face.unitsPerEm;
       const ink = face.ink(style.fontWeight);
       const mark = MARK_HEIGHT * style.fontSize;
-      inkTop = Math.min(inkTop, baseline - ink.top * scale - c.stacked.above * mark);
-      inkBottom = Math.max(inkBottom, baseline + ink.bottom * scale + c.stacked.below * mark);
+      const rise = ink.top * scale + c.stacked.above * mark;
+      const fall = ink.bottom * scale + c.stacked.below * mark;
+      inkTop = Math.min(inkTop, baseline - rise);
+      inkBottom = Math.max(inkBottom, baseline + fall);
+      // Keep the run's own reach. Its baseline may still move with vertical alignment.
+      const run = fragments.at(-1);
+      if (run && c.kind !== 'newline') {
+        run.ink ??= { above: 0, below: 0 };
+        run.ink.above = Math.max(run.ink.above, rise);
+        run.ink.below = Math.max(run.ink.below, fall);
+      }
     }
     at += advance;
   });
