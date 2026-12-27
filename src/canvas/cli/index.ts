@@ -35,11 +35,6 @@ export interface CanvasCommand {
 }
 
 export const CANVAS_COMMANDS: Record<string, CanvasCommand> = {
-  cloud: {
-    usage: CLOUD_USAGE,
-    summary: 'Explicitly upload and collaborate on a design through a local Studio.',
-    run: cloudCommand,
-  },
   studio: {
     usage: 'ak-render canvas studio <file.akdesign|folder> [--port <n>] [--json]',
     summary: 'Edit the design files of a folder in the browser, on this machine only.',
@@ -67,6 +62,11 @@ export const CANVAS_COMMANDS: Record<string, CanvasCommand> = {
     run: runLibrary,
   },
   ...AGENT_COMMANDS,
+  cloud: {
+    usage: CLOUD_USAGE,
+    summary: 'Explicitly upload and collaborate on a design through a local Studio.',
+    run: cloudCommand,
+  },
 };
 
 export const CANVAS_USAGE = [...Object.values(CANVAS_COMMANDS).map((c) => c.usage), AGENT_NOTES]
