@@ -11,6 +11,10 @@
 import type { CloudDocumentStore } from '../../cloud/cloud-document-store.js';
 import { localId } from '../../cloud/cloud-document-store.js';
 import { CloudDocumentError } from '../../cloud/cloud-errors.js';
+import { DECK_EDITOR_RUNTIME } from '../../deck/editor/deck-runtime.generated.js';
+import { deckEditorOptions } from '../../deck/editor/editable-deck.js';
+import { compileDeck } from '../../deck/html/compile.js';
+import { isDeckSpec } from '../../document/document-kind.js';
 import type { StoreError } from '../../document/document-types.js';
 import {
   createMemoryBackend,
@@ -30,12 +34,14 @@ import {
   type HistoryChoice,
   type LoadedDocument,
 } from './docs-actions.js';
+import { describeDeckChanges } from './docs-deck.js';
 import { pinLocation } from './docs-drafts.js';
 import type { DocsStudioBackend, StudioReply } from './docs-studio-backend.js';
 import { HttpError, markHostedPage, requiredText, slug } from './docs-studio-server.js';
 
 export interface CloudBackendOptions extends DocsCompileOptions {
   store: CloudDocumentStore;
+  deckCompiler?: string;
 }
 
 export interface CloudStudioOptions extends CloudBackendOptions {
@@ -93,14 +99,27 @@ export function cloudPages(options: CloudBackendOptions) {
   const compileWith = { ...options, themeCatalog };
   const actions: ActionStore = store;
 
-  async function load(id: string, revision?: string): Promise<LoadedDocument> {
+  const deckEditor = () => ({
+    editable: true,
+    editorRuntime: DECK_EDITOR_RUNTIME,
+    editorCompiler: options.deckCompiler ?? deckEditorOptions().editorCompiler,
+  });
+
+  async function load(id: string, revision?: string) {
     const loaded = await store.load(id, revision === undefined ? {} : { revision });
     if (!loaded.ok) throw refused(loaded);
     const spec = loaded.document.spec as { title?: unknown; meta?: { title?: unknown } } | null;
     const named = spec?.meta?.title ?? spec?.title;
     const title =
       typeof named === 'string' && named.trim() !== '' ? named.trim() : 'Cloud document';
-    return { document: loaded.document, path: PATH, title };
+    return {
+      document: loaded.document,
+      path: PATH,
+      title,
+      role: loaded.role,
+      canExport: loaded.canExport,
+      readOnly: !mayEdit(loaded.role),
+    };
   }
 
   /**
@@ -166,6 +185,16 @@ export function cloudPages(options: CloudBackendOptions) {
     revision?: string,
   ): Promise<{ filename: string; html: string }> {
     const loaded = await load(id, revision);
+    if (isDeckSpec(loaded.document.spec)) {
+      if (!loaded.canExport || (kind === 'editable' && loaded.readOnly)) {
+        throw new CloudDocumentError('DOC_FORBIDDEN', 'this role cannot export that copy', {
+          status: 403,
+        });
+      }
+      if (history !== 'none') throw new HttpError(400, 'a deck copy carries one revision');
+      const { html } = compileDeck(loaded.document.spec, kind === 'editable' ? deckEditor() : {});
+      return { filename: `${slug(loaded.title) || 'deck'}-${kind}.html`, html };
+    }
     const html =
       kind === 'published'
         ? compilePublished(actions, loaded, compileWith)
@@ -175,12 +204,16 @@ export function cloudPages(options: CloudBackendOptions) {
     return { filename: `${slug(loaded.title) || 'page'}-${kind}.html`, html };
   }
 
-  return { actions, compileWith, load, file };
+  return { actions, compileWith, load, file, deckEditor };
 }
+
+const mayEdit = (role?: string) => role === 'editor' || role === 'manager';
+const changes = (left: JsonValue, right: JsonValue) =>
+  isDeckSpec(left) ? describeDeckChanges(left, right) : describeChanges(left, right);
 
 export function createCloudBackend(options: CloudStudioOptions): DocsStudioBackend {
   const { store } = options;
-  const { actions, compileWith, load, file } = cloudPages(options);
+  const { actions, compileWith, load, file, deckEditor } = cloudPages(options);
 
   const row = (item: { id: string; title: string; head: number }) => ({
     id: item.id,
@@ -213,7 +246,21 @@ export function createCloudBackend(options: CloudStudioOptions): DocsStudioBacke
             status: 404,
           });
         }
-        return { json: row(found) };
+        return {
+          json: found.deck
+            ? {
+                ...row(found),
+                deck: true,
+                role: found.role,
+                canExport: found.canExport,
+                editable: mayEdit(found.role),
+                readOnly: !mayEdit(found.role),
+              }
+            : row(found),
+        };
+      }
+      case 'api/reviews': {
+        return { json: { reviews: await store.reviews(id()) } };
       }
       case 'api/history': {
         const result = await store.revisions(id(), { limit: 200 });
@@ -223,11 +270,15 @@ export function createCloudBackend(options: CloudStudioOptions): DocsStudioBacke
       case 'api/diff': {
         const before = await load(id(), requiredText(query.get('revision'), 'revision'));
         const after = await load(id());
-        return { json: describeChanges(before.document.spec, after.document.spec) };
+        return { json: changes(before.document.spec, after.document.spec) };
       }
       case 'api/view': {
         const loaded = await load(id(), query.get('revision') ?? undefined);
-        return { view: compilePublished(actions, loaded, compileWith) };
+        return {
+          view: isDeckSpec(loaded.document.spec)
+            ? compileDeck(loaded.document.spec, { allowOverflow: true }).html
+            : compilePublished(actions, loaded, compileWith),
+        };
       }
       case 'api/export': {
         const kind = query.get('kind');
@@ -247,17 +298,24 @@ export function createCloudBackend(options: CloudStudioOptions): DocsStudioBacke
 
   async function page(id: string, origin: string, language: string | null): Promise<string> {
     const loaded = await load(id);
-    const html = await compileEditableDocument(actions, loaded, {
-      ...compileWith,
-      documentId: id,
-      served: true,
-    });
+    const deck = isDeckSpec(loaded.document.spec);
+    const html = deck
+      ? compileDeck(loaded.document.spec, {
+          allowOverflow: true,
+          ...(loaded.readOnly ? {} : { ...deckEditor(), documentId: id }),
+        }).html
+      : await compileEditableDocument(actions, loaded, {
+          ...compileWith,
+          documentId: id,
+          served: true,
+        });
     const marked = markHostedPage(html, loaded.document.spec, language, {
       origin,
       base: loaded.document.revision.id,
       name: loaded.title,
       missing: false,
       remote: true,
+      ...(deck ? { role: loaded.role } : {}),
       scope: options.draftScope,
     });
     return pinLocation(marked, draftLocation(id));
@@ -269,8 +327,8 @@ export function createCloudBackend(options: CloudStudioOptions): DocsStudioBacke
     return {
       base,
       head,
-      theirs: describeChanges(before.document.spec, theirs.document.spec),
-      mine: describeChanges(before.document.spec, spec as JsonValue),
+      theirs: changes(before.document.spec, theirs.document.spec),
+      mine: changes(before.document.spec, spec as JsonValue),
     };
   }
 
@@ -282,6 +340,15 @@ export function createCloudBackend(options: CloudStudioOptions): DocsStudioBacke
       );
     }
     const id = requiredText(body.id, 'id');
+    if (route === 'api/review') {
+      await store.review(
+        id,
+        requiredText(body.base, 'base'),
+        requiredText(body.slideId, 'slideId'),
+        requiredText(body.text, 'text'),
+      );
+      return { status: 'saved' };
+    }
     if (route === 'api/copy') {
       const spec =
         typeof body.title === 'string' && body.title.trim() !== ''
@@ -300,7 +367,16 @@ export function createCloudBackend(options: CloudStudioOptions): DocsStudioBacke
     const base = requiredText(body.base, 'base');
     const result =
       route === 'api/save'
-        ? await store.save({ id, spec: body.spec, baseRevision: base, actor: { kind: 'person' } })
+        ? await store.save(
+            { id, spec: body.spec, baseRevision: base, actor: { kind: 'person' } },
+            {
+              unlocked: Array.isArray(body.unlocked)
+                ? body.unlocked.flatMap((item) =>
+                    typeof item?.object === 'string' ? [item.object] : [],
+                  )
+                : [],
+            },
+          )
         : await store.restore(id, {
             revision: requiredText(body.revision, 'revision'),
             baseRevision: base,

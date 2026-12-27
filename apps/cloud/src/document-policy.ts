@@ -29,6 +29,7 @@ export type DocumentAction =
   | 'import'
   | 'read'
   | 'export'
+  | 'review'
   | 'write'
   | 'restore'
   | 'delete'
@@ -40,14 +41,15 @@ export type DocumentAction =
   | 'audit'
   | 'open-share';
 
-export type DocumentRole = 'viewer' | 'editor' | 'manager';
+export type DocumentRole = 'viewer' | 'reviewer' | 'editor' | 'manager';
 
-const RANK: Readonly<Record<DocumentRole, number>> = { viewer: 1, editor: 2, manager: 3 };
+const RANK: Readonly<Record<DocumentRole, number>> = { viewer: 1, reviewer: 2, editor: 3, manager: 4 };
 
 /** The least role that holds each action on a document's content. */
 const REQUIRED: Readonly<Partial<Record<DocumentAction, DocumentRole>>> = {
   read: 'viewer',
   export: 'viewer',
+  review: 'reviewer',
   write: 'editor',
   restore: 'editor',
   delete: 'manager',
@@ -134,7 +136,7 @@ export function roleOn(
   const grant = document.grants?.find(
     (entry) => entry.userId === userId && entry.suspended !== true && Date.parse(entry.at) >= since,
   );
-  let role: DocumentRole | undefined = grant?.role;
+  let role: DocumentRole | undefined = grant?.review ? 'reviewer' : grant?.role;
   if (owner.kind === 'workspace' && visibility === 'workspace' && membership?.member === true) {
     const base = membership.policy.memberRole;
     if (role === undefined || RANK[base] > RANK[role]) role = base;
@@ -197,7 +199,7 @@ export function authorizeDocument(
   if (RANK[role] < RANK[required] && !adminDelete && !adminAudit) {
     return forbidden(`this needs the ${required} role; you are ${role}`, 'role');
   }
-  if (action === 'export' && role === 'viewer') {
+  if (action === 'export' && (role === 'viewer' || role === 'reviewer')) {
     const allowed = member === undefined || member.policy.viewerExport;
     if (!allowed) return forbidden('the Workspace does not let viewers export', 'policy');
   }

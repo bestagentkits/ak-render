@@ -50,6 +50,10 @@ export const DOCUMENT_LIMITS = {
   idempotencyKeyChars: 128,
   /** Explicit grants and live link shares one document holds. */
   grantsPerDocument: 50,
+  /** A separate, bounded conversation in the document object, never a revision. */
+  reviewChars: 1000,
+  reviewsPerDocument: 200,
+  reviewBytes: 96 * 1024,
   /** Events that reading alone can add to one document's audit chain. */
   readerAuditEvents: 1_000,
   sharesPerDocument: 20,
@@ -175,6 +179,8 @@ export type DocumentVisibility = 'restricted' | 'workspace';
 export interface DocumentGrant {
   userId: string;
   role: 'viewer' | 'editor';
+  /** Kept as an extension of viewer so a rolled-back Worker can still rank the grant. */
+  review?: true;
   at: string;
   by: string;
   /** A transfer suspends every grant until the new manager confirms it again. */
@@ -215,6 +221,7 @@ export interface DocumentMeta {
   ownerIndex: string;
   /** Fingerprint of the create or import call, for its idempotent replay. */
   createFingerprint: string;
+  deck?: true;
   grants?: DocumentGrant[];
   /** Designated managers of a Workspace-owned document. */
   managers?: { userId: string; at: string }[];

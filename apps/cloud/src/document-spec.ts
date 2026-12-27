@@ -9,10 +9,17 @@
  * No Node-only import: the Worker bundles this module.
  */
 
+import { unportableReferences } from '../../../src/cloud/cloud-assets.js';
+import { compileDeck, everySlide } from '../../../src/deck/html/compile.js';
+import { deckNodes } from '../../../src/deck/outline.js';
+import type { DeckDocument } from '../../../src/deck/types.js';
+import { isDeckSpec } from '../../../src/document/document-kind.js';
+import { isRenderError } from '../../../src/errors.js';
 import { sha256Hex } from '../../../src/hash.js';
 import { canonicalStringify, isPlainObject, type JsonValue } from '../../../src/json.js';
 import { patch } from '../../../src/spec/patch.js';
 import type { R2Bucket } from './bindings.js';
+import { checkNodes, checkOutputBytes } from './config.js';
 import { bodyKey, type DocRefusal, DOCUMENT_LIMITS, docRefusal } from './document-contract.js';
 import { renderArtifact } from './render.js';
 
@@ -69,6 +76,27 @@ export async function prepareSpec(input: {
       'DOC_QUOTA',
       `a revision's spec is at most ${DOCUMENT_LIMITS.specBytes} bytes of JSON, this one is ${hashed.specBytes}`,
     );
+  }
+  if (isDeckSpec(result.spec)) {
+    // The editor must draw hidden slides too. Never resolve files against the
+    // machine running Studio, or accept an artifact that needs a network.
+    try {
+      if (unportableReferences(result.spec).length > 0) {
+        return docRefusal('DOC_REJECTED', 'embed all deck media before uploading');
+      }
+      const deck = result.spec as unknown as DeckDocument;
+      // Check the actual presentation first. Drawing all slides alone would
+      // allow a document with no visible slide, which cannot even be opened.
+      const audience = compileDeck(deck, { allowOverflow: true });
+      const editor = deck.slides.some((slide) => slide.hidden)
+        ? compileDeck(everySlide(deck), { allowOverflow: true })
+        : audience;
+      const limit = checkNodes(deckNodes(deck).length) ?? checkOutputBytes(Math.max(audience.bytes, editor.bytes));
+      if (limit) return docRefusal('DOC_QUOTA', `the deck exceeds the ${limit.budget} budget`);
+      return { spec: result.spec, ...hashed };
+    } catch (error) {
+      return docRefusal('DOC_REJECTED', isRenderError(error) ? error.message : 'the deck could not be compiled');
+    }
   }
   const compiled = renderArtifact({ spec: result.spec });
   if (!compiled.ok) {

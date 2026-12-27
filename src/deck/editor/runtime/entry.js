@@ -824,6 +824,7 @@ async function boot() {
     onOpen: () => {},
     editorStrings: { statusClean: t.statusClean, kinds: t.kinds },
     hosted: host !== null,
+    remote: host?.remote === true,
     scope: host?.scope,
     owner: host,
     fileMissing: host?.missing === true,

@@ -28,7 +28,10 @@
  * bodies `softDeleteDays` after the delete, unless it was undone.
  */
 
-import { assignBlockIds } from '../../../src/document/block-ids.js';
+import { pinLockedCards } from '../../../src/deck/agent/scoped-edit.js';
+import { deckOutline } from '../../../src/deck/outline.js';
+import type { DeckDocument } from '../../../src/deck/types.js';
+import { isDeckSpec, lockedChanges, nameDocumentIds } from '../../../src/document/document-kind.js';
 import { sha256Hex } from '../../../src/hash.js';
 import { canonicalStringify, type JsonValue } from '../../../src/json.js';
 import { outlineOf } from '../../../src/live/live-outline.js';
@@ -95,6 +98,15 @@ import type { Membership } from './workspace-membership.js';
 
 export const META_KEY = 'meta';
 const IDEM_KEY = 'idem';
+const REVIEWS_KEY = 'reviews';
+
+interface SlideReview {
+  revision: number;
+  slideId: string;
+  text: string;
+  author: string;
+  at: string;
+}
 const PURGE_RETRY_MS = 60 * 60 * 1000;
 
 /** What the Worker sends with every internal request. */
@@ -185,6 +197,8 @@ export class DocumentObject {
     const known = authorizeCaller(caller);
     if (!('userId' in known)) return known;
     const meta = await this.meta();
+    if (body.workspaceId !== undefined &&
+        (meta?.owner.kind !== 'workspace' || body.workspaceId !== meta.owner.workspaceId)) return missing();
     let membership: Membership | undefined;
     // A share is opened by anyone signed in, so the opener's membership is not asked.
     if (meta?.owner.kind === 'workspace' && action !== 'open-share') {
@@ -301,6 +315,7 @@ export class DocumentObject {
       owner: owner.kind === 'personal' ? { kind: 'personal', userId: allowed.userId } : owner,
       visibility: owner.kind === 'personal' ? 'restricted' : chosen,
       title: titleOf(previous ?? {}),
+      ...(isDeckSpec(previous) ? { deck: true } : {}),
       createdAt: now,
       updatedAt: now,
       headRevision: records.length,
@@ -402,6 +417,7 @@ export class DocumentObject {
         baseRevision,
         ops: (body.ops ?? null) as JsonValue,
         spec: (body.spec ?? null) as JsonValue,
+        ...(Array.isArray(body.unlocked) ? { unlocked: body.unlocked as JsonValue } : {}),
         revision: (body.revision ?? null) as JsonValue,
         summary,
       }),
@@ -434,13 +450,33 @@ export class DocumentObject {
       if ((body.ops === undefined) === (body.spec === undefined)) {
         return refuse(docRefusal('DOC_BAD_REQUEST', 'send exactly one of ops or spec'));
       }
+      if (body.spec !== undefined && isDeckSpec(head.spec) && isDeckSpec(body.spec)) {
+        pinLockedCards(head.spec, body.spec as JsonValue);
+      }
       prepared = await prepareSpec(
         body.ops === undefined ? { spec: body.spec } : { base: head.spec, ops: body.ops },
       );
     }
     if (isDocRefusal(prepared)) return refuse(prepared);
+    if (isDeckSpec(prepared.spec) !== isDeckSpec(head.spec)) {
+      return refuse(docRefusal('DOC_REJECTED', 'create a new document to change its kind'));
+    }
+    // Patch already checks individual lock operations. A whole-spec edit must
+    // explicitly name each object it unlocks. Its protected content may only
+    // change in a later edit. Restore never silently drops a lock.
+    if ((op === 'restore' || body.ops === undefined) && isDeckSpec(head.spec)) {
+      const unlocked = new Set<string>();
+      const ids = op === 'write' && Array.isArray(body.unlocked) ? new Set(body.unlocked) : new Set();
+      (prepared.spec as unknown as DeckDocument).slides.forEach((slide, i) => {
+        slide.objects?.forEach((object, j) => {
+          if (object.id && ids.has(object.id)) unlocked.add(`slides[${i}].objects[${j}]`);
+        });
+      });
+      const diagnostics = lockedChanges(head.spec, prepared.spec, unlocked);
+      if (diagnostics.length) return refuse(docRefusal('DOC_REJECTED', 'the edit overrides a lock', { diagnostics }));
+    }
     // Block ids the compiler derives are not content: an editor writes them in.
-    const content = (spec: JsonValue) => canonicalStringify(assignBlockIds(spec));
+    const content = (spec: JsonValue) => canonicalStringify(nameDocumentIds(spec));
     if (prepared.specHash === head.record.specHash || content(prepared.spec) === content(head.spec)) {
       // Nothing changed: no revision is appended, so Undo stays meaningful.
       const answer = { ok: true, unchanged: true, document: viewOf(meta), revision: publicRevision(head.record) };
@@ -520,7 +556,43 @@ export class DocumentObject {
 
   // --- reads ----------------------------------------------------------------
 
-  private async get({ body, meta, access, role }: OperationContext): Promise<Response> {
+  /** Comments belong to one document and one slide of a specific revision.
+   * They neither advance the head nor travel with an export or a link. */
+  private async reviews({ access, body, meta, userId }: OperationContext, post: boolean): Promise<Response> {
+    if (access === 'metadata') return refuse(noContent());
+    if (!meta.deck) return refuse(docRefusal('DOC_BAD_REQUEST', 'only a deck has slide reviews'));
+    const held = await this.state.storage.get<SlideReview[]>(REVIEWS_KEY) ?? [];
+    if (!post) return reply({ ok: true, reviews: held });
+    const revision = wholeNumber(body.baseRevision);
+    const slideId = body.slideId;
+    const text = typeof body.text === 'string' ? body.text.trim() : '';
+    if (!revision || typeof slideId !== 'string' || !text || text.length > DOCUMENT_LIMITS.reviewChars) {
+      return refuse(docRefusal('DOC_BAD_REQUEST', 'send a baseRevision, slideId and 1–1000 characters of text'));
+    }
+    const fingerprint = await sha256Hex(canonicalStringify({ op: 'review', revision, slideId, text }));
+    const idem = await this.idempotent(body.idempotencyKey, fingerprint, userId + '\u0000');
+    if ('replay' in idem) return idem.replay;
+    if ('refusal' in idem) return refuse(idem.refusal);
+    if (revision !== meta.headRevision) return refuse(await this.conflict(meta, revision));
+    const head = await this.specAt(meta, revision);
+    if (isDocRefusal(head)) return refuse(head);
+    if (!isDeckSpec(head.spec) || !deckOutline(head.spec).some(node => node.type === 'slide' && node.key === slideId)) {
+      return refuse(docRefusal('DOC_BAD_REQUEST', 'no such slide on this revision'));
+    }
+    const next = [...held, { revision, slideId, text, author: userId, at: this.clock().toISOString() }];
+    if (next.length > DOCUMENT_LIMITS.reviewsPerDocument ||
+        new TextEncoder().encode(JSON.stringify(next)).byteLength > DOCUMENT_LIMITS.reviewBytes) {
+      return refuse(docRefusal('DOC_QUOTA', 'the review conversation is full'));
+    }
+    const answer = { ok: true, revision };
+    await this.audit(body, userId, 'review', String(revision), {
+      [REVIEWS_KEY]: next,
+      ...(await this.remembered(idem.key, fingerprint, 201, answer)),
+    });
+    return reply(answer, 201);
+  }
+
+  private async get({ body, meta, access, role, membership }: OperationContext): Promise<Response> {
     if (access === 'metadata') return reply({ ok: true, access, document: metadataViewOf(meta) });
     const revision = body.revision === undefined ? meta.headRevision : wholeNumber(body.revision);
     if (revision === undefined) return refuse(docRefusal('DOC_BAD_REQUEST', 'revision must be a whole number'));
@@ -531,7 +603,11 @@ export class DocumentObject {
       document: viewOf(meta),
       role,
       revision: publicRevision(at.record),
-      outline: outlineOf(at.spec).map(({ key, type }) => ({ key, type })),
+      ...(isDeckSpec(at.spec) ? {
+        deck: true,
+        canExport: !isDocRefusal(authorizeDocument(body.caller, 'export', meta, membership)),
+      } : {}),
+      outline: (isDeckSpec(at.spec) ? deckOutline(at.spec) : outlineOf(at.spec)).map(({ key, type }) => ({ key, type })),
       ...(body.includeSpec === true ? { spec: at.spec } : {}),
     });
   }
@@ -695,7 +771,7 @@ export class DocumentObject {
         await this.owners.owed(meta.documentId, undefined, { forget: [meta.ownerIndex], staged: [] }),
       );
       const revisions = Array.from({ length: meta.headRevision }, (_, index) => revKey(index + 1));
-      await deleteKeys(this.state.storage, [...revisions, IDEM_KEY]);
+      await deleteKeys(this.state.storage, [...revisions, IDEM_KEY, REVIEWS_KEY]);
       await deleteAudit(this.state.storage);
       await this.state.storage.delete(META_KEY);
       await this.owners.sync(undefined);
@@ -737,6 +813,8 @@ export class DocumentObject {
   private readonly handlers: ObjectHandlers = {
     get: (context) => this.get(context),
     history: (context) => this.history(context),
+    reviews: (context) => this.reviews(context, false),
+    review: (context) => this.reviews(context, true),
     diff: (context) => this.diff(context),
     export: (context) => this.exportBundle(context),
     write: (context) => this.write('write', context),
@@ -772,7 +850,7 @@ export class DocumentObject {
 }
 
 type ObjectHandlers = Record<
-  'get' | 'history' | 'diff' | 'export' | 'write' | 'restore' | 'delete' | 'undelete',
+  'get' | 'history' | 'reviews' | 'review' | 'diff' | 'export' | 'write' | 'restore' | 'delete' | 'undelete',
   (context: OperationContext) => Promise<Response>
 >;
 
@@ -793,6 +871,8 @@ export type DocumentOp =
   | 'get'
   | 'summary'
   | 'history'
+  | 'reviews'
+  | 'review'
   | 'diff'
   | 'export'
   | 'write'
@@ -829,6 +909,8 @@ export const OPERATIONS: Readonly<Record<DocumentOp, Operation>> = {
     },
   },
   history: { action: 'read', mutates: false, run: own('history') },
+  reviews: { action: 'read', mutates: false, run: own('reviews') },
+  review: { action: 'review', mutates: true, run: own('review') },
   diff: { action: 'read', mutates: false, run: own('diff') },
   export: { action: 'export', mutates: false, run: own('export') },
   write: { action: 'write', mutates: true, run: own('write') },

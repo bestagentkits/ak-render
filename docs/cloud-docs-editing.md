@@ -3,7 +3,7 @@
 `ak-render docs cloud` is the [Docs Studio](./docs-studio.md) over documents kept
 in [AK Cloud](./documents.md). The app still runs on your machine at
 `127.0.0.1`; only the store behind it is Cloud. Nothing is uploaded unless you
-run `push` or save a Cloud document you opened. Opening a local file never
+run `push`, save a Cloud document you opened or explicitly post a comment. Opening a local file never
 uploads it.
 
 ## Set up
@@ -41,6 +41,52 @@ has since been deleted, `push` says so and creates nothing until you add
 `--new`. If it has moved on to a newer revision, `push` writes nothing and
 names `pull`. When `push --new` gets no answer, the document may exist already:
 check `list` before running it again.
+
+## Slide decks
+
+Cloud Docs is experimental and enabled only in staging. Studio still runs on
+your computer. To edit a deck from a folder, use `ak-render docs studio` with
+the folder. To put a deck in Cloud, use the Cloud commands explicitly.
+
+```sh
+ak-render docs cloud push talk.yaml --workspace team-1
+ak-render docs cloud studio --workspace team-1
+```
+
+The selected Workspace applies to every read and write, including a document
+opened by id. For a Personal document shared directly with you, append
+`#doc-…` with its Studio id to **your own** Studio URL and load the page.
+Never share the URL printed by Studio. Each person runs their own instance.
+
+Embed media before pushing. Cloud cannot read files beside the deck and a
+download has to open offline, so the check includes widgets and hidden slides.
+Keep each request below 1 MiB. All revisions of one document have the same kind.
+
+- The role appears beside the revision. Managers and editors can edit, save,
+  compare revisions under **History → Changes**, and restore an earlier
+  version as a new one. To edit protected content, first unlock it and save
+  that change separately. Restore cannot override a lock.
+- **Review** follows the slide on screen. Reviewers, editors and managers can
+  post a plain-text comment. Viewers can read the discussion. Choose **Refresh
+  comments** to see new replies. Each comment names the slide, revision, author
+  and time. Posting leaves the deck and its revision unchanged. An unsent
+  comment stays in this tab when switching slides. Recoverable browser drafts
+  cover edits to the deck, so copy any unsent comments before closing the tab.
+- A viewer or reviewer sees the presentation in Studio. A **document grant**
+  gives access to the source through the Docs API, including private slides
+  and notes. Give someone only the published copy or an authenticated deck
+  link if they should see just the presentation.
+- **Export → Editable copy** for editors and managers carries the editor,
+  source, notes and hidden slides. **Published copy** carries only the audience
+  deck. The Workspace can disable exports for viewers and reviewers. Both
+  downloads are self-contained HTML for a single saved revision without the
+  discussion, account details or Cloud history. Use **Save as a new deck**
+  in the editor to keep a separate Cloud copy.
+
+```sh
+ak-render docs cloud export <id> --out talk.html
+ak-render docs cloud export <id> --editable --out private.html
+```
 
 ## Update a document from the command line
 
@@ -104,7 +150,12 @@ conflict, never over the newer one unasked.
 
 ## Upgrading and rolling back the Worker
 
-Stored documents have the same shape before and after this change, so a Worker
+Deck comments live under a separate key of each document. An earlier Worker
+sees a reviewer as a viewer and refuses an audience deck link. Keep documents
+disabled during a rollback to a Worker without deck support. It cannot edit
+a deck or enforce deck locks.
+
+Stored Page Specs have the same shape before and after this change, so a Worker
 of either version reads, edits and restores what the other wrote, and a rollback
 needs no data change. Two behaviours follow the Worker that handles the write. The
 earlier one titles a document that has only `meta.title` as "Untitled" until it
@@ -115,7 +166,8 @@ as a new revision.
 
 - `push` sends canonical JSON, so YAML comments and formatting are not kept.
 - A spec that loads files from beside itself, 3D models and point clouds
-  included, is refused, because those files would not be uploaded. Embed them as `data:` URLs or use `https` addresses.
+  included, is refused because those files would not be uploaded. A page can
+  use `data:` or `https` URLs. Deck media must be embedded.
 - Creating, importing and renaming documents are not offered in the Cloud app.
   Create with `push`; change the title in the editor.
 
