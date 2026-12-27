@@ -190,8 +190,9 @@ const DIAGRAM_EXAMPLE = (motion: string) => ({
   motion,
 });
 
-const DIAGRAM_NOTES =
-  'Needs a diagram adapter on contract 2; without one the text description shows and nothing moves. One governor per page plays one diagram at a time and stops on hide, theme switch and print.';
+const DIAGRAM_REQUIREMENT =
+  'Needs a diagram adapter on contract 2; without one the text description shows and nothing moves.';
+const DIAGRAM_NOTES = `${DIAGRAM_REQUIREMENT} One governor per page plays one diagram at a time and stops on hide, theme switch and print.`;
 
 const ACCORDION_CONTENT = `${at('accordion-expand')}>details::details-content`;
 
@@ -506,7 +507,7 @@ export const MOTION_RECIPES: readonly MotionRecipe[] = deepFreeze<MotionRecipe[]
     runtime: 'lifecycle',
     keyframes: ['ak-m-march', 'ak-m-stream'],
     reduced: 'No flow; the relationships are drawn solid and unchanged.',
-    notes: `${DIAGRAM_NOTES} The page's one ambient loop: only one diagram flows at a time, only while at least a third of it is in view and the tab is visible. A Pause flow button stops it (WCAG 2.2.2), and a viewer selection pauses it until cleared. Pulses ride on copies of the lines.`,
+    notes: `${DIAGRAM_REQUIREMENT} All flow diagrams with at least 35% in view run together while the tab is visible. Selecting a route keeps the flow running. Pause flow stops just that diagram (WCAG 2.2.2). Pulses ride on copies of the lines.`,
     example: DIAGRAM_EXAMPLE('edge-flow'),
     css: {
       plain: `${DM_BAR_CSS}[data-ak-dm-pulse]{pointer-events:none}`,

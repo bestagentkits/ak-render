@@ -68,6 +68,8 @@ Release mechanics and the compatibility contract live in
 
 ### Fixed
 
+- The motion catalog now explains that visible `edge-flow` diagrams can run
+  together and that selecting a route keeps the flow running. (#427)
 - Slide morphs preserve a reveal in progress, and a delayed entrance holds
   back emphasis on the same click. The deck editor keeps keyboard focus when
   adding or removing a path and skips empty undo steps at the ends of the

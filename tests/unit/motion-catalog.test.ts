@@ -113,6 +113,18 @@ describe('motion describe', () => {
     expect(Object.keys(full)).not.toContain('css');
   });
 
+  it('describes concurrent flow separately from one-shot diagram playback', () => {
+    const flow = describeMotion('edge-flow');
+    expect(flow).toMatchObject({
+      notes: expect.stringContaining('All flow diagrams with at least 35% in view run together'),
+    });
+    expect(flow).toMatchObject({ notes: expect.stringContaining('keeps the flow running') });
+    expect(flow).not.toMatchObject({ notes: expect.stringContaining('one diagram at a time') });
+    expect(describeMotion('edge-trace')).toMatchObject({
+      notes: expect.stringContaining('one diagram at a time'),
+    });
+  });
+
   it('computes durationMs from the duration step at the default theme motion duration', () => {
     for (const recipe of MOTION_RECIPES) {
       const full = describeMotion(recipe.id) as { durationMs: number; duration: string };

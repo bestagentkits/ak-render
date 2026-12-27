@@ -75,6 +75,12 @@ test.describe('diagram motion governor', () => {
     await page.setViewportSize({ width: 1440, height: 2400 });
     await open(page, spec(panel('one', 'edge-flow'), panel('two', 'edge-flow')), 'flow-two');
     await expect(page.locator('[data-ak-dm-flow]')).toHaveCount(2);
+    const pause = page.locator('[data-ak-id="one"] [data-ak-dm-pause]');
+    await pause.click();
+    await expect(page.locator('[data-ak-dm-flow]')).toHaveCount(1);
+    await expect(page.locator('[data-ak-id="two"]')).toHaveAttribute('data-ak-dm-flow', '');
+    await pause.click();
+    await expect(page.locator('[data-ak-dm-flow]')).toHaveCount(2);
     await page.emulateMedia({ media: 'print' });
     await page.evaluate(() => window.dispatchEvent(new Event('beforeprint')));
     await expect(page.locator('[data-ak-dm-flow]')).toHaveCount(0);
@@ -84,6 +90,12 @@ test.describe('diagram motion governor', () => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await expect(page.locator('[data-ak-dm-flow]')).toHaveCount(0);
     await expect(page.locator('[data-ak-dm-pause]').first()).toBeHidden();
+    expect(
+      await page
+        .locator('[data-ak-edge] path')
+        .first()
+        .evaluate((path) => getComputedStyle(path).strokeDasharray),
+    ).toBe('none');
     await page.emulateMedia({ reducedMotion: 'no-preference' });
     await expect(page.locator('[data-ak-dm-flow]')).toHaveCount(2);
     await page.evaluate(() =>

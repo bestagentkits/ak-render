@@ -31,7 +31,7 @@ describes them.
 | `signal-relay` | diagram-panel (contract 2) | Once on arrival, and again for the selection: a pulse runs along each relationship on a temporary copy | No pulse |
 | `node-activation` | diagram-panel (contract 2) | Once on arrival, and again for the selection: nodes light up one after another | Every node in place |
 | `sequence-playback` | diagram-panel (contract 2) | Only when the reader presses Play or Next step: one relationship at a time in spec order, named in a status line | Next step still walks the sequence; Play is hidden |
-| `edge-flow` | diagram-panel (contract 2) | While the diagram is in view, until the reader presses Pause flow: dashed relationships march and a glowing pulse travels each one, and a selection keeps the flow | Dashed relationships at rest; Pause is hidden |
+| `edge-flow` | diagram-panel (contract 2) | While the diagram is in view, until the reader presses Pause flow: dashed relationships march and a glowing pulse travels each one, and a selection keeps the flow | Relationships keep their original lines and Pause is hidden |
 
 Validation fails with a JSON path and the compatible recipe list for an unknown
 recipe, a recipe on a block it does not target, `fade-swap` without
