@@ -597,6 +597,102 @@ describe('a repair that would not help', () => {
   });
 });
 
+describe('a repair that would harm contrast', () => {
+  const overlap = { x: 800, y: 90, w: 300, h: 80 };
+  const panel: DeckObject = {
+    id: 'panel',
+    type: 'shape',
+    shape: 'rect',
+    fill: 'text',
+    frame: { x: 60, y: 190, w: 1160, h: 480 },
+  };
+  const body: DeckObject = { id: 'body', type: 'text', text: 'Returns fell 7%' };
+
+  it('keeps default-colour text off a panel painted in its own ink', () => {
+    const deck = tiny({ objects: [panel, title, { ...body, slot: 'body', frame: overlap }] });
+    const before = worstContrast(deck, 'body');
+    expect(before).toBeGreaterThan(4.5);
+    const result = repairDeck(deck);
+    expect(result.applied).toEqual([]);
+    expect(result.deck?.slides[0]?.objects?.[2]).toMatchObject({ frame: overlap });
+    expect(worstContrast(result.deck as DeckDocument, 'body')).toBe(before);
+    expect(result.unresolved).toContainEqual(
+      expect.objectContaining({
+        rule: 'deck/overlap',
+        reason: expect.stringContaining('contrast of "body" in the light scheme'),
+      }),
+    );
+  });
+
+  it('also protects text that stays put when the panel would move under it', () => {
+    const deck = tiny({
+      objects: [
+        { ...panel, slot: 'body', frame: overlap },
+        title,
+        { ...body, frame: { x: 200, y: 300, w: 400, h: 120 } },
+      ],
+    });
+    const result = repairDeck(deck);
+    expect(result.applied).toEqual([]);
+    expect(result.unresolved.find((u) => u.rule === 'deck/overlap')?.reason).toContain(
+      'contrast of "body" in the light scheme',
+    );
+  });
+
+  it('keeps a measurable background when a move would put only part of the text over a fill', () => {
+    const strip = { ...panel, frame: { x: 80, y: 200, w: 30, h: 456 } };
+    const deck = tiny({ objects: [strip, title, { ...body, slot: 'body', frame: overlap }] });
+    const result = repairDeck(deck);
+    expect(result.applied).toEqual([]);
+    expect(result.unresolved.find((u) => u.rule === 'deck/overlap')?.reason).toContain(
+      'make the contrast of "body" impossible to measure',
+    );
+  });
+
+  it('allows a move to a different fill when the text still reads in both schemes', () => {
+    const deck = tiny({
+      objects: [{ ...panel, fill: 'surface' }, title, { ...body, slot: 'body', frame: overlap }],
+    });
+    const result = repairDeck(deck);
+    expect(result.applied).toMatchObject([{ object: 'body', change: 'returned to its slot' }]);
+    expect(worstContrast(result.deck as DeckDocument, 'body')).toBeGreaterThan(4.5);
+  });
+
+  it('checks the higher contrast threshold when a large font would shrink', () => {
+    const deck = branded(tiny({ objects: [title, { ...body, slot: 'body', fontSize: 44 }] }));
+    const palette = (deck.brand as NonNullable<DeckDocument['brand']>).palette;
+    palette.light.text = '#858585';
+    const ratio = worstContrast(deck, 'body');
+    expect(ratio).toBeGreaterThan(3);
+    expect(ratio).toBeLessThan(4.5);
+    expect(rules(deck)).not.toContain('design/contrast');
+    const result = repairDeck(deck);
+    expect(result.applied).toEqual([]);
+    expect(result.unresolved.find((u) => u.rule === 'design/hierarchy')?.reason).toContain(
+      'contrast of "body" in the light scheme',
+    );
+  });
+
+  it.each(['#777777', '#555555'])(
+    'rejects a better worst ratio if dark text at %s would fall or sink further below target',
+    (border) => {
+      const deck = branded(tiny({ objects: [title, { ...body, slot: 'body', color: 'border' }] }));
+      const { light, dark } = (deck.brand as NonNullable<DeckDocument['brand']>).palette;
+      light.background = '#ffffff';
+      light.border = '#ffffff';
+      dark.background = '#000000';
+      dark.border = border;
+      dark.text = '#444444';
+      expect(worstContrast(deck, 'body')).toBe(1);
+      const result = repairDeck(deck);
+      expect(result.applied).toEqual([]);
+      expect(result.unresolved.find((u) => u.objects.includes('body'))?.reason).toContain(
+        'contrast of "body" in the dark scheme',
+      );
+    },
+  );
+});
+
 describe('a repair that would cut text worse', () => {
   const sentences = (n: number) => 'Orders grew in every region. '.repeat(n);
   const excess = (deck: DeckDocument, id: string): number => {

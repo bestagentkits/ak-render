@@ -2,8 +2,8 @@
  * Bounded repairs of presentation: a size or colour that was set by hand is
  * given back to the theme, and a hand-placed object back to its slot. No word,
  * number or picture changes, a lock is never overridden, a change is made only
- * where its finding clears or lessens and no object's text, table, chart or
- * block is cut worse for it, and it stops after two passes whatever is left.
+ * where its finding clears or lessens without worsening clipping or low
+ * contrast on the slide. It stops after two passes whatever is left.
  */
 
 import type { Diagnostic } from '../../diagnostics.js';
@@ -18,7 +18,7 @@ import { updateObject } from '../operations.js';
 import type { DeckDocument, DeckObject } from '../types.js';
 import { validateDeck } from '../validate.js';
 import { logoBox } from './brand.js';
-import { reviewDesign, worstContrast } from './review.js';
+import { ratiosOf, reviewDesign, worstContrast } from './review.js';
 
 export const REPAIR_PASSES = 2;
 
@@ -110,15 +110,48 @@ interface Cut {
   h: number;
 }
 
+/** Isolate the edited slide, including neighbours whose text might reflow. */
+function slideOf(deck: DeckDocument, id: string): DeckDocument {
+  const slide = deck.slides.find((s) => s.objects?.some((o) => o.id === id));
+  return { ...deck, slides: slide === undefined ? [] : [{ ...slide, hidden: false }] };
+}
+
+function contrastsOf(alone: DeckDocument) {
+  const { slides, theme } = resolveDeck(alone);
+  const slide = slides[0];
+  const out = new Map<string, ReturnType<typeof ratiosOf>>();
+  if (slide === undefined) return out;
+  const visible = slide.objects.filter((o) => !o.hidden);
+  for (const object of visible) {
+    if (object.type === 'text') out.set(object.id, ratiosOf(theme, slide, object, visible));
+  }
+  return out;
+}
+
+/** A better worst ratio can hide a loss in the other scheme or a smaller font. */
+function contrastRisk(before: DeckDocument, after: DeckDocument): string | undefined {
+  const was = contrastsOf(before);
+  for (const [id, ratios] of contrastsOf(after)) {
+    const previous = was.get(id) ?? [];
+    if (previous.length > 0 && ratios.length === 0) {
+      return `make the contrast of "${id}" impossible to measure`;
+    }
+    for (const { scheme, ratio, needed } of ratios) {
+      if (ratio >= needed) continue;
+      const old = previous.find((r) => r.scheme === scheme);
+      if (old === undefined || ratio < old.ratio || needed > old.needed) {
+        return `leave the contrast of "${id}" in the ${scheme} scheme at ${ratio.toFixed(1)}:1, under ${needed}:1`;
+      }
+    }
+  }
+  return undefined;
+}
+
 /**
  * How cut each object of one slide is, as validation and the drawn stage both
  * say; `undefined` where the slide cannot be drawn.
  */
-function cutsOf(deck: DeckDocument, slideId: string): Map<string, Cut> | undefined {
-  const alone: DeckDocument = {
-    ...deck,
-    slides: deck.slides.filter((s) => s.id === slideId).map(({ hidden: _, ...slide }) => slide),
-  };
+function cutsOf(alone: DeckDocument): Map<string, Cut> | undefined {
   let drawn: Diagnostic[];
   try {
     drawn = compileDeck(alone, { allowOverflow: true }).diagnostics;
@@ -157,10 +190,9 @@ function cutsOf(deck: DeckDocument, slideId: string): Map<string, Cut> | undefin
 
 /** The first object of the slide that the change would cut worse. */
 function cutWorse(before: DeckDocument, after: DeckDocument, id: string): string | undefined {
-  const slideId = before.slides.find((s) => s.objects?.some((o) => o.id === id))?.id as string;
-  const was = cutsOf(before, slideId);
+  const was = cutsOf(before);
   if (was === undefined) return undefined;
-  const is = cutsOf(after, slideId);
+  const is = cutsOf(after);
   if (is === undefined) return id;
   for (const [object, now] of is) {
     const then = was.get(object);
@@ -248,7 +280,7 @@ const WOULD_NOT: Record<RepairChange['change'], string> = {
   'returned to its slot': 'returning it to its slot would not lessen this finding',
 };
 
-const WOULD_CUT: Record<RepairChange['change'], string> = {
+const ACTION: Record<RepairChange['change'], string> = {
   'fontSize removed': 'removing the fontSize',
   'color removed': 'removing the color',
   'returned to its slot': 'returning it to its slot',
@@ -321,13 +353,20 @@ export function repairDeck(input: unknown): DeckRepair {
             refused.set(`${issue.rule} ${id}`, WOULD_NOT[attempt.change]);
             continue;
           }
+          const original = slideOf(deck, id);
+          const proposed = slideOf(result.deck, id);
+          const risk = contrastRisk(original, proposed);
+          if (risk !== undefined) {
+            refused.set(`${issue.rule} ${id}`, `${ACTION[attempt.change]} would ${risk}`);
+            continue;
+          }
           // A colour takes no room.
           const cut =
-            attempt.change === 'color removed' ? undefined : cutWorse(deck, result.deck, id);
+            attempt.change === 'color removed' ? undefined : cutWorse(original, proposed, id);
           if (cut !== undefined) {
             refused.set(
               `${issue.rule} ${id}`,
-              `${WOULD_CUT[attempt.change]} would cut the text of "${cut}" worse`,
+              `${ACTION[attempt.change]} would cut the text of "${cut}" worse`,
             );
             continue;
           }

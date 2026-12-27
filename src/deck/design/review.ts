@@ -139,18 +139,20 @@ function inkAndGround(
 }
 
 /** The contrast of an object's words in each scheme where one can be claimed. */
-function ratiosOf(
+export function ratiosOf(
   theme: ResolvedDeck['theme'],
   slide: ResolvedSlide,
   object: ResolvedObject,
   visible: readonly ResolvedObject[],
-): { scheme: 'light' | 'dark'; ratio: number }[] {
+): { scheme: 'light' | 'dark'; ratio: number; needed: number }[] {
   const { text } = object;
   if (text === undefined || object.type !== 'text') return [];
+  const large = text.fontSize >= 32 || (text.weight === 700 && text.fontSize >= 24);
+  const needed = large ? 3 : 4.5;
   const beneath = visible.slice(0, visible.indexOf(object));
   return (['light', 'dark'] as const).flatMap((scheme) => {
     const pair = inkAndGround(theme[scheme], slide, object, text.color, beneath);
-    return pair === undefined ? [] : [{ scheme, ratio: contrastRatio(...pair) }];
+    return pair === undefined ? [] : [{ scheme, ratio: contrastRatio(...pair), needed }];
   });
 }
 
@@ -190,10 +192,7 @@ function checkText(
         'shorten it, give it more room, or remove its fontSize',
       );
     }
-    if (text === undefined || object.type !== 'text') continue;
-    const large = text.fontSize >= 32 || (text.weight === 700 && text.fontSize >= 24);
-    const needed = large ? 3 : 4.5;
-    for (const { scheme, ratio } of ratiosOf(theme, slide, object, visible)) {
+    for (const { scheme, ratio, needed } of ratiosOf(theme, slide, object, visible)) {
       if (ratio >= needed) continue;
       report(
         'design/contrast',

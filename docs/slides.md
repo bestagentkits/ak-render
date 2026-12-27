@@ -413,7 +413,14 @@ and lists what remains, with the reason where a lock or such a change was
 refused. It also never worsens how any object fits: a change that would cut a
 text, table, chart or block worse than before, on the object itself or on a
 neighbour, as `validate` or the drawn slide judges it, is refused even where it
-would clear another finding. No `design` command writes over the input, the kit or its pictures.
+would clear another finding.
+
+Repair checks the contrast of all visible text objects on the edited slide in
+both palettes, including text that inherits its colour. It refuses changes that
+introduce or worsen low contrast, even when the other palette improves. A
+smaller font can raise the required ratio from 3:1 to 4.5:1. If a move would
+make a previously measurable background uncertain, the object stays in place.
+No `design` command writes over the input, the kit or its pictures.
 
 ## Fitting content
 

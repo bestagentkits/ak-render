@@ -55,6 +55,9 @@ Release mechanics and the compatibility contract live in
 
 ### Fixed
 
+- Deck design repair checks every text object on the edited slide in both
+  palettes. It keeps the original placement, size or colour and explains why
+  when a change would introduce or worsen low contrast. (#416)
 - `deck-outline`: a report with several top-level headings and no `title` names
   the deck after its first one instead of "Untitled". (#409)
 
