@@ -13,6 +13,8 @@ export type ExportErrorCode =
   | 'invalid-spec'
   | 'browser-unavailable'
   | 'driver-unavailable'
+  /** Video: no local ffmpeg, or one without the encoder the format needs. */
+  | 'encoder-unavailable'
   | 'load-failed'
   | 'timeout'
   | 'webgl-unavailable'
