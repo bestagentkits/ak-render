@@ -135,13 +135,22 @@ test.describe('deck presenter', () => {
     context,
   }) => {
     await page.clock.install();
+    // Start with a paused clock so downloads and assertions take no rehearsal time.
+    await page.clock.pauseAt(Date.now() + 60_000);
     const problems = await open(page, context);
     const elapsed = page.locator('[data-apv-elapsed]');
     const slideTime = page.locator('[data-apv-slide-time]');
     const downloads: string[] = [];
     page.on('download', (d) => downloads.push(d.suggestedFilename()));
     await page.keyboard.press('k');
-    await page.clock.runFor(70_000);
+    await page.clock.runFor(29_800);
+    await expect(elapsed).toHaveText('0:29');
+    await expect(page.locator('[data-apv-remaining]')).toHaveText('2:31');
+    await page.clock.runFor(200);
+    await expect(elapsed).toHaveText('0:30');
+    await expect(slideTime).toHaveText('0:30 / 1:00 · Opening');
+    await expect(page.locator('[data-apv-remaining]')).toHaveText('2:30');
+    await page.clock.runFor(40_000);
     await expect(elapsed).toHaveText('1:10');
     await expect(slideTime).toHaveText('1:10 / 1:00 · Opening');
     await expect(page.locator('[data-apv-warnings]')).toContainText('over its time');

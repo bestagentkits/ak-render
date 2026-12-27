@@ -50,6 +50,12 @@ Release mechanics and the compatibility contract live in
   objects where they are. A content lock now also refuses hiding the object. See
   [docs/slides.md](./docs/slides.md#placing-by-hand). (#236)
 
+### Fixed
+
+- The rehearsal clock now counts whole seconds accurately across repeated
+  timer ticks. This changes the private presenter file only. Published
+  audience decks retain the same bytes. (#422, #423)
+
 ## [0.7.0] - 2026-12-25
 
 This release makes slide decks usable: a `kind: deck` file now compiles to a web
