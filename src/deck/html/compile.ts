@@ -480,6 +480,16 @@ export function compileDeck(input: unknown, options: CompileDeckOptions = {}): C
       const drawn = slideFrame(object.source.block, shared.assets, object.frame, ids, faces);
       context.widgets = new Map(context.widgets).set(object.id, drawn.markup);
       framed.push(frameArtRule(`#${objectDomId(object.id)}`, drawn, object.frame));
+      if (drawn.joinedWidth) {
+        frameFindings.push({
+          code: 'SPEC_BOUNDS_ERROR',
+          severity: 'warning',
+          path: `slides[${slide.source}].objects[${object.paint}].block`,
+          nodeId: object.id,
+          message: drawn.joinedWidth,
+          details: { rule: 'joined-width-estimated', slide: slide.id },
+        });
+      }
       /* A short drawing needs no more than its own height at the box's width. */
       const needed = Math.min(LEAST_DRAWING, object.frame.w / drawn.ratio);
       if (drawn.below === 0 || object.frame.h - drawn.below >= needed - 0.5) {

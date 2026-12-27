@@ -132,8 +132,20 @@ describe('a deck as one PNG per slide', () => {
   });
 });
 
-const PAGES = (count: number) =>
-  `%PDF-1.4\n1 0 obj\n<</Type /Pages>>\nendobj\n${'2 0 obj\n<</Type /Page\n>>\nendobj\n'.repeat(count)}/CreationDate (D:20261224101112+00'00')`;
+function PAGES(count: number, title = 'Test') {
+  let pdf = '%PDF-1.4\n';
+  const objects = [
+    `<</Title (${title})\n/CreationDate (D:20261224101112+00'00')>>`,
+    '<</Type /Pages>>',
+    ...Array.from({ length: count }, () => '<</Type /Page\n>>'),
+  ];
+  const rows = objects.map((text, i) => {
+    const offset = pdf.length;
+    pdf += `${i + 1} 0 obj\n${text}\nendobj\n`;
+    return `${String(offset).padStart(10, '0')} 00000 n \n`;
+  });
+  return `${pdf}xref\n0 ${rows.length + 1}\n0000000000 65535 f \n${rows.join('')}trailer\n<<>>\nstartxref\n${pdf.length}\n%%EOF\n`;
+}
 
 describe('a deck as a PDF', () => {
   it('counts pages and gives the print dates a fixed value of the same length', () => {
@@ -145,7 +157,7 @@ describe('a deck as a PDF', () => {
   });
 
   it('counts page objects only, not the words in a title', () => {
-    const titled = Buffer.from(`${PAGES(1)}\n3 0 obj\n<</Title (How a /Type /Page works)>>\n`);
+    const titled = Buffer.from(PAGES(1, 'How a /Type /Page works: 1 0 obj <</Type /Page'));
     expect(pdfPageCount(titled)).toBe(1);
   });
 

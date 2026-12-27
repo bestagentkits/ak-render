@@ -260,6 +260,8 @@ export function prepareFrame(
   const families = new Set<string>();
   for (const [key, { item, left }] of layers) {
     if (left || !item.text) continue;
+    const estimate = joinedWidth(item);
+    if (estimate) warnings.push(warning('JOINED_WIDTH_ESTIMATED', `nodes.${key}`, estimate));
     const missing = item.text.substitutions.find((s) => s.reason === 'missing-family');
     if (missing) {
       const broken = fonts.problems.find(
@@ -337,6 +339,12 @@ export function prepareFrame(
     paintCut: paintIsCut(document, root),
     warnings,
   };
+}
+
+// Report the layout engine's finding once per layer, even across multiple runs.
+export function joinedWidth(item: SceneItem): string | undefined {
+  const estimate = item.text?.diagnostics.find((d) => d.code === 'joined-width-estimated');
+  return estimate && `${estimate.code}: ${estimate.message}`;
 }
 
 /** Whether the frame's part of an image layer leaves some of the picture out. */

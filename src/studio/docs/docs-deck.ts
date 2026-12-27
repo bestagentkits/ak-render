@@ -20,7 +20,7 @@ import { validateDeck } from '../../deck/validate.js';
 import { diffByKind } from '../../document/document-kind.js';
 import { confine } from '../../document/file-store-fs.js';
 import { RenderError } from '../../errors.js';
-import { DEFAULT_EXPORT_TIMEOUT_MS, exportPage } from '../../export/page-export.js';
+import { exportPage } from '../../export/page-export.js';
 import type { JsonValue } from '../../json.js';
 
 /** Where a deck of `root` is: its folder, and the options compiling it takes. */
@@ -146,7 +146,6 @@ export async function exportDeck(
       format: kind,
       out,
       baseDir: dir,
-      timeoutMs: DEFAULT_EXPORT_TIMEOUT_MS,
       scale: 2,
       ...(options.chromium === undefined ? {} : { executablePath: options.chromium }),
     });

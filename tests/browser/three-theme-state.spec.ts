@@ -1,7 +1,7 @@
 import { expect, type Page, test } from '@playwright/test';
 import { browserWorkspace } from './browser-workspace.js';
 import { THREE_FIXTURES } from './three-fixtures.js';
-import { mounts, pageFor, remounted, settle, tagCanvases } from './three-theme-helpers.js';
+import { expectRemount, mounts, pageFor, settle, tagCanvases } from './three-theme-helpers.js';
 
 // A theme toggle rebuilds each widget on the new colours. Whatever the reader
 // chose on it (layers, a step, a pin, a filter, a finish, a pause) must come
@@ -128,8 +128,7 @@ test.describe('3d theme toggle keeps the reader’s choices', { tag: '@gl' }, ()
       await tagCanvases(page);
       await page.locator('[data-ak-theme-toggle]').first().click();
       await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
-      await expect.poll(() => remounted(page)).toBe(live);
-      await settle(page);
+      await expectRemount(page, live);
 
       expect(await uiState(page)).toEqual(chosen);
       expect(errors).toEqual([]);

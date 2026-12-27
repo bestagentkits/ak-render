@@ -9,6 +9,7 @@ import { TEXT_DEFAULTS } from '../text/style.js';
 import { layerPaint } from '../vector/paint.js';
 import {
   castsFromContent,
+  joinedWidth,
   type PreparedFrame,
   pictureCut,
   shown,
@@ -218,6 +219,8 @@ export function reportFrame(frame: PreparedFrame, format: VisualFormat): FrameJu
         }
       }
       if (item.text) {
+        const estimate = joinedWidth(item);
+        if (estimate) reasons.push(estimate);
         if (format === 'pdf' && type === 'text' && !shadowed.has(id))
           add('converted', 'its text stays selectable, and design tools may import it as outlines');
         if (item.text.missing.length)
