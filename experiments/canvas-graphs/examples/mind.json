@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "title": "Restoring the estuary",
+  "type": "mind-map",
+  "dag": true,
+  "groups": [],
+  "nodes": [
+    {"id":"estuary","label":"Living shore","shape":"topic","color":"iris","x":24,"y":256},
+    {"id":"water","label":"Water quality","shape":"topic","color":"sky","x":328,"y":108},
+    {"id":"ground","label":"Habitat","shape":"topic","color":"mint","x":328,"y":404},
+    {"id":"salt","label":"Salinity","shape":"note","color":"sky","x":632,"y":24},
+    {"id":"flow","label":"Water flow","shape":"note","color":"sky","x":632,"y":190},
+    {"id":"grass","label":"Beach grass","shape":"note","color":"mint","x":632,"y":352},
+    {"id":"canopy","label":"Mangroves","shape":"note","color":"mint","x":632,"y":516}
+  ],
+  "edges": [
+    {"id":"a","from":"estuary","to":"water","label":""},
+    {"id":"b","from":"estuary","to":"ground","label":""},
+    {"id":"c","from":"water","to":"salt","label":""},
+    {"id":"d","from":"water","to":"flow","label":""},
+    {"id":"e","from":"ground","to":"grass","label":""},
+    {"id":"f","from":"ground","to":"canopy","label":""}
+  ]
+}

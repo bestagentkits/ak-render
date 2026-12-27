@@ -22,6 +22,12 @@ Release mechanics and the compatibility contract live in
 
 ### Added
 
+- An [offline graph workspace](./experiments/canvas-graphs/README.md) adds
+  sticky notes, connectors, mind maps, architecture diagrams and optional
+  DAG checks. The editor keeps labels and links through drag, re-layout,
+  undo and export. Word wrapping respects Vietnamese combining marks and
+  the sample keeps connector captions clear of cards. (#273, #483, #484)
+
 - An opt-in [Canvas workspace for Motion Studio](./experiments/canvas-motion/README.md)
   edits layer keyframes, paths and morph targets, freezes SVG frames and
   exports silent MP4 or WebM clips. Open a separate 3D scene to edit objects,

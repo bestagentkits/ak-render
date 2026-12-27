@@ -319,3 +319,11 @@ Motion Studio takes the same `diagramAdapter`, offers the diagram recipes on a
 `diagram-panel`, and its inspector reports the drawing it previews (nodes,
 relationships, groups and capabilities) or says that nothing is drawn. Export
 and the adapter are library APIs; the CLI has no adapter to pass.
+
+
+## Local graph editing experiment
+
+The optional [Canvas graph workspace](../experiments/canvas-graphs/README.md)
+edits whiteboards and diagrams from a source checkout. Its local adapter uses
+the same semantic reader and can emit a contract 2 panel. Page compilation
+and other Studio modes do not load the editor or its layout worker.
