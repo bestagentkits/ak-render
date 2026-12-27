@@ -18,6 +18,10 @@ Release mechanics and the compatibility contract live in
 
 ### Added
 
+- A repository-only experiment checks two-way `.fig` exchange on pinned fixtures
+  and rejects blank visual comparisons. Public import and export remain disabled.
+  (#258, #444)
+
 - Cloud Docs accepts slide decks through an explicit `docs cloud push`. Local
   Studio shows the caller's role, comments on the current slide, revision
   comparisons and restore. It keeps drafts separate by account and asks before
