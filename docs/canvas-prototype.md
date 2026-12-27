@@ -77,7 +77,8 @@ but never motion. The final expanded scene is checked for indirect changes too.
 The output contains the rendered SVG, fonts, images and public labels on **all
 reachable screens**, including destinations used only as fallbacks. Treat those
 assets and all visible layers as public. Check permission to distribute the fonts
-and images. Covering a layer can leave its contents in the file. Remove sensitive content.
+and images. Overlapping layers and partially clipped artwork can still expose
+the entire original content in the SVG. Remove sensitive content before export.
 Ordinary text hyperlinks become plain text here. The player uses only local
 fragment destinations, a fixed script with a content hash, and no network access.
 Keep the source file for edits.
@@ -87,9 +88,16 @@ covers the layer's rectangular box, including its rotation. Keep it inside
 the screen and any clipping ancestors. Hidden layers do not create hotspots.
 A dialog opens centered and replaces any open dialog. The command refuses
 missing or hidden screens, ambiguous triggers, clipped hotspots, unsupported
-widgets, cropped images, images with metadata and layers reported entirely
-outside the frame. Limits are 24 reachable screens, 256 actions and 32 MiB.
-Review any warnings before sharing.
+widgets, cropped images and images with metadata. Limits are 24 reachable
+screens, 256 actions and 32 MiB. Review any warnings before sharing.
+
+Each layer's paint bounds must have positive area inside the viewport and
+all ancestor clips together. Touching an edge does not count. The check
+follows rotations and flips through nested frames. A text run's estimated ink
+bounds and a hotspot's entire box must fit. Near a rounded corner the check
+uses straight segments inside the curve, so it can reject a close fit. Move
+the layer inward if needed. These checks use bounds and cannot determine
+which pixels are covered by other layers.
 
 The [offline .fig experiment](../experiments/canvas-openpencil/exchange/README.md#prototype-probe)
 checks a small subset of interaction records on licensed fixtures. Desktop

@@ -24,6 +24,37 @@ function design(): DesignDocument {
   if (!parsed.ok) throw new Error('invalid fixture');
   return parsed.document;
 }
+function clipped(rotation: number, x: number): DesignDocument {
+  return {
+    format: 'akdesign',
+    version: 1,
+    id: 'doc',
+    children: ['screen'],
+    nodes: {
+      screen: {
+        id: 'screen',
+        type: 'artboard',
+        clip: true,
+        width: 384,
+        height: 480,
+        x: 435,
+        y: -350,
+        rotation,
+        children: ['sample'],
+      },
+      sample: {
+        id: 'sample',
+        type: 'text',
+        x,
+        y: 220,
+        width: 100,
+        height: 32,
+        text: 'OUTSIDE_LABEL',
+        textStyle: { fontSize: 14 },
+      },
+    },
+  };
+}
 const enter = (d: DesignDocument) => {
   const link = d.nodes.enter?.links?.[0];
   if (!link) throw new Error('missing guest action');
@@ -91,6 +122,66 @@ describe('typed prototype navigation', () => {
       links: [{ on: 'click', to: 'login', action: 'overlay' }],
     });
     expect(() => compilePrototype(doc, 'login')).toThrow(/itself/);
+  });
+
+  it('refuses edge contact and offscreen layers in the coordinates of a rotated clip', () => {
+    for (const angle of [0, 45, 90])
+      for (const x of [384, 454]) {
+        const doc = clipped(angle, x);
+        expect(() => compilePrototype(doc, 'screen')).toThrow(/offscreen/);
+      }
+    const doc = clipped(45, 454);
+    Object.assign(doc.nodes.sample as object, { hidden: true });
+    expect(compilePrototype(doc, 'screen').html).not.toContain('OUTSIDE');
+  });
+
+  it('checks the ink of each line even when its box is visible, including rounded corners', () => {
+    const doc = clipped(45, 0);
+    Object.assign(doc.nodes.screen as object, { radius: 140 });
+    Object.assign(doc.nodes.sample as object, { text: 'X', y: 0 });
+    expect(() => compilePrototype(doc, 'screen')).toThrow(/clipped text/);
+    Object.assign(doc.nodes.sample as object, { x: 120, y: 458, text: 'Public\nPRIVATE' });
+    expect(() => compilePrototype(doc, 'screen')).toThrow(/clipped text/);
+    Object.assign(doc.nodes.sample as object, { y: 200 });
+    expect(compilePrototype(doc, 'screen').html.includes('PRIVATE')).toBe(true);
+  });
+
+  it('requires common area across nested clips and the whole box for links', () => {
+    const doc = clipped(0, 0);
+    Object.assign(doc.nodes.screen as object, { children: ['nested'] });
+    doc.nodes.nested = {
+      id: 'nested',
+      type: 'frame',
+      clip: true,
+      rotation: 45,
+      x: 364,
+      y: 140,
+      width: 80,
+      height: 100,
+      children: ['sample'],
+    };
+    // Each clip overlaps a different part of the rectangle, with no shared area.
+    doc.nodes.sample = {
+      id: 'sample',
+      type: 'shape',
+      shape: 'rectangle',
+      x: 75,
+      y: 90,
+      width: 20,
+      height: 60,
+    };
+    expect(() => compilePrototype(doc, 'screen')).toThrow(/offscreen/);
+    // The decoration can now be seen, but is only partially inside the clips.
+    doc.nodes.sample.x = 35;
+    expect(compilePrototype(doc, 'screen').screens[0]?.actions).toBe(0);
+    doc.nodes.sample.links = [{ on: 'click', to: 'screen' }];
+    expect(() => compilePrototype(doc, 'screen')).toThrow(/clipped|fit/);
+    Object.assign(doc.nodes.nested as object, { x: 100, flipX: true });
+    expect(() => compilePrototype(doc, 'screen')).toThrow(/clipped/);
+    doc.nodes.sample.y = 40;
+    expect(compilePrototype(doc, 'screen').screens[0]?.actions).toBe(1);
+    doc.nodes.sample.y = 40.005;
+    expect(() => compilePrototype(doc, 'screen')).toThrow(/clipped/);
   });
 
   it('publishes only reachable screens, visible content and escaped public labels', () => {
@@ -186,6 +277,19 @@ describe('opt-in prototype CLI', () => {
       result: { error: { code: 'OUTPUT_EXISTS' } },
     });
     expect(readFileSync(target, 'utf8')).toBe('keep');
+    expect(ws.text()).toBe(original);
+  });
+
+  it('leaves the source alone and creates no file for a label outside a rotated clip', async () => {
+    ws.write(clipped(45, 454));
+    const original = ws.text();
+    expect(
+      await cli('prototype', file, '--frame', 'screen', '--out', target, '--json'),
+    ).toMatchObject({
+      code: 1,
+      result: { error: { code: 'PROTOTYPE_UNSUPPORTED' } },
+    });
+    expect(existsSync(target)).toBe(false);
     expect(ws.text()).toBe(original);
   });
 
