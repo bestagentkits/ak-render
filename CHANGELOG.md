@@ -25,6 +25,24 @@ Release mechanics and the compatibility contract live in
   published copy for the audience. See
   [Cloud decks](./docs/cloud-docs-editing.md#slide-decks). Cloud refuses a
   deck without a visible slide before storing a revision. (#243, #424)
+- A [phone remote](./docs/deck-phone.md) for slide decks. `ak-render present`
+  uses an explicit HTTPS LAN address, a one-use QR code and approval on the
+  laptop. One phone can move through reveals, jump to a slide and control
+  timing. Sharing speaker notes is optional. Standalone playback is unchanged.
+  Physical iOS and Android checks are pending. (#242, #420)
+- Narrated video of a deck: `ak-render export talk.yaml --format mp4|webm` plays
+  its animations and clicks to the recorded narration, soundtrack and cue times,
+  or to `duration` and rehearsal timing (`--rehearsal`), and writes captions as
+  WebVTT or into the picture (`--captions`). A deck whose timing is unresolved is
+  refused with the field to fill. Needs a local ffmpeg (`--ffmpeg`), which is
+  never bundled or downloaded; `export doctor` reports it. See
+  [docs/slides.md](./docs/slides.md#video-export). (#244)
+- Video export protects the deck and rehearsal file from both outputs and
+  rolls back captions if replacing the video fails. It reports damaged images,
+  clicks and burned captions that have no frame, and animations cut short by
+  another click. (#414, #415)
+- Cancelling a video export during browser startup now gives a pending local
+  response up to one second to finish before closing Chromium. (#417)
 - Brand-aware deck design: decks now draw the `brand` palette, fonts and logo
   and the deck-local `layouts` a slide names; `ak-render design brand` imports an
   approved kit from local files, `design variants` writes three looks with the
@@ -69,6 +87,9 @@ Release mechanics and the compatibility contract live in
   absent from the current list. (#421, #425, #426)
 - Studio browser tests wait for the document to open before checking the
   banner for an unwritable folder. (#418)
+- The rehearsal clock now counts whole seconds accurately across repeated
+  timer ticks. This changes the private presenter file only. Published
+  audience decks retain the same bytes. (#422, #423)
 - Deck design repair checks every text object on the edited slide in both
   palettes. It keeps the original placement, size or colour and explains why
   when a change would introduce or worsen low contrast. (#416)

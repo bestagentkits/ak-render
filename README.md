@@ -622,6 +622,10 @@ ak-render export deck.yaml --format pdf --out deck.pdf     # one page per visibl
 ak-render export deck.yaml --format png --out deck.png     # deck-001.png, deck-002.png, …
 ```
 
+For a [phone remote](docs/deck-phone.md), `ak-render present` starts a
+private presenter and an HTTPS listener on a LAN address you choose. Ordinary
+deck and presenter files still play offline without a listener.
+
 `ak-render compose` with the `deck-outline` intent drafts a deck from a long
 report, and `patch` or `document` edit it by slide and object id
 ([agent workflows](docs/deck-agent.md)).
