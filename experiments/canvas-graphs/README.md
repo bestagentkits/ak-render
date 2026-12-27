@@ -98,3 +98,30 @@ Use Playwright Chromium 153 installed from the repository root with
 It checks cycles, typed edits and locks, drags and keyboard movement,
 Vietnamese labels, both layout directions, contract 2 bindings, and offline
 save, reopen and publication.
+
+## Interaction measurement
+
+Run `pnpm profile` in this directory. The script generates a fixed 20 × 20
+grid with 400 cards and 760 directed links. It opens the private HTML on
+disk in one offline Chromium 153 tab, zooms near 100%, drags the first
+card back and forth eight times with sixteen real pointer moves per drag,
+and requests a left-to-right layout. It verifies every relationship and ID
+after downloading the resulting JSON. A changed graph or an unavailable
+layout fails the measurement.
+
+[Recorded results](./profile.json) include the exact fixture digest,
+browser build, viewport, device scale, WebGL renderer string, CPU and
+container limits. The SVG drawing uses the browser's normal rendering path.
+The script measures from capture to the end of the synchronous handler and
+from capture to the next animation frame callback. The latter includes
+scheduling delay and does not establish display latency. Percentiles use
+the nearest rank and include the first interaction. Re-layout includes
+worker startup, validation, rendering and two animation frame callbacks.
+This is one local run on a shared machine, with no hardware performance
+claim or release threshold.
+
+The captured pointer-move handler took 0.3 ms at the median and 2.9 ms at
+p95. Releasing a drag takes substantially longer because the editor
+validates and redraws the whole graph. The median pointer-up handler took
+518.2 ms and p95 was 1,466.3 ms. Re-layout took 1,467 ms. All 760 links
+survived. Large graphs can pause noticeably on commit.
