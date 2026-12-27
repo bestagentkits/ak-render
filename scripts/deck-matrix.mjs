@@ -31,6 +31,7 @@ import {
   GENERATED,
   METRICS,
   MILESTONES,
+  measuredMetric,
   milestoneStatus,
   rowKey,
   SCHEMA,
@@ -290,10 +291,15 @@ export function main(argv, { root = repository, run = runSpecs, log = console } 
       code = 1;
     }
     if (options['update-baseline']) {
-      const unmeasured = BASELINE_METRICS.filter((name) => !(metrics[name] > 0));
-      if (suite.status !== 0 || unmeasured.length > 0) {
-        const why =
-          suite.status !== 0 ? 'the suite failed' : `not measured: ${unmeasured.join(', ')}`;
+      const unmeasured = BASELINE_METRICS.filter((name) => !measuredMetric(name, metrics[name]));
+      // A maintainer can replace a regressed baseline. Every other check
+      // must have passed or still be waiting for manual sign-off.
+      const incomplete = [...unproven, ...failed.filter((key) => key !== 'perf.baseline')];
+      let why;
+      if (suite.status !== 0) why = 'the suite failed';
+      else if (incomplete.length > 0) why = `checks did not pass: ${incomplete.join(', ')}`;
+      else if (unmeasured.length > 0) why = `not measured: ${unmeasured.join(', ')}`;
+      if (why) {
         log.error(`baseline not updated: ${why}`);
         code = 1;
       } else {

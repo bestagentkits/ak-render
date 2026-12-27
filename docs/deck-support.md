@@ -56,13 +56,24 @@ there.
 
 The baseline is `docs/artifacts/deck-matrix.baseline.json`, committed by a
 maintainer. The matrix reads it from `HEAD`, so one that is written but not
-committed does not count. Only `pnpm deck:matrix --update-baseline` writes it, and only after a
-suite that passed with every metric measured. Running the matrix never moves it.
+committed does not count. Only `pnpm deck:matrix --update-baseline` can write it.
+Every metric must be measured and every automated check must pass, apart from
+the comparison with the old baseline. A missing result, a blocked check or a
+failed check prevents both creation and replacement. Manual sign-off can still
+be pending. An intentional update leaves any regression against the old baseline
+in the report until the new baseline is committed and the matrix runs again.
 
-File sizes may not grow at all, heap may grow by half and timings may triple. A
-metric that is missing on either side blocks the row. On another kind of machine
-(platform, processor, core count) timings are reported and not judged, and the
-row says so.
+File sizes and repair passes may not grow. Heap may grow by half and timings
+may triple. A metric missing from either run blocks the row. On another kind of
+machine (platform, processor, core count) the matrix reports timings without
+judging them. It still compares file sizes, heap and repair passes.
+
+To measure [deck repair](./slides.md#design-checks-and-repair), the matrix copies
+the Vietnamese agenda slide and sets `agenda-body` to 12 units. It checks that
+strict validation flags the small text, then calls `repairDeck`. The repair must
+remove the size override, restore the original slide exactly and leave no
+unresolved findings. The matrix records the positive whole number of passes as
+`repairPasses`. The timed deck and the exported files keep the original slide.
 
 ## What is checked
 
@@ -72,7 +83,7 @@ row says so.
 | HTML player | Offline, clipping, chart data and labels, painted pixels and text contrast on every slide, external and slide links, no word cut over two lines and no stats figure wrapped, each picture against its asset, keyboard, no script, reduced motion, 720p, 1080p, 4K and 390 px in headless Chromium | Safari, iOS, Android, a real 4K display, clicker |
 | PDF | One page per visible slide with its text, table cells and chart names, every word rendered and readable, its links, its charts drawn and its own pictures, both edits, private text | Safari print |
 | PowerPoint file | Package integrity, well-formed XML, content types, references and required relationships, slide order, native objects, count, place and no hidden flag on every object, a fill and a minimum size on every text run, no text box or table taller than its frame by line count, links, pictures against their assets, chart series in cache and workbook, area chart label lines against their areas (opaque lines, area fills at least 20% opaque), both edits, each slide's notes, private text | PowerPoint on Windows and macOS, Keynote |
-| Performance | Startup, input latency, heap, file sizes against the committed baseline | |
+| Performance | Startup, input latency, heap, file sizes and repair passes against the committed baseline | |
 
 ## Fallback tiers
 
@@ -111,8 +122,6 @@ every text, table and chart object to be `editable`.
 - PowerPoint text height is a lower bound from paragraphs and line breaks; wrapped
   lines are not measured. A text colour equal to its background is not judged in
   the PowerPoint file. Links of chart or widget content are not checked.
-- The matrix does not yet measure the cost of
-  [deck repair](./slides.md#design-checks-and-repair) in passes (`repairPasses`).
 - Byte equality of the generated files is not checked across machines.
 
 ## When it runs

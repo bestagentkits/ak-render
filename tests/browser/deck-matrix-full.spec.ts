@@ -7,6 +7,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { expect, test } from '@playwright/test';
+import { repairDeck, validateDeck } from '../../src/deck/index.js';
 import {
   append,
   blocked,
@@ -27,6 +28,7 @@ import {
   features,
   hasTool,
   type Lang,
+  load,
   needs,
   open,
   pdfPages,
@@ -125,7 +127,30 @@ test('LibreOffice opens the export', async ({ browserName: _ }, info) => {
   });
 });
 
-test('records startup, input latency, heap and sizes', async ({ page }, info) => {
+/** Repair one reproducible fault without changing the deck used for timing or export. */
+function measureRepairPasses(): number {
+  const fixture = load(source('vi'));
+  const original = { ...fixture, slides: fixture.slides.filter((slide) => slide.id === 'agenda') };
+  expect(original.slides).toHaveLength(1);
+  const damaged = structuredClone(original);
+  const body = damaged.slides[0]?.objects?.find((object) => object.id === 'agenda-body');
+  if (body?.type !== 'text')
+    throw new Error('The Vietnamese agenda needs its text object agenda-body');
+  body.fontSize = 12;
+  const rule = 'deck/font-size-below-minimum';
+  expect(validateDeck(damaged, { strict: true }).diagnostics).toMatchObject([
+    { nodeId: body.id, details: { rule } },
+  ]);
+  const result = repairDeck(damaged);
+  expect(result.ok).toBe(true);
+  expect(result.applied).toMatchObject([{ object: body.id, rule, change: 'fontSize removed' }]);
+  expect(result.unresolved).toEqual([]);
+  expect(result.deck).toStrictEqual(original);
+  expect(result.passes).toBeGreaterThan(0);
+  return result.passes;
+}
+
+test('records startup, input latency, heap, sizes and repair passes', async ({ page }, info) => {
   needs('player', ['perf.measured']);
   await check('perf.measured', undefined, async () => {
     const compiled = await compile(source('vi'));
@@ -175,6 +200,8 @@ test('records startup, input latency, heap and sizes', async ({ page }, info) =>
     append('metrics.jsonl', { name: 'startupMs', value: median(startup) });
     append('metrics.jsonl', { name: 'inputLatencyMs', value: median(latency) });
     append('metrics.jsonl', { name: 'heapBytes', value: heap });
-    return `headless Chromium, vi deck: median of 5 loads and 20 key presses; CDP heap`;
+    const passes = measureRepairPasses();
+    append('metrics.jsonl', { name: 'repairPasses', value: passes });
+    return `Headless Chromium measured the vi deck over 5 loads and 20 key presses with CDP heap sampling. Repair restored agenda-body from size 12 in ${passes} pass${passes === 1 ? '' : 'es'}.`;
   });
 });
