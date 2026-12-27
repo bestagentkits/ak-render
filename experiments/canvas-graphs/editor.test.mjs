@@ -134,6 +134,49 @@ test('drag, nudge, relayout both ways, undo and reopen offline with no lost conn
   done();
 });
 
+test('wide labels fit editable and published cards without stretching ordinary text', async (t) => {
+  const { page, doc, download, done } = await open(t, 'weather', (model) => {
+    model.groups[0].label = 'N'.repeat(14);
+    model.nodes[0].label = 'N'.repeat(14);
+    model.nodes[1].label = 'Q'.repeat(14);
+    model.nodes[2].label = 'H'.repeat(14);
+    model.nodes[4].label = 'QwNưHNQwHƯwNQH'.normalize('NFD');
+    model.nodes[5].label = 'i'.repeat(17);
+  });
+  const view = await download('publish', 'wide.html');
+  for (const mode of ['editor', 'published']) {
+    if (mode === 'published') await page.goto(pathToFileURL(view).href);
+    const cards = await page.locator('g[data-node-id]').evaluateAll((nodes) =>
+      nodes.map((node) =>
+        Array.from(node.querySelectorAll('text'), (row) => {
+          const box = row.getBBox();
+          return {
+            text: row.textContent,
+            x: box.x,
+            width: box.width,
+            fit: row.hasAttribute('textLength'),
+          };
+        }),
+      ),
+    );
+    assert.equal(cards.length, doc.nodes.length);
+    for (const [i, [tag, row]] of cards.entries()) {
+      assert.equal(row.text, doc.nodes[i].label);
+      for (const [line, left, width] of [
+        [tag, 43, 128],
+        [row, 16, 152],
+      ]) {
+        assert.ok(
+          line.width > 0 && line.x >= left - 0.5 && line.x + line.width <= left + width + 0.5,
+          `${mode} ${line.text} spans ${line.width} units at x=${line.x}`,
+        );
+      }
+      if (i === 3 || i === 5) assert.equal(row.fit, false, `${mode} stretched ${row.text}`);
+    }
+  }
+  done();
+});
+
 test('a cyclic whiteboard refuses explicit DAG mode until the return link is removed', async (t) => {
   const { doc, page, save, done } = await open(t, 'tide');
   await page.click('#dag');

@@ -27,7 +27,9 @@ Release mechanics and the compatibility contract live in
   DAG checks. The editor keeps labels and links through drag, re-layout,
   undo and export. Word wrapping respects Vietnamese combining marks and
   the sample keeps connector captions clear of cards. Moving a card updates
-  its position and affected connectors in place. (#273, #483, #484, #485)
+  its position and affected connectors in place. Wide uppercase and mixed
+  labels fit the cards in both the editor and published diagrams.
+  (#273, #483, #484, #485, #489)
 
 - The [Canvas source diff experiment](./experiments/canvas-sync/README.md)
   maps reviewed edits back to HTML, TSX and CSS literals. It stages new
