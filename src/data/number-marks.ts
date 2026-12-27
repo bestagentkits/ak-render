@@ -73,7 +73,9 @@ export function toEnglishMarks(text: string, marks: NumberMarks): string {
         : `[${marks.group}]`;
   // A leading zero starts a decimal, so `0.125` is never one hundred and twenty-five.
   // A later group such as the `000` of `10 000 000` is not a leading zero.
-  const leadingZero = `(?<![\\d.,]|\\d${group})0\\d*`;
+  // Only a three-digit run can be a later group. In "T4 0 125" the
+  // digit before the first space belongs to the category, not the zero.
+  const leadingZero = `(?<![\\d.,])(?<!\\d${group}(?=0\\d{2}${group}))0\\d*`;
   return text
     .replace(new RegExp(`(?<=\\d)(?<!${leadingZero})${group}(?=\\d{3}(?!\\d))`, 'gu'), '\u0000')
     .replace(new RegExp(`(?<=\\d)[${marks.decimal}](?=\\d)`, 'gu'), '.')

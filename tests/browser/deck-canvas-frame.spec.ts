@@ -252,6 +252,19 @@ test('a panel is no larger than the drawing it holds', async ({ page }) => {
   expect((panel.x + panel.width / 2 - stage.x) / unit).toBeCloseTo(box.x + box.w / 2, 0);
   await fitted(page, '.ak-slide.is-current .ak-has-frame', 1);
   await page.screenshot({ path: test.info().outputPath('panel.png') });
+  // A tall drawing keeps its natural phone width. Stretching the panel to
+  // the full column leaves just a narrow stripe of accent on either side.
+  for (const width of [600, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    const column = page.locator('.ak-slide.is-current .ak-has-frame');
+    const paper = (await column.boundingBox()) as Rect;
+    const drawing = (await column.locator('svg.ak-canvas-art').boundingBox()) as Rect;
+    expect(drawing.width).toBeCloseTo((390 * box.h) / 844, 0);
+    expect(paper.width / drawing.width).toBeLessThan(1.1);
+    expect(paper.x + paper.width / 2).toBeCloseTo(width / 2, 0);
+    await fitted(page, '.ak-slide.is-current .ak-has-frame', 1);
+    await page.screenshot({ path: test.info().outputPath(`panel-${width}.png`) });
+  }
   expect(problems).toEqual([]);
 });
 

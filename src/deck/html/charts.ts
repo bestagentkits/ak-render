@@ -324,78 +324,97 @@ function placeValues(
     chart.chart,
     chart.series.map((series) => series.values),
   );
-  const placed = placeLabels(wanted, space, (s, i) => {
-    const value = chart.series[s]?.values[i] as number;
-    const { text } = valueLabel(value, bounds, chart.marks);
-    const width = valueWidth(text, size);
-    const at = s * n + i;
-    let boxes: Box[];
-    if (chart.chart === 'column') {
-      const bar = bars[at] as Box;
-      const l = (bar.l + bar.r - width) / 2;
-      boxes = [
-        value < 0
-          ? { l, r: l + width, t: bar.b + 2, b: bar.b + 2 + height }
-          : textBox(l, width, bar.t - 7, size),
-      ];
-    } else {
-      const others = points.filter((_, j) => j !== at);
-      const point = points[at] as Point;
-      boxes = [
-        ...pointSpots(point, width, height, others).map((spot) => spot.box),
-        ...diagonalSpots(point, width, height, others),
-      ];
-      // The lowest series labels under its points, where no other line is.
-      const rivals = points.filter((_, j) => j % n === i && j !== at);
-      if (rivals.length > 0 && rivals.every((other) => other.y < point.y)) {
-        const top = point.y + 6;
-        const aside = { l: point.x + 2, r: point.x + 2 + width, t: top, b: top + height };
-        const above = boxes.filter((box) => box.t < point.y);
-        boxes = [...boxes.filter((box) => box.t >= point.y), aside, ...above];
+  const placed = placeLabels(
+    wanted,
+    space,
+    (s, i) => {
+      const value = chart.series[s]?.values[i] as number;
+      const { text } = valueLabel(value, bounds, chart.marks);
+      const width = valueWidth(text, size);
+      const at = s * n + i;
+      // Match source values, never the rounded SVG coordinates. Close but
+      // distinct points must still keep their full separation.
+      const same = (j: number) =>
+        j % n === i && chart.series[Math.floor(j / n)]?.values[i] === value;
+      const shared =
+        chart.chart !== 'column' &&
+        chart.series.some((row, other) => other !== s && row.values[i] === value);
+      let boxes: Box[];
+      if (chart.chart === 'column') {
+        const bar = bars[at] as Box;
+        const l = (bar.l + bar.r - width) / 2;
+        boxes = [
+          value < 0
+            ? { l, r: l + width, t: bar.b + 2, b: bar.b + 2 + height }
+            : textBox(l, width, bar.t - 7, size),
+        ];
+      } else {
+        const others = points.filter((_, j) => !same(j));
+        const point = points[at] as Point;
+        boxes = [
+          ...pointSpots(point, width, height, others).map((spot) => spot.box),
+          ...diagonalSpots(point, width, height, others),
+        ];
+        // The lowest series labels under its points, where no other line is.
+        const rivals = points.filter((_, j) => j % n === i && !same(j));
+        if (rivals.length > 0 && rivals.every((other) => other.y < point.y)) {
+          const top = point.y + 6;
+          const aside = { l: point.x + 2, r: point.x + 2 + width, t: top, b: top + height };
+          const above = boxes.filter((box) => box.t < point.y);
+          boxes = [...boxes.filter((box) => box.t >= point.y), aside, ...above];
+        }
       }
-    }
-    // A figure not clearly nearer its own point reads as another series'.
-    const rivals = points.filter((_, j) => Math.floor(j / n) !== s);
-    const owns = (candidate: Box): boolean =>
-      chart.chart === 'column' || readsAsOwn(candidate, points[at] as Point, rivals);
-    // A tie says whose a figure is, so a tied one need only be nearer its own point.
-    const tiedOwns = (candidate: Box): boolean => {
-      const own = distanceTo(candidate, points[at] as Point);
-      return rivals.every((rival) => distanceTo(candidate, rival) > own);
-    };
-    const box = boxes.find((candidate) => owns(candidate) && space.claim(candidate));
-    if (box !== undefined) return valueText(box, text, size);
-    const point = points[at];
-    if (chart.chart === 'column' || point === undefined || !wanted[s]?.key.includes(i)) {
-      return undefined;
-    }
-    // The highest, lowest and last values stand further off, tied to their point.
-    // A tie passes through no other marker and no words.
-    const tie = (spot: Box): Point => ({
-      x: (spot.l + spot.r) / 2,
-      y: spot.t > point.y ? spot.t : spot.b,
-    });
-    const passes = (end: Point): boolean =>
-      !space.strikes(point, end) &&
-      points.every(
-        (other, j) =>
-          j === at ||
-          !lineMeets(point, end, {
-            l: other.x - 5,
-            r: other.x + 5,
-            t: other.y - 5,
-            b: other.y + 5,
-          }),
-      );
-    const off = farSpots(point, width, height).find(
-      (spot) => tiedOwns(spot) && passes(tie(spot)) && space.claim(spot),
-    );
-    if (off === undefined) return undefined;
-    const end = tie(off);
-    // Later figures keep clear of the tie as they do of a series line.
-    space.blockLine([point, end]);
-    return `<line class="ak-chart-tie ${seriesClass(s, chart.series.length)}" x1="${round(point.x)}" y1="${round(point.y)}" x2="${round(end.x)}" y2="${round(end.y)}"/>${valueText(off, text, size)}`;
-  });
+      // A figure not clearly nearer its own point reads as another series'.
+      const rivals = points.filter((_, j) => Math.floor(j / n) !== s && !same(j));
+      const owns = (candidate: Box): boolean =>
+        chart.chart === 'column' || readsAsOwn(candidate, points[at] as Point, rivals);
+      // A tie says whose a figure is, so a tied one need only be nearer its own point.
+      const tiedOwns = (candidate: Box): boolean => {
+        const own = distanceTo(candidate, points[at] as Point);
+        return rivals.every((rival) => distanceTo(candidate, rival) > own);
+      };
+      if (!shared) {
+        const box = boxes.find((candidate) => owns(candidate) && space.claim(candidate));
+        if (box !== undefined) return valueText(box, text, size);
+      }
+      const point = points[at];
+      if (chart.chart === 'column' || point === undefined) return undefined;
+      // The highest, lowest and last values stand further off, tied to their point.
+      // A tie passes through no other marker and no words.
+      const tie = (spot: Box): Point =>
+        spot.t <= point.y && point.y <= spot.b
+          ? { x: point.x < spot.l ? spot.l : spot.r, y: point.y }
+          : { x: (spot.l + spot.r) / 2, y: spot.t > point.y ? spot.t : spot.b };
+      const passes = (end: Point): boolean =>
+        !space.strikes(point, end) &&
+        points.every(
+          (other, j) =>
+            same(j) ||
+            !lineMeets(point, end, {
+              l: other.x - 5,
+              r: other.x + 5,
+              t: other.y - 5,
+              b: other.y + 5,
+            }),
+        );
+      // Make the shared location explicit with a tie even at normal range.
+      const off =
+        (shared ? boxes : []).find(
+          (spot) => owns(spot) && passes(tie(spot)) && space.claim(spot),
+        ) ??
+        (wanted[s]?.key.includes(i)
+          ? farSpots(point, width, height).find(
+              (spot) => tiedOwns(spot) && passes(tie(spot)) && space.claim(spot),
+            )
+          : undefined);
+      if (off === undefined) return undefined;
+      const end = tie(off);
+      // Later figures keep clear of the tie as they do of a series line.
+      space.blockLine([point, end]);
+      return `<line class="ak-chart-tie ${seriesClass(s, chart.series.length)}" x1="${round(point.x)}" y1="${round(point.y)}" x2="${round(end.x)}" y2="${round(end.y)}"/>${valueText(off, text, size)}`;
+    },
+    chart.chart === 'column' ? undefined : chart.series,
+  );
   const labels = chart.series.flatMap((series, s) =>
     series.values.map((_, i) => {
       const label = placed[s]?.[i];

@@ -98,8 +98,13 @@ layer reads as the block id its design names.
 
 The web deck fits the whole frame into the object's box, in proportion and never cropped, with the
 caption and the design's links under it and its words read out as on a page. It needs no script and
-prints with the slide; a phone shows it at the screen's width. A caption and links that leave the
-drawing too little room are reported as `deck/block-overflow`.
+prints with the slide. A phone scales the drawing down to fit its column. On a coloured slide the
+panel around a tall frame fits the drawing, caption and links. A caption and links that leave
+the drawing too little room are reported as `deck/block-overflow`.
+
+The `deck/frame-text-small` warning quotes the smallest visible run, including the block id
+on a widget placeholder. Fully transparent glyphs and ink entirely behind an opaque rectangle
+do not count. A partial or uncertain cover still counts, and the reading order stays intact.
 
 [PowerPoint export](slides-pptx.md) cannot draw a frame: it reports the object as a critical loss,
 and `--allow-fallback` writes a box with the drawing's words and links as text.

@@ -664,7 +664,9 @@ keep their own colours.
 The web deck and PowerPoint follow one rule. A series is labelled at every point
 only when every label fits, and otherwise at its highest, its lowest and its
 last point, where those fit. An area chart with several series labels the top
-edge and the last point of each series. A large number takes the value axis's
+edge and the last point of each series. Line and area series with exactly the
+same value in one category share a marker and one label there. Values that
+only look equal after rounding stay separate. A large number takes the axis's
 short form (`1.25T`), and the data keeps full precision.
 
 A label is left out when it would leave the chart, cover another label, a mark,
