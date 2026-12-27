@@ -76,8 +76,10 @@ function parse(args: string[], flags: CanvasCliFlags) {
   if (action === 'pull' && !flags.out?.endsWith('.akdesign')) throw new Usage();
   if (flags.port !== undefined && (!/^\d{1,5}$/u.test(flags.port) || Number(flags.port) > 65535))
     throw new Usage();
-  if (n > 1 && (!options.has('--yes') || !/^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$/u.test(user)))
-    throw new Usage();
+  if (action === 'grant' || action === 'revoke') {
+    if (!options.has('--yes')) throw new Usage();
+    if (!/^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$/u.test(user)) throw new Usage();
+  }
   return { action, workspace, target, user, role, to, base, revision, fresh: options.has('--new') };
 }
 

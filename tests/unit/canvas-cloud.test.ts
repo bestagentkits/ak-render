@@ -367,7 +367,13 @@ describe('Canvas CLI and loopback Studio over the same Worker', () => {
         [page, workspace],
         [deck, workspace],
       ];
+      const beforeSharing = calls;
+      await cli(2, 'grant', id, 'bob', 'editor', ...workspace);
+      expect(calls).toBe(beforeSharing);
       await cli(0, 'grant', id, 'bob', 'editor', '--yes', ...workspace);
+      const beforeRevoking = calls;
+      await cli(2, 'revoke', id, 'bob', ...workspace);
+      expect(calls).toBe(beforeRevoking);
       for (const [other, scope] of scopes) {
         await cli(1, 'pull', other, '--out', dst, ...scope);
         await cli(1, 'push', src, '--to', other, '--base', '1', ...scope);
