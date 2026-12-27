@@ -15,7 +15,8 @@ import { randomBytes } from 'node:crypto';
 import { lstatSync, readFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { join } from 'node:path';
+import { join, posix } from 'node:path';
+import type { LockOverride } from '../../deck/agent/scoped-edit.js';
 import { pinLockedCards } from '../../deck/agent/scoped-edit.js';
 import { isDeckSpec, namedLocks, overriddenLocks } from '../../document/document-kind.js';
 import {
@@ -24,7 +25,8 @@ import {
   type FileSaveResult,
   FileStoreError,
 } from '../../document/file-store.js';
-import { fileSha, oneOperation } from '../../document/file-store-fs.js';
+import { fileSha, oneOperation, relativeDocumentPath } from '../../document/file-store-fs.js';
+import { carryDeckFiles, deckFiles } from '../../document/project-assets.js';
 import { isRenderError } from '../../errors.js';
 import type { JsonValue } from '../../json.js';
 import { serializeJsonForScript } from '../../render/escape.js';
@@ -37,6 +39,16 @@ import {
   loadDocument,
   restoreRevision,
 } from './docs-actions.js';
+import {
+  DECK_EXPORT_KINDS,
+  type DeckExport,
+  type DeckExportKind,
+  deckEditorPage,
+  deckPreview,
+  deckSource,
+  describeDeckChanges,
+  exportDeck,
+} from './docs-deck.js';
 import { deckRepairSteps, deckSteps } from './docs-deck-advice.js';
 import { absent, draftKeyFor, draftLocation, goneDocuments, pinLocation } from './docs-drafts.js';
 import { importEditablePage } from './docs-import.js';
@@ -58,6 +70,10 @@ export interface DocsStudioOptions extends DocsCompileOptions {
   backend?: DocsStudioBackend;
   /** Only these documents, when single files were opened by name. */
   only?: readonly string[];
+  /** The compiler bundle deck editors carry; read from `dist/` when omitted. */
+  deckCompiler?: string;
+  /** The browser a deck's PDF export uses; found on the machine when omitted. */
+  chromium?: string;
   /** The built validation worker, for runs from source. */
   problemWorker?: URL;
   /** Port on 127.0.0.1; 0 picks a free one. */
@@ -123,7 +139,7 @@ function send(
   response: ServerResponse,
   status: number,
   type: string,
-  body: string,
+  body: string | Uint8Array,
   extra: Record<string, string> = {},
 ): void {
   response.writeHead(status, {
@@ -349,30 +365,24 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
   const titleOfDeck = (spec: unknown): string =>
     (spec as { meta?: { title?: string } }).meta?.title ?? '';
 
-  /** Studio edits and shows pages; a deck is refused with what does both. */
-  async function assertPage({
-    document,
-    path,
-  }: Awaited<ReturnType<typeof loadDocument>>): Promise<void> {
-    if (!isDeckSpec(document.spec)) return;
-    const info = (await store.find(document.id)) as FileDocumentInfo;
-    const { outline, patch, render, check } = deckSteps(
-      store.root,
-      info,
-      titleOfDeck(document.spec),
-    );
-    const next = [
-      `See what it holds with \`${outline}\``,
-      patch && `change it with \`${patch}\``,
-      render && `render it with \`${render}\``,
-      check && `find why it cannot be rendered with \`${check}\``,
-      info.unwritable && 'make the folder writable to change or render it',
-    ].filter(Boolean);
-    throw new HttpError(
-      409,
-      `${path} is a slide deck, which Docs Studio does not open. ${next.join(', ')}`,
-      'DECK_DOCUMENT',
-    );
+  /** Whether the editor can draw each deck, by its file's bytes. */
+  const drawable = new Map<string, { key: string; ok: boolean }>();
+
+  /** Content that does not fit still opens, so it can be mended. */
+  function drawn(path: string, spec: unknown): boolean {
+    const content = contentOf(path);
+    // A deck that draws files beside it is checked each time: they may come and go.
+    const key = JSON.stringify(spec).includes('"block"') ? undefined : content;
+    const known = drawable.get(path);
+    if (key !== undefined && known?.key === key) return known.ok;
+    let ok = true;
+    try {
+      deckPreview(store.root, path, spec);
+    } catch {
+      ok = false;
+    }
+    if (key !== undefined) drawable.set(path, { key, ok });
+    return ok;
   }
 
   /** What `api/document` adds for a deck: the commands its panel shows. */
@@ -387,8 +397,11 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
     const now = (await store.find(info.id)) as FileDocumentInfo;
     const steps = deckSteps(store.root, now, titleOfDeck(document.spec));
     const { outline, patch, render, check } = steps;
+    // Opened in the deck editor where a save can be made and every slide drawn.
+    const editable = !now.unwritable && drawn(now.path, document.spec);
     return {
       ...now,
+      ...(editable ? { editable: true } : {}),
       ...(check === undefined ? {} : { undrawable: true }),
       commands: [outline, patch, render, check].filter((step) => step !== undefined),
     };
@@ -403,14 +416,15 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
   ): Promise<string> {
     await assertOpened(id, path);
     const loaded = await loadDocument(store, id);
-    await assertPage(loaded);
     if (loaded.document.revision.unrecorded) unrecorded.add(id);
     else unrecorded.delete(id);
-    const html = await compileEditableDocument(store, loaded, {
-      ...options,
-      documentId: await draftKeyFor(store, id),
-      served: true,
-    });
+    const documentId = await draftKeyFor(store, id);
+    const html = isDeckSpec(loaded.document.spec)
+      ? deckEditorPage(store.root, loaded.path, loaded.document.spec, {
+          documentId,
+          ...(options.deckCompiler === undefined ? {} : { editorCompiler: options.deckCompiler }),
+        })
+      : await compileEditableDocument(store, loaded, { ...options, documentId, served: true });
     const marked = markHostedPage(html, loaded.document.spec, language, {
       origin,
       base: loaded.document.revision.id,
@@ -446,6 +460,75 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
     throw new HttpError(409, 'too many copies of this document', 'TOO_MANY_COPIES');
   }
 
+  /** The folder of a document, relative to the root with `/`. */
+  const folderOf = (path: string) => posix.dirname(path.split('\\').join('/'));
+
+  /**
+   * Carry the files a deck draws to `target`'s folder, then run `write`. What
+   * was copied is removed again when the write is refused or fails, unless the
+   * deck had already moved: a rename can fail after that, over its history.
+   */
+  async function withFiles<T extends { status: string }>(
+    from: string,
+    target: string,
+    spec: unknown,
+    write: () => Promise<T>,
+  ) {
+    if (!isDeckSpec(spec)) return write();
+    const path = relativeDocumentPath(target);
+    const carried = carryDeckFiles(store.root, folderOf(from), folderOf(path), spec);
+    let reply: T;
+    try {
+      reply = await write();
+    } catch (error) {
+      const moved = absent(join(store.root, from)) && !absent(join(store.root, path));
+      if (!moved) carried.undo();
+      throw error;
+    }
+    if (reply.status !== 'saved') {
+      carried.undo();
+      return reply;
+    }
+    const { copied, missing } = carried;
+    return {
+      ...reply,
+      ...(copied.length === 0 ? {} : { files: copied.length }),
+      ...(missing.length === 0 ? {} : { missing }),
+    };
+  }
+
+  /** A new document with the content of `id`, at the name the person gave. */
+  async function duplicate(id: string, target: string) {
+    const deep = tooDeep(target);
+    if (deep) return deep;
+    await opened(id);
+    const loaded = await loadDocument(store, id);
+    return withFiles(loaded.path, target, loaded.document.spec, async () => {
+      const result = await store.create({
+        path: target,
+        spec: loaded.document.spec,
+        actor: ACTOR,
+        message: `copy of ${loaded.path}`,
+      });
+      return result.ok
+        ? { status: 'saved', name: target, id: result.document.id }
+        : saveReply(result);
+    });
+  }
+
+  async function rename(id: string, target: string) {
+    await opened(id);
+    const info = await store.find(id);
+    const loaded = info?.deck ? await loadDocument(store, id) : undefined;
+    const move = async () => {
+      const result = await store.rename(id, target);
+      return result.ok ? { status: 'saved', id: result.info.id } : saveReply(result);
+    };
+    return loaded === undefined
+      ? move()
+      : withFiles(loaded.path, target, loaded.document.spec, move);
+  }
+
   async function exportFile(response: ServerResponse, query: URLSearchParams) {
     const id = requiredText(query.get('id'), 'id');
     await assertOpened(id, requiredText(query.get('path'), 'path'));
@@ -461,8 +544,36 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
       );
     }
     const loaded = await loadDocument(store, id, revision);
-    await assertPage(loaded);
     const kind = query.get('kind');
+    if (isDeckSpec(loaded.document.spec)) {
+      if (!DECK_EXPORT_KINDS.includes(kind as DeckExportKind)) {
+        throw new HttpError(400, `kind is ${DECK_EXPORT_KINDS.join(', ')}`);
+      }
+      const asked = query.get('revision') === null ? undefined : loaded.document.spec;
+      const name = slug(loaded.path.replace(/\.[^.]+$/u, '')) || 'deck';
+      let made: DeckExport;
+      try {
+        made = await exportDeck(
+          store.root,
+          loaded.path,
+          deckSource(store.root, loaded.path, asked),
+          kind as DeckExportKind,
+          {
+            name,
+            ...(options.deckCompiler === undefined ? {} : { editorCompiler: options.deckCompiler }),
+            ...(options.chromium === undefined ? {} : { chromium: options.chromium }),
+          },
+        );
+      } catch (error) {
+        // What the compiler refused is said as it said it.
+        if (!isRenderError(error)) throw error;
+        throw new HttpError(422, error.message, 'EXPORT_REFUSED');
+      }
+      const suffix = made.extension === 'html' ? `-${kind}` : '';
+      return send(response, 200, made.type, made.body, {
+        'content-disposition': `attachment; filename="${name}${suffix}.${made.extension}"`,
+      });
+    }
     const chosen = query.get('history') ?? 'none';
     const history: HistoryChoice =
       chosen === 'all' || chosen === 'none' ? chosen : chosen.split(',');
@@ -554,14 +665,33 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
       await opened(id);
       const before = await loadDocument(store, id, requiredText(query.get('revision'), 'revision'));
       const after = await loadDocument(store, id);
-      sendJson(response, 200, describeChanges(before.document.spec, after.document.spec));
+      const [was, is] = [before.document.spec, after.document.spec];
+      sendJson(
+        response,
+        200,
+        isDeckSpec(was) && isDeckSpec(is) ? describeDeckChanges(was, is) : describeChanges(was, is),
+      );
     },
     'api/view': async (response, query) => {
       const id = requiredText(query.get('id'), 'id');
       await opened(id);
       const loaded = await loadDocument(store, id, query.get('revision') ?? undefined);
-      await assertPage(loaded);
-      sendPage(response, compilePublished(store, loaded, options));
+      sendPage(
+        response,
+        isDeckSpec(loaded.document.spec)
+          ? deckPreview(store.root, loaded.path, loaded.document.spec)
+          : compilePublished(store, loaded, options),
+      );
+    },
+    'api/restore-check': async (response, query) => {
+      const id = requiredText(query.get('id'), 'id');
+      await opened(id);
+      const revision = requiredText(query.get('revision'), 'revision');
+      const { document, path } = await loadDocument(store, id, revision);
+      const missing = isDeckSpec(document.spec)
+        ? deckFiles(store.root, folderOf(path), document.spec).missing
+        : [];
+      sendJson(response, 200, { missing });
     },
     'api/export': exportFile,
   };
@@ -585,17 +715,33 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
           : starter.title;
       const deep = tooDeep(path);
       if (deep) return deep;
+      const page = {
+        version: 1,
+        meta: { title, locale },
+        blocks: [
+          { type: 'hero', id: 'intro', title },
+          { type: 'text', id: 'body', text: starter.body },
+        ],
+      };
+      const deck = {
+        kind: 'deck',
+        version: 1,
+        meta: { title, lang: locale },
+        slides: [
+          {
+            id: 'intro',
+            layout: 'title-content',
+            objects: [
+              { id: 'intro-title', type: 'text', slot: 'title', text: title },
+              { id: 'intro-body', type: 'text', slot: 'body', text: starter.body },
+            ],
+          },
+        ],
+      };
       const result = await store.create({
         path,
         actor: ACTOR,
-        spec: {
-          version: 1,
-          meta: { title, locale },
-          blocks: [
-            { type: 'hero', id: 'intro', title },
-            { type: 'text', id: 'body', text: starter.body },
-          ],
-        },
+        spec: body.kind === 'deck' ? deck : page,
       });
       return result.ok ? { status: 'saved', id: result.document.id } : saveReply(result);
     }
@@ -611,6 +757,7 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
     const refused = await misdirected(id, requiredText(body.opened, 'opened'));
     if (refused) return refused;
     if (route === 'api/copy') return saveCopy(id, body.spec);
+    if (route === 'api/duplicate') return duplicate(id, requiredText(body.path, 'path'));
     if (['api/save', 'api/restore', 'api/recover', 'api/rename'].includes(route)) {
       // Nothing is written over, or moved with, what only stands in a file's place.
       const found = await store.find(id);
@@ -626,8 +773,7 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
     if (route === 'api/rename') {
       const deep = tooDeep(requiredText(body.path, 'path'));
       if (deep) return deep;
-      const result = await store.rename(id, requiredText(body.path, 'path'));
-      return result.ok ? { status: 'saved', id: result.info.id } : saveReply(result);
+      return rename(id, requiredText(body.path, 'path'));
     }
     if (route === 'api/recover') {
       return saveReply(await store.recoverHistory(id, { actor: ACTOR }));
@@ -639,8 +785,16 @@ export function startDocsStudio(options: DocsStudioOptions): Promise<DocsStudio>
       const head = await store.load(id, { revision: base });
       // Written whether or not there is consent: it was not asked for these cards.
       if (head.ok) pinLockedCards(head.document.spec, body.spec as JsonValue);
-      const locks =
-        head.ok && body.locks !== true ? overriddenLocks(head.document.spec, body.spec) : [];
+      // A lock the person took off in the editor is their own consent for that one.
+      const unlocked = new Map(
+        (Array.isArray(body.unlocked) ? (body.unlocked as LockOverride[]) : []).map((entry) => [
+          entry?.object,
+          Array.isArray(entry?.locks) ? entry.locks : [],
+        ]),
+      );
+      const locks = (
+        head.ok && body.locks !== true ? overriddenLocks(head.document.spec, body.spec) : []
+      ).filter((found) => found.locks.some((lock) => !unlocked.get(found.object)?.includes(lock)));
       if (locks.length > 0) {
         const message = `this save overrides ${namedLocks(locks)}; nothing was written`;
         return { status: 'locked', locks, message };

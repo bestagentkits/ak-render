@@ -260,7 +260,8 @@ local `src`) is refused by `--editable`, with the reason.
 The editable file holds the private source, so share it only with people who may
 read notes and hidden slides. Without script, and on paper, it shows the
 audience copy only. It has no player: present from a published export.
-`ak-render docs` (Docs Studio) does not open decks.
+`ak-render docs studio` serves the same editor over the deck file itself, with
+history and exports; see [Docs Studio](./docs-studio.md#slide-decks).
 
 Fixture and browser checks: `tests/browser/deck-editor-fixture.ts` and
 `tests/browser/deck-editor.spec.ts`; freeform editing is in

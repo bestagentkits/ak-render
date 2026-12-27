@@ -26,7 +26,11 @@ Release mechanics and the compatibility contract live in
   hierarchy, brand, pacing and unsourced-figure warnings. A deck that uses
   neither `brand` nor `layouts` compiles as before. See
   [docs/slides.md](./docs/slides.md#brand-kits-layouts-and-design-checks). (#240)
-
+- Slide decks in Docs Studio: create, search, edit in the deck editor, rename,
+  duplicate, restore versions and export (published, editable and presenter
+  copies, PowerPoint, PDF, PNG), with the same bytes the command line writes.
+  Files a deck draws from beside itself go along when it moves to another folder.
+  See [docs/docs-studio.md](./docs/docs-studio.md#slide-decks). (#239)
 - Motion for decks: entrance, emphasis and exit tracks with click, with-previous
   and after-previous cues, typed presets (chart and diagram objects wipe in),
   keyframes and paths, `order` to arrange cues, and fade or morph transitions
