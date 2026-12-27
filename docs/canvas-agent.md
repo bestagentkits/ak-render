@@ -7,6 +7,9 @@ same actions with the same arguments and answers, except `export`: on the comman
 [`src/canvas/agent/`](../src/canvas/agent/service.ts). Nothing here needs a browser or the network,
 and nothing runs on its own: every change is asked for by a call.
 
+For optional, separately reviewed artboard branches, see [Canvas tasks](canvas-tasks.md).
+These grants and task commands are local CLI operations only.
+
 ## Set up
 
 A person decides which folder an agent sees and what it may change.
@@ -65,7 +68,8 @@ argument in `--args`. `--args` and `--args-file` cannot be given together.
 
 | Verb | Flags |
 | --- | --- |
-| `grant <file>` | `--ids` or `--shared` or both, `--allow`, `--once`, `--dry-run` |
+| `grant <file>` | `--ids` or `--shared` or both, `--allow`, `--once`, `--dry-run`. [Task grants](canvas-tasks.md) take one artboard, `--agent` and `--task` without `--once` or `--shared`. |
+| `task <action> <file>` | See [task commands and approvals](canvas-tasks.md) for the flags of each action. |
 | `grants <file>` | none |
 | `revoke <file>` | `--grant` (required), `--dry-run` |
 | `list <folder>` | `--args`, `--args-file`, `--limit` |
