@@ -334,7 +334,11 @@ test.describe('deck export', () => {
       chromium.executablePath(),
       '--json',
     ];
-    const done = spawnSync(process.execPath, args, { cwd });
+    // Playwright sets FORCE_COLOR. Passing both it and NO_COLOR makes Node
+    // itself print a warning before the CLI can write its receipt.
+    const env = { ...process.env };
+    delete env.FORCE_COLOR;
+    const done = spawnSync(process.execPath, args, { cwd, env });
     rmSync(built, { force: true });
     expect(done.status, done.stderr.toString()).toBe(0);
     expect(JSON.parse(done.stderr.toString())).toMatchObject({
