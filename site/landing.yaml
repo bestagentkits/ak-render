@@ -250,7 +250,7 @@ blocks:
                     series: [15, 198, 278, 305, 308, 313, 342, 363]
                     caption: Declared it() and test() cases across the git history
                   - label: Fixture pages
-                    value: '12'
+                    value: '11'
                     delta: '+1'
                     trend: up
                     good: up
