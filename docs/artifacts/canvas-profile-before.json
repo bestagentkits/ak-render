@@ -1,0 +1,145 @@
+{
+  "platform": "linux x64 6.18.64",
+  "cpu": "INTEL(R) XEON(R) PLATINUM 8573C",
+  "cpuMax": "400000 100000",
+  "node": "v22.24.0",
+  "chromium": "153.0.8010.12",
+  "glRenderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver-5.0.0)",
+  "renderer": "Studio SVG",
+  "bundleSha256": "42c39a60fa527aacc5b047ec408832bde8cc9f65e4c0f1dd9d985b994bf2e9ee",
+  "viewport": {
+    "width": 1280,
+    "height": 720
+  },
+  "deviceScaleFactor": 1,
+  "results": [
+    {
+      "layers": 100,
+      "layoutMs": {
+        "n": 20,
+        "p50": 1.8,
+        "p95": 6.1
+      },
+      "drawMs": {
+        "n": 20,
+        "p50": 5,
+        "p95": 8.3
+      },
+      "firstPickMs": 3.6,
+      "pickMs": {
+        "n": 100,
+        "p50": 0.1,
+        "p95": 0.3
+      },
+      "viewUpdateMs": {
+        "n": 120,
+        "p50": 0.8,
+        "p95": 3.2
+      },
+      "frameMs": {
+        "n": 120,
+        "p50": 16.7,
+        "p95": 16.8
+      },
+      "fps": 59.51,
+      "jsHeapBytes": 3624272,
+      "stagePngSha256": "aa5fb6b01999642a0e073084c56c51431944813cc7abb07de39bea9f401be5f7"
+    },
+    {
+      "layers": 1000,
+      "layoutMs": {
+        "n": 20,
+        "p50": 18.4,
+        "p95": 65.4
+      },
+      "drawMs": {
+        "n": 20,
+        "p50": 23.8,
+        "p95": 57.6
+      },
+      "firstPickMs": 4.9,
+      "pickMs": {
+        "n": 100,
+        "p50": 0.5,
+        "p95": 3
+      },
+      "viewUpdateMs": {
+        "n": 120,
+        "p50": 3.1,
+        "p95": 11
+      },
+      "frameMs": {
+        "n": 120,
+        "p50": 16.7,
+        "p95": 16.8
+      },
+      "fps": 56.7,
+      "jsHeapBytes": 5278516,
+      "stagePngSha256": "24feae65dc527b992172af53298dd2a186f67059d12d28921113770fab267061"
+    },
+    {
+      "layers": 5000,
+      "layoutMs": {
+        "n": 20,
+        "p50": 53.2,
+        "p95": 86.4
+      },
+      "drawMs": {
+        "n": 20,
+        "p50": 87.4,
+        "p95": 119.9
+      },
+      "firstPickMs": 16.9,
+      "pickMs": {
+        "n": 100,
+        "p50": 2.3,
+        "p95": 7.5
+      },
+      "viewUpdateMs": {
+        "n": 120,
+        "p50": 11.6,
+        "p95": 33.9
+      },
+      "frameMs": {
+        "n": 120,
+        "p50": 33.3,
+        "p95": 66.8
+      },
+      "fps": 26.09,
+      "jsHeapBytes": 12102620,
+      "stagePngSha256": "24feae65dc527b992172af53298dd2a186f67059d12d28921113770fab267061"
+    },
+    {
+      "layers": 20000,
+      "layoutMs": {
+        "n": 20,
+        "p50": 234.1,
+        "p95": 373.7
+      },
+      "drawMs": {
+        "n": 20,
+        "p50": 298.1,
+        "p95": 421.5
+      },
+      "firstPickMs": 60.5,
+      "pickMs": {
+        "n": 100,
+        "p50": 14.7,
+        "p95": 28.7
+      },
+      "viewUpdateMs": {
+        "n": 120,
+        "p50": 47.1,
+        "p95": 106.2
+      },
+      "frameMs": {
+        "n": 120,
+        "p50": 116.8,
+        "p95": 250.1
+      },
+      "fps": 7.12,
+      "jsHeapBytes": 37702292,
+      "stagePngSha256": "24feae65dc527b992172af53298dd2a186f67059d12d28921113770fab267061"
+    }
+  ]
+}

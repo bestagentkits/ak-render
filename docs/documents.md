@@ -1,13 +1,12 @@
-# Persistent documents (experimental, staging only)
+# Persistent documents (experimental)
 
-> **Status: experimental.** Persistent documents run only where the Worker has
-> `DOCUMENTS_ENABLED=1` and its document bindings, which today is the staging
-> environment (`env.staging` in [`apps/cloud/wrangler.jsonc`](../apps/cloud/wrangler.jsonc)).
-> Production does not serve them: `/v1/documents` is a 404 there and `/mcp`
-> does not list the `document` tool. Turning them on in production needs a
-> production migration and deploy, which only the owner approves (#297).
+> [Worker configuration](../apps/cloud/wrangler.jsonc) enables documents in
+> production (`https://render.agentkit.best`) and staging. Each deployment
+> has its own private revision bodies and Durable Objects. Disabling
+> `DOCUMENTS_ENABLED` removes the REST routes and the MCP `document` tool.
 
-A **document** is a Page Spec with a stable id and an append-only history of
+A **document** holds a Page Spec, deck or [Canvas design](./canvas-cloud.md)
+with a stable id and an append-only history of
 immutable **revisions**. It is the cloud counterpart of a spec file you keep
 editing, for agents and people who want history, compare, Undo and safe
 concurrent edits. It is separate from the short-lived render artifacts (one
@@ -18,8 +17,8 @@ The local document model (ids, revisions, the `DocumentStore` contract and
 the editor projection) is in [document model](document-model.md).
 
 Local compilation stays canonical and never needs this service
-([ADR 0001](./adr/0001-page-spec-compiler-boundary.md) §5): every revision can
-be exported as plain Page Spec JSON and compiled with `ak-render` offline.
+([ADR 0001](./adr/0001-page-spec-compiler-boundary.md) §5): every Page Spec revision can
+be exported as plain JSON and compiled with `ak-render` offline.
 
 The design, threat model and owner decisions are in
 [ADR 0006](./adr/0006-persistent-collaborative-documents.md). This page
@@ -34,11 +33,11 @@ describes what is implemented (#297 and #298) and what is not.
   purge after it, quotas.
 - Personal and Workspace ownership, restricted and Workspace visibility, roles
   and grants, transfer, authenticated link shares and a per-document audit
-  chain ([Access](#access)). Workspace ownership needs AgentKit's membership
-  lookup ([contract](document-membership-contract.md)), which no deployment
-  configures yet, so it is off everywhere.
-- The same document operations over REST and the remote MCP `document` tool,
-  behind one policy function (`authorizeDocument` in
+  chain ([Access](#access)). Each deployment uses its own
+  [Workspace membership lookup](document-membership-contract.md). Verify
+  access with a real member when deploying (#298).
+- The REST routes and the remote MCP `document` tool share a policy function
+  (`authorizeDocument` in
   [`document-policy.ts`](../apps/cloud/src/document-policy.ts)).
 
 ## Model
@@ -64,7 +63,7 @@ Revision  { revision, baseRevision, actor: { via: user | agent, client: rest | m
 - A write that produces the same spec as the head appends nothing and answers
   `unchanged: true`, so Undo always undoes a real change.
 
-Every write is validated and compiled before it commits. Page Specs use the
+Page Specs and decks are validated and compiled before they commit. Page Specs use the
 same compiler and budgets as `POST /v1/render`. Decks use the offline deck
 compiler, including hidden slides, with the same output and node limits. For a
 deck, `changedBlocks` names slide and object ids. Use explicit ids so a comment
@@ -72,12 +71,17 @@ can follow a slide that moves. A whole-deck save names any objects explicitly
 unlocked in `unlocked`, an array of ids. Changes to the protected content need
 a subsequent save. See [Cloud Studio](./cloud-docs-editing.md#slide-decks).
 
+[Cloud Canvas](./canvas-cloud.md) uses explicit human REST operations and
+validates the native design on each save. It accepts only a whole design,
+supports layer comments and checks locks even on restore. The Cloud button
+in local Canvas Studio reports presence and revision changes.
+
 ## Access
 
 | Role | May |
 | --- | --- |
 | Viewer | read, history, diff, export (unless Workspace policy forbids) |
-| Reviewer | Viewer access plus posting slide comments on a deck |
+| Reviewer | Viewer access plus posting slide comments on a deck or layer comments on a design |
 | Editor | also write, restore, Undo |
 | Manager | also delete, grant viewer, reviewer or editor, list grants, change visibility, transfer, share, read the audit chain |
 
@@ -139,7 +143,7 @@ shares.
 
 For a **deck**, an authenticated link returns the rendered audience HTML and
 expiry only. It grants no access to the source, other revisions or comments.
-A document role grants source access. Reviewer is a deck-only grant and follows
+A document role grants source access. Reviewer is available for decks and designs and follows
 the viewer export policy. Each comment is kept in the same document object and
 names its revision, slide id, author, time and text. Only the revision number
 is recorded as the audit target. The document holds at most 200 comments,
@@ -176,8 +180,9 @@ limit, writes against `render`, per subject. Bodies are JSON, at most 1 MiB.
 | `GET /v1/documents/:id?revision=&spec=1` | Metadata, the revision (head by default), its outline; the spec with `spec=1` |
 | `POST /v1/documents/:id/revisions` | Write: `{ baseRevision, ops \| spec, summary?, idempotencyKey? }` → `201 { ok, document, revision }` |
 | `GET /v1/documents/:id/revisions?limit=&cursor=` | History, newest first |
-| `GET /v1/documents/:id/reviews` | Read the slide discussion with a document grant |
-| `POST /v1/documents/:id/reviews` | `{ baseRevision, slideId, text, idempotencyKey? }` → `201`, no new revision |
+| `GET /v1/documents/:id/reviews` | Read slide or layer comments with a document grant |
+| `POST /v1/documents/:id/reviews` | `{ baseRevision, slideId, text, idempotencyKey? }` → `201`, no new revision. Use `layerId` for Canvas |
+| `POST /v1/documents/:id/presence?canvas=1` | Record recent activity for this Canvas and return the count, head revision, role, export permission and comment count |
 | `GET /v1/documents/:id/diff?from=&to=` | `{ from, to, ops, changedBlocks, changedFrame }`; defaults to head−1 → head |
 | `POST /v1/documents/:id/restore` | `{ baseRevision, revision, summary?, idempotencyKey? }`: append a revision whose body is `revision`'s |
 | `GET /v1/documents/:id/export` | `{ ok, bundle }`, an `ak-render.document-export/v1` bundle |
@@ -266,8 +271,9 @@ the refusal. Revisions it writes record `actor.via: agent`. Delete and
 undelete stay on REST, because ADR 0006 keeps management actions away from
 agent tools. Its result contract is `document: 1` in
 [`schema/mcp-capabilities.json`](../schema/mcp-capabilities.json), under the
-`remoteDocuments` surface; `GET /v1/version` on a documents-enabled deployment
-reports that surface's hash, and production keeps reporting `remote`.
+`remoteDocuments` surface. Both production and staging report its hash at
+`GET /v1/version`. A deployment with documents switched off reports the
+`remote` hash.
 
 ## Errors
 
@@ -353,13 +359,15 @@ not redeploying that build.
 
 The document classes are added by the Durable Object migration
 `v3-documents` (`new_sqlite_classes: DocumentObject, DocumentOwnerObject`).
-It is declared **only in `env.staging`**: an environment's `migrations` replace
-the top level's, so the staging list repeats the two live tags unchanged. The
-top-level (production) list is untouched. The stored records carry
-`schema: 1`; a later change to them adds a reader for the new version rather
-than rewriting stored records.
+Both the top level (production) and `env.staging` declare the same sequence.
+Each environment applies its own migrations. The two live tags remain
+unchanged. Stored records carry `schema: 1`. Future versions need readers
+that preserve existing records.
 
-**Before applying it anywhere** (owner step for production):
+Before applying a migration, follow the
+[Worker setup](../apps/cloud/README.md#deployment). Bind `DOCUMENT_BODIES`
+to `ak-render-documents` in production or `ak-render-documents-staging` in
+staging. Keep the bucket private and free of age-based deletion rules.
 
 1. Note the deployed build (`GET /v1/version` → `build`). After the
    migration that build can be redeployed only as step 2 of the rollback
@@ -391,18 +399,17 @@ than rewriting stored records.
 Scheduled export of heads, logs and audit to R2 (ADR 0006 "Backup") is not
 implemented yet; until it is, a document's export bundle is its backup.
 
-## Staging
+## Deployment checks
 
-Resources: the R2 bucket `ak-render-documents-staging` (create it once with
-`npx wrangler@4.147.0 r2 bucket create ak-render-documents-staging`) and the
-two Durable Object classes, created by the `v3-documents` migration on the
-first `npx wrangler@4.147.0 deploy --config apps/cloud/wrangler.jsonc --env staging`.
-A deploy from a branch replaces the staging build until the next `dev` deploy.
+Wrangler creates the two Durable Object classes on the first deployment of
+`v3-documents` in each environment. Use `--env staging` for the staging
+Worker. A branch deploy replaces the staging build until the next `dev` deploy.
 
-Smoke check without a bearer:
+Run the following checks without a bearer. For staging, set `BASE` to the
+staging Worker's own `workers.dev` origin.
 
 ```bash
-BASE=https://ak-render-cloud-staging.<account>.workers.dev
+BASE=https://render.agentkit.best
 curl -s "$BASE/v1/version" | jq '.tools | index("document")'   # a number, not null
 curl -s -o /dev/null -w '%{http_code}\n' "$BASE/v1/documents"   # 401
 ```
@@ -424,6 +431,5 @@ account's bearer answers `DOC_NOT_FOUND` for the first account's id.
 - `preview` (a document-bound artifact that re-checks `authorize` on every
   read).
 - Scheduled backup export of heads, logs and audit to R2.
-- Production: no production bucket, class or flag exists.
 
 For documents kept as files in a local folder, see [document editing](document-editing.md).

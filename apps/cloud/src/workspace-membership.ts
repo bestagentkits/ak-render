@@ -2,9 +2,8 @@
  * Workspace membership, as AgentKit answers it (ADR 0006 requirements R1, R2
  * and R4). AK Render keeps no users, workspaces or roles of its own: this is
  * the only place it learns them, and the contract AgentKit has to serve is
- * written in docs/document-membership-contract.md. AgentKit does not serve it
- * yet, so no deployment configures a resolver and every Workspace operation is
- * refused.
+ * written in docs/document-membership-contract.md. The resolver requires a
+ * shared service credential for the same deployment environment.
  *
  * Fail closed: no configuration, a timeout, a non-200 status or a body this
  * module cannot read all mean "unknown", which authorizes nothing. An answer is

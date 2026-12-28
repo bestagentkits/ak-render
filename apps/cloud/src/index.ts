@@ -259,7 +259,7 @@ export async function handleRequest(
     });
   }
 
-  // --- persistent documents: render scope, per-document ACL, staging flag --------
+  // --- persistent documents: render scope, per-document ACL, feature flag --------
   if (path === DOCUMENTS_PREFIX || path.startsWith(`${DOCUMENTS_PREFIX}/`)) {
     const context = failureContext(env, 'rest', routeOperation(method, path));
     return handleDocuments(request, env, {

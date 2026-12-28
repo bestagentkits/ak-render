@@ -3,6 +3,8 @@
  * draft in this browser holds what has not been saved yet and is offered back,
  * never applied by itself.
  */
+
+import { ownLocks } from '../../../design/commands/locks.js';
 import {
   discardDesignDraft,
   type RecoverableDraft,
@@ -19,6 +21,7 @@ import { openIndexedDbBackend } from '../../../editor/runtime/idb-backend.js';
 import type { JsonValue } from '../../../json.js';
 import { specHash } from '../../../spec/spec-hash.js';
 import {
+  type CloudFile,
   DESIGN_EXTENSION,
   type FileList,
   type LoadedFile,
@@ -62,7 +65,7 @@ export class ApiError extends Error {
   }
 }
 
-async function api<T>(path: string, body?: unknown): Promise<T> {
+export async function api<T>(path: string, body?: unknown): Promise<T> {
   let response: Response;
   let value: T & { error?: { code: string; message: string } };
   const limit = new AbortController();
@@ -169,6 +172,10 @@ const opening = (base: DesignDocument, revision: string): Opening => ({
 });
 
 export class Files {
+  remote = false;
+  cloud: CloudFile | undefined;
+  changedElsewhere: string[] = [];
+  frameChanged = false;
   list: string[] = [];
   state: SaveState = 'saved';
   /** What went wrong with the last save. */
@@ -181,6 +188,8 @@ export class Files {
   truncated = false;
   /** A draft the person may take back. */
   offered: RecoverableDraft | undefined;
+  /** A refused recovery changes neither the open file nor its save status. */
+  draftProblem: 'locked' | 'unavailable' | 'offline' | undefined;
   private folder = '';
   draftsUnavailable = false;
   /** Set once the first file has been tried, so it is known whether one is open. */
@@ -268,7 +277,9 @@ export class Files {
   }
 
   private get baseHash(): string {
-    this.at.baseHash ??= specHash(this.at.base as unknown as JsonValue);
+    this.at.baseHash ??=
+      (this.cloud ? `${this.cloud.revision}:` : '') +
+      specHash(this.at.base as unknown as JsonValue);
     return this.at.baseHash;
   }
 
@@ -334,6 +345,12 @@ export class Files {
     const since = this.made.slice(before).filter((file) => !found.files.includes(file));
     this.list = since.length ? [...found.files, ...since].sort() : found.files;
     this.truncated = found.truncated === true;
+    if (found.cloud && !this.remote) {
+      this.remote = true;
+      const isolated = await openIndexedDbBackend(undefined, `ak-canvas-cloud-${found.folder}`);
+      this.backend = isolated.backend;
+      this.draftsUnavailable = !this.backend;
+    }
     this.folder = found.folder;
     this.restart = found.restart;
     this.restartShell = found.shell;
@@ -510,7 +527,12 @@ export class Files {
     }
     clearTimeout(this.timer);
     this.at = opening(parsed.document, loaded.revision);
+    this.cloud = loaded.cloud;
+    this.changedElsewhere = [];
+    this.frameChanged = false;
+    this.app.readOnly = this.remote && !['manager', 'editor'].includes(this.cloud?.role ?? '');
     this.offered = undefined;
+    this.draftProblem = undefined;
     this.state = 'saved';
     this.problem = undefined;
     this.back();
@@ -540,17 +562,20 @@ export class Files {
 
   /** Take back a draft as one edit on top of the file, so it can be undone. */
   async restore(): Promise<void> {
+    if (this.app.readOnly) return;
     const draft = this.offered;
     const at = this.at;
     // Whether it is older than the file is only known once a save has ended.
     while (this.inFlight) await this.inFlight;
-    if (!draft || draft !== this.offered || at !== this.at || this.app.busy) return;
+    if (!draft || draft !== this.offered || at !== this.at || this.app.busy || this.app.readOnly)
+      return;
     const copied = this.offeredFrom !== undefined;
     const stale = this.offeredStale;
     const before = this.dirty ? this.app.document : undefined;
-    const result = this.app.session.restore(draft.document, { overrideLocks: true });
+    const result = this.app.session.restore(draft.document, { overrideLocks: !this.remote });
     if (!result.ok) {
-      this.show(this.state, { code: result.code, detail: result.message, file: this.app.file });
+      this.draftProblem = result.code === 'LOCKED' ? 'locked' : 'unavailable';
+      this.app.emit('selection');
       return;
     }
     const mark = result.changes.length ? result.changes : undefined;
@@ -572,6 +597,7 @@ export class Files {
       keep: copied,
     });
     this.offered = undefined;
+    this.draftProblem = undefined;
     this.app.stored();
     if (stale) this.show('conflict');
   }
@@ -617,7 +643,11 @@ export class Files {
       session,
       location: this.location(file),
       base: at.base,
-      ...(older === undefined ? {} : { baseHash: older }),
+      ...(older !== undefined
+        ? { baseHash: older }
+        : this.remote
+          ? { baseHash: at.baseHash ?? this.baseHash }
+          : {}),
       savedAt: new Date().toISOString(),
     });
   }
@@ -630,6 +660,7 @@ export class Files {
     else await this.drop([draft], at.base);
     if (at !== this.at) return;
     this.offered = undefined;
+    this.draftProblem = undefined;
     await this.offerDraft();
   }
 
@@ -808,6 +839,10 @@ export class Files {
   }
 
   save(): Promise<void> {
+    if (this.app.readOnly) {
+      this.app.message(t('cloudReadOnly'));
+      return Promise.resolve();
+    }
     // What a tool still holds is part of what is saved. A path too short to
     // keep stays on the canvas, and the person is told it is not in the file.
     const draft = this.app.draft;
@@ -830,6 +865,15 @@ export class Files {
     const older = this.older;
     const held = at.taken.filter((taken) => this.holds(taken));
     this.restoredConflict = false;
+    const unlocked = this.cloud
+      ? Object.entries(at.base.nodes).flatMap(([id, node]) => {
+          const next = sent.nodes[id];
+          return next && ownLocks(node).some((aspect) => !ownLocks(next).includes(aspect))
+            ? [id]
+            : [];
+        })
+      : [];
+    if (unlocked.length && !window.confirm(t('cloudUnlock', { count: unlocked.length }))) return;
     this.show('saving');
     try {
       const reply = await api<SaveReply>('api/save', {
@@ -837,6 +881,7 @@ export class Files {
         // Restored work of an older file is refused, as the file has moved on.
         baseRevision: older === undefined ? at.revision : 'stale',
         document: serializeDesign(sent),
+        ...(this.cloud ? { cloudBase: this.cloud.revision, unlocked } : {}),
       });
       if (at !== this.at) return;
       this.back();
@@ -848,6 +893,8 @@ export class Files {
         if ('error' in reply)
           this.show('failed', { code: reply.error.code, detail: reply.error.message, file });
         else {
+          this.changedElsewhere = reply.conflict.changed ?? [];
+          this.frameChanged = reply.conflict.frame === true;
           this.restoredConflict = older !== undefined;
           this.show('conflict');
         }
@@ -856,6 +903,11 @@ export class Files {
         at.base = sent;
         at.baseHash = undefined;
         at.revision = reply.saved.revision;
+        if (this.cloud && reply.saved.cloudRevision) {
+          this.cloud.revision = reply.saved.cloudRevision;
+          this.changedElsewhere = [];
+          this.frameChanged = false;
+        }
         at.taken = at.taken.filter((taken) => !held.includes(taken));
         this.dismissOpenFailure();
         await this.drop(
@@ -964,7 +1016,10 @@ export class Files {
   /** Guides are how this browser shows a file, not part of the design. */
   private readGuides(file: string): Record<string, Guides> {
     try {
-      const value = JSON.parse(localStorage.getItem(`ak-canvas-guides:${file}`) ?? '{}') as unknown;
+      const value = JSON.parse(
+        localStorage.getItem(`ak-canvas-guides:${this.remote ? this.location(file) : file}`) ??
+          '{}',
+      ) as unknown;
       const out: Record<string, Guides> = {};
       for (const [frame, guides] of Object.entries((value ?? {}) as Record<string, Guides>)) {
         const numbers = (list: unknown) =>
@@ -980,7 +1035,10 @@ export class Files {
   private keepGuides(): void {
     if (this.app.file === '') return;
     try {
-      localStorage.setItem(`ak-canvas-guides:${this.app.file}`, JSON.stringify(this.app.guides));
+      localStorage.setItem(
+        `ak-canvas-guides:${this.remote ? this.location(this.app.file) : this.app.file}`,
+        JSON.stringify(this.app.guides),
+      );
     } catch {
       // Without storage the guides last as long as the page.
     }

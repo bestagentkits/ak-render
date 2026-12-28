@@ -15,6 +15,7 @@
  * No Node-only import: the Worker bundles this module.
  */
 
+import { isCanvas, canvasChanges } from './document-canvas.js';
 import { deckOutline } from '../../../src/deck/outline.js';
 import { diffByKind, isDeckSpec } from '../../../src/document/document-kind.js';
 import { outlineOf } from '../../../src/live/live-outline.js';
@@ -37,6 +38,7 @@ export function changedBlocks(
   before: JsonValue | undefined,
   after: JsonValue,
 ): { changedBlocks: string[]; changedFrame: boolean } {
+  if (isCanvas(after)) return canvasChanges(isCanvas(before) ? before : undefined, after);
   if (isDeckSpec(after)) {
     if (before === undefined) return { changedBlocks: deckOutline(after).map(node => node.key), changedFrame: true };
     const diff = diffByKind(before, after);
@@ -119,6 +121,7 @@ function blockOps(from: JsonValue, to: JsonValue): JsonPatchOperation[] | undefi
 /** A JSON Patch from `from` to `to`, verified by applying it. */
 export function documentDiff(from: JsonValue, to: JsonValue): JsonPatchOperation[] {
   if (same(from, to)) return [];
+  if (isCanvas(to)) return [{op:'replace',path:'',value:to}];
   const frame = frameOps(from, to);
   const blocks = blockOps(from, to);
   if (blocks !== undefined) {

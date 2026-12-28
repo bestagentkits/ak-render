@@ -1,7 +1,6 @@
 /**
  * The persistent documents REST routes (`ak-render.document/v1`, ADR 0006).
- * Experimental and staging-only: without `DOCUMENTS_ENABLED=1` every path
- * here is the same 404 as any unknown route.
+ * Without `DOCUMENTS_ENABLED=1`, these experimental routes return 404.
  *
  *   POST   /v1/documents                     create { spec, summary?, workspaceId?, visibility?, idempotencyKey? }
  *   GET    /v1/documents?workspaceId=&cursor=&limit=&deleted=   list (metadata only, paged)
@@ -122,6 +121,7 @@ export const DOCUMENT_ROUTES: readonly DocumentRoute[] = [
   { method: 'POST', path: '/:id/undelete', op: 'undelete' },
   { method: 'GET', path: '/:id/revisions', op: 'history' },
   { method: 'POST', path: '/:id/revisions', op: 'write' },
+  { method: 'POST', path: '/:id/presence', op: 'presence' },
   { method: 'GET', path: '/:id/reviews', op: 'reviews' },
   { method: 'POST', path: '/:id/reviews', op: 'review' },
   { method: 'GET', path: '/:id/diff', op: 'diff' },
@@ -168,7 +168,6 @@ function matchRoute(method: string, rest: string): { route: DocumentRoute; id: s
 
 /** Answer any request under /v1/documents. */
 export async function handleDocuments(request: Request, env: Env, deps: DocumentRouteDeps): Promise<Response> {
-  // Production: the feature does not exist.
   if (documentsState(env) === 'off') return notFound();
   const url = new URL(request.url);
   const method = request.method.toUpperCase();
@@ -229,6 +228,7 @@ export async function handleDocuments(request: Request, env: Env, deps: Document
   }
   if (route.op === 'create') return answered(await createFromSpec(env, caller, actor, args, now));
   if (route.op === 'import') return answered(await importBundle(env, caller, actor, args, now));
+  if (url.searchParams.get('canvas') === '1') args.canvas = true;
   const workspace = url.searchParams.get('workspaceId');
   if (workspace !== null) args.workspaceId = workspace;
   if (route.ref !== undefined) {

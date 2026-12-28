@@ -20,11 +20,14 @@ it('keeps the published block, action and theme counts in sync with the compiler
   expect(count('Built-in theme presets')).toBe(String(themePresetNames().length));
 });
 
-it('links to both demos and keeps every landing anchor reachable', () => {
+it('links to all four demos and Cloud and keeps every landing anchor reachable', () => {
   const { html } = compile(landing);
-  for (const route of ['keynote.html', 'editable.html']) {
+  for (const route of ['keynote.html', 'editable.html', 'canvas.html', 'prototype.html']) {
     expect(html).toContain(`href="${route}"`);
   }
+  expect(html).toContain('id="ak-sec-cloud"');
+  expect(html).toContain('/blob/main/docs/canvas-cloud.md');
+  expect(html).not.toContain('/blob/dev/');
   for (const [, id] of html.matchAll(/href="#(ak-sec-[^"]+)"/g)) {
     expect(html).toContain(`id="${id}"`);
   }

@@ -12,3 +12,6 @@ export interface BuiltPart {
 
 /** The compiler, and the part of it that draws canvas frames. */
 export function buildEditorCompilerParts(): Promise<{ compiler: BuiltPart; canvas: BuiltPart }>;
+
+/** The browser runtime in an editable Canvas. */
+export function buildCanvasEditor(): Promise<string>;

@@ -1,5 +1,5 @@
 /** Which lock protects which field. */
-import type { LockAspect } from '../types.js';
+import type { DesignNode, LockAspect } from '../types.js';
 
 export const ASPECT_FIELDS: Readonly<Record<LockAspect, readonly string[]>> = {
   content: [
@@ -46,3 +46,16 @@ export const ASPECT_FIELDS: Readonly<Record<LockAspect, readonly string[]>> = {
   ],
   motion: ['motion'],
 };
+
+/** Moving navigation is protected independently of public labels and instant links. */
+export function movingLinks(node: DesignNode | undefined) {
+  if (!node?.links?.some((link) => link.transition && link.transition !== 'instant')) return [];
+  // A competing trigger can displace a moving edge even if the edge itself
+  // is untouched. In this case protect the whole routing table, except labels.
+  return node.links.map(({ on, to, action = 'navigate', transition = 'instant' }) => ({
+    on,
+    to,
+    action,
+    transition,
+  }));
+}

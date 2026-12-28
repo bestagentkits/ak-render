@@ -1,0 +1,25 @@
+.page { display: flex; flex-direction: column; gap: 22px; padding: 22px; background-color: #fff8e8; }
+.intro { display: flex; flex-direction: column; gap: 8px; }
+.edition { color: #a13e1a; font-weight: 700; font-size: 13px; letter-spacing: 1.6px; line-height: 1.4; }
+.title { color: #113d40; font-weight: 700; font-size: 34px; letter-spacing: -1px; line-height: 1.2; }
+.subtitle { color: #345254; font-size: 17px; line-height: 1.5; }
+.print { width: 100%; height: 130px; object-fit: cover; }
+.route { display: flex; flex-direction: column; gap: 16px; }
+.place { display: flex; flex-direction: column; gap: 9px; padding: 20px; background-color: #123f42; border-radius: 12px; }
+.marker { color: #ffbf78; font-weight: 700; font-size: 15px; letter-spacing: 1px; line-height: 1.4; }
+.heading { color: #fff8e8; font-weight: 700; font-size: 23px; line-height: 1.3; }
+.copy { color: #e0eddf; font-size: 16px; line-height: 1.5; }
+@media (min-width: 550px) { .print { height: 175px; } }
+@media (min-width: 760px) {
+  .page { padding: 36px; gap: 28px; }
+  .title { font-size: 52px; }
+  .print { height: 208px; }
+  .route { flex-direction: row; }
+  .place { flex: 1; min-width: 0; }
+}
+@media (min-width: 1024px) {
+  .page { padding: 54px; }
+  .title { font-size: 64px; }
+  .print { height: 340px; }
+  .place { padding: 28px; }
+}

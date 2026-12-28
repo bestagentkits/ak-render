@@ -132,7 +132,7 @@ export async function buildCapabilityManifest() {
       sources.SUPPORTED_VERSIONS,
       sources.SERVED_SKILLS,
     ),
-    // The hosted surface where DOCUMENTS_ENABLED=1 (staging only): no client
+    // The hosted surface where DOCUMENTS_ENABLED=1: no client
     // policy names it, and production serves `remote`.
     remoteDocuments: await sources.surfaceCapabilities(
       [...sources.REMOTE_TOOLS, ...sources.REMOTE_DOCUMENT_TOOLS],

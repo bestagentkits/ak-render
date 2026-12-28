@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Canvas · Host example</title>
+<style>
+  :root { color-scheme:light dark; font:15px/1.5 system-ui,sans-serif; color:#22312f; background:#f6f7f5 }
+  body { max-width:850px; margin:clamp(16px,5vw,64px) auto; padding:0 18px }
+  h1 { font:normal clamp(28px,5vw,42px)/1.1 Georgia,serif; margin:0 0 12px }
+  p { max-width:60ch; margin:10px 0 24px }
+  nav { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-top:18px }
+  button { font:600 14px/1.4 system-ui,sans-serif; color:white; background:#176250; border:none; border-radius:9px; padding:10px 16px; cursor:pointer }
+  output { font-size:13px }
+  @media(prefers-color-scheme:dark){ :root{color:#edf6f3;background:#0c1518} button{background:#95dec4;color:#102921} }
+</style>
+<main>
+  <h1>Postcard workshop</h1>
+  <p>Select the headline to change the text, or drag a shape. Undo stays inside the card.</p>
+  <div id="canvas"></div>
+  <nav aria-label="File"><button id="save">Save design</button><button id="export">Export SVG</button><output id="feedback"></output></nav>
+</main>
+<script src="host.js"></script>
+</html>

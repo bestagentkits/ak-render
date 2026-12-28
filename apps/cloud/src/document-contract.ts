@@ -3,8 +3,8 @@
  * (ADR 0006). Shared by the REST routes, the remote MCP `document` tool and
  * the two Durable Object classes, so every surface answers the same shapes.
  *
- * This is experimental and staging-only: it runs only where `DOCUMENTS_ENABLED`
- * is `1` and its bindings exist (see `documentsState`). Local compilation never
+ * Experimental documents require `DOCUMENTS_ENABLED=1` and the document
+ * bindings (see `documentsState`). Local compilation never
  * needs it; any revision can be exported and compiled offline.
  *
  * No Node-only import: the Worker bundles this module.
@@ -222,6 +222,7 @@ export interface DocumentMeta {
   /** Fingerprint of the create or import call, for its idempotent replay. */
   createFingerprint: string;
   deck?: true;
+  canvas?: true;
   grants?: DocumentGrant[];
   /** Designated managers of a Workspace-owned document. */
   managers?: { userId: string; at: string }[];
@@ -242,6 +243,7 @@ export interface DocumentMetadataView {
 
 /** What `get`, `create` and every write answer about a document. */
 export interface DocumentView extends DocumentMetadataView {
+  canvas?: true;
   title: string;
 }
 
@@ -261,7 +263,7 @@ export function metadataViewOf(meta: DocumentMeta): DocumentMetadataView {
 }
 
 export function viewOf(meta: DocumentMeta): DocumentView {
-  return { ...metadataViewOf(meta), title: meta.title };
+  return { ...metadataViewOf(meta), title: meta.title, ...(meta.canvas ? {canvas: true} : {}) };
 }
 
 /** The R2 key of one spec body: content-addressed under its document. */
@@ -278,8 +280,8 @@ export type DocumentsEnv = Env & {
 };
 
 /**
- * `off`: the flag is not `1`, so routes are 404 and the tool is not listed
- * (production). `unbound`: the flag is on but a binding is missing, so every
+ * `off`: the flag is not `1`, so routes are 404 and the tool is not listed.
+ * `unbound`: the flag is on but a binding is missing, so every
  * call answers DOC_UNAVAILABLE. `on`: served.
  */
 export function documentsState(env: Env): 'off' | 'unbound' | 'on' {

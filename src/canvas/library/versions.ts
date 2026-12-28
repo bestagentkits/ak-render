@@ -336,7 +336,7 @@ function namesOf(
 
 type Links = NonNullable<DesignNode['links']>;
 
-const sameLink = (a: Links[number]) => (b: Links[number]) => a.on === b.on && a.to === b.to;
+const sameLink = (a: Links[number]) => (b: Links[number]) => jsonEqual(a, b);
 
 const joinLinks = (first: Links, second: Links): Links =>
   [...first, ...second.filter((link) => !first.some(sameLink(link)))].slice(0, 32);

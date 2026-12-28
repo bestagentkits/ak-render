@@ -444,6 +444,12 @@ Pass `retainSpec: true` to keep the spec beside the page, and call the
 remote-only `artifact-export` with the `artifactUrl` for signed, expiring
 download URLs of the HTML, a PNG, a PDF or the retained spec, so the page can be
 saved and edited locally without its bytes passing through the agent.
+Use `document` to manage [Cloud pages and decks](docs/documents.md).
+Use `publish` with destination `reports` and a path for a [versioned report](docs/publish-destinations.md).
+The `destination` tool lists versions and supports rollback and revocation.
+Any AgentKit account can render over OAuth. The free tier allows ten calls
+per minute. Sharing requires a kit and the share grant. API keys require a kit.
+
 ```json
 {
   "mcpServers": {
@@ -607,6 +613,8 @@ import {
 | `loadTheme(input)` | Validate and resolve a theme preset | Available |
 | `exportDeckPptx(deck, options)` | A deck as a native `.pptx` with a per-object compatibility report ([PowerPoint export](docs/slides-pptx.md); not verified in PowerPoint or Keynote) | Available |
 | `buildThemeCatalog(options)` | Discover built-in, user, project, and explicit presets | Available |
+| `@bestagentkits/render/canvas-editable` | [Make a private editable Canvas HTML file](docs/canvas-export.md#editable-html) that can save a copy and publish an individual frame offline. | Available |
+| `@bestagentkits/render/canvas-sdk` | [Embed a local Canvas](docs/canvas-sdk.md) with its own selection, history and host permissions. | Available |
 | `parseDesign`, `resolveLayout`, `resolveScene`, `sceneToSvg` and related canvas exports | Read, lay out and draw `.akdesign` design files ([design files](docs/design-files.md), [Canvas Studio](docs/canvas-studio.md), [import and export](docs/canvas-export.md), [libraries](docs/canvas-libraries.md), [frames in pages](docs/canvas-bridge.md), [agent edits](docs/canvas-agent.md)) | Available |
 
 ## Web decks and PowerPoint
@@ -666,6 +674,7 @@ ak-render themes
 ak-render mcp [--live]                    # MCP server over stdio; --live adds the live-preview tool
 ak-render canvas studio <file.akdesign|folder> [--port <n>]  # local design editor
 ak-render canvas export <file.akdesign> [--format <package|yaml|json>] [--out <file>]  # portable copy
+ak-render canvas export <file.akdesign> --format editable-html [--out <file.html>]  # private offline editor
 ak-render canvas export <file.akdesign> --format <svg|png|jpeg|pdf|html> [--frame <id|name>] [--out <file>]  # one frame
 ak-render canvas import <package.zip|design.yaml|design.json> [--out <file.akdesign>]
 ak-render canvas grant <file.akdesign> --ids <layer,...>              # let an agent edit these layers
@@ -676,6 +685,11 @@ ak-render --version
 ```
 
 Every command accepts `--json` and never prompts.
+
+For the production Cloud service, see [Cloud documents and decks](docs/cloud-docs-editing.md),
+[shared Canvas designs](docs/canvas-cloud.md), [live previews](docs/live-preview.md)
+and [versioned reports](docs/publish-destinations.md). Use the source build
+for `canvas cloud` and [interactive prototypes](docs/canvas-prototype.md).
 
 ## Fixtures and snapshots
 

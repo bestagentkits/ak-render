@@ -10,6 +10,15 @@ Previews and shares keep their TTLs exactly as before.
 Nothing here touches the compiler. `render(spec)` and `compile` are
 unchanged; a destination only stores the bytes `publish` already verified.
 
+## Hosted reports
+
+On `https://render.agentkit.best/mcp`, use the `publish` tool with
+`"destination": "reports", "path": "weekly/summary"` and a page spec.
+Each path retains the current version and up to ten previous versions.
+Leave visibility private to keep
+the report off the public web. Public visibility requires the owner's explicit
+choice and both render and share permissions.
+
 ## The contract
 
 `src/publish/destination/` is provider-neutral and free of Node built-ins.

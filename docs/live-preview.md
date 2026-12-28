@@ -483,16 +483,15 @@ both take the last slot. A slot comes back when its session completes, is
 cancelled, is disabled or expires; the counter also drops a slot at its
 session's expiry on its own, so a lost release holds it no longer than the TTL.
 If the counter cannot answer, the start is refused (`LIVE_UNAVAILABLE`) rather
-than allowed past an unknown count. Nothing here is deployed by this change.
+than allowed past an unknown count.
 
 ### Hosted media
 
-Opt-in (#304). With the `LIVE_MEDIA` R2 binding (a private bucket of its own,
-never the shares bucket) the hosted surface does what the local server does
-with the working directory, from files the writer uploads. Without it nothing
-changes: no upload route answers, the snapshot names no asset base and no file
-is served. The final page is still exactly `compile(spec)` with its relative
-paths; nothing is uploaded into it, inlined or rewritten.
+Hosted media stays opt-in (#304). Production and staging each bind
+`LIVE_MEDIA` to a dedicated private R2 bucket. The writer explicitly uploads
+the files a session needs. A deployment without this binding has no upload
+route or asset base and serves no files. The final page is still exactly
+`compile(spec)` with its original relative paths.
 
 | Route | Auth | Limit |
 | --- | --- | --- |

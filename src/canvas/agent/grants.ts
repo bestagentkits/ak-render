@@ -25,6 +25,7 @@ import { copyBase } from './copy-locks.js';
 import { CANVAS_AGENT_LIMITS } from './limits.js';
 import { type Carried, judgeOverrides, wholeRuns } from './overrides.js';
 import type { AgentState } from './state.js';
+import { type Assignment, assignment, type TaskWork } from './task-model.js';
 
 export { classOfField, EDIT_CLASSES, type EditClass, type Rejection, runClasses };
 
@@ -41,6 +42,9 @@ export interface Grant {
   expiresRevision?: string;
   /** Such a grant after it was used or passed. It never holds again. */
   ended?: boolean;
+  /** One branch per CLI task grant. Its commands are private to the local record. */
+  task?: Assignment;
+  work?: TaskWork;
 }
 
 export interface GrantRequest {
@@ -50,6 +54,8 @@ export interface GrantRequest {
   classes: string[];
   sharedDefinitions: string[];
   once: boolean;
+  agent?: string;
+  task?: string;
 }
 
 /** Make and keep a grant. Only the command a person runs calls this. */
@@ -81,15 +87,22 @@ export function createGrant(state: AgentState, request: GrantRequest): Grant {
     objectIds: [...new Set(objectIds)].sort(),
     classes: [...new Set(classes)].sort() as EditClass[],
     sharedDefinitions: [...new Set(sharedDefinitions)].sort(),
+    ...(request.agent !== undefined || request.task !== undefined
+      ? { task: assignment(request) }
+      : {}),
     ...(request.once ? { expiresRevision: designHash(document) } : {}),
   };
-  state.set('grants', grant.id, grant);
+  // Older clients must not mistake a branch for permission to write directly.
+  state.set(grant.task ? 'tasks' : 'grants', grant.id, grant);
   return grant;
 }
 
 /** Every grant kept for a design file, ended ones included. */
-export const grantRecords = (state: AgentState, file: string): Grant[] =>
-  state.list<Grant>('grants').filter((grant) => grant.file === file);
+export const grantRecords = (
+  state: AgentState,
+  file: string,
+  kind: 'grants' | 'tasks' = 'grants',
+): Grant[] => state.list<Grant>(kind).filter((grant) => grant.file === file);
 
 export const endGrant = (state: AgentState, grant: Grant): void =>
   state.set('grants', grant.id, { ...grant, ended: true });
@@ -116,7 +129,8 @@ export function grantFor(
   document: DesignDocument,
   wanted: unknown,
 ): Grant {
-  const held = grantsFor(state, file, document);
+  // A branch cannot be applied as an ordinary proposal, even implicitly.
+  const held = grantsFor(state, file, document).filter((grant) => !grant.task);
   const ask =
     'ask the person to run: ak-render canvas grant <file> --ids <layer,...> [--allow content,style,geometry]';
   if (wanted !== undefined) {

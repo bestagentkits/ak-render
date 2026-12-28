@@ -146,3 +146,11 @@ ${compiler}`;
   if (/<\/script/iu.test(code)) throw new Error('deck compiler must not contain </script');
   return code;
 }
+
+/** Standalone Canvas uses the same editor as the browser SDK. */
+export async function buildCanvasEditor() {
+  const { code } = await bundle('src/canvas/offline/main.ts', []);
+  if (/\beval\(|new Function\(|<\/script/iu.test(code))
+    throw new Error('Canvas editor must be safe to inline');
+  return code;
+}

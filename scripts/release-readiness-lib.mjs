@@ -12,6 +12,17 @@
 const sameList = (a, b) => a.length === b.length && a.every((value, index) => value === b[index]);
 const shortSha = (sha) => (typeof sha === 'string' ? sha.slice(0, 7) : String(sha));
 
+/** Both official Worker aliases use the registered AgentKit OAuth audience. */
+export function expectedOAuthResource(baseUrl) {
+  if (
+    baseUrl === 'https://ak-render-cloud.digitop.workers.dev' ||
+    baseUrl === 'https://ak-render-cloud-staging.digitop.workers.dev'
+  ) {
+    return 'https://render.agentkit.best/mcp';
+  }
+  return `${baseUrl}/mcp`;
+}
+
 /** True when two commit ids name the same commit (either may be abbreviated). */
 export function sameCommit(a, b) {
   if (typeof a !== 'string' || typeof b !== 'string' || a === '' || b === '') return false;
@@ -121,6 +132,7 @@ function skillFindings(manifest, remote, capabilities, version) {
  *
  * @param {object} input
  * @param {object} input.manifest      the source capability manifest
+ * @param {boolean} [input.documents]  expect the document tool (default true for production)
  * @param {string} input.sourceSha     the commit being released
  * @param {string} [input.expectBuild] require the live build to be exactly this commit
  * @param {string} input.baseUrl       the endpoint the live answers came from
@@ -131,6 +143,7 @@ function skillFindings(manifest, remote, capabilities, version) {
  */
 export function compareReadiness({
   manifest,
+  documents = true,
   sourceSha,
   expectBuild,
   baseUrl,
@@ -140,7 +153,9 @@ export function compareReadiness({
 }) {
   const findings = [];
   const add = (level, code, message) => findings.push({ level, code, message });
-  const remote = manifest.surfaces.remote;
+  // Choose from the release policy, never from the live tool list. A missing
+  // document tool must fail readiness even if the Worker reports a valid hash.
+  const remote = documents ? manifest.surfaces.remoteDocuments : manifest.surfaces.remote;
   const version = live.version;
 
   if (version === undefined) {

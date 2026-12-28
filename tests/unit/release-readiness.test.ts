@@ -15,6 +15,16 @@ import * as readiness from '../../scripts/release-readiness-lib.mjs';
 
 const { compareReadiness, formatReport, sameCommit } = readiness;
 
+it('checks the canonical OAuth audience only for the official Worker aliases', () => {
+  const canonical = 'https://render.agentkit.best/mcp';
+  for (const alias of ['ak-render-cloud', 'ak-render-cloud-staging']) {
+    expect(readiness.expectedOAuthResource(`https://${alias}.digitop.workers.dev`)).toBe(canonical);
+  }
+  const other = 'https://ak-render-cloud.example.workers.dev';
+  expect(readiness.expectedOAuthResource(other)).toBe(`${other}/mcp`);
+  expect(readiness.expectedOAuthResource('https://render.agentkit.best')).toBe(canonical);
+});
+
 interface Tool {
   name: string;
   inputSchemaHash: string;
@@ -26,11 +36,18 @@ interface Skill {
   uri: string;
   entryHash: string;
 }
+interface Surface {
+  hash: string;
+  protocolVersions: string[];
+  tools: Tool[];
+  skills: Skill[];
+}
 interface Manifest {
   manifestVersion: number;
   package: { name: string; version: string };
   surfaces: {
-    remote: { hash: string; protocolVersions: string[]; tools: Tool[]; skills: Skill[] };
+    remote: Surface;
+    remoteDocuments: Surface;
   };
   clients: Record<string, Record<string, unknown>>;
 }
@@ -76,24 +93,24 @@ const recordedSource: Manifest = {
 const SOURCE = '7825125d8b3c0e1f2a4b6c8d0e2f4a6b8c0d2e4f';
 const OLD = 'f4b70ad201e49b477461a03e6e82c00f3748d270';
 const BASE_URL = 'https://render.agentkit.best';
-const remote = manifest.surfaces.remote;
+const remote = manifest.surfaces.remoteDocuments;
 
 /** What a Worker built from this source reports. */
-function current(build = SOURCE) {
+function current(build = SOURCE, surface = remote) {
   return {
     version: {
       name: manifest.package.name,
       version: manifest.package.version,
       build,
-      protocolVersions: remote.protocolVersions,
-      tools: remote.tools.map((tool) => tool.name),
+      protocolVersions: surface.protocolVersions,
+      tools: surface.tools.map((tool) => tool.name),
       capabilityManifestVersion: manifest.manifestVersion,
-      toolManifestHash: remote.hash,
+      toolManifestHash: surface.hash,
     },
     capabilities: {
       capabilityManifestVersion: manifest.manifestVersion,
-      ...remote,
-    } as Record<string, unknown> & typeof remote,
+      ...surface,
+    } as Record<string, unknown> & Surface,
   };
 }
 
@@ -112,7 +129,11 @@ function check(live: unknown, extra: Record<string, unknown> = {}, source: Manif
 
 describe('release readiness', () => {
   it('reports the recorded production drift: a stale build without a manifest hash', () => {
-    const { report, errors } = check(production, { ancestor: true, behind: 209 }, recordedSource);
+    const { report, errors } = check(
+      production,
+      { documents: false, ancestor: true, behind: 209 },
+      recordedSource,
+    );
     expect(report.ok).toBe(false);
     expect(errors).toEqual(['manifest-hash-missing', 'stale-build']);
     expect(formatReport(report)).toContain('lags source 7825125 (209 commits behind)');
@@ -120,7 +141,11 @@ describe('release readiness', () => {
   });
 
   it('names a live build from another line of history as diverged, not lagging', () => {
-    const diverged = check(production, { ancestor: false, behind: 209 }, recordedSource);
+    const diverged = check(
+      production,
+      { documents: false, ancestor: false, behind: 209 },
+      recordedSource,
+    );
     expect(diverged.errors).toEqual(['manifest-hash-missing', 'stale-build']);
     const stale = diverged.report.findings.find((finding) => finding.code === 'stale-build');
     expect(stale?.level).toBe('error');
@@ -138,7 +163,7 @@ describe('release readiness', () => {
   });
 
   it('claims no lag and no commit count when the ancestry is unknown', () => {
-    const unknown = check(production, { behind: 209 }, recordedSource);
+    const unknown = check(production, { documents: false, behind: 209 }, recordedSource);
     const stale = unknown.report.findings.find((finding) => finding.code === 'stale-build');
     expect(stale?.level).toBe('error');
     expect(stale?.message).toBe(
@@ -153,6 +178,18 @@ describe('release readiness', () => {
     expect(info).toContain('contract-match');
     expect(info).toContain('build-current');
     expect(formatReport(report)).toMatch(/result: READY\n$/u);
+  });
+
+  it('requires the production document tool unless explicitly checking a disabled deployment', () => {
+    const disabled = current(SOURCE, manifest.surfaces.remote);
+    const drift = check(disabled);
+    expect(drift.errors).toEqual(['tool-missing', 'contract-mismatch']);
+    expect(formatReport(drift.report)).toContain('not served: document');
+    expect(check(disabled, { documents: false }).report.ok).toBe(true);
+    expect(check(current(), { documents: false }).errors).toEqual([
+      'tool-unexpected',
+      'contract-mismatch',
+    ]);
   });
 
   it('allows a lagging build that serves the same contract, unless a build is expected', () => {
@@ -303,4 +340,13 @@ describe('release-readiness CLI', () => {
     const refused = run(current(), '--base-url', 'http://render.example.test');
     expect(refused.status).toBe(2);
   });
+
+  it('can verify a deployment with documents deliberately switched off', () => {
+    const disabled = current(SOURCE, manifest.surfaces.remote);
+    const drift = run(disabled);
+    expect(drift.status, drift.stderr).toBe(1);
+    expect(drift.stdout).toContain('not served: document');
+    const ready = run(disabled, '--no-documents');
+    expect(ready.status, ready.stdout + ready.stderr).toBe(0);
+  }, 30_000);
 });

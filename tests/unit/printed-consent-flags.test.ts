@@ -27,11 +27,6 @@ const KEPT: Record<string, RegExp[]> = {
     /\['--force'\] : \[\]|options\.has\('--force'\)/u,
   ],
   'canvas/agent/service.ts': [/needs confirm: true \(--yes on the command line\)/u],
-  'canvas/cli/agent.ts': [
-    /^const SWITCHES: /u,
-    /^ {4}own: \[\.\.\.ARGS, '--proposal', '--revision', '--yes'\],$/u,
-    /'ak-render canvas apply </u,
-  ],
   // A comment on what Studio saves write through.
   'canvas/studio/studio-save.ts': [/^ \* .*import or export with `--force`/u],
   'cli-document.ts': [
@@ -41,6 +36,34 @@ const KEPT: Record<string, RegExp[]> = {
   'document/document-service.ts': [/needs confirm: true \(--confirm\); ask the person first/u],
 };
 
+// Match the complete static usage or parser line in its own file only.
+// An interpolated command, a concrete target or an extra flag must still fail.
+const CANVAS_GRAMMAR: Record<string, readonly string[]> = {
+  'canvas/cli/agent.ts': [
+    "const SWITCHES: Record<string, string> = { '--once': 'once', '--yes': 'confirm' };",
+    "own: [...ARGS, '--proposal', '--revision', '--yes'],",
+    "'ak-render canvas apply <file.akdesign> --proposal <id> --revision <r> --yes [--dry-run]',",
+    "'ak-render canvas task cancel <file.akdesign> --grant <id> --yes',",
+    "'ak-render canvas task merge <file.akdesign> --grant <id> --review <digest> --yes',",
+    "'ak-render canvas task rollback <file.akdesign> --grant <id> --revision <merged> --yes',",
+    "cancel: ['--yes'],",
+    "merge: ['--review', '--yes'],",
+    "rollback: ['--revision', '--yes'],",
+  ],
+  'canvas/cli/cloud.ts': [
+    "'ak-render canvas cloud grant <id> <user> <viewer|reviewer|editor> --yes',",
+    "'ak-render canvas cloud revoke <id> <user> --yes',",
+    ": ['--yes']),",
+    "const param = value === '--new' || value === '--yes' ? 'true' : rest[++i];",
+    "if (!options.has('--yes')) throw new Usage();",
+  ],
+};
+
+const carriesConsent = (name: string, line: string): boolean =>
+  FLAG.test(line) &&
+  !CANVAS_GRAMMAR[name]?.includes(line.trim()) &&
+  !KEPT[name]?.some((kept) => kept.test(line));
+
 const sources = (folder: string): string[] =>
   readdirSync(folder, { withFileTypes: true }).flatMap((entry) => {
     const path = join(folder, entry.name);
@@ -49,12 +72,32 @@ const sources = (folder: string): string[] =>
   });
 
 describe('suggested commands', () => {
+  it.each([
+    ['canvas/cli/cloud.ts', "'ak-render canvas cloud revoke doc-id sam --yes',"],
+    [
+      'canvas/cli/cloud.ts',
+      "suggest('ak-render canvas cloud grant <id> <user> <viewer|reviewer|editor> --yes');",
+    ],
+    [
+      'canvas/cli/agent.ts',
+      "'ak-render canvas task cancel <file.akdesign> --grant <id> --yes --force',",
+    ],
+    [
+      'canvas/cli/agent.ts',
+      "return 'ak-render canvas task merge ' + file + ' --grant ' + id + ' --review ' + review + ' --yes';",
+    ],
+    ['canvas/cli/agent.ts', "merge: ['--review', '--yes'], next: 'apply --yes',"],
+    ['canvas/agent/tasks.ts', "'ak-render canvas task cancel <file.akdesign> --grant <id> --yes',"],
+  ])('detect consent in a suggestion in %s: %s', (file, line) => {
+    expect(carriesConsent(file, line)).toBe(true);
+  });
+
   it('carry no consent flag', () => {
     const found = sources(SRC).flatMap((path) => {
       const name = relative(SRC, path).replaceAll('\\', '/');
       return readFileSync(path, 'utf8')
         .split('\n')
-        .filter((line) => FLAG.test(line) && !KEPT[name]?.some((kept) => kept.test(line)))
+        .filter((line) => carriesConsent(name, line))
         .map((line) => `${name}: ${line.trim()}`);
     });
     expect(found).toEqual([]);

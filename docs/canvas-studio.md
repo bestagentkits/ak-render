@@ -14,6 +14,9 @@ Studio when it left some out. Hidden folders, `node_modules` and links are not l
 on the command line always opens, or the command fails and says why. The command prints the address
 and runs until interrupted.
 
+To share a copy explicitly, see [Canvas Cloud collaboration](./canvas-cloud.md).
+The separate Cloud command also runs the editor locally.
+
 ## Parts
 
 | Part | Where |
@@ -212,3 +215,5 @@ tests are `tests/browser/canvas-studio-*.spec.ts`, over
 [`fixtures/canvas/studio/`](../fixtures/canvas/studio). `CANVAS_TIMINGS=1` also runs the pan and
 drag timings, last recorded in
 [`artifacts/canvas-studio-timings.json`](artifacts/canvas-studio-timings.json).
+The separate [stage profile](canvas-profile.md) measures layout, drawing, selection, pan, zoom
+and retained JavaScript heap at 100, 1k, 5k and 20k layers.

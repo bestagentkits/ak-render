@@ -84,6 +84,18 @@ const editable = compileEditable(
 writeFileSync(join(outDir, 'keynote.html'), keynote.html);
 writeFileSync(join(outDir, 'editable.html'), editable.html);
 
+// An editable Canvas embeds the entire design. Use only public fixtures here.
+const { read } = await import('../dist/canvas/sdk/drawing.js');
+const { compileEditableCanvas } = await import('../dist/canvas/offline/compile.js');
+const { compilePrototype } = await import('../dist/canvas/prototype/compile.js');
+function design(path) {
+  return read(readFileSync(join(repoRoot, 'fixtures/canvas', path), 'utf8')).document;
+}
+const canvas = compileEditableCanvas(design('studio/demo.akdesign'));
+const prototype = compilePrototype(design('prototype/fieldnotes.akdesign'), 'login');
+writeFileSync(join(outDir, 'canvas.html'), canvas.html);
+writeFileSync(join(outDir, 'prototype.html'), prototype.html);
+
 for (const name of assets) {
   cpSync(join(galleryAssetsDir, name), join(outDir, 'assets', name));
 }

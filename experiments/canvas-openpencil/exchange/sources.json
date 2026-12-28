@@ -1,0 +1,43 @@
+{
+  "ak": {
+    "files": {
+      "autoLayout.fig": "0cbd1fc58ee05d47c9a58a2894c1dc821b1d0d18c05b10ecf76860e08f24a245",
+      "constraints.fig": "c7cdfec3b5fd136230ccf6a3cfc0c2de82d24b2952c4e83c70d123cca2aaaec9",
+      "effects.fig": "4be9b131b1821f2b96598315be7b1c9bb2260a574f5455f591bb26e568c9525c",
+      "gradient.fig": "53d0a3dc0c1b6c220a018cc343b6d6db248893ff51b1b932d49ed52d981d307f",
+      "mask.fig": "946ffed3379c6d53823080e38b0f420ccf2d4358741b203ce572c590212b4421",
+      "path.fig": "4a7dbafcbd82fefe2dc736b2f6e2ce9bd28291c5d6c79ce8e13cfa04a9c580de",
+      "prototype.fig": "8c83d0505df1ebe350f6ec0960b29bd2ecfa430aaa67c34574b86274bb8556d8",
+      "text.fig": "f6304e319042ad16bd99fcc4c6e1b223b5bd9b93bba7fca86dc62aed43f7c689",
+      "variables.fig": "cae172c6bb25e1d70427244d427fdc94b226a350309c0431ba4267a02b9d01cc",
+      "variants.fig": "86276a08ebc98a402719f1ca9be903f336ad8c7e58d31c2c4e9434c7b8fdb9f6"
+    }
+  },
+  "sketch": {
+    "repo": "sketch-hq/fig2sketch",
+    "commit": "b2166405694b63838aa8c796a2382116dfe2916b",
+    "folder": "tests/data/",
+    "license": "84e1526f677f3431a7a0ff00cdfca15a3fd2f755983885c98df492e8fdda55f9",
+    "files": {
+      "broken_images.fig": "0f7534d05369a6739375e6245a9a51a80c30d34999f90d1c817cfcbef2559f79",
+      "corners.fig": "2d1aa94b4fffa882bb229dfebd7c5e30ed6fc9ae3390071cb40c953ff2d942b6",
+      "noise_and_grain.fig": "ee3b467033f20fde9255f200eca0cb92e23ee6feeb9087a0f5b47f3a90d0a957",
+      "prototyping.fig": "90607b4ccea74b90da359b9888c57cb2e023832b67eefdf3d1c3493f16f6e818",
+      "prototyping_components.fig": "e9d442674128cfdbd5ac4c5a74d329d9cefcd388fd16165d3e47550739cc01cb",
+      "prototyping_swaps_and_instances.fig": "ee6be08d435d833fa3c399b369acab370faa385ad6456fe2599fdfd1e6207315",
+      "sections.fig": "7b2693f9bd69ddad2f91404a6bb1041931bd4744f5b52644b8fc74b4868fd768",
+      "stacks_wrap.fig": "92f15ff966fb78c2db369d4d2b2430a2f8eaae1642525916c693443f94eafa12",
+      "structure.fig": "2625997d999ecec64de7f8f8c2e4c57a714f1006e362ba79a118ae9606113b50",
+      "vector.fig": "3802d80f8581af7d4b1aa90ccf946dc1c656fb281daa22cd3eb4b8cad7cfc865"
+    }
+  },
+  "openpencil": {
+    "repo": "open-pencil/open-pencil",
+    "commit": "85b83cf0505cff720a49b50e0177be8b3b83273c",
+    "folder": "tests/fixtures/",
+    "license": "38ac54d3b48ccb6b3c0044b37bec1d75c21c3dc38b34a5a8c52a3cea34ba514b",
+    "files": {
+      "variable-override-precedence.fig": "636796f9c78161e084ebd972b5a7d78a7d7c5211e48047e576249946d3237e78"
+    }
+  }
+}

@@ -17,6 +17,132 @@ Release mechanics and the compatibility contract live in
 - The AK Render landing page now opens a sample slide deck and an editable
   document, shows Canvas Studio and links to 3D and social post demos. (#502)
 
+- Canvas Studio keeps offscreen clipped artboards out of the browser's paint
+  work, reuses unchanged SVG roots and narrows pointer picks before checking
+  geometry and locks. [Stage measurements](./docs/canvas-profile.md) cover
+  100 to 20,000 layers on software rendering. Hardware checks remain open. (#263)
+
+### Added
+
+- Production enables Cloud Documents for pages, slide decks and Canvas designs.
+  Live preview supports hosted media, and report destinations default to
+  private access. Local files still require an explicit upload. (#508)
+- [Canvas prototypes](./docs/canvas-prototype.md) connect screens with typed
+  links, transitions, overlays and Back. The optional local command writes a
+  standalone keyboard-accessible HTML preview with static routes for print and
+  script-free viewing. The additional .fig check runs only on pinned test files
+  outside the package. Handoff refuses offscreen layers and clipped text or
+  hotspots even inside rotated, rounded and nested frames. Full-screen hotspots
+  still fit when a rotated viewport rounds to four decimals. (#272, #488, #490)
+- An [offline graph workspace](./experiments/canvas-graphs/README.md) adds
+  sticky notes, connectors, mind maps, architecture diagrams and optional
+  DAG checks. The editor keeps labels and links through drag, re-layout,
+  undo and export. Word wrapping respects Vietnamese combining marks and
+  the sample keeps connector captions clear of cards. Moving a card updates
+  its position and affected connectors in place. Wide uppercase and mixed
+  labels fit the cards in both the editor and published diagrams.
+  (#273, #483, #484, #485, #489)
+
+- The opt-in [local Canvas registry](./experiments/canvas-registry/README.md)
+  supports private and community libraries, independent review, caller-scoped
+  discovery, offline pins, rollback and revocation. Each extension release
+  needs a separate CLI grant for its declared built-in operations. Library
+  listings accept only the name and type of each required token. (#274, #486)
+- The [Canvas source diff experiment](./experiments/canvas-sync/README.md)
+  maps reviewed edits back to HTML, TSX and CSS literals. It stages new
+  copies, checks build, behavior and visual evidence against the candidate
+  hashes and can restore the original bytes in a separate directory. (#268)
+- An opt-in [Canvas workspace for Motion Studio](./experiments/canvas-motion/README.md)
+  edits layer keyframes, paths and morph targets, freezes SVG frames and
+  exports silent MP4 or WebM clips. Open a separate 3D scene to edit objects,
+  camera and materials. Studio hides its cover while editing to keep the
+  preview in place. The Night flight example keeps the swift clear of
+  the heading throughout the clip. Tab and Shift+Tab now keep their place
+  in both inspectors. Available from a source checkout. (#271, #473, #475, #476)
+- Optional local [Canvas task branches](./docs/canvas-tasks.md) let a human
+  review each agent's proposed artboard edits, detect changes to shared tokens
+  and components, cancel work, approve a merge or undo it. (#266)
+
+- Optional Canvas Cloud collaboration keeps Studio on the user's machine.
+  Explicit uploads, document grants, layer comments, recent activity, revision
+  checks and local copies let people compare concurrent edits before choosing
+  what to save. The Cloud panel omits empty change notices. Editors can
+  download a separate draft when a newer lock prevents restoration. [Guide](./docs/canvas-cloud.md) (#265, #461, #466)
+
+- A separate [Canvas graphics experiment](./experiments/canvas-graphics/README.md)
+  adds Boolean paths, editable masks and networks, explicit outline and raster
+  effects, and a bounded static PDF reader. Each import keeps the original
+  PDF and reports conversion limits per object. (#269)
+
+- A [local Canvas import experiment](./experiments/canvas-import/README.md)
+  converts approved HTML and static TSX snapshots into editable layers and
+  reusable components. It records private source mappings and omissions,
+  leaves source files untouched and never runs imported code. (#270)
+- A [repository-only Canvas experiment](./experiments/canvas-codegen/README.md)
+  proposes React and Vue components with Tailwind utilities from a reviewed
+  local component map. It reports unsupported layers and leaves existing
+  project files untouched. (#267)
+- `pnpm canvas:matrix` checks native design files, scoped edits, local and
+  embedded editing, offline handoff and reader output before a Canvas
+  release. The [release matrix](./docs/canvas-matrix.md) records the open
+  hardware, native input and Figma checks. (#264)
+
+- `canvas export --format editable-html` creates a private offline editor for
+  the whole design. Edit plain text, move layers, save an independent copy or
+  download the native source. Publish a single frame without the editor or
+  source using `--format html`. [Editable HTML](./docs/canvas-export.md#editable-html)
+  explains the file picker and download fallback. (#261)
+- Embed a Canvas in a browser with `@bestagentkits/render/canvas-sdk`.
+  Each mount keeps its own selection, undo history and permissions. Hosts can
+  load native files, edit with the Canvas commands, save a design and export
+  a frame to SVG or HTML offline. A small host example is included. (#260)
+- A repository-only experiment checks two-way `.fig` exchange on pinned fixtures
+  and rejects blank visual comparisons. Public import and export remain disabled.
+  (#258, #444)
+
+### Fixed
+
+- Cloud smoke tests check the registered OAuth audience on staging and
+  the official Worker fallback hostname. (#509)
+
+- The Canvas Studio import test now uses enough refused files to scroll
+  60 pixels with different system fonts. It checks the exact position before
+  and after the list is rebuilt. Studio behavior is unchanged. (#499)
+- The Docs Studio deck test compares complete exports with the CLI and opens
+  a fresh connection for each download so a busy test run cannot reuse an
+  expired socket. Exported files and the Studio server are unchanged. (#497)
+- The diagram stylesheet check now inventories standalone Canvas prototype
+  animations separately and still checks every name reserved by a compiled
+  page. Generated pages and adapter rules are unchanged. (#493)
+- Frame exports now judge clipping against the artboard’s position on the canvas.
+  An artboard far from the origin could incorrectly report its visible layers as
+  outside the frame. (#482)
+
+- Canvas command help lists local commands first again and includes the
+  optional Cloud commands at the end. (#470)
+- The suggested-command check distinguishes static Canvas CLI usage and
+  option parsing from suggestions that would supply a person's approval.
+  Cloud sharing and task changes still require explicit confirmation. (#477)
+- Canvas task commands now expire ordinary one-time grants when they read or
+  write a new revision. Rolling back the task cannot revive those grants. (#478)
+- The graphics experiment keeps hard edges on bounded integer enlargements
+  of pixel-aligned PDF images at 1:1. Each fractional placement reports the
+  risk of interpolation even at 1:1. (#464)
+
+- Static Canvas import now flags encoded JSX text for review even after
+  repeated spaces or line breaks. HTML entities still decode as read-only
+  text in the source map. (#471)
+- The Canvas component experiment preserves text styling after blank lines
+  and clips output to the selected frame. Fully excluded layers stop
+  generation before either framework receives files. (#462, #463)
+- Printing an editable Canvas while typing now shows the latest applied
+  version and indicates that the pending draft was excluded. (#457)
+- Undo and redo while editing text in an embedded Canvas stay in that draft.
+  Host fields and other Canvas instances keep their native undo history. (#447)
+- In Canvas Studio, an empty artboard reappears when it comes into view after
+  clipping is disabled. Empty vector paths leave other layers selectable on
+  repeated clicks. (#454, #455)
+
 ## [0.8.0] - 2026-12-27
 
 This release adds presenter view, a phone remote, brand tools, motion and

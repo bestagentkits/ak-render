@@ -19,6 +19,9 @@ importSvgCommands(document, source, { x: 40, y: 40 }); // { commands, id, report
 and layer opacity. Every string they write into markup is a number, a parsed hex colour, a fixed
 keyword or escaped text.
 
+[Advanced graphics and static PDF import](../experiments/canvas-graphics/README.md)
+are available separately as a checkout-only P4 experiment.
+
 ## Drawing
 
 - **Shapes** stay parametric in the file. A `polygon` defaults to 3 sides and a `star` to 5 points

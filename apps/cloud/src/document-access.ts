@@ -113,7 +113,7 @@ export async function grant(context: OperationContext): Promise<Response> {
   // A manager grants below their own role, so a grant never makes a manager.
   if (role !== 'viewer' && role !== 'reviewer' && role !== 'editor')
     return bad('role is "viewer", "reviewer" or "editor"');
-  if (role === 'reviewer' && !meta.deck) return bad('only a deck has slide reviewers');
+  if (role === 'reviewer' && !meta.deck && !meta.canvas) return bad('only a deck has slide reviewers');
   const missing = unconfirmed(context);
   if (missing !== undefined) return missing;
   let since = 0;

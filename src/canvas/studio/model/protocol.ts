@@ -9,6 +9,7 @@ export const fontTableKey = (base64: string): string => `${base64.length}:${stab
 export const DESIGN_EXTENSION = '.akdesign';
 
 export interface FileList {
+  cloud?: true;
   /** More designs than these are under the folder: it is searched only so deep and so far. */
   truncated?: boolean;
   root: string;
@@ -23,7 +24,14 @@ export interface FileList {
   open?: string;
 }
 
+export interface CloudFile {
+  revision: number;
+  role: string;
+  canExport: boolean;
+}
+
 export interface LoadedFile {
+  cloud?: CloudFile;
   file: string;
   revision: string;
   source: string;
@@ -51,8 +59,8 @@ export interface SaveError {
 }
 
 export type SaveReply =
-  | { saved: { revision: string } }
-  | { conflict: { head: string } }
+  | { saved: { revision: string; cloudRevision?: number } }
+  | { conflict: { head: string; changed?: string[]; frame?: boolean } }
   | { error: SaveError };
 
 export type SaveAsReply = { saved: LoadedFile } | { error: SaveError };

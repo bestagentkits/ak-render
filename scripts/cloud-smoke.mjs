@@ -5,6 +5,7 @@
  *   BASE_URL=https://render.agentkit.best node scripts/cloud-smoke.mjs
  *   BASE_URL=... TOKEN=<agentkit bearer> node scripts/cloud-smoke.mjs
  *   BASE_URL=... TOKEN=... EXPECT_EXPORT=1 node scripts/cloud-smoke.mjs
+ *   BASE_URL=... EXPECT_DOCUMENTS=0 node scripts/cloud-smoke.mjs
  *
  * Without TOKEN only the unauthenticated surface is checked. Where the
  * deployment enables OAuth, that is the discovery chain: /mcp without a bearer
@@ -26,6 +27,9 @@
  * 2026-07-28 request. EXPECT_BUILD=<sha> fails unless the Worker reports that
  * commit (the deploy job sets it); CURRENT_SHA=<sha> only notes a mismatch, so
  * a smoke-only run shows deploy lag without failing.
+ * Production must list the document tool and require a bearer for the REST
+ * collection. EXPECT_DOCUMENTS=0 checks a deployment with both switched off.
+ * With a user token, also read one page of the personal document index.
  *
  * Every listed tool must state readOnlyHint, destructiveHint and openWorldHint
  * as booleans (with OAuth on, that needs TOKEN), /v1/version must name every
@@ -43,10 +47,12 @@
 
 import { readFileSync } from 'node:fs';
 import { reviewedToolNames } from './build-chatgpt-plugin.mjs';
+import { expectedOAuthResource } from './release-readiness-lib.mjs';
 
 const BASE_URL = (process.env.BASE_URL ?? 'https://render.agentkit.best').replace(/\/+$/u, '');
 const TOKEN = process.env.TOKEN ?? '';
 const EXPECT_EXPORT = process.env.EXPECT_EXPORT === '1';
+const EXPECT_DOCUMENTS = process.env.EXPECT_DOCUMENTS !== '0';
 const EXPECT_BUILD = process.env.EXPECT_BUILD ?? '';
 const CURRENT_SHA = process.env.CURRENT_SHA ?? '';
 const EXPECT_OPENAI_CHALLENGE = process.env.EXPECT_OPENAI_CHALLENGE === '1';
@@ -177,6 +183,10 @@ async function versionCheck() {
   );
   if (!ok) return [];
   notice(`deployed ${body.name}@${body.version} build ${body.build ?? '(unknown)'}`);
+  check(
+    body.tools.includes('document') === EXPECT_DOCUMENTS,
+    EXPECT_DOCUMENTS ? 'deployment lists the document tool' : 'deployment omits the document tool',
+  );
   if (EXPECT_BUILD !== '') {
     check(body.build === EXPECT_BUILD, 'deployed build matches the commit', `${body.build}`);
   } else if (CURRENT_SHA !== '' && body.build !== CURRENT_SHA) {
@@ -244,7 +254,7 @@ async function oauthDiscovery() {
   const metadata = await (await fetch(metadataUrl)).json();
   const issuer = metadata.authorization_servers?.[0];
   check(
-    metadata.resource === `${BASE_URL}/mcp` && typeof issuer === 'string',
+    metadata.resource === expectedOAuthResource(BASE_URL) && typeof issuer === 'string',
     'protected-resource metadata names this resource and an authorization server',
     JSON.stringify(metadata),
   );
@@ -423,6 +433,13 @@ async function rejectedBearerChecks() {
     `status ${restRender.status}`,
   );
 
+  const documents = await rest('GET', '/v1/documents', undefined, false);
+  check(
+    documents.status === (EXPECT_DOCUMENTS ? 401 : 404),
+    EXPECT_DOCUMENTS ? 'documents require a bearer' : 'documents route is disabled',
+    `status ${documents.status}`,
+  );
+
   const unknownShare = await rest(
     'GET',
     '/v1/share/11111111-2222-3333-4444-555555555555',
@@ -436,6 +453,20 @@ async function rejectedBearerChecks() {
 }
 
 async function authenticatedSurface() {
+  if (EXPECT_DOCUMENTS) {
+    const documents = await rest('GET', '/v1/documents?limit=1');
+    const body = await documents.json().catch(() => null);
+    // A license-only smoke token can render but cannot own documents.
+    if (documents.status === 403 && body?.code === 'DOC_FORBIDDEN') {
+      notice('TOKEN lacks document access; authenticated document list skipped');
+    } else {
+      check(
+        documents.status === 200 && body?.ok === true && Array.isArray(body.documents),
+        'rest document list',
+        `status ${documents.status}`,
+      );
+    }
+  }
   const validate = await callTool('validate', { spec: SPEC }, true);
   check(
     !validate.isError && validate.payload.ok === true,

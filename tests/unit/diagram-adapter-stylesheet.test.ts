@@ -2,12 +2,19 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { compilePrototype } from '../../src/canvas/prototype/compile.js';
+import { PLAYER, STYLE } from '../../src/canvas/prototype/player.js';
 import { PAGE_KEYFRAMES_NAMES } from '../../src/diagram/adapter-stylesheet-filter.js';
 import {
   checkAdapterMarkup,
+  compile,
   MAX_DIAGRAM_MARKUP_BYTES,
   runDiagramAdapter,
 } from '../../src/index.js';
+import { motionDiagnostics } from '../../src/render/motion.js';
+import { board } from './canvas-export-fixtures.js';
+
+const prototypeFrames = ['proto-fade', 'proto-in-left', 'proto-in-right'];
 
 /** Adapter markup carrying one stylesheet. */
 function styled(css: string): string {
@@ -67,33 +74,78 @@ describe('diagram adapter stylesheets: accepted CSS', () => {
 
   it('reserves exactly the keyframes names the compiler defines', () => {
     const names = new Set<string>();
+    const playerNames = new Set<string>();
     const srcRoot = fileURLToPath(new URL('../../src', import.meta.url));
     const visit = (directory: string): void => {
       for (const entry of readdirSync(directory, { withFileTypes: true })) {
         const path = join(directory, entry.name);
-        if (entry.isDirectory()) visit(path);
-        // Match against the path inside src/, so a checkout directory whose name
-        // contains "diagram" does not exclude every file. The live preview shell
-        // (src/live/) and the MCP App view (src/mcp/apps/) are their own
-        // documents, never part of a compiled page. The editor bundles hold
-        // Tiptap's default sheet as a string it never injects
-        // (`injectCSS: false`), so its keyframes never reach a page.
-        else if (
-          entry.name.endsWith('.ts') &&
-          !relative(srcRoot, path).includes('diagram') &&
-          !relative(srcRoot, path).startsWith(`live${sep}`) &&
-          !relative(srcRoot, path).startsWith(`mcp${sep}apps${sep}`) &&
-          entry.name !== 'editor-runtime.generated.ts' &&
-          entry.name !== 'deck-runtime.generated.ts'
-        ) {
-          for (const match of readFileSync(path, 'utf8').matchAll(/@keyframes ([\w-]+)/gu)) {
-            names.add(match[1] ?? '');
-          }
+        if (entry.isDirectory()) {
+          visit(path);
+          continue;
+        }
+        // Use exact paths inside src/. The filter itself has a diagnostic
+        // containing "@keyframes name". Live preview and the MCP App view
+        // are standalone documents. The two editor bundles carry Tiptap's
+        // default CSS as a string they never inject (injectCSS: false).
+        const file = relative(srcRoot, path);
+        if (
+          !entry.name.endsWith('.ts') ||
+          file === join('diagram', 'adapter-stylesheet-filter.ts') ||
+          file.startsWith(`live${sep}`) ||
+          file.startsWith(`mcp${sep}apps${sep}`) ||
+          file === join('editor', 'editor-runtime.generated.ts') ||
+          file === join('deck', 'editor', 'deck-runtime.generated.ts')
+        )
+          continue;
+        // Only the standalone player owns a separate inventory. A new
+        // declaration anywhere else is checked against the host as usual.
+        const inventory = file === join('canvas', 'prototype', 'player.ts') ? playerNames : names;
+        for (const match of readFileSync(path, 'utf8').matchAll(/@keyframes\s+([\w-]+)/gu)) {
+          inventory.add(match[1] ?? '');
         }
       }
     };
     visit(srcRoot);
     expect([...names].sort()).toEqual([...PAGE_KEYFRAMES_NAMES].sort());
+    expect([...playerNames].sort()).toEqual(prototypeFrames);
+  });
+
+  it('reserves every host name while allowing adapters to use standalone player names', () => {
+    const rule = (name: string) => `@keyframes ${name}{to{opacity:.6}}`;
+    for (const name of PAGE_KEYFRAMES_NAMES) {
+      expect(reason(rule(name)), name).toMatch(/reserved by the page/u);
+    }
+    for (const name of prototypeFrames) {
+      expect(checkAdapterMarkup(styled(rule(name))), name).toEqual({ ok: true });
+    }
+  });
+
+  it('keeps the guarded prototype animations and player out of a compiled diagram page', () => {
+    const { html: preview } = compilePrototype(board([]), 'board');
+    expect(motionDiagnostics(STYLE)).toEqual([]);
+    expect(preview).toContain(STYLE);
+    expect(preview).toContain(PLAYER);
+    const { html } = compile(
+      {
+        version: 1,
+        meta: { title: 'Flow' },
+        blocks: [
+          {
+            type: 'diagram-panel',
+            id: 'flow',
+            title: 'Flow',
+            spec: { nodes: [{ id: 'a', label: 'A' }], edges: [] },
+          },
+        ],
+      },
+      { diagramAdapter: { name: 'test', version: '1', render: () => styled('.n{fill:red}') } },
+    );
+    expect(html).toContain('data-ak-adapter-style');
+    expect(html).not.toContain(PLAYER);
+    for (const name of prototypeFrames) {
+      expect(preview).toContain(`@keyframes ${name}`);
+      expect(html).not.toContain(name);
+    }
   });
 
   it('scopes the stylesheet to the panel canvas', () => {

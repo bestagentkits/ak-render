@@ -36,6 +36,21 @@ import { STUDIO_CSS, STUDIO_HTML, STUDIO_JS } from './studio-page.js';
 export interface MotionStudioOptions extends StudioOptions {
   /** The spec file the studio reads and, on Accept, writes. */
   file: string;
+  /** A trusted, programmatically selected workspace for the local P4 experiment.
+   * Never read modules or executable code from a project or a request. */
+  canvas?: {
+    shell(source: string): string;
+    css: string;
+    modules: ReadonlyMap<string, () => string>;
+    propose(
+      source: string,
+      body: Record<string, unknown>,
+    ): {
+      state: unknown;
+      text: string;
+      preview?: string;
+    };
+  };
   /** Port on 127.0.0.1; 0 picks a free one. */
   port?: number;
 }
@@ -215,6 +230,15 @@ export function startMotionStudio(options: MotionStudioOptions): Promise<MotionS
       },
     );
 
+  function save(text: string, hash: string) {
+    // Check again after compilation, immediately before the atomic rename.
+    replaceFile(file, text, () => {
+      const current = hashText(readFileSync(file, 'utf8'));
+      if (current !== hash) throw stale(current);
+    });
+    return load().hash;
+  }
+
   // Synchronous from the hash check to the rename, so two accepts never interleave.
   const accept = (body: Record<string, unknown>) => {
     const proposal = checkProposal(body.proposal);
@@ -228,14 +252,7 @@ export function startMotionStudio(options: MotionStudioOptions): Promise<MotionS
     }
     if (state.diff === '')
       throw new HttpError(409, 'nothing to accept: the proposal matches the spec');
-    // Write beside the file, then rename, so a crash never leaves half a spec.
-    // The copy keeps the file's mode, and the hash is read again just before
-    // the rename, so an editor save during the compile is not overwritten.
-    replaceFile(file, state.proposedText, () => {
-      const current = hashText(readFileSync(file, 'utf8'));
-      if (current !== source.hash) throw stale(current);
-    });
-    return { accepted: true, diff: state.diff, hash: load().hash };
+    return { accepted: true, diff: state.diff, hash: save(state.proposedText, source.hash) };
   };
 
   const handle = async (request: IncomingMessage, response: ServerResponse) => {
@@ -248,7 +265,23 @@ export function startMotionStudio(options: MotionStudioOptions): Promise<MotionS
     const route = url.pathname.slice(prefix.length);
     const method = request.method ?? 'GET';
 
+    const canvas = options.canvas;
     if (method === 'GET') {
+      if (canvas && !route.startsWith('preview/')) {
+        if (route === '')
+          return send(
+            response,
+            200,
+            'text/html; charset=utf-8',
+            canvas.shell(load().text),
+            STUDIO_CSP,
+          );
+        if (route === 'studio.css')
+          return send(response, 200, 'text/css; charset=utf-8', canvas.css);
+        const module = canvas.modules.get(route);
+        if (module) return send(response, 200, 'text/javascript; charset=utf-8', module());
+        throw new HttpError(404, 'not found');
+      }
       if (route === '')
         return send(response, 200, 'text/html; charset=utf-8', STUDIO_HTML, STUDIO_CSP);
       if (route === 'studio.js')
@@ -286,6 +319,27 @@ export function startMotionStudio(options: MotionStudioOptions): Promise<MotionS
       if (request.headers['x-ak-studio'] !== session)
         throw new HttpError(403, 'missing studio session header');
       const body = await readJson(request);
+      if (canvas) {
+        if (route !== 'api/state' && route !== 'api/accept') throw new HttpError(404, 'not found');
+        const source = load();
+        const writing = route === 'api/accept';
+        if ((writing || body.hash !== undefined) && body.hash !== source.hash)
+          throw stale(source.hash);
+        let result: ReturnType<typeof canvas.propose>;
+        try {
+          result = canvas.propose(source.text, body);
+        } catch (error) {
+          throw new HttpError(422, error instanceof Error ? error.message : 'Invalid proposal');
+        }
+        if (writing && result.text === source.text)
+          throw new HttpError(409, 'nothing to accept: the proposal matches the project');
+        const hash = writing ? save(result.text, source.hash) : source.hash;
+        return sendJson(response, 200, {
+          hash,
+          state: result.state,
+          preview: result.preview === undefined ? null : keep(result.preview),
+        });
+      }
       if (route === 'api/state') {
         return sendJson(
           response,
@@ -318,7 +372,8 @@ export function startMotionStudio(options: MotionStudioOptions): Promise<MotionS
     // A missing, unreadable or unsupported spec fails the start, not a request.
     try {
       file = realpathSync(options.file);
-      checkStudioSource(load());
+      if (options.canvas) options.canvas.shell(load().text);
+      else checkStudioSource(load());
     } catch (error) {
       reject(error);
       return;

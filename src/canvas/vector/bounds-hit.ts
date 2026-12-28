@@ -434,8 +434,8 @@ export function hitOutline(
   });
 }
 
-/** Whether `p` is within `reach` of the box of an outline's points and handles. */
-function nearBox(subpaths: readonly Subpath[], sx: number, sy: number, p: Point, reach: number) {
+/** The control hull contains every point of the curves, even beyond the layer box. */
+function controlBox(subpaths: readonly Subpath[], sx: number, sy: number) {
   let left = Number.POSITIVE_INFINITY;
   let top = Number.POSITIVE_INFINITY;
   let right = Number.NEGATIVE_INFINITY;
@@ -449,12 +449,35 @@ function nearBox(subpaths: readonly Subpath[], sx: number, sy: number, p: Point,
         right = Math.max(right, q.x);
         bottom = Math.max(bottom, q.y);
       }
-  return (
-    p.x >= left * sx - reach &&
-    p.x <= right * sx + reach &&
-    p.y >= top * sy - reach &&
-    p.y <= bottom * sy + reach
-  );
+  // An empty path has no hull. Its initial infinities must never reach the
+  // transform or the spatial index, even when it has a non-empty layer box.
+  if (left > right) return;
+  return { left: left * sx, right: right * sx, top: top * sy, bottom: bottom * sy };
+}
+
+/** The same conservative local box for indexing and the exact picker's early exit. */
+function strokeBox(resolved: ResolvedNode, strokes: LayerPaint['strokes'], tolerance: number) {
+  const { node, width, height } = resolved;
+  const reach = Math.max(hitReach(false, strokes, tolerance), hitReach(true, strokes, tolerance));
+  const hull =
+    node.type === 'path'
+      ? controlBox(
+          node.subpaths as Subpath[],
+          drawnScale(node.width, width),
+          drawnScale(node.height, height),
+        )
+      : { left: 0, top: 0, right: width, bottom: height };
+  if (!hull) return;
+  return {
+    left: hull.left - reach,
+    top: hull.top - reach,
+    right: hull.right + reach,
+    bottom: hull.bottom + reach,
+  };
+}
+
+export function vectorReach(doc: DesignDocument, resolved: ResolvedNode) {
+  return strokeBox(resolved, layerPaint(doc, resolved.node).strokes, 0);
 }
 
 /**
@@ -469,25 +492,10 @@ export function vectorContains(
     const { node } = resolved;
     if (node.type !== 'shape' && node.type !== 'path') return undefined;
     const paint = layerPaint(doc, node);
-    const subpaths = node.type === 'path' ? (node.subpaths as Subpath[]) : undefined;
-    // Caps and joins can only widen this, so an open outline is assumed.
-    const reach = Math.max(
-      hitReach(false, paint.strokes, tolerance),
-      hitReach(true, paint.strokes, tolerance),
-    );
-    const near = subpaths
-      ? nearBox(
-          subpaths,
-          drawnScale(node.width, resolved.width),
-          drawnScale(node.height, resolved.height),
-          local,
-          reach,
-        )
-      : local.x >= -reach &&
-        local.x <= resolved.width + reach &&
-        local.y >= -reach &&
-        local.y <= resolved.height + reach;
-    if (!near) return false;
+    const box = strokeBox(resolved, paint.strokes, tolerance);
+    if (!box) return false;
+    const { left, right, top, bottom } = box;
+    if (!(local.x >= left && local.x <= right && local.y >= top && local.y <= bottom)) return false;
     const outline = nodeOutline(doc, node, resolved);
     return outline ? hitOutline(outline, paint, local, tolerance) : undefined;
   };

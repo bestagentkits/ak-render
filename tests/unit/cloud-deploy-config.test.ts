@@ -14,7 +14,9 @@ import {
   type RateLimitKey,
   retentionDays,
 } from '../../apps/cloud/src/config.js';
+import { destinationsOf } from '../../apps/cloud/src/destinations.js';
 import { RATE_LIMIT_BINDINGS } from '../../apps/cloud/src/rate-limit.js';
+import { LIVE_LIMITS } from '../../src/live/live-contract.js';
 
 const ROOT = new URL('../../apps/cloud/', import.meta.url);
 
@@ -25,10 +27,7 @@ interface RateLimitEntry {
 }
 
 interface WranglerConfig {
-  env?: Record<
-    string,
-    Omit<WranglerConfig, 'env'> & { r2_buckets?: { binding: string; bucket_name: string }[] }
-  >;
+  env: { staging: Omit<WranglerConfig, 'env'> };
   r2_buckets?: { binding: string; bucket_name: string }[];
   vars: Record<string, string>;
   ratelimits: RateLimitEntry[];
@@ -74,49 +73,70 @@ describe('cloud deploy config', () => {
     expect(kv_namespaces).toBeUndefined();
   });
 
-  it('binds the live Durable Objects the Worker exports, with SQLite migrations', async () => {
-    const { durable_objects, migrations } = wrangler();
-    expect(durable_objects?.bindings).toEqual([
-      { name: 'LIVE_SESSIONS', class_name: 'LiveSessionObject' },
-      { name: 'LIVE_OWNERS', class_name: 'LiveOwnerObject' },
-    ]);
-    const classes = migrations?.flatMap((migration) => migration.new_sqlite_classes ?? []);
-    expect(classes).toContain('LiveSessionObject');
-    expect(classes).toContain('LiveOwnerObject');
+  it('preserves the live migrations and adds both document classes in each deployment', async () => {
+    const config = wrangler();
+    for (const deployment of [config, config.env.staging]) {
+      expect(deployment.durable_objects?.bindings).toEqual([
+        { name: 'LIVE_SESSIONS', class_name: 'LiveSessionObject' },
+        { name: 'LIVE_OWNERS', class_name: 'LiveOwnerObject' },
+        { name: 'DOCUMENTS', class_name: 'DocumentObject' },
+        { name: 'DOCUMENT_OWNERS', class_name: 'DocumentOwnerObject' },
+      ]);
+      expect(deployment.migrations).toEqual([
+        { tag: 'v1-live-sessions', new_sqlite_classes: ['LiveSessionObject'] },
+        { tag: 'v2-live-owners', new_sqlite_classes: ['LiveOwnerObject'] },
+        { tag: 'v3-documents', new_sqlite_classes: ['DocumentObject', 'DocumentOwnerObject'] },
+      ]);
+    }
     const worker = await import('../../apps/cloud/src/index.js');
     expect(typeof worker.LiveSessionObject).toBe('function');
     expect(typeof worker.LiveOwnerObject).toBe('function');
-  });
-
-  it('binds persistent documents only in staging, never at the production top level', async () => {
-    const config = wrangler();
-    const staging = config.env?.staging;
-    // Production: no flag, no binding, no migration for the document classes.
-    expect(config.vars.DOCUMENTS_ENABLED).toBeUndefined();
-    expect(config.r2_buckets?.map((bucket) => bucket.binding)).not.toContain('DOCUMENT_BODIES');
-    expect(config.durable_objects?.bindings.map((binding) => binding.name)).not.toContain(
-      'DOCUMENTS',
-    );
-    expect(config.migrations?.map((migration) => migration.tag)).not.toContain('v3-documents');
-    // Staging: all of them, with the live tags repeated unchanged.
-    expect(staging?.vars.DOCUMENTS_ENABLED).toBe('1');
-    expect(staging?.r2_buckets).toContainEqual({
-      binding: 'DOCUMENT_BODIES',
-      bucket_name: 'ak-render-documents-staging',
-    });
-    expect(staging?.durable_objects?.bindings).toEqual(
-      expect.arrayContaining([
-        { name: 'DOCUMENTS', class_name: 'DocumentObject' },
-        { name: 'DOCUMENT_OWNERS', class_name: 'DocumentOwnerObject' },
-      ]),
-    );
-    expect(staging?.migrations).toEqual([
-      ...(config.migrations ?? []),
-      { tag: 'v3-documents', new_sqlite_classes: ['DocumentObject', 'DocumentOwnerObject'] },
-    ]);
-    const worker = await import('../../apps/cloud/src/index.js');
     expect(typeof worker.DocumentObject).toBe('function');
     expect(typeof worker.DocumentOwnerObject).toBe('function');
+  });
+
+  it.each([
+    ['production', '', 'agentkit.best'],
+    ['staging', '-staging', 'staging.agentkit.best'],
+  ])(
+    'enables documents and reports with isolated %s storage and membership',
+    (name, suffix, host) => {
+      const config = wrangler();
+      const deployment = name === 'production' ? config : config.env.staging;
+      expect(deployment.vars.DOCUMENTS_ENABLED).toBe('1');
+      expect(deployment.vars.WORKSPACE_MEMBERSHIP_URL).toBe(
+        `https://${host}/api/agentkit/workspaces`,
+      );
+      expect(deployment.vars.WORKSPACE_MEMBERSHIP_SECRET).toBeUndefined();
+      expect(deployment.r2_buckets).toEqual([
+        { binding: 'RENDER_SHARES', bucket_name: `ak-render-shares${suffix}` },
+        { binding: 'LIVE_MEDIA', bucket_name: `ak-render-live-media${suffix}` },
+        { binding: 'DOCUMENT_BODIES', bucket_name: `ak-render-documents${suffix}` },
+        { binding: 'REPORTS', bucket_name: `ak-render-reports${suffix}` },
+      ]);
+      expect(destinationsOf(deployment.vars)).toEqual({
+        ok: true,
+        destinations: [
+          {
+            name: 'reports',
+            bucket: 'REPORTS',
+            visibilities: ['private', 'public'],
+            keepVersions: 10,
+          },
+        ],
+      });
+    },
+  );
+
+  it('expires abandoned live media after the longest possible live session', () => {
+    const { rules } = JSON.parse(
+      readFileSync(new URL('r2-live-media-lifecycle.json', ROOT), 'utf8'),
+    ) as {
+      rules: LifecycleRule[];
+    };
+    const rule = rules.find((entry) => entry.enabled && entry.conditions.prefix === 'live-media/');
+    expect(rule?.deleteObjectsTransition?.condition).toEqual({ type: 'Age', maxAge: DAY_SECONDS });
+    expect(DAY_SECONDS).toBeGreaterThan(LIVE_LIMITS.ttlSeconds);
   });
 
   it('expires R2 objects by lifecycle rule after the worker stops serving them', () => {

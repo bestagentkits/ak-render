@@ -34,6 +34,14 @@ describe('package manifest contract', () => {
       types: './dist/index.d.ts',
       import: './dist/index.js',
     });
+    expect(manifest.exports['./canvas-editable']).toEqual({
+      types: './dist/canvas/offline/compile.d.ts',
+      import: './dist/canvas/offline/compile.js',
+    });
+    expect(manifest.exports['./canvas-sdk']).toEqual({
+      types: './dist/canvas/sdk/index.d.ts',
+      import: './dist/canvas/sdk/index.js',
+    });
     // npm strips a leading "./" from bin targets while publishing, so the
     // manifest records the normalized form and the published tarball matches
     // the committed manifest instead of being silently corrected.

@@ -117,7 +117,12 @@ export interface Motion {
 /** A prototype navigation edge. Links may form loops. */
 export interface PrototypeLink {
   on: 'click' | 'hover';
+  /** Also the static destination of back and close when there is no history. */
   to: string;
+  action?: 'navigate' | 'overlay' | 'back' | 'close';
+  transition?: 'instant' | 'dissolve' | 'slide-left' | 'slide-right';
+  /** Public, accessible action name. Layer names remain private. */
+  label?: string;
 }
 
 export interface NodeBase {
@@ -360,7 +365,7 @@ export interface LibraryUse {
     /** Assets the update changed or took out, as they were. */
     lost?: Array<{ id: string; hash: string }>;
     /** Links the update dropped because what they opened left, as they were. */
-    unlinked?: Array<{ id: string; links: Array<{ on: 'click' | 'hover'; to: string }> }>;
+    unlinked?: Array<{ id: string; links: PrototypeLink[] }>;
     /** Remembered places the update used up or forgot. */
     unplaced?: Array<{ id: string; x: number; y: number; index?: number }>;
   };
