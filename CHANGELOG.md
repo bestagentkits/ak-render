@@ -11,6 +11,9 @@ Release mechanics and the compatibility contract live in
 
 ### Changed
 
+- The landing page clarifies OAuth inactivity expiry, the local MCP
+  `publish` tool and the minimum Node.js version. (#504)
+
 - The AK Render landing page now opens a sample slide deck and an editable
   document, shows Canvas Studio and links to 3D and social post demos. (#502)
 

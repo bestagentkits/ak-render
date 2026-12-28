@@ -529,7 +529,7 @@ blocks:
     blocks:
       - type: text
         variant: lead
-        text: '`https://render.agentkit.best/mcp` offers hosted page tools over **Streamable HTTP**, so an agent that cannot run Node still compiles pages. `render` stores the page and returns a link instead of writing a file. **Add only the URL** and the client signs you in to `agentkit.best` with **OAuth**; the sign-in lasts up to a year while the client keeps using it.'
+        text: '`https://render.agentkit.best/mcp` offers hosted page tools over **Streamable HTTP**, so an agent that cannot run Node still compiles pages. `render` stores the page and returns a link instead of writing a file. **Add only the URL** and sign in to `agentkit.best` with **OAuth**. Your client refreshes access automatically. The grant expires after 365 days of inactivity.'
       - type: callout
         tone: info
         title: For AgentKit customers
