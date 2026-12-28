@@ -71,7 +71,7 @@ function structuredData({ title, description, version }) {
         url: `${SITE_ORIGIN}/`,
         image: `${SITE_ORIGIN}${CARD.path}`,
         applicationCategory: 'DeveloperApplication',
-        operatingSystem: 'macOS, Linux, Windows (Node.js 20+)',
+        operatingSystem: 'macOS, Linux, Windows (Node.js 20.11+)',
         softwareVersion: version,
         license: 'https://opensource.org/licenses/MIT',
         isAccessibleForFree: true,
