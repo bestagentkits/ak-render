@@ -29,6 +29,7 @@ adds authorization, rate limits and storage in
 | `describe` | no | — | `anon-ip` | Static compiler data. |
 | `themes` | no | — | `anon-ip` | Built-in presets only. |
 | `search-catalog` | no | — | `anon-ip` | Ranks blocks by intent; static data. |
+| `search-icons`, `describe-icon`, `icon-packs` | no | — | `anon-ip` | Search and inspect the bundled icons and packs. |
 | `recipes` | no | — | `anon-ip` | Lists the page recipes; static data. |
 | `recipe` | no | — | `anon-ip` | One starter spec as YAML; static data. |
 | `motions` | no | — | `anon-ip` | Motion recipe list, search or descriptor; static data. |
@@ -44,21 +45,23 @@ adds authorization, rate limits and storage in
 | `publish` | yes | `render` | `render` | Compose or validate, safe repair, compile, quick audit, store a one-hour artifact, read it back; returns a receipt. |
 | `publish` with `visibility: share` | yes | `render` + `share` | `share` | The same, storing a share for the retention period. |
 | `artifact-export` | yes | `render` | `export` (png, pdf) or `validate` | Remote only. Signed download URLs for a page you own. |
-| `document` (**experimental, staging only**) | yes | `render`, a user account | `validate` (reads), `render` (writes) | Listed only where `DOCUMENTS_ENABLED=1`. Persistent documents and immutable revisions: create, list, get, patch at `baseRevision`, history, diff, restore, undo, export, import, each checked against the caller's role on the document. Appends only (`destructiveHint: false`). See [docs/documents.md](../../docs/documents.md). |
+| `publish` with `destination` and `path` | yes | `render`, plus `share` for public reports | `render` (private), `share` (public) | Write a versioned [report](#durable-reports). |
+| `destination` | yes | `render`, plus `share` for changes | `validate` (reads), `share` (changes) | List destinations and versions, roll back, set visibility or revoke. |
+| `document` (**experimental**) | yes | `render`, a user account | `validate` (reads), `render` (writes) | Create, list, get, patch at `baseRevision`, compare, restore, undo, export or import. Writes append immutable revisions. Each action checks the caller's role. See [docs/documents.md](../../docs/documents.md). |
 
 Every tool in `tools/list` states `readOnlyHint`, `destructiveHint` and
-`openWorldHint` as booleans. Remote `render`, `compose` and `publish` are the only writes:
-they publish a page behind a URL (`openWorldHint: true`) and replace nothing.
-`artifact-export` stores a PNG or PDF of the caller's own page for reuse, so it
-is not read-only, but no new content leaves the conversation. Everything else is read-only.
+`openWorldHint` as booleans. Remote `render`, `compose` and `publish` can publish
+a page behind a URL. `destination` can change what that URL serves or revoke it.
+`artifact-export` stores an export of the caller's own page for reuse, and
+`document` writes private revisions. Access management stays on REST.
 Locally, `render`, `compose`, `publish` and `patch` with `file` overwrite a file, so they
 are the destructive ones there.
 
-`catalog`, `describe`, `themes`, `search-catalog`, `recipes`, `recipe` and
-`motions` take no spec and read only static data, so they answer without a bearer: a client
-can discover the server before it is configured with a token. Each call still builds a response of several
-kilobytes, so they count per client IP (`anon-ip`), and a batch counts every
-member. `validate`, `repair`, `patch`, `audit-motion` and `audit-ui` parse untrusted input, so they are authenticated.
+`catalog`, `describe`, `themes`, `search-catalog`, `search-icons`, `describe-icon`,
+`icon-packs`, `recipes`, `recipe` and `motions` only read static data. Clients
+can call them without a bearer to discover the server before setting up a
+token. Each call counts per client IP (`anon-ip`), including each item of a
+batch. `validate`, `repair`, `patch`, `audit-motion` and `audit-ui` parse untrusted input, so they are authenticated.
 `validate`, `patch`, `audit-motion` and quick `audit-ui` share the `validate` limit; `repair` may revalidate many times
 per call, so it counts against the stricter `render` limit. A publication
 `audit-ui` holds a browser session for several seconds, so it counts against its
@@ -135,6 +138,11 @@ a durable, versioned store with a stable URL per logical path, for reports
 people keep linking to. The contract, providers and an operator walkthrough
 for custom-domain URLs and retention costs are in
 [docs/publish-destinations.md](../../docs/publish-destinations.md).
+
+Production and staging each offer one destination, `reports`. Use
+`destination: "reports"` with a path. Reports default to private. Public
+access requires explicit `visibility: "public"` and the `share` grant.
+Each path keeps its current version and up to ten previous versions.
 
 - **Configuration.** `PUBLISH_DESTINATIONS` (a JSON var, never a secret) lists
   the only destinations that exist; unset means none, and a malformed value
@@ -326,7 +334,7 @@ Client configuration. Pick one:
 | `PUT /v1/live/:id/media/<path>`, `GET /v1/live/:id/m/<assetKey>/<path>` | `render`, session owner (upload); the per-session asset key (read) | Opt-in hosted media: only with the `LIVE_MEDIA` R2 binding. Private per-session objects, deleted when viewer access ends. See [docs/live-preview.md](../../docs/live-preview.md#hosted-media). |
 | `POST /v1/live/:id/jobs`, `GET /v1/live/:id/jobs[/<jobId>]`, `POST /v1/live/:id/jobs/<jobId>/cancel` | `render`, session owner | Opt-in hosted media jobs (`probe`, `thumbnail`, `transcode`), only with `LIVE_MEDIA`: per-kind byte, duration, step, wall and CPU budgets, per-session and per-owner concurrency, cancellation, typed failures, `media.status` stages. This Worker runs no encoder, so thumbnail and transcode answer a typed `unsupported` failure unless a media adapter is plugged in. See [docs/live-preview.md](../../docs/live-preview.md#hosted-media-jobs). |
 | `GET`/`PUT /v1/live/preferences` | `render` | Yes: the caller's two saved live opt-outs, in private R2 under a digest of the subject. |
-| `/v1/documents` and `/v1/documents/:id/*` (**experimental, staging only**) | `render`, a user account, a role on the document (`share` to manage access) | Yes: persistent documents with immutable revisions, Personal or Workspace ownership, grants, Admin appointment of managers (off unless the Workspace policy allows it), transfer and link shares (one `DocumentObject` each, spec bodies in the private `DOCUMENT_BODIES` bucket). A 404 unless `DOCUMENTS_ENABLED=1` and the document bindings are set, which only `env.staging` does. See [docs/documents.md](../../docs/documents.md). |
+| `/v1/documents` and `/v1/documents/:id/*` (**experimental**) | `render`, a user account and a role on the document (`share` to manage access) | Persistent pages, decks and [Canvas designs](../../docs/canvas-cloud.md) with immutable revisions, Personal or Workspace ownership and role-based access. Canvas requires an interactive user with a personal API key. See [docs/documents.md](../../docs/documents.md). |
 
 ```bash
 curl -sS https://render.agentkit.best/v1/render \
@@ -535,14 +543,15 @@ enabling them is a separate decision.
 
 ## Storage and privacy
 
-- **Private R2.** The bucket is not public; a share or artifact resolves only
+- **Private R2.** Only the Worker serves objects. A share or artifact resolves
   through its preview route, which enforces expiry and revocation on every read.
-- **Opaque ids.** Ids are random UUIDs. A caller cannot address an object it was
-  not given, and a non-UUID path is rejected before any lookup.
-- **REST render responses are not stored.** Only an explicit share, export, or
-  remote MCP render persists anything. The spec source is stored only when a
-  remote `render` asks for `retainSpec: true`, and then under the page's owner
-  and expiry.
+- **Opaque ids.** Share and artifact ids are random UUIDs. Their routes reject
+  a non-UUID path before any lookup.
+- **REST render responses are not stored.** Remote `render` stores the spec
+  source only with `retainSpec: true`, under the page's owner and expiry.
+  Saving a persistent document stores its source and revision history.
+  [Durable reports](#durable-reports) and
+  [live media](../../docs/live-preview.md#hosted-media) have separate lifetimes.
 - **The bearer is never persisted.** It is not written to R2, to logs, or into
   a response, and the entitlements request does not follow redirects. To avoid
   one upstream round trip per call, each isolate keeps the entitlements answer
@@ -604,15 +613,10 @@ cannot accidentally make shares permanent.
 
 ## Deployment
 
-The committed [`wrangler.jsonc`](./wrangler.jsonc) is the configuration of
-record. It binds the private R2 bucket, seven Workers Rate Limiting bindings
-(`RATE_LIMIT_*`), the Browser Run binding (`BROWSER`: Quick Actions,
-compatibility date 2026-03-24 or later, and the session endpoint the
-publication audit acquires through), the two live-preview Durable Object
-namespaces (`LIVE_SESSIONS`, class `LiveSessionObject`, one per session;
-`LIVE_OWNERS`, class `LiveOwnerObject`, one per owner for the open-session
-cap; both SQLite-backed and inert until `LIVE_SIGNING_KEY` is set), and four routes on the zone
-`agentkit.best`:
+[`wrangler.jsonc`](./wrangler.jsonc) configures production at the top level.
+Production and staging each have eight rate limit bindings (`RATE_LIMIT_*`),
+Browser Run (`BROWSER`), four private R2 buckets and four SQLite-backed Durable
+Object namespaces. Only production routes traffic on `agentkit.best`.
 
 ```text
 render.agentkit.best/mcp
@@ -627,25 +631,36 @@ the same hostname, so those paths reach this Worker and every other path,
 including `/` and `/gallery/`, still reaches the site. Neither deploy changes
 the other.
 
-It does not bind `LIVE_MEDIA`, the optional private R2 bucket of hosted live
-media ([docs/live-preview.md](../../docs/live-preview.md#hosted-media)), so
-production takes no uploads and runs no media jobs. An owner who wants it provisions a bucket of its
-own (never `ak-render-shares`), applies
-[`r2-live-media-lifecycle.json`](./r2-live-media-lifecycle.json) to it, and
-binds it as `LIVE_MEDIA` in the environment that should take uploads.
+Staging uses separate storage with the suffix `-staging` on every bucket.
 
-Persistent documents ([docs/documents.md](../../docs/documents.md),
-experimental) are bound only in `env.staging`: `DOCUMENTS_ENABLED=1`, the
-`DocumentObject` and `DocumentOwnerObject` classes (`DOCUMENTS`,
-`DOCUMENT_OWNERS`, migration `v3-documents` declared in that environment only)
-and the R2 bucket `ak-render-documents-staging` (`DOCUMENT_BODIES`).
-Workspace documents also need `WORKSPACE_MEMBERSHIP_URL` and the
-`WORKSPACE_MEMBERSHIP_SECRET` secret
-([contract](../../docs/document-membership-contract.md)). Staging sets
-both; without them, Workspace documents are unavailable. The top
-level, which production deploys, has none of them, so production serves no
-document route or tool. Enabling them in production is an owner decision that
-needs its own bucket, the migration at the top level and the flag.
+| Binding | Production bucket | Retention |
+| --- | --- | --- |
+| `RENDER_SHARES` | `ak-render-shares` | [Share and artifact lifecycle rules](./r2-lifecycle.json) |
+| `LIVE_MEDIA` | `ak-render-live-media` | Deleted when viewer access ends. [Lifecycle rules](./r2-live-media-lifecycle.json) expire leftovers after one day. |
+| `DOCUMENT_BODIES` | `ak-render-documents` | Private revision bodies follow the [document lifecycle](../../docs/documents.md#quotas-and-retention). |
+| `REPORTS` | `ak-render-reports` | [Versioned reports](#durable-reports) stay until revoked or pruned. |
+
+Keep all four buckets private. Apply the lifecycle files only to the matching
+buckets. An age-based rule on documents or reports could delete active content.
+
+**Live previews** use `LIVE_SESSIONS` per session and `LIVE_OWNERS` per owner
+to cap open sessions. Set `LIVE_SIGNING_KEY` to enable them. The session owner
+can explicitly upload [media](../../docs/live-preview.md#hosted-media)
+referenced by the current revision. The Worker can probe uploads. Thumbnail
+generation and transcoding require an external media adapter.
+
+**Persistent documents** are experimental and enabled in both environments
+with `DOCUMENTS_ENABLED=1`. Migration `v3-documents` adds `DocumentObject`
+(`DOCUMENTS`) and `DocumentOwnerObject` (`DOCUMENT_OWNERS`). Workspace access
+requires a successful [membership check](../../docs/document-membership-contract.md).
+Set `WORKSPACE_MEMBERSHIP_SECRET` to the matching environment's `ak-web`
+secret `AK_RENDER_MEMBERSHIP_SECRET`. Use separate values for production and
+staging. A missing or invalid secret prevents Workspace access.
+
+To disable document access, unset `DOCUMENTS_ENABLED` and redeploy. The REST
+routes then return 404 and MCP omits the `document` tool. Keep both classes,
+the migration history and the bucket intact for
+[recovery](../../docs/documents.md#migrations-backup-and-rollback).
 
 To verify live preview on a deployment, follow the
 [staging runbook](../../docs/live-staging-verification.md)
@@ -656,10 +671,18 @@ To verify live preview on a deployment, follow the
 Wrangler is pinned (`4.147.0`, `WRANGLER_VERSION` in the deploy workflow);
 bump it deliberately.
 
-One-time resources (already created for the current account):
+For initial setup, create only missing resources. Keep existing signing keys
+in place to preserve outstanding links. For staging, append `-staging` to
+bucket names and use `--env staging` for Worker secrets.
 
 ```bash
 npx wrangler@4.147.0 r2 bucket create ak-render-shares
+npx wrangler@4.147.0 r2 bucket create ak-render-live-media
+npx wrangler@4.147.0 r2 bucket create ak-render-documents
+npx wrangler@4.147.0 r2 bucket create ak-render-reports
+npx wrangler@4.147.0 r2 bucket lifecycle set ak-render-live-media \
+  --file apps/cloud/r2-live-media-lifecycle.json --force
+npx wrangler@4.147.0 secret put WORKSPACE_MEMBERSHIP_SECRET --config apps/cloud/wrangler.jsonc
 # Signs artifact-export download URLs. Any random value of 32+ characters;
 # rotating it invalidates every outstanding download URL and nothing else.
 openssl rand -base64 48 | npx wrangler@4.147.0 secret put DOWNLOAD_SIGNING_KEY \
@@ -675,10 +698,9 @@ openssl rand -base64 48 | npx wrangler@4.147.0 secret put LIVE_SIGNING_KEY \
 npx wrangler@4.147.0 secret put OPENAI_APPS_CHALLENGE --config apps/cloud/wrangler.jsonc
 ```
 
-The rate-limit bindings need no resource to be created: each `namespace_id` in
-`wrangler.jsonc` (4101–4106) is an integer this configuration chooses, unique
-within the account. Keep them stable; changing one resets that class's
-counters.
+Rate limits use account-wide namespace ids 4101–4108 in production and
+4201–4208 in staging. Wrangler creates the bindings at deploy time. Keep
+the ids stable because changing one resets that class's counters.
 
 Deploy and verify:
 
@@ -686,7 +708,7 @@ Deploy and verify:
 pnpm install --frozen-lockfile
 pnpm verify
 npx wrangler@4.147.0 deploy --dry-run --config apps/cloud/wrangler.jsonc --outdir /tmp/worker-dry-run
-npx wrangler@4.147.0 deploy --config apps/cloud/wrangler.jsonc
+npx wrangler@4.147.0 deploy --config apps/cloud/wrangler.jsonc --var "BUILD_SHA:$(git rev-parse HEAD)"
 # Idempotent: replaces the bucket's lifecycle rules with the committed file.
 npx wrangler@4.147.0 r2 bucket lifecycle set ak-render-shares \
   --file apps/cloud/r2-lifecycle.json --force
@@ -721,8 +743,7 @@ curl -sS https://render.agentkit.best/v1/version
 #  "protocolVersions":["2026-07-28",…],"tools":["catalog",…]}
 ```
 
-A `build` other than the commit you expect (or `null`, a deploy from outside
-the workflow) means production lags the source. After a deploy the smoke
+A `null` build means `BUILD_SHA` was omitted. After a deploy the smoke
 script waits up to half a minute for `build` to equal the deployed commit and
 fails otherwise. It also checks that MCP `tools/list`, in both protocol eras,
 matches the tool names `/v1/version` reports; with OAuth on that check needs
@@ -733,9 +754,10 @@ before the endpoint existed fails.
 ### Release readiness
 
 [`schema/mcp-capabilities.json`](../../schema/mcp-capabilities.json) is the
-capability manifest: for the stdio surface (`LOCAL_TOOLS`) and the hosted
-surface (`REMOTE_TOOLS`), each tool's name, input-schema hash, result-contract
-version (`TOOL_RESULT_CONTRACTS` in `src/mcp/capability-manifest.ts`), grant
+capability manifest for local MCP (`stdio`), hosted MCP with documents
+(`remoteDocuments`) and hosted MCP with documents disabled (`remote`). It
+records each tool's name, input-schema hash, result-contract version
+(`TOOL_RESULT_CONTRACTS` in `src/mcp/capability-manifest.ts`), grant
 (`none` or `render`) and hints, the MCP revisions, and a hash over all of it.
 Its `clients` section records, for the ChatGPT, Codex, Claude and Cursor plugins, the
 surface each one reaches, its endpoint or npm pin, the tools its review cases
@@ -746,9 +768,11 @@ surface must say so in
 `pnpm capabilities:generate` writes it and `pnpm capabilities:check` (run in
 CI) fails when it is stale, for example after a tool, schema or grant change.
 
-The deployed Worker hashes its own `REMOTE_TOOLS` with the same function:
-`GET /v1/version` reports `toolManifestHash` and `GET /v1/capabilities`
+The Worker hashes the tools it lists, including `document` in production and
+staging. `GET /v1/version` reports `toolManifestHash` and `GET /v1/capabilities`
 returns the per-tool contract. Neither needs a bearer or reveals a secret.
+The readiness check expects `remoteDocuments` by default. Use `--no-documents`
+only when checking a deployment that intentionally disables documents.
 
 `pnpm release:readiness` compares this checkout with a live deploy. It sends
 only `GET /v1/version` and `GET /v1/capabilities`, with no credential:
@@ -779,18 +803,6 @@ production every Monday and on demand; it uses no secret and cannot deploy,
 so a red run means production needs a deliberate redeploy through **Cloud
 renderer deploy**. Fixing drift is always that redeploy (or, for a client
 subset, a policy entry with its reason), never editing the manifest by hand.
-
-Until the first deploy that includes the capability manifest, both checks are
-expected to be red. Production then predates `toolManifestHash`, so every
-smoke-only run of **Cloud renderer deploy** and every **Cloud contract drift**
-run reports `ERROR manifest-hash-missing` and `ERROR stale-build` and exits 1.
-Before this check existed a smoke-only run only noted the lag; now the
-**Contract check** step fails it, but a red **Contract check** in a smoke-only
-run does not mean the smoke test failed (that is the earlier **Smoke test**
-step). To clear it, the owner runs **Cloud renderer deploy**
-(`cloud-deploy.yml`) with `dry-run: false`; the deploy's own Contract check
-then expects the deployed commit, and later smoke-only and drift runs go green
-while production serves the source contract.
 
 A live build the source does not contain (for example a deploy from `dev`
 compared with `main`) is reported as `not an ancestor of source … (diverged)`,

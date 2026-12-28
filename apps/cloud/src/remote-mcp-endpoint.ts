@@ -524,9 +524,8 @@ export const REMOTE_TOOLS: readonly RemoteTool[] = [
 ];
 
 /**
- * Tools listed only where persistent documents are switched on
- * (`DOCUMENTS_ENABLED=1`, staging). The capability manifest records them as
- * their own surface, so the production contract above is unchanged.
+ * When `DOCUMENTS_ENABLED=1`, the `remoteDocuments` manifest surface
+ * includes these tools alongside the base remote tools.
  */
 export const REMOTE_DOCUMENT_TOOLS: readonly RemoteTool[] = [REMOTE_DOCUMENT_TOOL];
 

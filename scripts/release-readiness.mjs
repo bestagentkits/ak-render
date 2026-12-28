@@ -4,6 +4,7 @@
  * source would ship, and do the shipped plugin manifests agree with it?
  *
  *   pnpm release:readiness                                  production, this commit
+ *   pnpm release:readiness --no-documents                   intentionally disabled deployment
  *   pnpm release:readiness --base-url https://… --expect-build <sha>
  *   pnpm release:readiness --fixture live.json --source-sha <sha>   offline
  *   … --json                                                the report as JSON
@@ -43,6 +44,7 @@ try {
       'base-url': { type: 'string', default: DEFAULT_BASE_URL },
       'expect-build': { type: 'string', default: '' },
       'source-sha': { type: 'string' },
+      'no-documents': { type: 'boolean', default: false },
       fixture: { type: 'string' },
       json: { type: 'boolean', default: false },
     },
@@ -144,6 +146,7 @@ const live = await liveAnswers();
 const report = compareReadiness({
   manifest,
   sourceSha,
+  documents: !options['no-documents'],
   expectBuild: options['expect-build'],
   baseUrl,
   live,

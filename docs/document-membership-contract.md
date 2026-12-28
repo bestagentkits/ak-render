@@ -8,10 +8,11 @@ R2 and R4). `ak-web` implements the lookup
 `docs/features/ak-render-workspace-membership.md` there). The
 [Worker](../apps/cloud/src/workspace-membership.ts) uses this contract.
 
-Staging has `DOCUMENTS_ENABLED=1`, the membership service URL and the secret
-binding. Access by a real Workspace member still needs verification (#298).
-Production keeps documents disabled. Where documents are enabled but the
-membership lookup is unconfigured, operations that need it return
+Production and staging both set `DOCUMENTS_ENABLED=1`. Production checks
+membership at `https://agentkit.best/api/agentkit/workspaces` and staging
+uses `https://staging.agentkit.best/api/agentkit/workspaces`. Verify access
+with a real Workspace member after configuring each environment (#298).
+Without a configured lookup, operations that need membership return
 `DOC_UNAVAILABLE` with `reason: workspace_membership_unconfigured`.
 
 A Workspace is an `ak-web` team (`teams.id`). `WORKSPACE_MEMBERSHIP_URL` is

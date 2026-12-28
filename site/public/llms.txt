@@ -8,7 +8,7 @@ The agent writes meaning (blocks such as hero, prose, table, chart, timeline, co
 
 - [Sample slide deck](https://render.agentkit.best/keynote.html) · [Slides guide](https://github.com/bestagentkits/ak-render/blob/main/docs/slides.md) · Compile with `ak-render deck.yaml --out deck.html`. Keep the separate `--presenter` file private. Export PowerPoint, PDF, PNG or timed video (local Chromium and FFmpeg for video).
 - [Editable document](https://render.agentkit.best/editable.html) · [Docs Studio](https://github.com/bestagentkits/ak-render/blob/main/docs/docs-studio.md) · `ak-render report.yaml --editable --out report.html` embeds editing and review. Manage a local folder with `ak-render docs studio reports`.
-- [Canvas frame demo](https://render.agentkit.best/gallery/canvas-frame.html) · [Canvas Studio](https://github.com/bestagentkits/ak-render/blob/main/docs/canvas-studio.md) · Edit a local design with `ak-render canvas studio file.akdesign`. [Interactive prototypes](https://github.com/bestagentkits/ak-render/blob/dev/docs/canvas-prototype.md) are a developer preview.
+- [Canvas frame demo](https://render.agentkit.best/gallery/canvas-frame.html) · [Canvas Studio](https://github.com/bestagentkits/ak-render/blob/main/docs/canvas-studio.md) · Edit a local design with `ak-render canvas studio file.akdesign`. [Edit a design](https://render.agentkit.best/canvas.html) or [play an interactive prototype](https://render.agentkit.best/prototype.html) in the browser.
 - `ak-render publish report.yaml --out report.html --json` saves and verifies a private local file.
 
 ## Use it
@@ -17,7 +17,14 @@ The agent writes meaning (blocks such as hero, prose, table, chart, timeline, co
 - One-call shortcut for known page kinds: `npx -y @bestagentkits/render compose input.yaml --out page.html` builds a page from a typed intent such as `investment-report` or `news-digest`
 - Agent skill: `npx skills add bestagentkits/ak-render`
 - Local MCP server (stdio, no account, no network): `npx -y @bestagentkits/render mcp`. Tools include `catalog`, `search-catalog`, `describe`, `search-icons`, `describe-icon`, `icon-packs`, `motions`, `recipes`, `recipe`, `validate`, `repair`, `patch`, `audit-motion`, `audit-ui`, `compose`, `publish`, `render`, `themes`. `patch` applies RFC 6902 ops to a spec file in place; `/blocks/@<id>` paths address a block by its `id`, and `baseHash` refuses a stale edit. `ak-render audit-ui <spec|page.html> [--preset publication]` checks the compiled page (overflow, clipped chart labels, wide tables, contrast, interaction smoke) and gives each finding a spec path and a fix.
-- Hosted MCP server (Streamable HTTP): `https://render.agentkit.best/mcp`. Sign-in is OAuth at agentkit.best or an API key. Reserved for owners of AgentKit Engineer, AgentKit Marketing or the Bundle. Anyone can run the local server or deploy their own copy on Cloudflare from the GitHub repository.
+- Hosted MCP server (Streamable HTTP): `https://render.agentkit.best/mcp`. Sign in via OAuth with any AgentKit account. The free tier includes rendering at 10 calls per minute. API keys require a kit. Sharing also requires a kit and a share grant. Anyone can run the local server or deploy their own copy on Cloudflare from the GitHub repository.
+
+## AK Render Cloud
+
+- [Cloud documents](https://github.com/bestagentkits/ak-render/blob/main/docs/documents.md) · Use the hosted `document` tool for pages and decks. Compare revisions and restore a previous version. Ask before uploading local files.
+- [Shared Canvas designs](https://github.com/bestagentkits/ak-render/blob/main/docs/canvas-cloud.md) · Build the current CLI from source for `canvas cloud`. Requires a personal API key. Cloud Canvas is unavailable to delegated tokens and MCP.
+- [Live preview](https://github.com/bestagentkits/ak-render/blob/main/docs/live-preview.md) · Use authenticated `/v1/live` sessions for progress updates and media.
+- [Versioned reports](https://github.com/bestagentkits/ak-render/blob/main/docs/publish-destinations.md) · The hosted `reports` destination retains ten versions. Keep visibility private unless the owner explicitly asks to publish.
 
 ## Links
 

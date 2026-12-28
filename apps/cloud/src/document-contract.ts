@@ -3,8 +3,8 @@
  * (ADR 0006). Shared by the REST routes, the remote MCP `document` tool and
  * the two Durable Object classes, so every surface answers the same shapes.
  *
- * This is experimental and staging-only: it runs only where `DOCUMENTS_ENABLED`
- * is `1` and its bindings exist (see `documentsState`). Local compilation never
+ * Experimental documents require `DOCUMENTS_ENABLED=1` and the document
+ * bindings (see `documentsState`). Local compilation never
  * needs it; any revision can be exported and compiled offline.
  *
  * No Node-only import: the Worker bundles this module.
@@ -280,8 +280,8 @@ export type DocumentsEnv = Env & {
 };
 
 /**
- * `off`: the flag is not `1`, so routes are 404 and the tool is not listed
- * (production). `unbound`: the flag is on but a binding is missing, so every
+ * `off`: the flag is not `1`, so routes are 404 and the tool is not listed.
+ * `unbound`: the flag is on but a binding is missing, so every
  * call answers DOC_UNAVAILABLE. `on`: served.
  */
 export function documentsState(env: Env): 'off' | 'unbound' | 'on' {

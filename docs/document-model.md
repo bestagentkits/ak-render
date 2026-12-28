@@ -5,7 +5,7 @@ stable id, a revision history and one storage contract shared by editable
 HTML, a local studio and a cloud service (epic
 [#216](https://github.com/bestagentkits/ak-render/issues/216)). The code lives
 in `src/document/`; the library exports everything named here. The
-hosted, staging-only document service is described in
+hosted document service is described in
 [persistent documents](documents.md).
 
 ## What is authored, what is not

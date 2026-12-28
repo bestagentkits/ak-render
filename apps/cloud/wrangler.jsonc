@@ -18,16 +18,13 @@
  *   LIVE_OWNERS    Durable Object namespace, one LiveOwnerObject per owner
  *                  (src/live-owner-object.ts): the per-owner open-session cap.
  *   DOCUMENTS, DOCUMENT_OWNERS, DOCUMENT_BODIES
- *                  Persistent documents (ADR 0006, experimental): one DocumentObject
+ *                  Persistent documents (ADR 0006, experimental). One DocumentObject
  *                  per document, one DocumentOwnerObject per owner, and a private
- *                  bucket of spec bodies. Bound ONLY in env.staging, together with
- *                  DOCUMENTS_ENABLED=1; the top level (production) has none of them,
- *                  so production answers 404 on /v1/documents and lists no tool.
- *                  Turning them on in production is an owner decision (#297).
- *   LIVE_MEDIA     Optional R2 bucket, private, NOT bound here: hosted media for live
- *                  previews (src/live-media-store.ts). Bind it only in an environment that
- *                  should take uploads, with its own bucket and the lifecycle rules in
- *                  r2-live-media-lifecycle.json. Unbound, the hosted surface serves no files.
+ *                  bucket of revision bodies. Enabled with DOCUMENTS_ENABLED=1.
+ *   LIVE_MEDIA     Private R2 bucket for live preview uploads. Apply the rules in
+ *                  r2-live-media-lifecycle.json to this bucket only.
+ *   REPORTS        Private R2 bucket for durable, versioned reports. The Worker serves
+ *                  only reports explicitly published with public visibility.
  *
  * Routes: the Worker answers /mcp, /v1/*, the OAuth protected-resource
  * metadata under /.well-known/oauth-protected-resource and the OpenAI
@@ -49,6 +46,8 @@
  *                         served at /.well-known/openai-apps-challenge.
  *   LIVE_SIGNING_KEY      signs live viewer tokens and idempotent session ids
  *                         (32+ characters). Without it /v1/live answers LIVE_UNAVAILABLE.
+ *   WORKSPACE_MEMBERSHIP_SECRET  must match the AgentKit membership service in
+ *                         the same environment. Without it Workspace access is denied.
  */
 {
   "$schema": "node_modules/wrangler/config-schema.json",
@@ -67,13 +66,16 @@
     "OAUTH_ISSUER": "https://agentkit.best",
     "OAUTH_RESOURCE": "https://render.agentkit.best/mcp",
     // scripts/cloud-smoke.mjs expects this expiry (SHARE_DAYS, default 30).
-    "SHARE_RETENTION_DAYS": "30"
+    "SHARE_RETENTION_DAYS": "30",
+    "DOCUMENTS_ENABLED": "1",
+    "WORKSPACE_MEMBERSHIP_URL": "https://agentkit.best/api/agentkit/workspaces",
+    "PUBLISH_DESTINATIONS": "{\"reports\":{\"bucket\":\"REPORTS\",\"visibilities\":[\"private\",\"public\"],\"keepVersions\":10}}"
   },
   "r2_buckets": [
-    {
-      "binding": "RENDER_SHARES",
-      "bucket_name": "ak-render-shares"
-    }
+    { "binding": "RENDER_SHARES", "bucket_name": "ak-render-shares" },
+    { "binding": "LIVE_MEDIA", "bucket_name": "ak-render-live-media" },
+    { "binding": "DOCUMENT_BODIES", "bucket_name": "ak-render-documents" },
+    { "binding": "REPORTS", "bucket_name": "ak-render-reports" }
   ],
   // Rate limits per 60 s. namespace_id is an account-unique integer this
   // config chooses; keep the ids stable, because changing one resets its
@@ -105,12 +107,18 @@
   "durable_objects": {
     "bindings": [
       { "name": "LIVE_SESSIONS", "class_name": "LiveSessionObject" },
-      { "name": "LIVE_OWNERS", "class_name": "LiveOwnerObject" }
+      { "name": "LIVE_OWNERS", "class_name": "LiveOwnerObject" },
+      { "name": "DOCUMENTS", "class_name": "DocumentObject" },
+      { "name": "DOCUMENT_OWNERS", "class_name": "DocumentOwnerObject" }
     ]
   },
+  // After v3, roll back document access by unsetting DOCUMENTS_ENABLED.
+  // Keep both document classes and their storage in all subsequent builds.
+  // See docs/documents.md#migrations-backup-and-rollback.
   "migrations": [
     { "tag": "v1-live-sessions", "new_sqlite_classes": ["LiveSessionObject"] },
-    { "tag": "v2-live-owners", "new_sqlite_classes": ["LiveOwnerObject"] }
+    { "tag": "v2-live-owners", "new_sqlite_classes": ["LiveOwnerObject"] },
+    { "tag": "v3-documents", "new_sqlite_classes": ["DocumentObject", "DocumentOwnerObject"] }
   ],
   "routes": [
     { "pattern": "render.agentkit.best/mcp", "zone_name": "agentkit.best" },
@@ -122,7 +130,7 @@
     // Hourly sweep so an expired share or render artifact stops resolving even
     // before its read path is exercised.
     "crons": ["0 * * * *"]
-    },
+  },
   // Staging (docs/live-staging-verification.md): workers.dev only, no routes,
   // its own buckets and Durable Objects. ratelimits, browser and vars are not
   // inherited, so they are copied here with namespace ids of their own.
@@ -136,15 +144,15 @@
         "OAUTH_ISSUER": "https://agentkit.best",
         "OAUTH_RESOURCE": "https://render.agentkit.best/mcp",
         "SHARE_RETENTION_DAYS": "30",
-        // Persistent documents (experimental, staging only).
         "DOCUMENTS_ENABLED": "1",
-        // Workspace membership; needs the WORKSPACE_MEMBERSHIP_SECRET secret.
-        "WORKSPACE_MEMBERSHIP_URL": "https://staging.agentkit.best/api/agentkit/workspaces"
+        "WORKSPACE_MEMBERSHIP_URL": "https://staging.agentkit.best/api/agentkit/workspaces",
+        "PUBLISH_DESTINATIONS": "{\"reports\":{\"bucket\":\"REPORTS\",\"visibilities\":[\"private\",\"public\"],\"keepVersions\":10}}"
       },
       "r2_buckets": [
         { "binding": "RENDER_SHARES", "bucket_name": "ak-render-shares-staging" },
         { "binding": "LIVE_MEDIA", "bucket_name": "ak-render-live-media-staging" },
-        { "binding": "DOCUMENT_BODIES", "bucket_name": "ak-render-documents-staging" }
+        { "binding": "DOCUMENT_BODIES", "bucket_name": "ak-render-documents-staging" },
+        { "binding": "REPORTS", "bucket_name": "ak-render-reports-staging" }
       ],
       "ratelimits": [
         { "name": "RATE_LIMIT_RENDER", "namespace_id": "4201", "simple": { "limit": 60, "period": 60 } },
@@ -165,14 +173,7 @@
           { "name": "DOCUMENT_OWNERS", "class_name": "DocumentOwnerObject" }
         ]
       },
-      // An environment's migrations replace the top level's, so the live tags
-      // are repeated unchanged and v3 adds the document classes here only.
-      // Rollback: unset DOCUMENTS_ENABLED and redeploy (data kept). Once v3 has
-      // run, every later build must still export DocumentObject and
-      // DocumentOwnerObject (real or stub classes); a build without them is
-      // refused unless it adds a deleted_classes migration, which destroys
-      // their storage and needs the owner's decision
-      // (docs/documents.md#migrations-backup-and-rollback).
+      // An environment's migrations replace the top level's. Repeat all tags.
       "migrations": [
         { "tag": "v1-live-sessions", "new_sqlite_classes": ["LiveSessionObject"] },
         { "tag": "v2-live-owners", "new_sqlite_classes": ["LiveOwnerObject"] },

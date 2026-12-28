@@ -1,6 +1,6 @@
 # The public landing page for AK Render, compiled by AK Render itself.
 #
-# Screenshots show real compiler output. The build also compiles the two
+# Screenshots show real compiler output. The build also compiles the four
 # interactive examples from the public fixtures (scripts/build-site.mjs).
 version: 1
 
@@ -109,12 +109,34 @@ blocks:
                         variant: lead
                         text: '**Design on a local canvas.** Arrange layers, text and vectors on artboards in an `.akdesign` file. Pin a frame in a report so later edits only appear when you refresh it.'
                       - type: text
-                        text: '**Developer preview** · On the `dev` branch, connect screens with transitions and overlays, then export a clickable prototype that works offline.'
+                        text: '**Try a clickable prototype.** Choose Log in as guest to explore the sample, then Log out to open the confirmation dialog. The whole flow works offline.'
                       - type: toolbar
                         items:
-                          - { type: link, label: Open a frame, href: gallery/canvas-frame.html }
+                          - { type: link, label: Edit a design, href: canvas.html }
                           - { type: link, label: Canvas Studio guide, href: https://github.com/bestagentkits/ak-render/blob/main/docs/canvas-studio.md }
-                          - { type: link, label: Try prototypes, href: https://github.com/bestagentkits/ak-render/blob/dev/docs/canvas-prototype.md }
+                          - { type: link, label: Play the prototype, href: prototype.html }
+
+  - type: section
+    id: cloud
+    title: Work together in AK Render Cloud
+    blocks:
+      - type: card-grid
+        items:
+          - title: Keep a revision history
+            text: Choose a document, deck or design to upload. Compare revisions and restore earlier work. Files stay private until you grant access.
+          - title: Watch a page take shape
+            text: Follow a live preview as your agent adds sections, images and video. Cancel the session to close the preview.
+          - title: Publish recurring reports
+            text: Keep one address for a weekly report and roll back to an earlier version when needed. Only a report you make public is served at its address.
+      - type: text
+        text: 'With AgentKit access, use the hosted `document` tool for pages and decks. For shared designs, build the current CLI from source and use `canvas cloud` with a personal API key. Opening local files keeps them on your device.'
+      - type: toolbar
+        items:
+          - { type: link, label: Connect to Cloud, href: '#ak-sec-connect' }
+          - { type: link, label: Cloud Docs, href: https://github.com/bestagentkits/ak-render/blob/main/docs/cloud-docs-editing.md }
+          - { type: link, label: Cloud Canvas, href: https://github.com/bestagentkits/ak-render/blob/main/docs/canvas-cloud.md }
+          - { type: link, label: Live preview, href: https://github.com/bestagentkits/ak-render/blob/main/docs/live-preview.md }
+          - { type: link, label: Publish reports, href: https://github.com/bestagentkits/ak-render/blob/main/docs/publish-destinations.md }
 
   - type: section
     id: why
@@ -532,8 +554,8 @@ blocks:
         text: '`https://render.agentkit.best/mcp` offers hosted page tools over **Streamable HTTP**, so an agent that cannot run Node still compiles pages. `render` stores the page and returns a link instead of writing a file. **Add only the URL** and sign in to `agentkit.best` with **OAuth**. Your client refreshes access automatically. The grant expires after 365 days of inactivity.'
       - type: callout
         tone: info
-        title: For AgentKit customers
-        text: 'The hosted endpoint is for accounts that own **AgentKit Engineer**, **AgentKit Marketing** or **the Bundle**. Everyone else can run the **local MCP server** above with no account, or **deploy their own copy** on Cloudflare (see below).'
+        title: Access and sharing
+        text: 'Sign in with **any AgentKit account** to render pages. The free tier allows 10 calls per minute. Sharing requires an eligible kit and the share permission. API keys also require a kit.'
       - type: tabs
         title: Pick your AI tool
         items:
@@ -629,13 +651,13 @@ blocks:
     blocks:
       - type: text
         variant: lead
-        text: 'AK Render is built and hosted by **AgentKit**, a foundation of agents, skills and workflows for Claude Code, Codex, Cursor and other coding agents. The compiler, the CLI and the local MCP server are **MIT-licensed and need no account**; the hosted endpoint is the part reserved for customers.'
+        text: 'AK Render is built and hosted by **AgentKit**, a foundation of agents, skills and workflows for Claude Code, Codex, Cursor and other coding agents. The compiler, the CLI and the local MCP server are **MIT-licensed and need no account**.'
       - type: card-grid
         items:
           - title: AgentKit customers
             text: 'Owners of **AgentKit Engineer**, **AgentKit Marketing** or **the Bundle** connect to `render.agentkit.best/mcp` with OAuth or an API key, with stored pages, share links and PNG or PDF export included.'
           - title: Run it locally
-            text: '`npx @bestagentkits/render mcp` serves every tool over stdio from your machine. It writes the page to disk, makes **no network request** and needs **no account**.'
+            text: '`npx @bestagentkits/render mcp` serves local tools over stdio from your machine. It writes the page to disk, makes **no network request** and needs **no account**.'
           - title: Deploy your own
             text: '`apps/cloud` in the GitHub repo is the same **Cloudflare Worker** that runs here. Its README covers the R2 bucket, rate limits, routes and deploy commands; point `ENTITLEMENTS_URL` at your own service that answers its token-check contract, and turn on OAuth only if you run an authorization server.'
       - type: toolbar

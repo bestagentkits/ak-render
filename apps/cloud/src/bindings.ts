@@ -242,9 +242,8 @@ export interface Env {
    */
   LIVE_MEDIA?: LiveMediaBucket;
   /**
-   * `1` turns on persistent documents (ADR 0006, experimental). Set only in
-   * the staging environment; production leaves it unset, so `/v1/documents`
-   * is a 404 there and `/mcp` does not list the `document` tool.
+   * `1` turns on persistent documents (ADR 0006, experimental). When off,
+   * `/v1/documents` answers 404 and `/mcp` omits the `document` tool.
    */
   DOCUMENTS_ENABLED?: string;
   /** One `DocumentObject` per document: head, revision log, idempotency keys. */
@@ -260,8 +259,8 @@ export interface Env {
   /**
    * AgentKit's membership lookup for Workspace documents
    * (docs/document-membership-contract.md) and, as a secret, the service token
-   * it expects (32+ characters). AgentKit does not serve it yet, so no
-   * deployment sets them and every Workspace operation is refused.
+   * it expects (32+ characters). Missing credentials or an unknown
+   * membership result deny Workspace access.
    */
   WORKSPACE_MEMBERSHIP_URL?: string;
   WORKSPACE_MEMBERSHIP_SECRET?: string;

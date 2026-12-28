@@ -1,8 +1,7 @@
 /**
  * Remote MCP `document`: persistent documents with immutable revisions
  * (`ak-render.document/v1`, ADR 0006). One tool with an `action`, so the
- * listing grows by one schema. Listed only where `DOCUMENTS_ENABLED` is `1`
- * (staging); production never lists it.
+ * listing grows by one schema. Listed only where `DOCUMENTS_ENABLED` is `1`.
  *
  * Every action runs the same service functions as `/v1/documents`, behind the
  * same `authorizeDocument`. Reads count against `validate`, writes against

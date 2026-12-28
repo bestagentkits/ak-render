@@ -13,7 +13,7 @@ end up in shell history or a process list.
 
 | Variable | Value |
 | --- | --- |
-| `AK_RENDER_CLOUD_URL` | The Cloud address. HTTPS only, except to this machine. |
+| `AK_RENDER_CLOUD_URL` | Use `https://render.agentkit.best` for production. HTTPS only, except to this machine. |
 | `AK_RENDER_ACCESS_TOKEN` or `AK_RENDER_API_KEY` | Who you are. The first one set is used. |
 
 ```sh
@@ -44,9 +44,9 @@ check `list` before running it again.
 
 ## Slide decks
 
-Cloud Docs is experimental and enabled only in staging. Studio still runs on
-your computer. To edit a deck from a folder, use `ak-render docs studio` with
-the folder. To put a deck in Cloud, use the Cloud commands explicitly.
+Cloud Docs is experimental. Both production and staging support decks.
+Studio runs on your computer. To edit a local deck, use `ak-render docs studio`
+with its folder. To put a deck in Cloud, use the Cloud commands explicitly.
 
 ```sh
 ak-render docs cloud push talk.yaml --workspace team-1

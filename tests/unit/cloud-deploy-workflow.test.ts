@@ -20,6 +20,18 @@ describe('the cloud deploy workflow', () => {
     expect(input?.options).toContain(input?.default);
   });
 
+  it('only applies expiry rules to temporary storage', () => {
+    const commands = workflow.jobs.deploy.steps.flatMap((step) =>
+      [...(step.run ?? '').matchAll(/bucket lifecycle set (\S+) --file (\S+)/g)].map(
+        ([, bucket, rules]) => [bucket, rules],
+      ),
+    );
+    expect(commands).toEqual([
+      ['ak-render-shares', 'r2-lifecycle.json'],
+      ['ak-render-live-media', 'r2-live-media-lifecycle.json'],
+    ]);
+  });
+
   it('names one workers.dev subdomain, the same one the README uses', () => {
     const subdomains = (text: string) =>
       [...text.matchAll(/ak-render-cloud\.([a-z0-9-]+)\.workers\.dev/g)].map((match) => match[1]);

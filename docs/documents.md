@@ -1,11 +1,9 @@
-# Persistent documents (experimental, staging only)
+# Persistent documents (experimental)
 
-> **Status: experimental.** Persistent documents run only where the Worker has
-> `DOCUMENTS_ENABLED=1` and its document bindings, which today is the staging
-> environment (`env.staging` in [`apps/cloud/wrangler.jsonc`](../apps/cloud/wrangler.jsonc)).
-> Production does not serve them: `/v1/documents` is a 404 there and `/mcp`
-> does not list the `document` tool. Turning them on in production needs a
-> production migration and deploy, which only the owner approves (#297).
+> [Worker configuration](../apps/cloud/wrangler.jsonc) enables documents in
+> production (`https://render.agentkit.best`) and staging. Each deployment
+> has its own private revision bodies and Durable Objects. Disabling
+> `DOCUMENTS_ENABLED` removes the REST routes and the MCP `document` tool.
 
 A **document** holds a Page Spec, deck or [Canvas design](./canvas-cloud.md)
 with a stable id and an append-only history of
@@ -35,12 +33,11 @@ describes what is implemented (#297 and #298) and what is not.
   purge after it, quotas.
 - Personal and Workspace ownership, restricted and Workspace visibility, roles
   and grants, transfer, authenticated link shares and a per-document audit
-  chain ([Access](#access)). Staging has the required
-  [Workspace membership lookup](document-membership-contract.md) configured.
-  Verification with a real member is still pending (#298). Production keeps
-  documents disabled.
-- The same document operations over REST and the remote MCP `document` tool,
-  behind one policy function (`authorizeDocument` in
+  chain ([Access](#access)). Each deployment uses its own
+  [Workspace membership lookup](document-membership-contract.md). Verify
+  access with a real member when deploying (#298).
+- The REST routes and the remote MCP `document` tool share a policy function
+  (`authorizeDocument` in
   [`document-policy.ts`](../apps/cloud/src/document-policy.ts)).
 
 ## Model
@@ -274,8 +271,9 @@ the refusal. Revisions it writes record `actor.via: agent`. Delete and
 undelete stay on REST, because ADR 0006 keeps management actions away from
 agent tools. Its result contract is `document: 1` in
 [`schema/mcp-capabilities.json`](../schema/mcp-capabilities.json), under the
-`remoteDocuments` surface; `GET /v1/version` on a documents-enabled deployment
-reports that surface's hash, and production keeps reporting `remote`.
+`remoteDocuments` surface. Both production and staging report its hash at
+`GET /v1/version`. A deployment with documents switched off reports the
+`remote` hash.
 
 ## Errors
 
@@ -361,13 +359,15 @@ not redeploying that build.
 
 The document classes are added by the Durable Object migration
 `v3-documents` (`new_sqlite_classes: DocumentObject, DocumentOwnerObject`).
-It is declared **only in `env.staging`**: an environment's `migrations` replace
-the top level's, so the staging list repeats the two live tags unchanged. The
-top-level (production) list is untouched. The stored records carry
-`schema: 1`; a later change to them adds a reader for the new version rather
-than rewriting stored records.
+Both the top level (production) and `env.staging` declare the same sequence.
+Each environment applies its own migrations. The two live tags remain
+unchanged. Stored records carry `schema: 1`. Future versions need readers
+that preserve existing records.
 
-**Before applying it anywhere** (owner step for production):
+Before applying a migration, follow the
+[Worker setup](../apps/cloud/README.md#deployment). Bind `DOCUMENT_BODIES`
+to `ak-render-documents` in production or `ak-render-documents-staging` in
+staging. Keep the bucket private and free of age-based deletion rules.
 
 1. Note the deployed build (`GET /v1/version` → `build`). After the
    migration that build can be redeployed only as step 2 of the rollback
@@ -399,18 +399,17 @@ than rewriting stored records.
 Scheduled export of heads, logs and audit to R2 (ADR 0006 "Backup") is not
 implemented yet; until it is, a document's export bundle is its backup.
 
-## Staging
+## Deployment checks
 
-Resources: the R2 bucket `ak-render-documents-staging` (create it once with
-`npx wrangler@4.147.0 r2 bucket create ak-render-documents-staging`) and the
-two Durable Object classes, created by the `v3-documents` migration on the
-first `npx wrangler@4.147.0 deploy --config apps/cloud/wrangler.jsonc --env staging`.
-A deploy from a branch replaces the staging build until the next `dev` deploy.
+Wrangler creates the two Durable Object classes on the first deployment of
+`v3-documents` in each environment. Use `--env staging` for the staging
+Worker. A branch deploy replaces the staging build until the next `dev` deploy.
 
-Smoke check without a bearer:
+Run the following checks without a bearer. For staging, set `BASE` to the
+staging Worker's own `workers.dev` origin.
 
 ```bash
-BASE=https://ak-render-cloud-staging.<account>.workers.dev
+BASE=https://render.agentkit.best
 curl -s "$BASE/v1/version" | jq '.tools | index("document")'   # a number, not null
 curl -s -o /dev/null -w '%{http_code}\n' "$BASE/v1/documents"   # 401
 ```
@@ -432,6 +431,5 @@ account's bearer answers `DOC_NOT_FOUND` for the first account's id.
 - `preview` (a document-bound artifact that re-checks `authorize` on every
   read).
 - Scheduled backup export of heads, logs and audit to R2.
-- Production: no production bucket, class or flag exists.
 
 For documents kept as files in a local folder, see [document editing](document-editing.md).

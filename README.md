@@ -444,6 +444,12 @@ Pass `retainSpec: true` to keep the spec beside the page, and call the
 remote-only `artifact-export` with the `artifactUrl` for signed, expiring
 download URLs of the HTML, a PNG, a PDF or the retained spec, so the page can be
 saved and edited locally without its bytes passing through the agent.
+Use `document` to manage [Cloud pages and decks](docs/documents.md).
+Use `publish` with destination `reports` and a path for a [versioned report](docs/publish-destinations.md).
+The `destination` tool lists versions and supports rollback and revocation.
+Any AgentKit account can render over OAuth. The free tier allows ten calls
+per minute. Sharing requires a kit and the share grant. API keys require a kit.
+
 ```json
 {
   "mcpServers": {
@@ -679,6 +685,11 @@ ak-render --version
 ```
 
 Every command accepts `--json` and never prompts.
+
+For the production Cloud service, see [Cloud documents and decks](docs/cloud-docs-editing.md),
+[shared Canvas designs](docs/canvas-cloud.md), [live previews](docs/live-preview.md)
+and [versioned reports](docs/publish-destinations.md). Use the source build
+for `canvas cloud` and [interactive prototypes](docs/canvas-prototype.md).
 
 ## Fixtures and snapshots
 

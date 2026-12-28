@@ -97,7 +97,9 @@ jobs:
       - name: Apply R2 lifecycle rules
         if: ${{ inputs.dry-run == false && inputs.smoke-only == false }}
         working-directory: apps/cloud
-        run: npx --yes "wrangler@${WRANGLER_VERSION}" r2 bucket lifecycle set ak-render-shares --file r2-lifecycle.json --force
+        run: |
+          npx --yes "wrangler@${WRANGLER_VERSION}" r2 bucket lifecycle set ak-render-shares --file r2-lifecycle.json --force
+          npx --yes "wrangler@${WRANGLER_VERSION}" r2 bucket lifecycle set ak-render-live-media --file r2-live-media-lifecycle.json --force
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

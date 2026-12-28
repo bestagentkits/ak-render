@@ -1,8 +1,9 @@
 # Collaborate on a Canvas from local Studio
 
-This is an opt-in experiment for the roadmap after #264. It needs a compatible
-[Cloud Docs Worker](./documents.md) with document storage enabled. Production
-keeps `DOCUMENTS_ENABLED` off. Workspace access also needs the
+Cloud collaboration is an opt-in experiment (#264). The
+[Cloud Docs Worker](./documents.md) enables document storage in production
+and staging. Use `https://render.agentkit.best` as `AK_RENDER_CLOUD_URL` for
+production. Workspace access also needs the
 [membership service](./document-membership-contract.md). The tests use local
 bindings and simulated membership.
 
@@ -12,6 +13,23 @@ file and explicitly upload a copy. Check the **entire** source before doing
 this. Hidden layers, embedded assets and preserved extension data travel too.
 A shared design is independent of the original. Changes to either one never
 update the other or refresh a [pinned frame](./canvas-bridge.md).
+
+## Get the current CLI
+
+The npm 0.8.0 release predates `canvas cloud`. Build the CLI from the main
+branch with Node.js 20.11 or newer and pnpm 9.15.0.
+
+```sh
+git clone --branch main --depth 1 https://github.com/bestagentkits/ak-render.git
+cd ak-render
+pnpm install --frozen-lockfile
+pnpm build
+node dist/cli.js canvas cloud --help
+```
+
+In the examples below, replace `ak-render` with `node dist/cli.js` from
+that directory. Set `AK_RENDER_CLOUD_URL=https://render.agentkit.best`
+and supply your personal API key through your environment after the build.
 
 ## Start a collaboration
 
