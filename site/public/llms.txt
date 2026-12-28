@@ -24,7 +24,7 @@ The agent writes meaning (blocks such as hero, prose, table, chart, timeline, co
 - [Cloud documents](https://github.com/bestagentkits/ak-render/blob/main/docs/documents.md) · Use the hosted `document` tool for pages and decks. Compare revisions and restore a previous version. Ask before uploading local files.
 - [Shared Canvas designs](https://github.com/bestagentkits/ak-render/blob/main/docs/canvas-cloud.md) · Build the current CLI from source for `canvas cloud`. Requires a personal API key. Cloud Canvas is unavailable to delegated tokens and MCP.
 - [Live preview](https://github.com/bestagentkits/ak-render/blob/main/docs/live-preview.md) · Use authenticated `/v1/live` sessions for progress updates and media.
-- [Versioned reports](https://github.com/bestagentkits/ak-render/blob/main/docs/publish-destinations.md) · The hosted `reports` destination retains ten versions. Keep visibility private unless the owner explicitly asks to publish.
+- [Versioned reports](https://github.com/bestagentkits/ak-render/blob/main/docs/publish-destinations.md) · The hosted `reports` destination retains the current version and up to ten previous versions. Keep visibility private unless the owner explicitly asks to publish.
 
 ## Links
 

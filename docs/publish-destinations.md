@@ -14,7 +14,8 @@ unchanged; a destination only stores the bytes `publish` already verified.
 
 On `https://render.agentkit.best/mcp`, use the `publish` tool with
 `"destination": "reports", "path": "weekly/summary"` and a page spec.
-The hosted destination keeps ten versions. Leave visibility private to keep
+Each path retains the current version and up to ten previous versions.
+Leave visibility private to keep
 the report off the public web. Public visibility requires the owner's explicit
 choice and both render and share permissions.
 
