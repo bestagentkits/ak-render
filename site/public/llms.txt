@@ -1,8 +1,15 @@
 # AK Render
 
-> Coding agents describe a page in a short YAML or JSON Page Spec. AK Render compiles it into one deterministic, offline, self-contained HTML file. Open source (MIT), published on npm as `@bestagentkits/render`.
+> AK Render compiles YAML or JSON into offline HTML pages and slide decks. Open source (MIT), published on npm as `@bestagentkits/render`.
 
 The agent writes meaning (blocks such as hero, prose, table, chart, timeline, code, callout); the compiler owns layout, theme, accessibility and motion. The emitted page opens from `file://`, makes no network request, and the same spec always produces the same bytes. Spec input is untrusted: no raw HTML, CSS or JS.
+
+## Try the local tools
+
+- [Sample slide deck](https://render.agentkit.best/keynote.html) · [Slides guide](https://github.com/bestagentkits/ak-render/blob/main/docs/slides.md) · Compile with `ak-render deck.yaml --out deck.html`. Keep the separate `--presenter` file private. Export PowerPoint, PDF, PNG or timed video (local Chromium and FFmpeg for video).
+- [Editable document](https://render.agentkit.best/editable.html) · [Docs Studio](https://github.com/bestagentkits/ak-render/blob/main/docs/docs-studio.md) · `ak-render report.yaml --editable --out report.html` embeds editing and review. Manage a local folder with `ak-render docs studio reports`.
+- [Canvas frame demo](https://render.agentkit.best/gallery/canvas-frame.html) · [Canvas Studio](https://github.com/bestagentkits/ak-render/blob/main/docs/canvas-studio.md) · Edit a local design with `ak-render canvas studio file.akdesign`. [Interactive prototypes](https://github.com/bestagentkits/ak-render/blob/dev/docs/canvas-prototype.md) are a developer preview.
+- `ak-render publish report.yaml --out report.html --json` saves and verifies a private local file.
 
 ## Use it
 

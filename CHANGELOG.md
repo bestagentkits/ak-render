@@ -11,6 +11,9 @@ Release mechanics and the compatibility contract live in
 
 ### Changed
 
+- The AK Render landing page now opens a sample slide deck and an editable
+  document, shows Canvas Studio and links to 3D and social post demos. (#502)
+
 - Canvas Studio keeps offscreen clipped artboards out of the browser's paint
   work, reuses unchanged SVG roots and narrows pointer picks before checking
   geometry and locks. [Stage measurements](./docs/canvas-profile.md) cover
