@@ -22,7 +22,7 @@ const CARD = {
   path: '/og-card.png',
   width: 1200,
   height: 630,
-  alt: 'AK Render: your agent writes YAML, the compiler ships HTML.',
+  alt: 'AK Render · From YAML to editable pages and slides.',
 };
 
 /** Theme colors of the blueprint preset the landing uses (light, dark). */
@@ -71,7 +71,7 @@ function structuredData({ title, description, version }) {
         url: `${SITE_ORIGIN}/`,
         image: `${SITE_ORIGIN}${CARD.path}`,
         applicationCategory: 'DeveloperApplication',
-        operatingSystem: 'macOS, Linux, Windows (Node.js 20+)',
+        operatingSystem: 'macOS, Linux, Windows (Node.js 20.11+)',
         softwareVersion: version,
         license: 'https://opensource.org/licenses/MIT',
         isAccessibleForFree: true,

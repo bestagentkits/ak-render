@@ -17,6 +17,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from '@playwright/test';
+import { parse } from 'yaml';
 
 const repoRoot = fileURLToPath(new URL('..', import.meta.url));
 const publicDir = join(repoRoot, 'site/public');
@@ -37,6 +38,7 @@ const ICONS = [
 ];
 
 /** The card is a one-hero page in the landing's preset, framed at 1200×630. */
+const [hero] = parse(readFileSync(join(repoRoot, 'site/landing.yaml'), 'utf8')).blocks;
 const CARD_SPEC = {
   version: 1,
   meta: { title: 'AK Render social card', locale: 'en' },
@@ -45,9 +47,8 @@ const CARD_SPEC = {
     {
       type: 'hero',
       eyebrow: 'Open source · MIT · render.agentkit.best',
-      title: 'Your agent writes YAML. The compiler ships HTML.',
-      description:
-        'AK Render turns a short **Page Spec** into one deterministic, offline, self-contained HTML file.',
+      title: hero.title,
+      description: hero.description,
       align: 'center',
     },
   ],
