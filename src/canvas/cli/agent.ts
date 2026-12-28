@@ -11,6 +11,7 @@ import { createGrant, grantRecords, grantsFor } from '../agent/grants.js';
 import { CANVAS_AGENT_LIMITS } from '../agent/limits.js';
 import { type CanvasAction, createCanvasService, FILE_CODES } from '../agent/service.js';
 import { createAgentState } from '../agent/state.js';
+import { runTask } from '../agent/tasks.js';
 import { confine, readDesignFile, StudioFileError } from '../studio/studio-files.js';
 import type { CanvasCliFlags, CanvasCliIo, CanvasCommand } from './index.js';
 
@@ -25,6 +26,9 @@ const VALUES: Record<string, string> = {
   '--proposal': 'proposalId',
   '--revision': 'baseRevision',
   '--under': 'under',
+  '--agent': 'agent',
+  '--task': 'task',
+  '--review': 'review',
 };
 const SWITCHES: Record<string, string> = { '--once': 'once', '--yes': 'confirm' };
 
@@ -38,7 +42,7 @@ interface Takes {
 
 const ARGS = ['--args', '--args-file'];
 const TAKES: Record<string, Takes> = {
-  grant: { own: ['--ids', '--allow', '--shared', '--once'], line: ['dryRun'] },
+  grant: { own: ['--ids', '--allow', '--shared', '--once', '--agent', '--task'], line: ['dryRun'] },
   grants: { own: [], line: [] },
   revoke: { own: ['--grant'], line: ['dryRun'] },
   list: { own: ARGS, line: ['limit'] },
@@ -87,6 +91,7 @@ function read(args: readonly string[], takes: Takes) {
     if (value !== undefined) {
       const next = args[at + 1];
       if (next === undefined) throw new Usage(`${arg} requires a value`);
+      if (Object.hasOwn(values, value)) throw new Usage(`give ${arg} only once`);
       values[value] = next;
       at += 1;
     } else if (flag !== undefined) switches.add(flag);
@@ -153,6 +158,12 @@ function guarded(
     if (error instanceof Refused) return print(io, error.answer);
     if (error instanceof StudioFileError)
       return print(io, { ok: false, code: FILE_CODES[error.code], message: error.message });
+    if ((error as NodeJS.ErrnoException).code === 'LOCKED')
+      return print(io, {
+        ok: false,
+        code: 'DOC_CONFLICT',
+        message: 'another operation is using this file; try again',
+      });
     if ((error as NodeJS.ErrnoException).code === 'ENOENT')
       return print(io, {
         ok: false,
@@ -219,16 +230,35 @@ function load(path: string) {
 
 /** What the usage lines of the agent verbs leave out. */
 export const AGENT_NOTES = [
-  'Every agent verb also takes --args \'<json>\' or --args-file <file>; selection, preview and variants take --grant <grantId>; create and apply take --idempotency-key <key> and --dry-run; lists take "cursor" and "limit". A flag that a verb does not read is refused.',
+  'Agent actions from list to audit and task propose take --args \'<json>\' or --args-file <file>; selection, preview and variants take --grant <grantId>; create and apply take --idempotency-key <key> and --dry-run; lists take "cursor" and "limit". A flag that a verb does not read is refused.',
   'ops: {"type":"set","id","props"}, {"type":"insert","parent","nodes","index"}, {"type":"delete","id"}, {"type":"move","id","parent","index"}, {"type":"duplicate","id","parent","index"}, {"type":"setToken","name","token"}. create takes insert ops under the parent "artboard".',
   'A layer inside a component instance is changed on the instance: {"type":"set","id":"<instance>","props":{"overrides":{"<inner id>":{...}}}}. inspect of the instance lists what can be overridden.',
   'variants: [{"edits":[{"id":"<layer of objectId>","props":{...}}]}], up to 8.',
 ].join('\n  ');
 
-const GRANT_USAGE =
-  'ak-render canvas grant <file.akdesign> [--ids <layer,...>] [--shared <component|token:name,...>] [--allow content,style,geometry] [--once] [--dry-run] (name --ids, --shared or both)';
+const GRANT_USAGE = [
+  'ak-render canvas grant <file.akdesign> [--ids <layer,...>] [--shared <component|token:name,...>] [--allow content,style,geometry] [--once] [--dry-run] (name --ids, --shared or both)',
+  'ak-render canvas grant <file.akdesign> --ids <artboard> --agent <name> --task <name> [--allow content,style,geometry] [--dry-run]',
+].join('\n  ');
 const GRANTS_USAGE = 'ak-render canvas grants <file.akdesign>';
 const REVOKE_USAGE = 'ak-render canvas revoke <file.akdesign> --grant <grantId>';
+
+const TASK_USAGE = [
+  `ak-render canvas task propose <file.akdesign> --grant <id> --agent <name> --task <name> --revision <base> --args '{"ops":[...]}'`,
+  'ak-render canvas task status|review <file.akdesign> --grant <id>',
+  'ak-render canvas task cancel <file.akdesign> --grant <id> --yes',
+  'ak-render canvas task merge <file.akdesign> --grant <id> --review <digest> --yes',
+  'ak-render canvas task rollback <file.akdesign> --grant <id> --revision <merged> --yes',
+  'Task proposals accept --args or --args-file with set ops only. Inspect the full review before approving.',
+].join('\n  ');
+const TASK_FLAGS: Record<string, string[]> = {
+  propose: ['--agent', '--task', '--revision', ...ARGS],
+  status: [],
+  review: [],
+  cancel: ['--yes'],
+  merge: ['--review', '--yes'],
+  rollback: ['--revision', '--yes'],
+};
 
 export const AGENT_COMMANDS: Record<string, CanvasCommand> = {
   grant: {
@@ -254,9 +284,11 @@ export const AGENT_COMMANDS: Record<string, CanvasCommand> = {
             classes: list(values.allow),
             sharedDefinitions: list(values.shared),
             once: switches.has('once'),
+            ...(values.agent === undefined ? {} : { agent: values.agent }),
+            ...(values.task === undefined ? {} : { task: values.task }),
           },
         );
-        const { file: _, ...shown } = grant;
+        const { file: _, work: _work, ...shown } = grant;
         return print(io, { ok: true, grant: shown, ...(dry ? { dryRun: true } : {}) });
       }),
   },
@@ -270,15 +302,22 @@ export const AGENT_COMMANDS: Record<string, CanvasCommand> = {
         const [path, ...extra] = read(args, takes).positional;
         if (path === undefined || extra.length > 0) throw new Usage('name one design file');
         const { full, document } = load(path);
-        const held = grantsFor(createAgentState(homedir()), full, document);
-        return print(io, { ok: true, grants: held.map(({ file: _, ...grant }) => grant) });
+        const state = createAgentState(homedir());
+        const held = [
+          ...grantsFor(state, full, document),
+          ...grantRecords(state, full, 'tasks').filter((grant) => grant.documentId === document.id),
+        ];
+        return print(io, {
+          ok: true,
+          grants: held.map(({ file: _, work: _work, ...grant }) => grant),
+        });
       }),
   },
   revoke: {
     usage: REVOKE_USAGE,
     summary: 'End a grant.',
     run: (args, io, flags) =>
-      guarded(REVOKE_USAGE, io, () => {
+      guarded(REVOKE_USAGE, io, async () => {
         const takes = TAKES.revoke as Takes;
         refuseIgnored(flags, takes.line);
         const { values, positional } = read(args, takes);
@@ -287,14 +326,44 @@ export const AGENT_COMMANDS: Record<string, CanvasCommand> = {
           throw new Usage('name one design file and --grant <grantId>');
         const { full } = load(path);
         const state = createAgentState(homedir());
-        // Ended grants too: a person may always clear one away.
-        const held = grantRecords(state, full).some((grant) => grant.id === values.grantId);
-        if (held && flags.dryRun !== true) state.delete('grants', values.grantId);
-        return print(io, {
-          ok: true,
-          revoked: held,
-          ...(flags.dryRun ? { dryRun: true } : {}),
+        const grantId = values.grantId;
+        return state.exclusive(full, () => {
+          // Ended grants too: a person may always clear one away.
+          const kind = (['grants', 'tasks'] as const).find(
+            (key) => state.get<{ file: string }>(key, grantId)?.file === full,
+          );
+          const held = kind !== undefined;
+          if (kind && flags.dryRun !== true) state.delete(kind, grantId);
+          return print(io, { ok: true, revoked: held, ...(flags.dryRun ? { dryRun: true } : {}) });
         });
+      }),
+  },
+  task: {
+    usage: TASK_USAGE,
+    summary: 'Stage an isolated artboard edit, inspect the changes and approve or cancel locally.',
+    run: ([verb, ...args], io, flags) =>
+      guarded(TASK_USAGE, io, async () => {
+        refuseIgnored(flags, []);
+        if (!verb || !Object.hasOwn(TASK_FLAGS, verb)) throw new Usage('name a task command');
+        const { values, positional, switches } = read(args, {
+          own: ['--grant', ...(TASK_FLAGS[verb] ?? [])],
+          line: [],
+        });
+        const [path, ...extra] = positional;
+        if (!path || extra.length || !values.grantId)
+          throw new Usage('name one design file and --grant <grantId>');
+        const { root, file } = place(path);
+        const full = confine(realpathSync(root), file);
+        return print(
+          io,
+          await runTask(createAgentState(homedir()), full, {
+            action: verb,
+            grantId: values.grantId,
+            values,
+            confirm: switches.has('confirm'),
+            args: jsonArguments(values),
+          }),
+        );
       }),
   },
   list: action('list', 'ak-render canvas list <folder>', 'List the design files of a folder.'),

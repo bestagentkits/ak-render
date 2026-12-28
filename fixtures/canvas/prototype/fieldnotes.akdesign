@@ -1,0 +1,2060 @@
+{
+  "children": [
+    "login",
+    "home",
+    "logout",
+    "valley"
+  ],
+  "format": "akdesign",
+  "id": "trail-prototype",
+  "name": "Fieldnotes · private source",
+  "nodes": {
+    "birds": {
+      "height": 274,
+      "id": "birds",
+      "strokes": [
+        {
+          "cap": "round",
+          "join": "round",
+          "paint": {
+            "color": "#0C3934",
+            "kind": "solid"
+          },
+          "width": 1.7
+        }
+      ],
+      "subpaths": [
+        {
+          "closed": false,
+          "points": [
+            {
+              "x": 161,
+              "y": 69
+            },
+            {
+              "x": 168,
+              "y": 72
+            },
+            {
+              "x": 171,
+              "y": 76
+            },
+            {
+              "x": 175,
+              "y": 71
+            },
+            {
+              "x": 181,
+              "y": 69
+            }
+          ]
+        },
+        {
+          "closed": false,
+          "points": [
+            {
+              "x": 193,
+              "y": 52
+            },
+            {
+              "x": 199,
+              "y": 54
+            },
+            {
+              "x": 201,
+              "y": 57
+            },
+            {
+              "x": 204,
+              "y": 54
+            },
+            {
+              "x": 210,
+              "y": 53
+            }
+          ]
+        },
+        {
+          "closed": false,
+          "points": [
+            {
+              "x": 205,
+              "y": 78
+            },
+            {
+              "x": 210,
+              "y": 81
+            },
+            {
+              "x": 215,
+              "y": 78
+            }
+          ]
+        }
+      ],
+      "type": "path",
+      "width": 384,
+      "x": 0,
+      "y": 0
+    },
+    "confirm": {
+      "fills": [
+        {
+          "color": "#0C3934",
+          "kind": "solid"
+        }
+      ],
+      "height": 55,
+      "id": "confirm",
+      "links": [
+        {
+          "action": "navigate",
+          "label": "Confirm log out",
+          "on": "click",
+          "to": "login",
+          "transition": "dissolve"
+        }
+      ],
+      "radius": 15,
+      "shape": "rectangle",
+      "type": "shape",
+      "width": 272,
+      "x": 22,
+      "y": 178
+    },
+    "confirm-label": {
+      "align": "center",
+      "height": 55,
+      "id": "confirm-label",
+      "text": "Log out",
+      "textStyle": {
+        "color": "#FFFBF2",
+        "fontSize": 17,
+        "fontWeight": 640,
+        "letterSpacing": 0,
+        "lineHeight": 1.22
+      },
+      "type": "text",
+      "verticalAlign": "middle",
+      "width": 272,
+      "x": 22,
+      "y": 178
+    },
+    "details": {
+      "align": "center",
+      "height": 29,
+      "id": "details",
+      "text": "You can return as a guest anytime.",
+      "textStyle": {
+        "color": "#526A5E",
+        "fontSize": 15,
+        "fontWeight": 450,
+        "letterSpacing": 0,
+        "lineHeight": 1.22
+      },
+      "type": "text",
+      "verticalAlign": "middle",
+      "width": 286,
+      "x": 15,
+      "y": 133
+    },
+    "distant": {
+      "fills": [
+        {
+          "color": "#B79E79",
+          "kind": "solid"
+        }
+      ],
+      "height": 274,
+      "id": "distant",
+      "subpaths": [
+        {
+          "closed": true,
+          "points": [
+            {
+              "x": 0,
+              "y": 142
+            },
+            {
+              "x": 70,
+              "y": 123
+            },
+            {
+              "x": 100,
+              "y": 134
+            },
+            {
+              "x": 148,
+              "y": 107
+            },
+            {
+              "x": 164,
+              "y": 111
+            },
+            {
+              "x": 196,
+              "y": 96
+            },
+            {
+              "x": 222,
+              "y": 110
+            },
+            {
+              "x": 244,
+              "y": 113
+            },
+            {
+              "x": 275,
+              "y": 129
+            },
+            {
+              "x": 341,
+              "y": 88
+            },
+            {
+              "x": 384,
+              "y": 111
+            },
+            {
+              "x": 384,
+              "y": 205
+            },
+            {
+              "x": 0,
+              "y": 205
+            }
+          ]
+        }
+      ],
+      "type": "path",
+      "width": 384,
+      "x": 0,
+      "y": 0
+    },
+    "divider1": {
+      "fills": [
+        {
+          "color": "#CAD9C9",
+          "kind": "solid"
+        }
+      ],
+      "height": 46,
+      "id": "divider1",
+      "radius": 0,
+      "shape": "rectangle",
+      "type": "shape",
+      "width": 1,
+      "x": 126,
+      "y": 472
+    },
+    "divider2": {
+      "fills": [
+        {
+          "color": "#CAD9C9",
+          "kind": "solid"
+        }
+      ],
+      "height": 46,
+      "id": "divider2",
+      "radius": 0,
+      "shape": "rectangle",
+      "type": "shape",
+      "width": 1,
+      "x": 243,
+      "y": 472
+    },
+    "enter": {
+      "fills": [
+        {
+          "color": "#0C3934",
+          "kind": "solid"
+        }
+      ],
+      "height": 60,
+      "id": "enter",
+      "links": [
+        {
+          "action": "navigate",
+          "label": "Log in as guest",
+          "on": "click",
+          "to": "home",
+          "transition": "slide-left"
+        }
+      ],
+      "radius": 16,
+      "shape": "rectangle",
+      "type": "shape",
+      "width": 328,
+      "x": 28,
+      "y": 503
+    },
+    "enter-arrow": {
+      "height": 18,
+      "id": "enter-arrow",
+      "strokes": [
+        {
+          "cap": "round",
+          "join": "round",
+          "paint": {
+            "color": "#FFFBF2",
+            "kind": "solid"
+          },
+          "width": 2
+        }
+      ],
+      "subpaths": [
+        {
+          "closed": false,
+          "points": [
+            {
+              "x": 1,
+              "y": 9
+            },
+            {
+              "x": 18,
+              "y": 9
+            }
+          ]
+        },
+        {
+          "closed": false,
+          "points": [
+            {
+              "x": 11,
+              "y": 2
+            },
+            {
+              "x": 18,
+              "y": 9
+            },
+            {
+              "x": 11,
+              "y": 16
+            }
+          ]
+        }
+      ],
+      "type": "path",
+      "width": 19,
+      "x": 309,
+      "y": 524
+    },
+    "enter-label": {
+      "align": "left",
+      "height": 60,
+      "id": "enter-label",
+      "text": "Log in as guest",
+      "textStyle": {
+        "color": "#FFFBF2",
+        "fontSize": 18,
+        "fontWeight": 610,
+        "letterSpacing": 0,
+        "lineHeight": 1.22
+      },
+      "type": "text",
+      "verticalAlign": "middle",
+      "width": 245,
+      "x": 48,
+      "y": 503
+    },
+    "eyebrow": {
+      "align": "left",
+      "height": 22,
+      "id": "eyebrow",
+      "text": "TRAIL JOURNAL    /    VIỆT NAM",
+      "textStyle": {
+        "color": "#A04C22",
+        "fontSize": 12,
+        "fontWeight": 670,
+        "letterSpacing": 1.35,
+        "lineHeight": 1.22
+      },
+      "type": "text",
+      "verticalAlign": "middle",
+      "width": 325,
+      "x": 29,
+      "y": 305
+    },
+    "far-pines": {
+      "fills": [
+        {
+          "color": "#317267",
+          "kind": "solid"
+        }
+      ],
+      "height": 274,
+      "id": "far-pines",
+      "subpaths": [
+        {
+          "closed": true,
+          "points": [
+            {
+              "x": 0,
+              "y": 121
+            },
+            {
+              "x": 59,
+              "y": 130
+            },
+            {
+              "x": 80,
+              "y": 146
+            },
+            {
+              "x": 116,
+              "y": 151
+            },
+            {
+              "x": 153,
+              "y": 173
+            },
+            {
+              "x": 384,
+              "y": 205
+            },
+            {
+              "x": 384,
+              "y": 225
+            },
+            {
+              "x": 0,
+              "y": 225
+            }
+          ]
+        },
+        {
+          "closed": true,
+          "points": [
+            {
+              "x": 221,
+              "y": 179
+            },
+            {
+              "x": 270,
+              "y": 166
+            },
+            {
+              "x": 306,
+              "y": 145
+            },
+            {
+              "x": 337,
+              "y": 144
+            },
+            {
+              "x": 384,
+              "y": 116
+            },
+            {
+              "x": 384,
+              "y": 225
+            },
+            {
+              "x": 221,
+              "y": 225
+            }
+          ]
+        }
+      ],
+      "type": "path",
+      "width": 384,
+      "x": 0,
+      "y": 0
+    },
+    "first-name": {
+      "align": "left",
+      "height": 35,
+      "id": "first-name",
+      "text": "Fieldnotes",
+      "textStyle": {
+        "color": "#0C3934",
+        "fontSize": 21,
+        "fontWeight": 710,
+        "letterSpacing": -0.8,
+        "lineHeight": 1.22
+      },
+      "type": "text",
+      "verticalAlign": "middle",
+      "width": 164,
+      "x": 63,
+      "y": 21
+    },
+    "first-peaks": {
+      "height": 20,
+      "id": "first-peaks",
+      "strokes": [
+        {
+          "cap": "round",
+          "join": "round",
+          "paint": {
+            "color": "#0C3934",
+            "kind": "solid"
+          },
+          "width": 3
+        }
+      ],
+      "subpaths": [
+        {
+          "closed": false,
+          "points": [
+            {
+              "x": 0,
+              "y": 18
+            },
+            {
+              "x": 10,
+              "y": 1
+            },
+            {
+              "x": 15,
+              "y": 9
+            },
+            {
+              "x": 19,
+              "y": 4
+            },
+            {
+              "x": 27,
+              "y": 18
+            }
+          ]
+        }
+      ],
+      "type": "path",
+      "width": 28,
+      "x": 26,
+      "y": 29
+    },
+    "forest": {
+      "fills": [
+        {
+          "color": "#0C3934",
+          "kind": "solid"
+        }
+      ],
+      "height": 274,
+      "id": "forest",
+      "subpaths": [
+        {
+          "closed": true,
+          "points": [
+            {
+              "x": 4,
+              "y": 206
+            },
+            {
+              "x": 16.42,
+              "y": 166.4
+            },
+            {
+              "x": 9.4,
+              "y": 170.0
+            },
+            {
+              "x": 22.9,
+              "y": 130.4
+            },
+            {
+              "x": 15.88,
+              "y": 136.4
+            },
+            {
+              "x": 31.0,
+              "y": 86
+            },
+            {
+              "x": 47.2,
+              "y": 138.8
+            },
+            {
+              "x": 40.720000000000006,
+              "y": 132.8
+            },
+            {
+              "x": 53.68,
+              "y": 174.8
+            },
+            {
+              "x": 45.04,
+              "y": 168.8
+            },
+            {
+              "x": 58,
+              "y": 206
+            }
+          ]
+        },
+        {
+          "closed": true,
+          "points": [
+            {
+              "x": 40,
+              "y": 210
+            },
+            {
+              "x": 49.43,
+              "y": 180.96
+            },
+            {
+              "x": 44.1,
+              "y": 183.6
+            },
+            {
+              "x": 54.35,
+              "y": 154.56
+            },
+            {
+              "x": 49.019999999999996,
+              "y": 158.96
+            },
+            {
+              "x": 60.5,
+              "y": 122
+            },
+            {
+              "x": 72.80000000000001,
+              "y": 160.72
+            },
+            {
+              "x": 67.88,
+              "y": 156.32
+            },
+            {
+              "x": 77.72,
+              "y": 187.12
+            },
+            {
+              "x": 71.16,
+              "y": 182.72
+            },
+            {
+              "x": 81,
+              "y": 210
+            }
+          ]
+        },
+        {
+          "closed": true,
+          "points": [
+            {
+              "x": 62,
+              "y": 220
+            },
+            {
+              "x": 70.28,
+              "y": 197.56
+            },
+            {
+              "x": 65.6,
+              "y": 199.6
+            },
+            {
+              "x": 74.6,
+              "y": 177.16
+            },
+            {
+              "x": 69.92,
+              "y": 180.56
+            },
+            {
+              "x": 80.0,
+              "y": 152
+            },
+            {
+              "x": 90.8,
+              "y": 181.92000000000002
+            },
+            {
+              "x": 86.48,
+              "y": 178.52
+            },
+            {
+              "x": 95.12,
+              "y": 202.32
+            },
+            {
+              "x": 89.36,
+              "y": 198.92
+            },
+            {
+              "x": 98,
+              "y": 220
+            }
+          ]
+        },
+        {
+          "closed": true,
+          "points": [
+            {
+              "x": 88,
+              "y": 217
+            },
+            {
+              "x": 93.29,
+              "y": 197.2
+            },
+            {
+              "x": 90.3,
+              "y": 199.0
+            },
+            {
+              "x": 96.05,
+              "y": 179.2
+            },
+            {
+              "x": 93.06,
+              "y": 182.2
+            },
+            {
+              "x": 99.5,
+              "y": 157
+            },
+            {
+              "x": 106.4,
+              "y": 183.4
+            },
+            {
+              "x": 103.64,
+              "y": 180.4
+            },
+            {
+              "x": 109.16,
+              "y": 201.4
+            },
+            {
+              "x": 105.48,
+              "y": 198.4
+            },
+            {
+              "x": 111,
+              "y": 217
+            }
+          ]
+        },
+        {
+          "closed": true,
+          "points": [
+            {
+              "x": 275,
+              "y": 228
+            },
+            {
+              "x": 280.98,
+              "y": 212.16
+            },
+            {
+              "x": 277.6,
+              "y": 213.6
+            },
+            {
+              "x": 284.1,
+              "y": 197.76
+            },
+            {
+              "x": 280.72,
+              "y": 200.16
+            },
+            {
+              "x": 288.0,
+              "y": 180
+            },
+            {
+              "x": 295.8,
+              "y": 201.12
+            },
+            {
+              "x": 292.68,
+              "y": 198.72
+            },
+            {
+              "x": 298.92,
+              "y": 215.51999999999998
+            },
+            {
+              "x": 294.76,
+              "y": 213.12
+            },
+            {
+              "x": 301,
+              "y": 228
+            }
+          ]
+        },
+        {
+          "closed": true,
+          "points": [
+            {
+              "x": 304,
+              "y": 221
+            },
+            {
+              "x": 311.59,
+              "y": 198.56
+            },
+            {
+              "x": 307.3,
+              "y": 200.6
+            },
+            {
+              "x": 315.55,
+              "y": 178.16
+            },
+            {
+              "x": 311.26,
+              "y": 181.56
+            },
+            {
+              "x": 320.5,
+              "y": 153
+            },
+            {
+              "x": 330.4,
+              "y": 182.92000000000002
+            },
+            {
+              "x": 326.44,
+              "y": 179.52
+            },
+            {
+              "x": 334.36,
+              "y": 203.32
+            },
+            {
+              "x": 329.08,
+              "y": 199.92
+            },
+            {
+              "x": 337,
+              "y": 221
+            }
+          ]
+        },
+        {
+          "closed": true,
+          "points": [
+            {
+              "x": 323,
+              "y": 225
+            },
+            {
+              "x": 332.43,
+              "y": 190.35000000000002
+            },
+            {
+              "x": 327.1,
+              "y": 193.5
+            },
+            {
+              "x": 337.35,
+              "y": 158.85
+            },
+            {
+              "x": 332.02,
+              "y": 164.1
+            },
+            {
+              "x": 343.5,
+              "y": 120
+            },
+            {
+              "x": 355.8,
+              "y": 166.2
+            },
+            {
+              "x": 350.88,
+              "y": 160.95
+            },
+            {
+              "x": 360.72,
+              "y": 197.7
+            },
+            {
+              "x": 354.16,
+              "y": 192.45
+            },
+            {
+              "x": 364,
+              "y": 225
+            }
+          ]
+        },
+        {
+          "closed": true,
+          "points": [
+            {
+              "x": 345,
+              "y": 221
+            },
+            {
+              "x": 353.74,
+              "y": 175.46
+            },
+            {
+              "x": 348.8,
+              "y": 179.6
+            },
+            {
+              "x": 358.3,
+              "y": 134.06
+            },
+            {
+              "x": 353.36,
+              "y": 140.96
+            },
+            {
+              "x": 364.0,
+              "y": 83
+            },
+            {
+              "x": 375.4,
+              "y": 143.72
+            },
+            {
+              "x": 370.84000000000003,
+              "y": 136.82
+            },
+            {
+              "x": 379.96,
+              "y": 185.12
+            },
+            {
+              "x": 373.88,
+              "y": 178.22
+            },
+            {
+              "x": 383,
+              "y": 221
+            }
+          ]
+        },
+        {
+          "closed": true,
+          "points": [
+            {
+              "x": 0,
+              "y": 176
+            },
+            {
+              "x": 111,
+              "y": 214
+            },
+            {
+              "x": 141,
+              "y": 242
+            },
+            {
+              "x": 224,
+              "y": 274
+            },
+            {
+              "x": 0,
+              "y": 274
+            }
+          ]
+        },
+        {
+          "closed": true,
+          "points": [
+            {
+              "x": 384,
+              "y": 179
+            },
+            {
+              "x": 384,
+              "y": 274
+            },
+            {
+              "x": 218,
+              "y": 274
+            },
+            {
+              "x": 339,
+              "y": 221
+            },
+            {
+              "x": 248,
+              "y": 227
+            }
+          ]
+        }
+      ],
+      "type": "path",
+      "width": 384,
+      "x": 0,
+      "y": 0
+    },
+    "glow": {
+      "fills": [
+        {
+          "color": "#FFDA95",
+          "kind": "solid"
+        }
+      ],
+      "height": 274,
+      "id": "glow",
+      "subpaths": [
+        {
+          "closed": true,
+          "points": [
+            {
+              "x": 247,
+              "y": 176
+            },
+            {
+              "x": 317,
+              "y": 176
+            },
+            {
+              "x": 269,
+              "y": 182
+            },
+            {
+              "x": 305,
+              "y": 183
+            },
+            {
+              "x": 225,
+              "y": 189
+            },
+            {
+              "x": 292,
+              "y": 191
+            },
+            {
+              "x": 212,
+              "y": 195
+            },
+            {
+              "x": 233,
+              "y": 190
+            },
+            {
+              "x": 193,
+              "y": 192
+            }
+          ]
+        }
+      ],
+      "type": "path",
+      "width": 384,
+      "x": 0,
+      "y": 0
+    },
+    "headline": {
+      "align": "left",
+      "height": 75,
+      "id": "headline",
+      "text": "Take the trail.",
+      "textStyle": {
+        "color": "#0C3934",
+        "fontSize": 44,
+        "fontWeight": 720,
+        "letterSpacing": -2,
+        "lineHeight": 1.22
+      },
+      "type": "text",
+      "verticalAlign": "middle",
+      "width": 333,
+      "x": 27,
+      "y": 331
+    },
+    "home": {
+      "children": [
+        "home-peaks",
+        "home-name",
+        "leave",
+        "leave-label",
+        "lakeshore",
+        "home-eyebrow",
+        "route-name",
+        "key0",
+        "value0",
+        "divider1",
+        "key1",
+        "value1",
+        "divider2",
+        "key2",
+        "value2",
+        "return",
+        "return-arrow",
+        "return-label"
+      ],
+      "clip": true,
+      "fills": [
+        {
+          "color": "#FFFBF2",
+          "kind": "solid"
+        }
+      ],
+      "height": 640,
+      "id": "home",
+      "name": "Private route overview",
+      "radius": 20,
+      "type": "artboard",
+      "width": 384,
+      "x": 445,
+      "y": 0
+    },
+    "home-eyebrow": {
+      "align": "left",
+      "height": 23,
+      "id": "home-eyebrow",
+      "text": "ROUTE  01    /    ĐÀ LẠT",
+      "textStyle": {
+        "color": "#A04C22",
+        "fontSize": 12,
+        "fontWeight": 670,
+        "letterSpacing": 1.35,
+        "lineHeight": 1.22
+      },
+      "type": "text",
+      "verticalAlign": "middle",
+      "width": 332,
+      "x": 26,
+      "y": 375
+    },
+    "home-name": {
+      "align": "left",
+      "height": 35,
+      "id": "home-name",
+      "text": "Fieldnotes",
+      "textStyle": {
+        "color": "#0C3934",
+        "fontSize": 21,
+        "fontWeight": 710,
+        "letterSpacing": -0.8,
+        "lineHeight": 1.22
+      },
+      "type": "text",
+      "verticalAlign": "middle",
+      "width": 164,
+      "x": 63,
+      "y": 21
+    },
+    "home-peaks": {
+      "height": 20,
+      "id": "home-peaks",
+      "strokes": [
+        {
+          "cap": "round",
+          "join": "round",
+          "paint": {
+            "color": "#0C3934",
+            "kind": "solid"
+          },
+          "width": 3
+        }
+      ],
+      "subpaths": [
+        {
+          "closed": false,
+          "points": [
+            {
+              "x": 0,
+              "y": 18
+            },
+            {
+              "x": 10,
+              "y": 1
+            },
+            {
+              "x": 15,
+              "y": 9
+            },
+            {
+              "x": 19,
+              "y": 4
+            },
+            {
+              "x": 27,
+              "y": 18
+            }
+          ]
+        }
+      ],
+      "type": "path",
+      "width": 28,
+      "x": 26,
+      "y": 29
+    },
+    "intro": {
+      "align": "left",
+      "height": 62,
+      "id": "intro",
+      "text": "A field guide to the lakes and pine\nforests of Đà Lạt.",
+      "textStyle": {
+        "color": "#526A5E",
+        "fontSize": 18,
+        "fontWeight": 440,
+        "letterSpacing": 0,
+        "lineHeight": 1.22
+      },
+      "type": "text",
+      "verticalAlign": "middle",
+      "width": 332,
+      "x": 29,
+      "y": 410
+    },
+    "key0": {
+      "align": "left",
+      "height": 24,
+      "id": "key0",
+      "text": "Distance",
+      "textStyle": {
+        "color": "#526A5E",
+        "fontSize": 14,
+        "fontWeight": 450,
+        "letterSpacing": 0,
+        "lineHeight": 1.22
+      },
+      "type": "text",
+      "verticalAlign": "middle",
+      "width": 100,
+      "x": 27,
+      "y": 465
+    },
+    "key1": {
+      "align": "left",
+      "height": 24,
+      "id": "key1",
+      "text": "Time",
+      "textStyle": {
+        "color": "#526A5E",
+        "fontSize": 14,
+        "fontWeight": 450,
+        "letterSpacing": 0,
+        "lineHeight": 1.22
+      },
+      "type": "text",
+      "verticalAlign": "middle",
+      "width": 100,
+      "x": 144,
+      "y": 465
+    },
+    "key2": {
+      "align": "left",
+      "height": 24,
+      "id": "key2",
+      "text": "Grade",
+      "textStyle": {
+        "color": "#526A5E",
+        "fontSize": 14,
+        "fontWeight": 450,
+        "letterSpacing": 0,
+        "lineHeight": 1.22
+      },
+      "type": "text",
+      "verticalAlign": "middle",
+      "width": 100,
+      "x": 261,
+      "y": 465
+    },
+    "lake": {
+      "fills": [
+        {
+          "color": "#94C5B5",
+          "kind": "solid"
+        }
+      ],
+      "height": 98,
+      "id": "lake",
+      "radius": 0,
+      "shape": "rectangle",
+      "type": "shape",
+      "width": 384,
+      "x": 0,
+      "y": 176
+    },
+    "lakeshore": {
+      "component": "valley",
+      "height": 274,
+      "id": "lakeshore",
+      "type": "instance",
+      "width": 384,
+      "x": 0,
+      "y": 80
+    },
+    "leave": {
+      "fills": [
+        {
+          "color": "#E6EFE7",
+          "kind": "solid"
+        }
+      ],
+      "height": 40,
+      "id": "leave",
+      "links": [
+        {
+          "action": "overlay",
+          "label": "Log out",
+          "on": "click",
+          "to": "logout",
+          "transition": "dissolve"
+        }
+      ],
+      "radius": 20,
+      "shape": "rectangle",
+      "type": "shape",
+      "width": 88,
+      "x": 270,
+      "y": 19
+    },
+    "leave-label": {
+      "align": "center",
+      "height": 40,
+      "id": "leave-label",
+      "text": "Log out",
+      "textStyle": {
+        "color": "#0C3934",
+        "fontSize": 14,
+        "fontWeight": 600,
+        "letterSpacing": 0,
+        "lineHeight": 1.22
+      },
+      "type": "text",
+      "verticalAlign": "middle",
+      "width": 88,
+      "x": 270,
+      "y": 19
+    },
+    "login": {
+      "children": [
+        "login-valley",
+        "first-peaks",
+        "first-name",
+        "eyebrow",
+        "headline",
+        "intro",
+        "enter",
+        "enter-label",
+        "enter-arrow",
+        "privacy-note"
+      ],
+      "clip": true,
+      "fills": [
+        {
+          "color": "#FFFBF2",
+          "kind": "solid"
+        }
+      ],
+      "height": 640,
+      "id": "login",
+      "name": "Private onboarding board",
+      "radius": 20,
+      "type": "artboard",
+      "width": 384,
+      "x": 0,
+      "y": 0
+    },
+    "login-valley": {
+      "component": "valley",
+      "height": 274,
+      "id": "login-valley",
+      "type": "instance",
+      "width": 384,
+      "x": 0,
+      "y": 0
+    },
+    "logout": {
+      "children": [
+        "sunset",
+        "sunset-mark",
+        "question",
+        "details",
+        "confirm",
+        "confirm-label",
+        "stay"
+      ],
+      "clip": true,
+      "fills": [
+        {
+          "color": "#FFFBF2",
+          "kind": "solid"
+        }
+      ],
+      "height": 308,
+      "id": "logout",
+      "name": "Confirm logout",
+      "radius": 20,
+      "type": "artboard",
+      "width": 316,
+      "x": 910,
+      "y": 0
+    },
+    "near": {
+      "fills": [
+        {
+          "color": "#15534B",
+          "kind": "solid"
+        }
+      ],
+      "height": 274,
+      "id": "near",
+      "subpaths": [
+        {
+          "closed": true,
+          "points": [
+            {
+              "x": 0,
+              "y": 144
+            },
+            {
+              "x": 88,
+              "y": 178
+            },
+            {
+              "x": 147,
+              "y": 184
+            },
+            {
+              "x": 173,
+              "y": 191
+            },
+            {
+              "x": 61,
+              "y": 203
+            },
+            {
+              "x": 0,
+              "y": 197
+            }
+          ]
+        },
+        {
+          "closed": true,
+          "points": [
+            {
+              "x": 0,
+              "y": 192
+            },
+            {
+              "x": 93,
+              "y": 205
+            },
+            {
+              "x": 135,
+              "y": 229
+            },
+            {
+              "x": 211,
+              "y": 249
+            },
+            {
+              "x": 259,
+              "y": 260
+            },
+            {
+              "x": 384,
+              "y": 235
+            },
+            {
+              "x": 384,
+              "y": 274
+            },
+            {
+              "x": 0,
+              "y": 274
+            }
+          ]
+        },
+        {
+          "closed": true,
+          "points": [
+            {
+              "x": 237,
+              "y": 214
+            },
+            {
+              "x": 295,
+              "y": 195
+            },
+            {
+              "x": 333,
+              "y": 179
+            },
+            {
+              "x": 384,
+              "y": 163
+            },
+            {
+              "x": 384,
+              "y": 274
+            },
+            {
+              "x": 191,
+              "y": 267
+            },
+            {
+              "x": 310,
+              "y": 237
+            },
+            {
+              "x": 342,
+              "y": 217
+            }
+          ]
+        }
+      ],
+      "type": "path",
+      "width": 384,
+      "x": 0,
+      "y": 0
+    },
+    "privacy-note": {
+      "align": "center",
+      "height": 28,
+      "id": "privacy-note",
+      "text": "Offline demo. No account needed.",
+      "textStyle": {
+        "color": "#526A5E",
+        "fontSize": 14,
+        "fontWeight": 440,
+        "letterSpacing": 0,
+        "lineHeight": 1.22
+      },
+      "type": "text",
+      "verticalAlign": "middle",
+      "width": 344,
+      "x": 20,
+      "y": 576
+    },
+    "question": {
+      "align": "center",
+      "height": 46,
+      "id": "question",
+      "text": "Log out?",
+      "textStyle": {
+        "color": "#0C3934",
+        "fontSize": 29,
+        "fontWeight": 690,
+        "letterSpacing": -0.8,
+        "lineHeight": 1.22
+      },
+      "type": "text",
+      "verticalAlign": "middle",
+      "width": 292,
+      "x": 12,
+      "y": 87
+    },
+    "return": {
+      "fills": [
+        {
+          "color": "#E6EFE7",
+          "kind": "solid"
+        }
+      ],
+      "height": 56,
+      "id": "return",
+      "links": [
+        {
+          "action": "back",
+          "label": "Back to welcome",
+          "on": "click",
+          "to": "login",
+          "transition": "slide-right"
+        }
+      ],
+      "radius": 16,
+      "shape": "rectangle",
+      "type": "shape",
+      "width": 332,
+      "x": 26,
+      "y": 552
+    },
+    "return-arrow": {
+      "height": 18,
+      "id": "return-arrow",
+      "strokes": [
+        {
+          "cap": "round",
+          "join": "round",
+          "paint": {
+            "color": "#0C3934",
+            "kind": "solid"
+          },
+          "width": 2
+        }
+      ],
+      "subpaths": [
+        {
+          "closed": false,
+          "points": [
+            {
+              "x": 18,
+              "y": 9
+            },
+            {
+              "x": 1,
+              "y": 9
+            }
+          ]
+        },
+        {
+          "closed": false,
+          "points": [
+            {
+              "x": 8,
+              "y": 2
+            },
+            {
+              "x": 1,
+              "y": 9
+            },
+            {
+              "x": 8,
+              "y": 16
+            }
+          ]
+        }
+      ],
+      "type": "path",
+      "width": 19,
+      "x": 48,
+      "y": 571
+    },
+    "return-label": {
+      "align": "left",
+      "height": 56,
+      "id": "return-label",
+      "text": "Back to welcome",
+      "textStyle": {
+        "color": "#0C3934",
+        "fontSize": 16,
+        "fontWeight": 630,
+        "letterSpacing": 0,
+        "lineHeight": 1.22
+      },
+      "type": "text",
+      "verticalAlign": "middle",
+      "width": 248,
+      "x": 85,
+      "y": 552
+    },
+    "ridge": {
+      "fills": [
+        {
+          "color": "#5F9180",
+          "kind": "solid"
+        }
+      ],
+      "height": 274,
+      "id": "ridge",
+      "subpaths": [
+        {
+          "closed": true,
+          "points": [
+            {
+              "x": 0,
+              "y": 97
+            },
+            {
+              "x": 31,
+              "y": 104
+            },
+            {
+              "x": 57,
+              "y": 115
+            },
+            {
+              "x": 98,
+              "y": 128
+            },
+            {
+              "x": 127,
+              "y": 144
+            },
+            {
+              "x": 167,
+              "y": 153
+            },
+            {
+              "x": 226,
+              "y": 174
+            },
+            {
+              "x": 289,
+              "y": 154
+            },
+            {
+              "x": 333,
+              "y": 133
+            },
+            {
+              "x": 384,
+              "y": 118
+            },
+            {
+              "x": 384,
+              "y": 225
+            },
+            {
+              "x": 0,
+              "y": 225
+            }
+          ]
+        }
+      ],
+      "type": "path",
+      "width": 384,
+      "x": 0,
+      "y": 0
+    },
+    "route-name": {
+      "align": "left",
+      "height": 56,
+      "id": "route-name",
+      "text": "Hồ Tuyền Lâm",
+      "textStyle": {
+        "color": "#0C3934",
+        "fontSize": 36,
+        "fontWeight": 690,
+        "letterSpacing": -1.2,
+        "lineHeight": 1.22
+      },
+      "type": "text",
+      "verticalAlign": "middle",
+      "width": 340,
+      "x": 25,
+      "y": 400
+    },
+    "stay": {
+      "align": "center",
+      "height": 52,
+      "id": "stay",
+      "links": [
+        {
+          "action": "close",
+          "label": "Stay on the trail",
+          "on": "click",
+          "to": "home",
+          "transition": "instant"
+        }
+      ],
+      "text": "Stay on the trail",
+      "textStyle": {
+        "color": "#0C3934",
+        "fontSize": 16,
+        "fontWeight": 590,
+        "letterSpacing": 0,
+        "lineHeight": 1.22
+      },
+      "type": "text",
+      "verticalAlign": "middle",
+      "width": 270,
+      "x": 23,
+      "y": 239
+    },
+    "sun": {
+      "fills": [
+        {
+          "color": "#FF965B",
+          "kind": "solid"
+        }
+      ],
+      "height": 88,
+      "id": "sun",
+      "shape": "ellipse",
+      "type": "shape",
+      "width": 88,
+      "x": 237,
+      "y": 53
+    },
+    "sunset": {
+      "fills": [
+        {
+          "color": "#FFE3CA",
+          "kind": "solid"
+        }
+      ],
+      "height": 56,
+      "id": "sunset",
+      "shape": "ellipse",
+      "type": "shape",
+      "width": 56,
+      "x": 130,
+      "y": 22
+    },
+    "sunset-mark": {
+      "height": 22,
+      "id": "sunset-mark",
+      "strokes": [
+        {
+          "cap": "round",
+          "join": "round",
+          "paint": {
+            "color": "#9F4825",
+            "kind": "solid"
+          },
+          "width": 2
+        }
+      ],
+      "subpaths": [
+        {
+          "closed": false,
+          "points": [
+            {
+              "x": 0,
+              "y": 12
+            },
+            {
+              "x": 26,
+              "y": 12
+            }
+          ]
+        },
+        {
+          "closed": false,
+          "points": [
+            {
+              "x": 4,
+              "y": 17
+            },
+            {
+              "x": 22,
+              "y": 17
+            }
+          ]
+        },
+        {
+          "closed": false,
+          "points": [
+            {
+              "x": 8,
+              "y": 22
+            },
+            {
+              "x": 18,
+              "y": 22
+            }
+          ]
+        },
+        {
+          "closed": false,
+          "points": [
+            {
+              "x": 5,
+              "y": 11
+            },
+            {
+              "x": 6,
+              "y": 7
+            },
+            {
+              "x": 9,
+              "y": 4
+            },
+            {
+              "x": 13,
+              "y": 3
+            },
+            {
+              "x": 17,
+              "y": 4
+            },
+            {
+              "x": 20,
+              "y": 7
+            },
+            {
+              "x": 21,
+              "y": 11
+            }
+          ]
+        }
+      ],
+      "type": "path",
+      "width": 26,
+      "x": 145,
+      "y": 39
+    },
+    "valley": {
+      "children": [
+        "sun",
+        "distant",
+        "ridge",
+        "far-pines",
+        "lake",
+        "glow",
+        "water",
+        "near",
+        "forest",
+        "birds"
+      ],
+      "clip": true,
+      "fills": [
+        {
+          "from": {
+            "x": 0.5,
+            "y": 0
+          },
+          "kind": "linear",
+          "stops": [
+            {
+              "at": 0,
+              "color": "#BBD8CF"
+            },
+            {
+              "at": 0.66,
+              "color": "#FFE4AF"
+            },
+            {
+              "at": 1,
+              "color": "#FFA36D"
+            }
+          ],
+          "to": {
+            "x": 0.5,
+            "y": 1
+          }
+        }
+      ],
+      "height": 274,
+      "id": "valley",
+      "type": "component",
+      "width": 384,
+      "x": 1300,
+      "y": 0
+    },
+    "value0": {
+      "align": "left",
+      "height": 35,
+      "id": "value0",
+      "text": "6.4 km",
+      "textStyle": {
+        "color": "#0C3934",
+        "fontSize": 21,
+        "fontWeight": 650,
+        "letterSpacing": -0.4,
+        "lineHeight": 1.22
+      },
+      "type": "text",
+      "verticalAlign": "middle",
+      "width": 100,
+      "x": 27,
+      "y": 488
+    },
+    "value1": {
+      "align": "left",
+      "height": 35,
+      "id": "value1",
+      "text": "2h 10m",
+      "textStyle": {
+        "color": "#0C3934",
+        "fontSize": 21,
+        "fontWeight": 650,
+        "letterSpacing": -0.4,
+        "lineHeight": 1.22
+      },
+      "type": "text",
+      "verticalAlign": "middle",
+      "width": 100,
+      "x": 144,
+      "y": 488
+    },
+    "value2": {
+      "align": "left",
+      "height": 35,
+      "id": "value2",
+      "text": "Easy",
+      "textStyle": {
+        "color": "#0C3934",
+        "fontSize": 21,
+        "fontWeight": 650,
+        "letterSpacing": -0.4,
+        "lineHeight": 1.22
+      },
+      "type": "text",
+      "verticalAlign": "middle",
+      "width": 100,
+      "x": 261,
+      "y": 488
+    },
+    "water": {
+      "height": 274,
+      "id": "water",
+      "strokes": [
+        {
+          "cap": "round",
+          "join": "round",
+          "paint": {
+            "color": "#FCE4B3",
+            "kind": "solid"
+          },
+          "width": 1.7
+        }
+      ],
+      "subpaths": [
+        {
+          "closed": false,
+          "points": [
+            {
+              "x": 127,
+              "y": 202
+            },
+            {
+              "x": 209,
+              "y": 202
+            }
+          ]
+        },
+        {
+          "closed": false,
+          "points": [
+            {
+              "x": 246,
+              "y": 197
+            },
+            {
+              "x": 316,
+              "y": 197
+            }
+          ]
+        },
+        {
+          "closed": false,
+          "points": [
+            {
+              "x": 148,
+              "y": 216
+            },
+            {
+              "x": 176,
+              "y": 216
+            }
+          ]
+        },
+        {
+          "closed": false,
+          "points": [
+            {
+              "x": 220,
+              "y": 224
+            },
+            {
+              "x": 256,
+              "y": 224
+            }
+          ]
+        },
+        {
+          "closed": false,
+          "points": [
+            {
+              "x": 180,
+              "y": 208
+            },
+            {
+              "x": 228,
+              "y": 208
+            }
+          ]
+        }
+      ],
+      "type": "path",
+      "width": 384,
+      "x": 0,
+      "y": 0
+    }
+  },
+  "version": 1
+}

@@ -607,6 +607,8 @@ import {
 | `loadTheme(input)` | Validate and resolve a theme preset | Available |
 | `exportDeckPptx(deck, options)` | A deck as a native `.pptx` with a per-object compatibility report ([PowerPoint export](docs/slides-pptx.md); not verified in PowerPoint or Keynote) | Available |
 | `buildThemeCatalog(options)` | Discover built-in, user, project, and explicit presets | Available |
+| `@bestagentkits/render/canvas-editable` | [Make a private editable Canvas HTML file](docs/canvas-export.md#editable-html) that can save a copy and publish an individual frame offline. | Available |
+| `@bestagentkits/render/canvas-sdk` | [Embed a local Canvas](docs/canvas-sdk.md) with its own selection, history and host permissions. | Available |
 | `parseDesign`, `resolveLayout`, `resolveScene`, `sceneToSvg` and related canvas exports | Read, lay out and draw `.akdesign` design files ([design files](docs/design-files.md), [Canvas Studio](docs/canvas-studio.md), [import and export](docs/canvas-export.md), [libraries](docs/canvas-libraries.md), [frames in pages](docs/canvas-bridge.md), [agent edits](docs/canvas-agent.md)) | Available |
 
 ## Web decks and PowerPoint
@@ -666,6 +668,7 @@ ak-render themes
 ak-render mcp [--live]                    # MCP server over stdio; --live adds the live-preview tool
 ak-render canvas studio <file.akdesign|folder> [--port <n>]  # local design editor
 ak-render canvas export <file.akdesign> [--format <package|yaml|json>] [--out <file>]  # portable copy
+ak-render canvas export <file.akdesign> --format editable-html [--out <file.html>]  # private offline editor
 ak-render canvas export <file.akdesign> --format <svg|png|jpeg|pdf|html> [--frame <id|name>] [--out <file>]  # one frame
 ak-render canvas import <package.zip|design.yaml|design.json> [--out <file.akdesign>]
 ak-render canvas grant <file.akdesign> --ids <layer,...>              # let an agent edit these layers

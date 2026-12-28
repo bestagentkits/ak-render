@@ -1,0 +1,10 @@
+{
+  "kind": "ak-extension",
+  "version": 1,
+  "id": "mai.palette",
+  "release": 1,
+  "name": "Màu của tôi",
+  "license": { "spdx": "MIT", "holder": "Example Shop" },
+  "provenance": { "author": "Mai", "source": "fixture/extension.json" },
+  "capabilities": ["shape.recolor"]
+}

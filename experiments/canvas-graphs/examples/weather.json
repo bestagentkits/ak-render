@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "title": "Coastal weather network",
+  "type": "architecture",
+  "dag": true,
+  "groups": [
+    {"id":"field","label":"Field station"},
+    {"id":"platform","label":"Platform"},
+    {"id":"outcome","label":"Dispatch"}
+  ],
+  "nodes": [
+    {"id":"relay","label":"Signal gateway","group":"platform","shape":"gateway","color":"iris","x":352,"y":192},
+    {"id":"waves","label":"Wave sensor","group":"field","shape":"service","color":"mint","x":36,"y":48},
+    {"id":"wind","label":"Wind vane","group":"field","shape":"service","color":"mint","x":36,"y":336},
+    {"id":"archive","label":"Reading archive","group":"outcome","shape":"store","color":"sky","x":668,"y":48},
+    {"id":"alert","label":"Harbor alerts","group":"outcome","shape":"service","color":"coral","x":668,"y":336},
+    {"id":"reminder","label":"Check the tide at sunrise","shape":"note","color":"sand","x":352,"y":26}
+  ],
+  "edges": [
+    {"id":"swell","from":"waves","to":"relay","label":"Height"},
+    {"id":"breeze","from":"wind","to":"relay","label":"Speed"},
+    {"id":"log","from":"relay","to":"archive","label":"Log","protocol":"SQL"},
+    {"id":"notify","from":"relay","to":"alert","label":"Warning"},
+    {"id":"trend","from":"archive","to":"alert","label":"Trend"}
+  ]
+}

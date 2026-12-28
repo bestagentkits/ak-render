@@ -1,0 +1,39 @@
+{
+  "format": "akdesign",
+  "version": 1,
+  "id": "postcard",
+  "children": ["card"],
+  "nodes": {
+    "card": {
+      "id": "card", "type": "artboard", "name": "Canopy", "clip": true,
+      "x": 0, "y": 0, "width": 500, "height": 300,
+      "fills": [{"kind": "solid", "color": "#faf4e2"}],
+      "children": ["sun", "cut", "line", "land", "title"]
+    },
+    "sun": {
+      "id": "sun", "type": "shape", "shape": "ellipse",
+      "x": 316, "y": 54, "width": 124, "height": 124,
+      "fills": [{"kind": "solid", "color": "#ce623c"}]
+    },
+    "cut": {
+      "id": "cut", "type": "shape", "shape": "ellipse",
+      "x": 356, "y": 31, "width": 105, "height": 105,
+      "fills": [{"kind": "solid", "color": "#faf4e2"}]
+    },
+    "line": {
+      "id": "line", "type": "shape", "shape": "line",
+      "x": 48, "y": 124, "width": 132, "height": 0,
+      "strokes": [{"paint": {"kind": "solid", "color": "#d19b43"}, "width": 5, "cap": "round"}]
+    },
+    "land": {
+      "id": "land", "type": "shape", "shape": "ellipse",
+      "x": -100, "y": 164, "width": 680, "height": 240, "rotation": -8,
+      "fills": [{"kind": "solid", "color": "#235847"}]
+    },
+    "title": {
+      "id": "title", "type": "text", "text": "Mùa vàng",
+      "x": 45, "y": 48, "width": 260, "height": 68,
+      "textStyle": {"color": "#174635", "fontSize": 43, "fontWeight": 700}
+    }
+  }
+}

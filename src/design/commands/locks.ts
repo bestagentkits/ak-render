@@ -40,7 +40,7 @@ import {
   type TextRun,
 } from '../types.js';
 import { isKnownType, knownFields } from '../validate.js';
-import { ASPECT_FIELDS } from './aspects.js';
+import { ASPECT_FIELDS, movingLinks } from './aspects.js';
 import type { LockViolation } from './types.js';
 
 /**
@@ -129,6 +129,12 @@ const record = (node: DesignNode) => node as unknown as Fields;
 function pick(node: DesignNode, fields: Iterable<string>): Fields {
   const out: Fields = {};
   for (const field of fields) {
+    // The route itself is content. A moving transition is also motion,
+    // including one on an ancestor, just like a motion recipe.
+    if (field === 'motion' && node.links?.length) {
+      const effects = movingLinks(node);
+      if (effects.length) out.links = effects;
+    }
     const value = record(node)[field];
     if (value === undefined || value === DEFAULTS[field]) continue;
     if (Array.isArray(value) && value.length === 0) continue;

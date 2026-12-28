@@ -122,6 +122,7 @@ export const DOCUMENT_ROUTES: readonly DocumentRoute[] = [
   { method: 'POST', path: '/:id/undelete', op: 'undelete' },
   { method: 'GET', path: '/:id/revisions', op: 'history' },
   { method: 'POST', path: '/:id/revisions', op: 'write' },
+  { method: 'POST', path: '/:id/presence', op: 'presence' },
   { method: 'GET', path: '/:id/reviews', op: 'reviews' },
   { method: 'POST', path: '/:id/reviews', op: 'review' },
   { method: 'GET', path: '/:id/diff', op: 'diff' },
@@ -229,6 +230,7 @@ export async function handleDocuments(request: Request, env: Env, deps: Document
   }
   if (route.op === 'create') return answered(await createFromSpec(env, caller, actor, args, now));
   if (route.op === 'import') return answered(await importBundle(env, caller, actor, args, now));
+  if (url.searchParams.get('canvas') === '1') args.canvas = true;
   const workspace = url.searchParams.get('workspaceId');
   if (workspace !== null) args.workspaceId = workspace;
   if (route.ref !== undefined) {

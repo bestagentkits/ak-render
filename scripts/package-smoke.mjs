@@ -3,7 +3,7 @@
  * Package smoke test.
  *
  * Packs the real tarball, installs it into a throwaway consumer project, and
- * verifies the two promised surfaces: the library import and the CLI bin.
+ * verifies the library, Canvas SDK imports and CLI bin.
  * This is what proves `pnpm publish` would ship something usable rather than
  * something that merely builds.
  */
@@ -50,6 +50,14 @@ try {
     'dist/index.js',
     'dist/cli.js',
     'dist/index.d.ts',
+    'dist/canvas/sdk/index.js',
+    'dist/canvas/sdk/index.d.ts',
+    'dist/canvas/offline/compile.js',
+    'dist/canvas/offline/compile.d.ts',
+    'dist/canvas/offline/runtime.bundle.js',
+    'docs/canvas-sdk.md',
+    'examples/canvas-sdk/index.html',
+    'examples/canvas-sdk/host.mjs',
     'LICENSE',
     'README.md',
     'CHANGELOG.md',
@@ -76,6 +84,24 @@ try {
       '--input-type=module',
       '--eval',
       "const m = await import('@bestagentkits/render'); process.stdout.write(JSON.stringify({ name: m.PACKAGE_NAME, version: m.VERSION, hasError: typeof m.RenderError === 'function' }));",
+    ],
+    { cwd: consumer },
+  );
+  run(
+    'node',
+    [
+      '--input-type=module',
+      '--eval',
+      "import { mount, negotiate } from '@bestagentkits/render/canvas-sdk'; if(typeof mount !== 'function' || negotiate([1]) !== 1) throw new Error('Canvas SDK entry point missing');",
+    ],
+    { cwd: consumer },
+  );
+  run(
+    'node',
+    [
+      '--input-type=module',
+      '--eval',
+      "import { compileEditableCanvas } from '@bestagentkits/render/canvas-editable'; const result = compileEditableCanvas({format:'akdesign',version:1,id:'empty',children:[],nodes:{}}); if(!result.html.includes('ak-canvas-editor')) throw new Error('Canvas editable HTML missing');",
     ],
     { cwd: consumer },
   );

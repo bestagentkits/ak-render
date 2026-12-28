@@ -1,0 +1,675 @@
+{
+  "version": 1,
+  "title": "Night flight",
+  "durationMs": 2400,
+  "policy": "full",
+  "frame": "canvas",
+  "design": {
+    "format": "akdesign",
+    "version": 1,
+    "id": "observatory",
+    "children": ["canvas"],
+    "nodes": {
+      "canvas": {
+        "type": "artboard",
+        "id": "canvas",
+        "name": "Night flight",
+        "x": 0,
+        "y": 0,
+        "width": 800,
+        "height": 480,
+        "clip": true,
+        "children": [
+          "sky",
+          "star-0",
+          "star-1",
+          "star-2",
+          "star-3",
+          "star-4",
+          "star-5",
+          "star-6",
+          "star-7",
+          "star-8",
+          "star-9",
+          "star-10",
+          "star-11",
+          "star-12",
+          "star-13",
+          "star-14",
+          "star-15",
+          "star-16",
+          "star-17",
+          "star-18",
+          "halo",
+          "sun",
+          "range",
+          "snow",
+          "ridge",
+          "seam",
+          "forest",
+          "series",
+          "title",
+          "caption",
+          "location",
+          "fir-0",
+          "fir-1",
+          "fir-2",
+          "fir-3",
+          "fir-4",
+          "fir-5",
+          "fir-6",
+          "fir-7",
+          "fir-8",
+          "fir-9",
+          "swift"
+        ]
+      },
+      "sky": {
+        "type": "shape",
+        "id": "sky",
+        "x": 0,
+        "y": 0,
+        "width": 800,
+        "height": 480,
+        "shape": "rectangle",
+        "fills": [
+          {
+            "kind": "linear",
+            "from": {"x": 0, "y": 0},
+            "to": {"x": 0.1, "y": 1},
+            "stops": [{"at": 0, "color": "#10283c"}, {"at": 1, "color": "#489188"}]
+          }
+        ],
+        "locks": {"motion": true}
+      },
+      "star-0": {
+        "type": "shape",
+        "id": "star-0",
+        "x": 490.2,
+        "y": 163.2,
+        "width": 1.6,
+        "height": 1.6,
+        "shape": "ellipse",
+        "fills": [{"kind": "solid", "color": "#f9eac5"}],
+        "opacity": 0.85
+      },
+      "star-1": {
+        "type": "shape",
+        "id": "star-1",
+        "x": 557.3,
+        "y": 144.3,
+        "width": 3.4,
+        "height": 3.4,
+        "shape": "ellipse",
+        "fills": [{"kind": "solid", "color": "#f9eac5"}],
+        "opacity": 0.85
+      },
+      "star-2": {
+        "type": "shape",
+        "id": "star-2",
+        "x": 665.3,
+        "y": 39.3,
+        "width": 3.4,
+        "height": 3.4,
+        "shape": "ellipse",
+        "fills": [{"kind": "solid", "color": "#f9eac5"}],
+        "opacity": 0.85
+      },
+      "star-3": {
+        "type": "shape",
+        "id": "star-3",
+        "x": 374.8,
+        "y": 143.8,
+        "width": 2.4,
+        "height": 2.4,
+        "shape": "ellipse",
+        "fills": [{"kind": "solid", "color": "#f9eac5"}],
+        "opacity": 0.85
+      },
+      "star-4": {
+        "type": "shape",
+        "id": "star-4",
+        "x": 651.2,
+        "y": 83.2,
+        "width": 1.6,
+        "height": 1.6,
+        "shape": "ellipse",
+        "fills": [{"kind": "solid", "color": "#f9eac5"}],
+        "opacity": 0.85
+      },
+      "star-5": {
+        "type": "shape",
+        "id": "star-5",
+        "x": 735.3,
+        "y": 143.3,
+        "width": 3.4,
+        "height": 3.4,
+        "shape": "ellipse",
+        "fills": [{"kind": "solid", "color": "#f9eac5"}],
+        "opacity": 0.85
+      },
+      "star-6": {
+        "type": "shape",
+        "id": "star-6",
+        "x": 649.8,
+        "y": 144.8,
+        "width": 2.4,
+        "height": 2.4,
+        "shape": "ellipse",
+        "fills": [{"kind": "solid", "color": "#f9eac5"}],
+        "opacity": 0.85
+      },
+      "star-7": {
+        "type": "shape",
+        "id": "star-7",
+        "x": 696.2,
+        "y": 62.2,
+        "width": 1.6,
+        "height": 1.6,
+        "shape": "ellipse",
+        "fills": [{"kind": "solid", "color": "#f9eac5"}],
+        "opacity": 0.85
+      },
+      "star-8": {
+        "type": "shape",
+        "id": "star-8",
+        "x": 693.3,
+        "y": 61.3,
+        "width": 3.4,
+        "height": 3.4,
+        "shape": "ellipse",
+        "fills": [{"kind": "solid", "color": "#f9eac5"}],
+        "opacity": 0.85
+      },
+      "star-9": {
+        "type": "shape",
+        "id": "star-9",
+        "x": 567.3,
+        "y": 26.3,
+        "width": 3.4,
+        "height": 3.4,
+        "shape": "ellipse",
+        "fills": [{"kind": "solid", "color": "#f9eac5"}],
+        "opacity": 0.85
+      },
+      "star-10": {
+        "type": "shape",
+        "id": "star-10",
+        "x": 400.3,
+        "y": 63.3,
+        "width": 3.4,
+        "height": 3.4,
+        "shape": "ellipse",
+        "fills": [{"kind": "solid", "color": "#f9eac5"}],
+        "opacity": 0.85
+      },
+      "star-11": {
+        "type": "shape",
+        "id": "star-11",
+        "x": 390.2,
+        "y": 101.2,
+        "width": 1.6,
+        "height": 1.6,
+        "shape": "ellipse",
+        "fills": [{"kind": "solid", "color": "#f9eac5"}],
+        "opacity": 0.85
+      },
+      "star-12": {
+        "type": "shape",
+        "id": "star-12",
+        "x": 505.3,
+        "y": 144.3,
+        "width": 3.4,
+        "height": 3.4,
+        "shape": "ellipse",
+        "fills": [{"kind": "solid", "color": "#f9eac5"}],
+        "opacity": 0.85
+      },
+      "star-13": {
+        "type": "shape",
+        "id": "star-13",
+        "x": 736.3,
+        "y": 122.3,
+        "width": 3.4,
+        "height": 3.4,
+        "shape": "ellipse",
+        "fills": [{"kind": "solid", "color": "#f9eac5"}],
+        "opacity": 0.85
+      },
+      "star-14": {
+        "type": "shape",
+        "id": "star-14",
+        "x": 586.3,
+        "y": 124.3,
+        "width": 3.4,
+        "height": 3.4,
+        "shape": "ellipse",
+        "fills": [{"kind": "solid", "color": "#f9eac5"}],
+        "opacity": 0.85
+      },
+      "star-15": {
+        "type": "shape",
+        "id": "star-15",
+        "x": 664.2,
+        "y": 137.2,
+        "width": 1.6,
+        "height": 1.6,
+        "shape": "ellipse",
+        "fills": [{"kind": "solid", "color": "#f9eac5"}],
+        "opacity": 0.85
+      },
+      "star-16": {
+        "type": "shape",
+        "id": "star-16",
+        "x": 556.2,
+        "y": 48.2,
+        "width": 1.6,
+        "height": 1.6,
+        "shape": "ellipse",
+        "fills": [{"kind": "solid", "color": "#f9eac5"}],
+        "opacity": 0.85
+      },
+      "star-17": {
+        "type": "shape",
+        "id": "star-17",
+        "x": 438.2,
+        "y": 150.2,
+        "width": 1.6,
+        "height": 1.6,
+        "shape": "ellipse",
+        "fills": [{"kind": "solid", "color": "#f9eac5"}],
+        "opacity": 0.85
+      },
+      "star-18": {
+        "type": "shape",
+        "id": "star-18",
+        "x": 500.3,
+        "y": 134.3,
+        "width": 3.4,
+        "height": 3.4,
+        "shape": "ellipse",
+        "fills": [{"kind": "solid", "color": "#f9eac5"}],
+        "opacity": 0.85
+      },
+      "halo": {
+        "type": "shape",
+        "id": "halo",
+        "x": 458,
+        "y": 88,
+        "width": 264,
+        "height": 264,
+        "shape": "ellipse",
+        "fills": [{"kind": "solid", "color": "#f6d3a3"}],
+        "opacity": 0.065
+      },
+      "sun": {
+        "type": "shape",
+        "id": "sun",
+        "x": 485,
+        "y": 115,
+        "width": 210,
+        "height": 210,
+        "shape": "ellipse",
+        "fills": [{"kind": "solid", "color": "#ffbb73"}],
+        "opacity": 1
+      },
+      "range": {
+        "type": "path",
+        "id": "range",
+        "x": 0,
+        "y": 0,
+        "width": 800,
+        "height": 480,
+        "subpaths": [
+          {
+            "closed": true,
+            "points": [
+              {"x": 0, "y": 298},
+              {"x": 110, "y": 248},
+              {"x": 183, "y": 288},
+              {"x": 276, "y": 236},
+              {"x": 325, "y": 257},
+              {"x": 450, "y": 213},
+              {"x": 519, "y": 267},
+              {"x": 544, "y": 263},
+              {"x": 646, "y": 293},
+              {"x": 765, "y": 213},
+              {"x": 800, "y": 223},
+              {"x": 800, "y": 480},
+              {"x": 0, "y": 480}
+            ]
+          }
+        ],
+        "fills": [{"kind": "solid", "color": "#28666b"}]
+      },
+      "snow": {
+        "type": "path",
+        "id": "snow",
+        "x": 0,
+        "y": 0,
+        "width": 800,
+        "height": 480,
+        "subpaths": [
+          {
+            "closed": true,
+            "points": [{"x": 349, "y": 249}, {"x": 450, "y": 213}, {"x": 502, "y": 254}, {"x": 452, "y": 233}, {"x": 448, "y": 241}, {"x": 429, "y": 233}]
+          }
+        ],
+        "fills": [{"kind": "solid", "color": "#94c1b8"}]
+      },
+      "ridge": {
+        "type": "path",
+        "id": "ridge",
+        "x": 0,
+        "y": 0,
+        "width": 800,
+        "height": 480,
+        "subpaths": [
+          {
+            "closed": true,
+            "points": [
+              {"x": 0, "y": 257},
+              {"x": 65, "y": 278},
+              {"x": 140, "y": 332},
+              {"x": 210, "y": 324},
+              {"x": 270, "y": 366},
+              {"x": 410, "y": 304},
+              {"x": 490, "y": 338},
+              {"x": 649, "y": 250},
+              {"x": 755, "y": 265},
+              {"x": 800, "y": 255},
+              {"x": 800, "y": 480},
+              {"x": 0, "y": 480}
+            ]
+          }
+        ],
+        "fills": [{"kind": "solid", "color": "#164458"}]
+      },
+      "seam": {
+        "type": "path",
+        "id": "seam",
+        "x": 0,
+        "y": 0,
+        "width": 800,
+        "height": 480,
+        "subpaths": [
+          {
+            "closed": true,
+            "points": [
+              {"x": 0, "y": 419},
+              {"x": 210, "y": 355},
+              {"x": 318, "y": 385},
+              {"x": 455, "y": 357},
+              {"x": 527, "y": 376},
+              {"x": 800, "y": 280},
+              {"x": 800, "y": 480},
+              {"x": 0, "y": 480}
+            ]
+          }
+        ],
+        "fills": [{"kind": "solid", "color": "#357b77"}]
+      },
+      "forest": {
+        "type": "path",
+        "id": "forest",
+        "x": 0,
+        "y": 0,
+        "width": 800,
+        "height": 480,
+        "subpaths": [
+          {
+            "closed": true,
+            "points": [
+              {"x": 0, "y": 310},
+              {"x": 182, "y": 368},
+              {"x": 235, "y": 366},
+              {"x": 436, "y": 444},
+              {"x": 625, "y": 380},
+              {"x": 730, "y": 330},
+              {"x": 800, "y": 345},
+              {"x": 800, "y": 480},
+              {"x": 0, "y": 480}
+            ]
+          }
+        ],
+        "fills": [{"kind": "solid", "color": "#0e313f"}]
+      },
+      "series": {
+        "type": "text",
+        "id": "series",
+        "x": 48,
+        "y": 43,
+        "width": 270,
+        "height": 28,
+        "text": "FIELD NOTES     /     01",
+        "textStyle": {"fontSize": 14, "color": "#ffcf92", "fontWeight": 700}
+      },
+      "title": {
+        "type": "text",
+        "id": "title",
+        "x": 44,
+        "y": 79,
+        "width": 430,
+        "height": 96,
+        "text": "Night flight",
+        "textStyle": {"fontSize": 67, "color": "#fff9eb", "fontWeight": 700}
+      },
+      "caption": {
+        "type": "text",
+        "id": "caption",
+        "x": 49,
+        "y": 177,
+        "width": 365,
+        "height": 55,
+        "text": "A study of light over the highlands.",
+        "textStyle": {"fontSize": 18, "color": "#d1e5dd", "fontWeight": 400}
+      },
+      "location": {
+        "type": "text",
+        "id": "location",
+        "x": 49,
+        "y": 424,
+        "width": 415,
+        "height": 26,
+        "text": "LAGOM   ·   2,140 M",
+        "textStyle": {"fontSize": 13, "color": "#d3e3d9", "fontWeight": 600}
+      },
+      "fir-0": {
+        "type": "path",
+        "id": "fir-0",
+        "x": 649,
+        "y": 314.0,
+        "width": 22,
+        "height": 59,
+        "subpaths": [{"closed": true, "points": [{"x": 11, "y": 0}, {"x": 22, "y": 59}, {"x": 0, "y": 59}]}],
+        "fills": [{"kind": "solid", "color": "#0e313f"}]
+      },
+      "fir-1": {
+        "type": "path",
+        "id": "fir-1",
+        "x": 664,
+        "y": 299.5,
+        "width": 22,
+        "height": 66,
+        "subpaths": [{"closed": true, "points": [{"x": 11, "y": 0}, {"x": 22, "y": 66}, {"x": 0, "y": 66}]}],
+        "fills": [{"kind": "solid", "color": "#0e313f"}]
+      },
+      "fir-2": {
+        "type": "path",
+        "id": "fir-2",
+        "x": 679,
+        "y": 286.0,
+        "width": 22,
+        "height": 72,
+        "subpaths": [{"closed": true, "points": [{"x": 11, "y": 0}, {"x": 22, "y": 72}, {"x": 0, "y": 72}]}],
+        "fills": [{"kind": "solid", "color": "#0e313f"}]
+      },
+      "fir-3": {
+        "type": "path",
+        "id": "fir-3",
+        "x": 694,
+        "y": 286.5,
+        "width": 22,
+        "height": 64,
+        "subpaths": [{"closed": true, "points": [{"x": 11, "y": 0}, {"x": 22, "y": 64}, {"x": 0, "y": 64}]}],
+        "fills": [{"kind": "solid", "color": "#0e313f"}]
+      },
+      "fir-4": {
+        "type": "path",
+        "id": "fir-4",
+        "x": 709,
+        "y": 281.0,
+        "width": 22,
+        "height": 62,
+        "subpaths": [{"closed": true, "points": [{"x": 11, "y": 0}, {"x": 22, "y": 62}, {"x": 0, "y": 62}]}],
+        "fills": [{"kind": "solid", "color": "#0e313f"}]
+      },
+      "fir-5": {
+        "type": "path",
+        "id": "fir-5",
+        "x": 724,
+        "y": 264.0,
+        "width": 22,
+        "height": 74,
+        "subpaths": [{"closed": true, "points": [{"x": 11, "y": 0}, {"x": 22, "y": 74}, {"x": 0, "y": 74}]}],
+        "fills": [{"kind": "solid", "color": "#0e313f"}]
+      },
+      "fir-6": {
+        "type": "path",
+        "id": "fir-6",
+        "x": 739,
+        "y": 272.0,
+        "width": 22,
+        "height": 66,
+        "subpaths": [{"closed": true, "points": [{"x": 11, "y": 0}, {"x": 22, "y": 66}, {"x": 0, "y": 66}]}],
+        "fills": [{"kind": "solid", "color": "#0e313f"}]
+      },
+      "fir-7": {
+        "type": "path",
+        "id": "fir-7",
+        "x": 754,
+        "y": 284.0,
+        "width": 22,
+        "height": 54,
+        "subpaths": [{"closed": true, "points": [{"x": 11, "y": 0}, {"x": 22, "y": 54}, {"x": 0, "y": 54}]}],
+        "fills": [{"kind": "solid", "color": "#0e313f"}]
+      },
+      "fir-8": {
+        "type": "path",
+        "id": "fir-8",
+        "x": 769,
+        "y": 277.0,
+        "width": 22,
+        "height": 61,
+        "subpaths": [{"closed": true, "points": [{"x": 11, "y": 0}, {"x": 22, "y": 61}, {"x": 0, "y": 61}]}],
+        "fills": [{"kind": "solid", "color": "#0e313f"}]
+      },
+      "fir-9": {
+        "type": "path",
+        "id": "fir-9",
+        "x": 784,
+        "y": 297.0,
+        "width": 22,
+        "height": 41,
+        "subpaths": [{"closed": true, "points": [{"x": 11, "y": 0}, {"x": 22, "y": 41}, {"x": 0, "y": 41}]}],
+        "fills": [{"kind": "solid", "color": "#0e313f"}]
+      },
+      "swift": {
+        "type": "path",
+        "id": "swift",
+        "x": 453,
+        "y": 127,
+        "width": 72,
+        "height": 44,
+        "subpaths": [
+          {
+            "closed": true,
+            "points": [
+              {"x": 0, "y": 0},
+              {"x": 31, "y": 13},
+              {"x": 40, "y": 11},
+              {"x": 72, "y": 0},
+              {"x": 43, "y": 24},
+              {"x": 38, "y": 36},
+              {"x": 31, "y": 24}
+            ]
+          }
+        ],
+        "fills": [{"kind": "solid", "color": "#fff6df"}]
+      }
+    }
+  },
+  "tracks": [
+    {
+      "layer": "swift",
+      "keyframes": [
+        {"offset": 0, "rotation": -14, "shape": 0},
+        {"offset": 0.25, "rotation": 3, "shape": 1},
+        {"offset": 0.5, "rotation": 10, "shape": 0},
+        {"offset": 0.75, "rotation": -5, "shape": 1},
+        {"offset": 1, "rotation": -12, "shape": 0}
+      ],
+      "path": [{"x": 453, "y": 127, "c2": {"x": 529, "y": -13}}, {"x": 676, "y": 103, "c1": {"x": 666, "y": 20}}],
+      "morph": [
+        {
+          "closed": true,
+          "points": [
+            {"x": 0, "y": 35},
+            {"x": 31, "y": 10},
+            {"x": 40, "y": 8},
+            {"x": 72, "y": 35},
+            {"x": 43, "y": 19},
+            {"x": 38, "y": 28},
+            {"x": 31, "y": 20}
+          ]
+        }
+      ]
+    },
+    {"layer": "sun", "keyframes": [{"offset": 0, "y": 15}, {"offset": 1, "y": -31}]},
+    {
+      "layer": "halo",
+      "keyframes": [{"offset": 0, "y": 15, "opacity": 0.4}, {"offset": 0.5, "opacity": 1, "y": -8}, {"offset": 1, "y": -31, "opacity": 0.7}]
+    }
+  ],
+  "scene": {
+    "type": "scene-3d",
+    "id": "beacon",
+    "summary": "A mountain beacon and two satellites above a circular plinth.",
+    "lighting": "studio",
+    "camera": {"position": [4, 3, 7], "target": [0, 1, 0]},
+    "objects": [
+      {
+        "id": "core",
+        "label": "Beacon",
+        "shape": "icosahedron",
+        "size": 1.35,
+        "material": "metal",
+        "tone": "accent",
+        "position": [0, 1.45, 0]
+      },
+      {
+        "id": "ring",
+        "label": "Signal ring",
+        "shape": "torus",
+        "size": 1.65,
+        "position": [0, 1.45, 0],
+        "rotation": [70, 15, 0],
+        "material": "matte",
+        "tone": "info"
+      },
+      {"id": "one", "label": "West satellite", "shape": "sphere", "size": 0.48, "position": [-2.1, 1.3, 0.2], "tone": "warning"},
+      {"id": "two", "label": "East satellite", "shape": "sphere", "size": 0.35, "position": [1.8, 2.36, 0.14], "tone": "danger"},
+      {
+        "id": "base",
+        "label": "Plinth",
+        "shape": "cylinder",
+        "size": 3.3,
+        "position": [0, -0.1, 0],
+        "scale": [1, 0.1, 1],
+        "tone": "neutral",
+        "material": "matte"
+      }
+    ]
+  },
+  "sceneLocks": ["base"]
+}

@@ -1,0 +1,235 @@
+{
+  "version": 1,
+  "scope": "a6b65d75eb6121487b484a8e3cee9c2a05b4f994b0dd768fb1274bb8e2450576",
+  "format": "tsx",
+  "origin": "77288043e431289c9cce095dc5ca0bdb82aeec75c482c4e9a54b38c9be124005",
+  "base": "30fe661d402cbeabb9ab7d49e4aa880af2f473ee7af14eb2720f49fbe2a6514e",
+  "edited": "13d961d3f5bbcc2c7cc7569a012e23a504f47c352e58cd7391a9848ebfa548c3",
+  "targets": [
+    {
+      "key": "title",
+      "field": "text"
+    },
+    {
+      "key": "title",
+      "field": "color"
+    },
+    {
+      "key": "stations",
+      "field": "gap"
+    },
+    {
+      "key": "bay/label",
+      "field": "text"
+    },
+    {
+      "key": "start",
+      "field": "background-color"
+    },
+    {
+      "key": "bay",
+      "field": "background-color"
+    },
+    {
+      "key": "end",
+      "field": "background-color"
+    }
+  ],
+  "files": {
+    "source": "9e15bcefcbb87db5530d82ea9307cd6299434c3a3dfd8602d46f82203b6800d0",
+    "css": "3f4d4806edcbc5d2485bd8c086e91d889b8b3b115fb0b6b384322bdbb8a0ccf6"
+  },
+  "candidate": {
+    "source": "3ce08e558ca322809600c4f9188481bf4b11c0211d799f3bf416be90dc79a64b",
+    "css": "56697a99ffcca9759fb6cfce2fdb938d77b457533c3709f380cd44aad397ed77"
+  },
+  "diff": [
+    {
+      "file": "source",
+      "field": "text",
+      "keys": [
+        "title"
+      ],
+      "start": 1568,
+      "end": 1583,
+      "syntax": "jsx-text",
+      "line": 55,
+      "column": 11,
+      "before": "Qua đèo Hải Vân",
+      "after": "Tàu qua Hải Vân",
+      "offset": 1568
+    },
+    {
+      "file": "source",
+      "field": "text",
+      "keys": [
+        "bay/label"
+      ],
+      "start": 2005,
+      "end": 2012,
+      "syntax": "jsx-attribute",
+      "line": 71,
+      "column": 18,
+      "before": "Lăng Cô",
+      "after": "Vịnh Lăng Cô",
+      "offset": 2005
+    },
+    {
+      "file": "css",
+      "field": "color",
+      "keys": [
+        "title"
+      ],
+      "start": 278,
+      "end": 285,
+      "syntax": "css",
+      "line": 4,
+      "column": 17,
+      "before": "#472a36",
+      "after": "#124749",
+      "offset": 278
+    },
+    {
+      "file": "css",
+      "field": "gap",
+      "keys": [
+        "stations"
+      ],
+      "start": 482,
+      "end": 486,
+      "syntax": "css",
+      "line": 6,
+      "column": 57,
+      "before": "10px",
+      "after": "20px",
+      "offset": 482
+    },
+    {
+      "file": "css",
+      "field": "background-color",
+      "keys": [
+        "start",
+        "bay",
+        "end"
+      ],
+      "start": 581,
+      "end": 588,
+      "syntax": "css",
+      "line": 7,
+      "column": 92,
+      "before": "#472a36",
+      "after": "#124749",
+      "offset": 581
+    }
+  ],
+  "coverage": [
+    {
+      "width": 240,
+      "active": [
+        {
+          "key": "title",
+          "field": "text"
+        },
+        {
+          "key": "title",
+          "field": "color"
+        },
+        {
+          "key": "stations",
+          "field": "gap"
+        },
+        {
+          "key": "start",
+          "field": "background-color"
+        },
+        {
+          "key": "bay",
+          "field": "background-color"
+        },
+        {
+          "key": "bay/label",
+          "field": "text"
+        },
+        {
+          "key": "end",
+          "field": "background-color"
+        }
+      ],
+      "defaults": []
+    },
+    {
+      "width": 760,
+      "active": [
+        {
+          "key": "title",
+          "field": "text"
+        },
+        {
+          "key": "title",
+          "field": "color"
+        },
+        {
+          "key": "stations",
+          "field": "gap"
+        },
+        {
+          "key": "start",
+          "field": "background-color"
+        },
+        {
+          "key": "bay",
+          "field": "background-color"
+        },
+        {
+          "key": "bay/label",
+          "field": "text"
+        },
+        {
+          "key": "end",
+          "field": "background-color"
+        }
+      ],
+      "defaults": []
+    },
+    {
+      "width": 768,
+      "active": [
+        {
+          "key": "title",
+          "field": "text"
+        },
+        {
+          "key": "title",
+          "field": "color"
+        },
+        {
+          "key": "stations",
+          "field": "gap"
+        },
+        {
+          "key": "start",
+          "field": "background-color"
+        },
+        {
+          "key": "bay",
+          "field": "background-color"
+        },
+        {
+          "key": "bay/label",
+          "field": "text"
+        },
+        {
+          "key": "end",
+          "field": "background-color"
+        }
+      ],
+      "defaults": []
+    }
+  ],
+  "required": [
+    "build",
+    "behavior",
+    "visual"
+  ],
+  "review": "e497fcda11943e6aad2b6b4e9cb06516d2d2bba7148de384f21df10ad266f9e3"
+}

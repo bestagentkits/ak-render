@@ -292,7 +292,7 @@ export function createCloudDocumentStore(
           ...(options.workspaceId === undefined ? {} : { workspaceId: options.workspaceId }),
           ...(cursor === undefined ? {} : { cursor }),
         });
-        rows.push(...answer.documents.map((row) => info(row)));
+        rows.push(...answer.documents.filter((row) => !row.canvas).map((row) => info(row)));
         cursor = answer.nextCursor;
         if (cursor === undefined) break;
       }

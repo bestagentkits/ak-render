@@ -272,7 +272,16 @@ const idValue: Check = (value, path, at) => {
   if (!isNodeId(value)) fail(at, path, 'expected a node or asset id');
 };
 const childList = list(idValue, DESIGN_LIMITS.nodes);
-const linkList = list(object({ on: oneOf('click', 'hover'), to: idValue }), 32);
+const linkList = list(
+  object({
+    on: oneOf('click', 'hover'),
+    to: idValue,
+    'action?': oneOf('navigate', 'overlay', 'back', 'close'),
+    'transition?': oneOf('instant', 'dissolve', 'slide-left', 'slide-right'),
+    'label?': text(96),
+  }),
+  32,
+);
 
 const BASE: Record<string, Check> = {
   id: idValue,
