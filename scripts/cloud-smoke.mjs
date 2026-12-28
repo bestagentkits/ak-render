@@ -47,6 +47,7 @@
 
 import { readFileSync } from 'node:fs';
 import { reviewedToolNames } from './build-chatgpt-plugin.mjs';
+import { expectedOAuthResource } from './release-readiness-lib.mjs';
 
 const BASE_URL = (process.env.BASE_URL ?? 'https://render.agentkit.best').replace(/\/+$/u, '');
 const TOKEN = process.env.TOKEN ?? '';
@@ -253,7 +254,7 @@ async function oauthDiscovery() {
   const metadata = await (await fetch(metadataUrl)).json();
   const issuer = metadata.authorization_servers?.[0];
   check(
-    metadata.resource === `${BASE_URL}/mcp` && typeof issuer === 'string',
+    metadata.resource === expectedOAuthResource(BASE_URL) && typeof issuer === 'string',
     'protected-resource metadata names this resource and an authorization server',
     JSON.stringify(metadata),
   );

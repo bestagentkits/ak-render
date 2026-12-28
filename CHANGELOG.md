@@ -102,6 +102,9 @@ Release mechanics and the compatibility contract live in
 
 ### Fixed
 
+- Cloud smoke tests check the registered OAuth audience on staging and
+  the official Worker fallback hostname. (#509)
+
 - The Canvas Studio import test now uses enough refused files to scroll
   60 pixels with different system fonts. It checks the exact position before
   and after the list is rebuilt. Studio behavior is unchanged. (#499)

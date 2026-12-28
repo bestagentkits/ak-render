@@ -15,6 +15,16 @@ import * as readiness from '../../scripts/release-readiness-lib.mjs';
 
 const { compareReadiness, formatReport, sameCommit } = readiness;
 
+it('checks the canonical OAuth audience only for the official Worker aliases', () => {
+  const canonical = 'https://render.agentkit.best/mcp';
+  for (const alias of ['ak-render-cloud', 'ak-render-cloud-staging']) {
+    expect(readiness.expectedOAuthResource(`https://${alias}.digitop.workers.dev`)).toBe(canonical);
+  }
+  const other = 'https://ak-render-cloud.example.workers.dev';
+  expect(readiness.expectedOAuthResource(other)).toBe(`${other}/mcp`);
+  expect(readiness.expectedOAuthResource('https://render.agentkit.best')).toBe(canonical);
+});
+
 interface Tool {
   name: string;
   inputSchemaHash: string;

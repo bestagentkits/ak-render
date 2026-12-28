@@ -12,6 +12,17 @@
 const sameList = (a, b) => a.length === b.length && a.every((value, index) => value === b[index]);
 const shortSha = (sha) => (typeof sha === 'string' ? sha.slice(0, 7) : String(sha));
 
+/** Both official Worker aliases use the registered AgentKit OAuth audience. */
+export function expectedOAuthResource(baseUrl) {
+  if (
+    baseUrl === 'https://ak-render-cloud.digitop.workers.dev' ||
+    baseUrl === 'https://ak-render-cloud-staging.digitop.workers.dev'
+  ) {
+    return 'https://render.agentkit.best/mcp';
+  }
+  return `${baseUrl}/mcp`;
+}
+
 /** True when two commit ids name the same commit (either may be abbreviated). */
 export function sameCommit(a, b) {
   if (typeof a !== 'string' || typeof b !== 'string' || a === '' || b === '') return false;
