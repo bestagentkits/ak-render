@@ -1,13 +1,12 @@
 # The public landing page for AK Render, compiled by AK Render itself.
 #
-# Every figure below was measured from this repository with the built CLI
-# (see scripts/build-site.mjs); every image is a screenshot or element crop of
-# a compiled gallery page. Re-measure after a compiler change that moves bytes.
+# Screenshots show real compiler output. The build also compiles the two
+# interactive examples from the public fixtures (scripts/build-site.mjs).
 version: 1
 
 meta:
-  title: AK Render · HTML pages for coding agents, from a short Page Spec
-  description: Coding agents describe a page in a short YAML or JSON Page Spec. AK Render compiles it into one deterministic, offline, self-contained HTML file.
+  title: AK Render · Editable pages and slide decks for coding agents
+  description: Turn YAML or JSON into offline HTML pages and slide decks. Try an editable document, present with private notes and explore Canvas Studio.
   locale: en
 
 theme:
@@ -18,21 +17,21 @@ policy:
 
 blocks:
   - type: hero
-    eyebrow: Open source · MIT · @bestagentkits/render
-    title: Your agent writes YAML. The compiler ships HTML.
-    description: 'Describe a page in a short **YAML or JSON Page Spec**. AK Render compiles it into **one deterministic, offline, self-contained HTML file**, so your agent stops spending tokens on raw HTML, CSS and JavaScript.'
+    eyebrow: AK Render · Open source · MIT
+    title: From YAML to editable pages and slides.
+    description: 'Your coding agent writes a short **YAML or JSON spec**. AK Render builds a single HTML file you can **edit, present and share offline**.'
     actions:
-      - label: Star on GitHub
-        href: https://github.com/bestagentkits/ak-render
+      - label: Play a sample deck
+        href: keynote.html
         variant: primary
-      - label: See the demos
-        href: '#ak-sec-demos'
-      - label: Connect the MCP server
-        href: '#ak-sec-connect'
+      - label: Edit a document
+        href: editable.html
+      - label: Get started
+        href: '#ak-sec-use'
     align: center
-    src: assets/shot-explain-light.webp
-    alt: The explain gallery page compiled by AK Render in the editorial theme, showing its serif title and the compile pipeline tabs
-    address: explain.html
+    src: deck-editor.webp
+    alt: The offline slide editor showing a harbor at sunset, slide thumbnails and motion controls
+    address: harbor-editable.html
 
   - type: marquee
     label: What every compiled page guarantees
@@ -49,166 +48,139 @@ blocks:
       - Keyboard first
 
   - type: section
-    id: why
-    title: Why a compiler instead of hand-written HTML
+    id: studios
+    title: What’s new in AK Render
     blocks:
-      - type: text
-        variant: lead
-        text: 'An agent that writes markup pays for layout, CSS and script on every page, and gets a slightly different page every run. With AK Render the agent writes **only what the page says**. Presentation, accessibility and security are the compiler''s job.'
-      - type: comparison
-        left:
-          label: The agent hand-writes HTML
-          items:
-            - Every page re-spends output tokens on layout, CSS and script
-            - Two runs of the same prompt produce two different files
-            - CDN fonts, chart libraries and remote images break offline
-            - Dark mode, focus order and reduced motion depend on the prompt
-        right:
-          label: The agent writes a Page Spec
-          items:
-            - The explain gallery page is a 2.6 kB spec; the compiler emits the other 125.4 kB
-            - The same spec and compiler version produce identical bytes and hash
-            - One file that opens from disk, with fonts embedded and the network denied
-            - Keyboard, reduced motion, print and the dark scheme come from the compiler
+      - type: tabs
+        items:
+          - id: slides
+            title: Slides
+            blocks:
+              - type: split
+                ratio: even
+                blocks:
+                  - type: image
+                    src: slides.webp
+                    alt: Presenter view with the current chart, next slide, clock and speaker notes
+                  - type: stack
+                    blocks:
+                      - type: text
+                        variant: lead
+                        text: '**Present with private notes.** Rehearse with a timer and a preview of the next slide. Pair a phone over HTTPS on your local network to advance slides and reveals.'
+                      - type: text
+                        text: 'Apply a brand kit, time animations and export to **PowerPoint, PDF or PNG**. With local Chromium and FFmpeg, turn a timed deck and narration into a captioned MP4 or WebM.'
+                      - type: toolbar
+                        items:
+                          - { type: link, label: Play the deck, href: keynote.html }
+                          - { type: link, label: Slides guide, href: https://github.com/bestagentkits/ak-render/blob/main/docs/slides.md }
+                          - { type: link, label: Phone setup, href: https://github.com/bestagentkits/ak-render/blob/main/docs/deck-phone.md }
+          - id: docs
+            title: Docs Studio
+            blocks:
+              - type: split
+                ratio: even
+                blocks:
+                  - type: image
+                    src: document.webp
+                    alt: The sample document in Edit mode with the headline selected and the formatting toolbar open
+                  - type: stack
+                    blocks:
+                      - type: text
+                        variant: lead
+                        text: '**Hand over an editable file.** Open the sample, choose Edit, change the headline and switch to Review to see what changed.'
+                      - type: text
+                        text: 'Use `--editable` to put the editor inside the HTML file. To manage a folder of documents and decks, run `ak-render docs studio reports` locally. Search drafts, restore earlier versions and export a clean copy for readers.'
+                      - type: toolbar
+                        items:
+                          - { type: link, label: Edit a sample, href: editable.html }
+                          - { type: link, label: Docs Studio guide, href: https://github.com/bestagentkits/ak-render/blob/main/docs/docs-studio.md }
+          - id: canvas
+            title: Canvas Studio
+            blocks:
+              - type: split
+                ratio: even
+                blocks:
+                  - type: image
+                    src: canvas.webp
+                    alt: A release workflow drawn in Canvas and embedded in a page
+                  - type: stack
+                    blocks:
+                      - type: text
+                        variant: lead
+                        text: '**Design on a local canvas.** Arrange layers, text and vectors on artboards in an `.akdesign` file. Pin a frame in a report so later edits only appear when you refresh it.'
+                      - type: text
+                        text: '**Developer preview** · On the `dev` branch, connect screens with transitions and overlays, then export a clickable prototype that works offline.'
+                      - type: toolbar
+                        items:
+                          - { type: link, label: Open a frame, href: gallery/canvas-frame.html }
+                          - { type: link, label: Canvas Studio guide, href: https://github.com/bestagentkits/ak-render/blob/main/docs/canvas-studio.md }
+                          - { type: link, label: Try prototypes, href: https://github.com/bestagentkits/ak-render/blob/dev/docs/canvas-prototype.md }
+
+  - type: section
+    id: why
+    title: What the compiler handles
+    blocks:
+      - type: card-grid
+        items:
+          - title: Layout and interaction
+            text: Choose the content and a theme. The compiler handles responsive layout, keyboard controls, reduced motion and print styles.
+          - title: Offline delivery
+            text: Fonts, icons and charts travel with the file. Pages open from disk and make no network requests by default.
+          - title: Repeatable builds
+            text: The same spec, compiler version and options produce identical bytes. Specs accept typed data and exclude raw HTML, CSS and JavaScript.
 
   - type: section
     id: loop
-    title: The agent loop
+    title: From a brief to a verified page
     blocks:
       - type: steps
         items:
-          - title: Find
-            text: '`ak-render catalog` lists all **90 block types** and every action in 7,991 bytes. `search-catalog` ranks block types by intent words, and `catalog --category` lists one group.'
-          - title: Describe
-            text: '`ak-render describe <type...> --compact` returns one line per prop for several blocks at once. The full `hero` contract with `--json` is 2,612 bytes.'
-          - title: Validate
-            text: '`ak-render validate <spec> --json` returns diagnostics with a **stable code and the JSON path to fix**. Exit code 1 means fix and retry.'
-          - title: Compile
-            text: '`ak-render <spec> --out page.html` writes the file and prints bytes, hash and runtime features. A spec path of `-` reads from stdin.'
-      - type: terminal
-        title: ~/plans
-        lines:
-          - kind: comment
-            text: '# discover once'
-          - kind: command
-            text: ak-render catalog | head -1
-          - kind: output
-            text: Page Spec v1 — 90 blocks
-          - kind: command
-            text: ak-render describe hero --json | wc -c
-          - kind: output
-            text: '2612'
-          - kind: comment
-            text: '# a typo in the spec comes back with the path to fix'
-          - kind: command
-            text: ak-render validate plan.yaml
-          - kind: error
-            text: 'error: $.blocks[0].title: required value is missing'
-          - kind: error
-            text: 'error: $.blocks[0].titl: unknown property "titl" for this block'
-          - kind: command
-            text: ak-render validate plan.yaml
-          - kind: success
-            text: 'ok: plan.yaml'
-          - kind: output
-            text: '  blocks: 8 (nodes: 9)'
-          - kind: command
-            text: ak-render plan.yaml --out plan.html
-          - kind: output
-            text: wrote 111754 bytes to plan.html (3 runtime features, hash 0fan3fk13fwls7)
-          - kind: comment
-            text: '# same spec from stdin, same bytes'
-          - kind: command
-            text: cat plan.yaml | ak-render - --out again.html
-          - kind: output
-            text: wrote 111754 bytes to again.html (3 runtime features, hash 0fan3fk13fwls7)
-          - kind: command
-            text: cmp plan.html again.html && echo identical
-          - kind: success
-            text: identical
+          - title: Start with the content
+            text: 'Use `compose` to turn an investment report or news digest into a Page Spec. For a custom page, search the catalog with `search-catalog` and read just the blocks you need with `describe --compact`.'
+          - title: Make a precise edit
+            text: 'Ask the agent to `patch` one block by ID. A base hash guards against overwriting someone else’s changes. Run `audit-ui` to find overflow, clipped labels and contrast issues.'
+          - title: Verify the file
+            text: 'The local `publish` command validates the spec, compiles the page, runs a quick audit and checks the saved file. The agent gets a receipt while the HTML stays on disk.'
+      - type: code
+        title: Try it with Node.js 20.11 or later
+        language: bash
+        text: |-
+          npx -y @bestagentkits/render recipe dashboard > dashboard.yaml
+          npx -y @bestagentkits/render publish dashboard.yaml --out dashboard.html --json
+      - type: toolbar
+        items:
+          - { type: link, label: Agent guide, href: https://github.com/bestagentkits/ak-render/blob/main/docs/agent-guide.md }
+          - { type: link, label: Connect MCP, href: '#ak-sec-connect' }
 
   - type: section
     id: tokens
-    title: What it saves your agent
+    title: What the agent reads
     blocks:
       - type: text
-        variant: lead
-        text: 'A hand-written page costs an agent **three times**. It reads presentation guidance, writes markup, CSS and script, and then carries the finished file in its context. With AK Render it reads a small catalog, writes a short spec, and gets back **a one-line summary**.'
-      - type: kpi
-        items:
-          - label: Presentation context
-            value: −64%
-            caption: 'Benchmarked: 64–68%. 23.7k–26.6k tokens of legacy guidance against 7.9k–8.5k for contract, skill, catalog and blocks'
-          - label: Typical task, estimated
-            value: −54%
-            caption: 38.9k → 17.9k tokens with full contracts, 13.3k (−66%) with compact ones; 4 characters per token
-          - label: Output on real pages
-            value: −54%
-            caption: Median projected saving over 12 HTML pages agents wrote in real projects
-          - label: Compiled page in context
-            value: 0 bytes
-            caption: The HTML goes to disk; the agent reads a summary of under 800 characters
-      - type: split
-        ratio: wide-left
-        blocks:
-          - type: chart
-            kind: bar
-            title: Estimated tokens per page task, in thousands
-            labels: [Guidance read, Written, Returned]
-            series:
-              - label: Hand-written HTML
-                values: [33.7, 13.9, 0]
-              - label: AK Render, full contracts
-                values: [9.1, 7.2, 0.1]
-              - label: AK Render, compact contracts
-                values: [4.5, 7.2, 0.1]
-          - type: steps
-            title: Where the HTML goes
-            items:
-              - title: Agent
-                text: Reads the catalog once and the contracts of the blocks it uses.
-              - title: Page Spec
-                text: Writes only what the page says, as YAML or JSON.
-              - title: Compiler
-                text: Writes the HTML to disk. The page never passes through the model's context.
-      - type: card-grid
-        title: Where the savings come from
-        items:
-          - title: Context
-            text: The 8.0 kB catalog and per-block contracts replace pages of HTML style guidance.
-          - title: Generation
-            text: The agent stops writing CSS, script and markup. The median legacy page was 26% visible text.
-          - title: Validation
-            text: A failed check returns a stable code and the JSON path to fix, not a broken page to inspect.
-          - title: Context shielding
-            text: A compiled page is 112–246 kB. The summary the agent reads back is under 800 characters.
-          - title: Determinism
-            text: The same spec compiles to the same bytes, so a rerun gives the agent nothing new to review.
-          - title: Edits
-            text: A change is a line in the spec. The agent does not regenerate or re-read the page to fix a label.
-      - type: callout
-        tone: info
-        title: Measured, estimated, and not yet measured
-        text: 'Character counts are measured; tokens are estimated at 4 characters per token, with no tokenizer or live model run. The 64–68% figure comes from `benchmarks/render-benchmark.mjs`. The 54% task figure (66% with compact contracts) adds measured parts, and the spec size is projected from the legacy pages'' visible text. A page that is mostly prose saves little or nothing on output: one of the 12 grew by 32%. Live A/B runs, repair loops and wall time are not measured yet. Method and data: `docs/artifacts/agent-token-cost.md`.'
+        text:
+          - text: 'The agent can request just the block contracts it needs, write a short spec and read a one-line render summary. Token cost depends on the task, including discovery calls and repairs. See the '
+          - text: live benchmark
+            href: https://github.com/bestagentkits/ak-render/blob/main/docs/artifacts/agent-ab-baseline.md
+          - text: ' for measured results across four tasks.'
 
   - type: section
     id: blocks
-    title: Everything a page needs, as data
+    title: Inside the block catalog
     blocks:
       - type: bento
         items:
           - title: Charts that read at a glance
-            text: Sixteen kinds, from bar and line to scatter, heatmap, waterfall and treemap, bound to shared datasets, each with a data table behind it.
+            text: Bind charts to shared datasets. Explore a heatmap, waterfall or treemap, then open the data table behind it.
             eyebrow: Chart
             size: large
             src: assets/crop-chart.webp
             alt: A bar chart from the dashboard gallery page, cropped at twice the pixel density
           - title: Block types in the catalog
-            value: '85'
-            text: From hero and bento to data tables, kanban boards and pricing, including the page root.
+            value: '108'
+            text: Combine data tables, kanban boards, social posts and interactive 3D scenes in one page.
             size: small
           - title: Built-in theme presets
-            value: '11'
+            value: '12'
             text: Each with a light and a dark token set, an embedded display face and its own component recipes.
             size: small
           - title: Diffs with intent
@@ -240,6 +212,15 @@ blocks:
             text: 'Copy, toggle, tabs, filter, theme and download are bound in the spec. **No page-authored script**, no inline handler.'
             eyebrow: Interaction
             size: wide
+
+      - type: toolbar
+        title: Explore the gallery
+        items:
+          - { type: link, label: 3D globe, href: gallery/3d-globe-3d-routes.html }
+          - { type: link, label: 3D product, href: gallery/3d-product-3d-speaker.html }
+          - { type: link, label: Social posts, href: gallery/social-posts.html }
+          - { type: link, label: Motion recipes, href: gallery/motion-recipes.html }
+          - { type: link, label: All demos, href: '#ak-sec-demos' }
 
   - type: section
     id: spec
@@ -404,7 +385,7 @@ blocks:
 
   - type: section
     id: themes
-    title: Eleven presets, light and dark
+    title: Twelve presets, light and dark
     blocks:
       - type: text
         variant: lead
@@ -433,6 +414,8 @@ blocks:
             text: Paper with an oxblood accent, serif reading type, ledger tables and outlined notes. Set in Fraunces.
           - title: crimson-press
             text: Cream paper, black ink and a crimson accent, with square ledger rules. Set in Fraunces, Inter Tight and JetBrains Mono.
+          - title: newspaper
+            text: Broadsheet headlines, double rules, oxblood accents and grayscale press photos. Set in Fraunces.
       - type: toolbar
         title: See them rendered
         items:
@@ -457,7 +440,7 @@ blocks:
 
   - type: section
     id: use
-    title: Use it in three steps
+    title: Build your first page
     blocks:
       - type: steps
         items:
@@ -526,7 +509,7 @@ blocks:
           codex plugin marketplace add bestagentkits/ak-render
           codex plugin add ak-render@ak-render
       - type: text
-        text: '`ak-render mcp` serves the same loop over stdio as MCP tools: `catalog`, `search-catalog`, `describe`, the icon tools, `motions`, `recipes`, `recipe`, `validate`, `patch`, `audit-motion`, `audit-ui`, `render` and `themes`. The `render` tool writes the file and returns only a summary, so **the page never enters the context**, and `patch` edits the spec file in place by block id instead of rewriting it.'
+        text: 'Run `ak-render mcp` for local tools over stdio. Agents can discover blocks, validate a spec, repair errors and render a file. Add `--live` for an opt-in browser preview while you work.'
       - type: code
         language: json
         title: MCP client configuration
@@ -546,7 +529,7 @@ blocks:
     blocks:
       - type: text
         variant: lead
-        text: '`https://render.agentkit.best/mcp` serves the same tools over **Streamable HTTP**, so an agent that cannot run Node still compiles pages. `render` stores the page and returns a link instead of writing a file. **Add only the URL** and the client signs you in to `agentkit.best` with **OAuth**; the sign-in lasts up to a year while the client keeps using it.'
+        text: '`https://render.agentkit.best/mcp` offers hosted page tools over **Streamable HTTP**, so an agent that cannot run Node still compiles pages. `render` stores the page and returns a link instead of writing a file. **Add only the URL** and the client signs you in to `agentkit.best` with **OAuth**; the sign-in lasts up to a year while the client keeps using it.'
       - type: callout
         tone: info
         title: For AgentKit customers
@@ -800,23 +783,9 @@ blocks:
 
   - type: section
     id: measured
-    title: Measured in this repository
+    title: Watch the gallery in action
     surface: inverse
     blocks:
-      - type: kpi
-        items:
-          - label: Catalog the agent reads once
-            value: 8.0 kB
-            caption: ak-render catalog prints 7,991 bytes
-          - label: Spec the agent writes
-            value: 2.6 kB
-            caption: explain.yaml; the compiled page is 128.0 kB
-          - label: Network requests on open
-            value: '0'
-            caption: explain.html from file:// in Chromium
-          - label: Runtime dependencies
-            value: '1'
-            caption: yaml, for reading specs
       - type: video
         title: The gallery, recorded
         src: assets/walkthrough.webm
@@ -827,8 +796,8 @@ blocks:
 
   - type: cta
     eyebrow: Open source · MIT
-    title: Write the spec. Ship the page.
-    text: This page is a Page Spec compiled by AK Render, and so is every page in the gallery.
+    title: Start with a page or a deck.
+    text: AK Render compiled this page, the sample deck and the gallery. Start locally with Node.js 20.11 or later.
     actions:
       - label: Star on GitHub
         href: https://github.com/bestagentkits/ak-render

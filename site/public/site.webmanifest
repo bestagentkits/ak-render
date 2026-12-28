@@ -1,7 +1,7 @@
 {
   "name": "AK Render",
   "short_name": "AK Render",
-  "description": "HTML pages for coding agents, compiled from a short Page Spec.",
+  "description": "Offline HTML pages and slide decks from YAML or JSON.",
   "start_url": "/",
   "display": "browser",
   "background_color": "#fffefb",

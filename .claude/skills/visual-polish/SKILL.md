@@ -148,6 +148,19 @@ ffmpeg (`select` and `tile`) to look at every transition, click and caption.
 Look for a dark flash between slides (the fade must lie over the slide's own
 colour) and for an earlier click replaying when the next one lands.
 
+## Landing page
+
+- Build with `pnpm site:build` and serve `site/dist` to check the actual images,
+  gallery paths and demo links. For `visual:check`, copy the spec next to the
+  built assets in a temporary review directory so relative image URLs resolve.
+- For the deck editor hero, compile `fixtures/decks/keynote-en.yaml` locally
+  with `--editable`, select the harbor slide (`story`) and capture at 1440×825.
+  Keep the image and title legible at 375px. Use only the audience export for
+  the live demo and check screenshots for private notes.
+- Check every tab in light and dark, then capture the top of the built page at
+  1600×1000 for both README images. Regenerate the social card with
+  `node scripts/generate-site-images.mjs` when the hero changes.
+
 ## Done means
 
 - Screenshots at 1440, 768 and 375 in light and dark, plus a rasterised PDF

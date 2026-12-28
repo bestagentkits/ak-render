@@ -31,9 +31,11 @@ const galleryAssetsDir = join(galleryDir, 'assets');
 const publicDir = join(repoRoot, 'site/public');
 const outDir = join(repoRoot, 'site/dist');
 
-let compile;
+let compile, compileDeck, compileEditable;
 try {
-  ({ compile } = await import(new URL('../dist/index.js', import.meta.url)));
+  ({ compile, compileDeck, compileEditable } = await import(
+    new URL('../dist/index.js', import.meta.url)
+  ));
 } catch {
   console.error('build-site: dist/ is missing; run "pnpm build" first');
   process.exit(1);
@@ -72,6 +74,16 @@ rmSync(outDir, { recursive: true, force: true });
 mkdirSync(join(outDir, 'assets'), { recursive: true });
 writeFileSync(join(outDir, 'index.html'), html, 'utf8');
 cpSync(publicDir, outDir, { recursive: true });
+
+// Keep the editor on its own route. Only the audience copy of the keynote
+// belongs on the public site (the fixture includes private presenter notes).
+const keynote = compileDeck(readFileSync(join(repoRoot, 'fixtures/decks/keynote-en.yaml'), 'utf8'));
+const editable = compileEditable(
+  readFileSync(join(repoRoot, 'fixtures/pages/explain.yaml'), 'utf8'),
+);
+writeFileSync(join(outDir, 'keynote.html'), keynote.html);
+writeFileSync(join(outDir, 'editable.html'), editable.html);
+
 for (const name of assets) {
   cpSync(join(galleryAssetsDir, name), join(outDir, 'assets', name));
 }
