@@ -167,3 +167,15 @@ colour) and for an earlier click replaying when the next one lands.
   page, viewed and clean.
 - Every gate green.
 - QA score of 8 or above, with each finding's Definition of Done met.
+
+## Checks that screenshots of one machine miss
+
+- **Fallback fonts.** A container with Inter installed hides a font-swap layout
+  shift that a CI runner shows. Load with look-alike system fonts hidden.
+- **Paper.** Make the PDF with backgrounds off, from light and dark. Look for
+  white-on-accent labels, gradient text and marks drawn as backgrounds.
+- **Themes side by side.** Render one recipe under every preset into one contact
+  sheet. Then render a second recipe: a signature that only shows in the hero or
+  KPI row does not survive a memo.
+- **Shorthands in skins.** `background:` on a scrolling frame removes its edge
+  shade. Set `background-color` or `--ak-fill`.
