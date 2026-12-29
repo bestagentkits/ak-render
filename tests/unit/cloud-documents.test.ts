@@ -863,4 +863,64 @@ describe('targeted reads, nested changes and selective restore', () => {
       changedNested: ['b'],
     });
   });
+
+  it('restores only the named blocks as a new revision', async () => {
+    const h = setup();
+    const id = await create(h.env, first);
+    await edit(h.env, id, set('b', 'changed b'), set('tail', 'changed tail'));
+    const args = { action: 'restore', documentId: id, revision: 1, blocks: ['b'] };
+
+    const stale = await mcp(h.env, { ...args, baseRevision: 1 });
+    expect(stale.value.code).toBe('DOC_CONFLICT');
+    const unknown = await mcp(h.env, { ...args, blocks: ['zzz'], baseRevision: 2 });
+    expect(unknown.value.code).toBe('DOC_NOT_FOUND');
+    const undo = await mcp(h.env, {
+      action: 'undo',
+      documentId: id,
+      blocks: ['b'],
+      baseRevision: 2,
+    });
+    expect(undo.isError).toBe(true);
+
+    const done = await mcp(h.env, { ...args, baseRevision: 2 });
+    expect(done.value.revision).toMatchObject({
+      revision: 3,
+      kind: 'restore',
+      restoredFrom: 1,
+      changedBlocks: ['s'],
+    });
+    const head = await call(h.env, 'GET', `/v1/documents/${id}?spec=1`);
+    expect(head.body.spec.blocks).toEqual([first.blocks[0], block('tail', 'changed tail')]);
+  });
+
+  it('keeps a deck lock when restoring one object', async () => {
+    const h = setup();
+    const object = (name: string, value: string, locks?: string[]) => ({
+      id: name,
+      type: 'text',
+      slot: name === 'head' ? 'title' : 'body',
+      text: value,
+      ...(locks ? { locks } : {}),
+    });
+    const deck = (title: object, body: object) => ({
+      kind: 'deck',
+      version: 1,
+      meta: { title: 'Talk' },
+      slides: [{ id: 'one', layout: 'title-content', objects: [title, body] }],
+    });
+    const id = await create(h.env, deck(object('head', 'Old'), object('main', 'Old body')));
+    const saved = await call(h.env, 'POST', `/v1/documents/${id}/revisions`, {
+      baseRevision: 1,
+      spec: deck(object('head', 'New', ['content']), object('main', 'New body')),
+    });
+    expect(saved.status, JSON.stringify(saved.body)).toBe(201);
+    const restore = (name: string) =>
+      call(h.env, 'POST', `/v1/documents/${id}/restore`, {
+        baseRevision: 2,
+        revision: 1,
+        blocks: [name],
+      });
+    expect((await restore('head')).body.code).toBe('DOC_REJECTED');
+    expect((await restore('main')).status).toBe(201);
+  });
 });

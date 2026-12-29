@@ -31,7 +31,7 @@ export const DOCUMENT_USAGE = [
   "  ak-render document patch <id> <ops.json|-|'[...]'> --base <revision> [--summary <text>] [--idempotency-key <key>]",
   '  (Windows PowerShell drops the double quotes in inline JSON: pass the operations as a file.)',
   '  ak-render document history <id> [--limit <n>] | diff <id> [--from <revision>] [--to <revision>]',
-  '  ak-render document restore <id> --revision <n> --base <revision> --confirm | undo <id> --base <revision> --confirm',
+  '  ak-render document restore <id> --revision <n> --base <revision> [--block <id,...>] --confirm | undo <id> --base <revision> --confirm',
   '  ak-render document recover <id> --confirm  (when the newest revision cannot be read)',
   '  ak-render document export <id> --out <file.yaml|json|html> [--revision <n>] [--confirm] [--allow-overflow]',
   '  Common: [--root <dir>] (default: AK_RENDER_DOCUMENTS_DIR or .) [--actor <person|agent>] [--json]',

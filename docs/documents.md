@@ -184,7 +184,7 @@ limit, writes against `render`, per subject. Bodies are JSON, at most 1 MiB.
 | `POST /v1/documents/:id/reviews` | `{ baseRevision, slideId, text, idempotencyKey? }` → `201`, no new revision. Use `layerId` for Canvas |
 | `POST /v1/documents/:id/presence?canvas=1` | Record recent activity for this Canvas and return the count, head revision, role, export permission and comment count |
 | `GET /v1/documents/:id/diff?from=&to=` | `{ from, to, ops, changedBlocks, changedFrame, blocks }`; defaults to head−1 → head |
-| `POST /v1/documents/:id/restore` | `{ baseRevision, revision, summary?, idempotencyKey? }`: append a revision whose body is `revision`'s |
+| `POST /v1/documents/:id/restore` | `{ baseRevision, revision, blocks?, summary?, idempotencyKey? }`: append a revision whose body is `revision`'s, or with `blocks` one that changes only those |
 | `GET /v1/documents/:id/export` | `{ ok, bundle }`, an `ak-render.document-export/v1` bundle |
 | `DELETE /v1/documents/:id` | Soft delete: `{ ok, document, purgeAfter }` |
 | `POST /v1/documents/:id/undelete` | Undo a delete inside the restore window |
@@ -232,11 +232,19 @@ if the listing was lost. If a create or import answers `DOC_UNAVAILABLE` saying
 the document may have been created, check the list before retrying without a
 key; the slot held for it is freed after 10 minutes if nothing committed.
 
-### Reading single blocks
+### Reading and restoring single blocks
 
 `blocks` takes 1 to 50 block ids at any depth (a deck: slide, object or group
 ids). An outline key such as `#2` names that top-level block. An unknown id is
 `DOC_NOT_FOUND`.
+
+A restore with `blocks` brings those blocks back as `revision` had them,
+everything inside them included, and changes nothing else. A block still in the
+document stays where it is; a removed one goes back beside its old neighbours.
+A block that was added after `revision` is not in it and is refused. A missing
+dataset the block reads comes back with it. A changed one comes back only when
+no other block reads it; otherwise it stays, and the answer lists it in
+`keptDatasets`. Deck locks apply as they do to any restore.
 
 ### Diff
 

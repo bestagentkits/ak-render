@@ -43,6 +43,7 @@ Revision 3 differs from revision 2 only in the chart title. The person's conclus
 ## Rules
 
 - `get` answers an outline (`key`, `type`, short `text`); `blocks` reads those blocks and the datasets they use; `includeSpec` reads everything. No answer holds HTML or binary data.
+- `restore` with `blocks` (CLI `--block <id,...>`) brings back only those blocks, everything inside them included, and leaves every other edit. A block still there stays in place; a removed one goes back beside its old neighbours. An id the named revision does not have is refused (`DOC_NOT_FOUND`). A changed dataset that other blocks also read is left as it is and listed in `keptDatasets`. Confirmation, stale bases and deck locks work as in a whole restore. `undo` takes no `blocks`.
 - A patch applies completely or not at all. A failed operation or an invalid result is `DOC_REJECTED` and writes no revision.
 - A conflict lists `changedBlocks` (including blocks whose data changed), `changedDatasets`, and in `overlap` the blocks your edit reaches that someone else also changed. Read them before writing again.
 - A block keeps its id when another program edits the file, or a whole spec arrives without ids, as long as its content still identifies it.

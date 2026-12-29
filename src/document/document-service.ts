@@ -22,7 +22,7 @@ import { blockSites, materializeIds } from '../spec/block-identity.js';
 import { parseSpec } from '../spec/parse.js';
 import { patch } from '../spec/patch.js';
 import { specHash } from '../spec/spec-hash.js';
-import { binds, blocksOf, isBlock, readBlocks } from './block-access.js';
+import { binds, blocksOf, isBlock, readBlocks, restoreBlocks } from './block-access.js';
 import type { SpecDiff } from './block-diff.js';
 import { documentIdFrom, isDocumentId } from './document-identity.js';
 import {
@@ -556,6 +556,30 @@ function badBlocks(blocks: unknown): DocRefusal | undefined {
       blocks.every((key) => typeof key === 'string'))
     ? undefined
     : refusal('DOC_BAD_REQUEST', `blocks is a list of 1 to ${max} block ids`);
+}
+
+/**
+ * What a restore writes over `head`: the whole of `target`, or with `blocks`
+ * only those of it.
+ */
+function broughtBack(
+  head: JsonValue,
+  target: JsonValue,
+  blocks: unknown,
+  revision: number,
+): DocRefusal | { spec: JsonValue; keptDatasets?: string[] } {
+  if (blocks === undefined) return { spec: target };
+  const made = restoreBlocks(head, target, blocks as string[]);
+  if (made.ok) {
+    const { spec, keptDatasets } = made;
+    return { spec, ...(keptDatasets.length > 0 ? { keptDatasets } : {}) };
+  }
+  return 'missing' in made
+    ? refusal(
+        'DOC_NOT_FOUND',
+        `no block "${made.missing}" in revision ${revision} to bring back; nothing was written`,
+      )
+    : refusal('DOC_REJECTED', `nothing was written: ${made.message}`);
 }
 
 interface WriteArgs {
@@ -1092,7 +1116,9 @@ export function createDocumentService(options: DocumentServiceOptions): Document
     if (target === undefined || target < 1) return [];
     const head = await load(history, history.head);
     const wanted = await load(history, target);
-    return isRefusal(head) || isRefusal(wanted) ? [] : overriddenLocks(head, wanted);
+    if (isRefusal(head) || isRefusal(wanted)) return [];
+    const made = broughtBack(head, wanted, args.blocks, target);
+    return isRefusal(made) ? [] : overriddenLocks(head, made.spec);
   }
 
   async function restoreTo(
@@ -1101,6 +1127,12 @@ export function createDocumentService(options: DocumentServiceOptions): Document
   ): Promise<DocAnswer> {
     const parsed = writeArgs(args);
     if (isRefusal(parsed)) return parsed;
+    const bad = badBlocks(args.blocks);
+    if (bad !== undefined) return bad;
+    if (action === 'undo' && args.blocks !== undefined) {
+      return refusal('DOC_BAD_REQUEST', 'undo takes no blocks; use restore with blocks');
+    }
+    const only = args.blocks === undefined ? '' : ` of ${(args.blocks as string[]).join(', ')}`;
     const problem = await fileProblem(parsed.documentId);
     if (problem?.blocked !== undefined) {
       const history = await open({ documentId: parsed.documentId });
@@ -1112,8 +1144,8 @@ export function createDocumentService(options: DocumentServiceOptions): Document
       const overriding = locks.length === 0 ? '' : `, overrides ${namedLocks(locks)},`;
       const what =
         problem?.why === undefined
-          ? `${action} brings back an earlier revision${overriding} and`
-          : `${problem.why}. ${action} writes over it, keeping what it holds as a backup${overriding}, and`;
+          ? `${action}${only} brings back an earlier revision${overriding} and`
+          : `${problem.why}. ${action}${only} writes over it, keeping what it holds as a backup${overriding}, and`;
       const kept = await unwritable(parsed.documentId);
       if (kept !== undefined) return kept;
       const refused = confirmRequired(what, { action: 'history', documentId: parsed.documentId });
@@ -1122,9 +1154,13 @@ export function createDocumentService(options: DocumentServiceOptions): Document
     return once(parsed, parsed.documentId, { ...args, action }, async (keyed) => {
       const current = await atBase(keyed, undefined);
       if (isRefusal(current)) {
-        return alreadyHeld(keyed, current, async (_head, history) => {
+        return alreadyHeld(keyed, current, async (head, history) => {
           const wanted = numberOf(history, args.revision);
-          return wanted === undefined ? current : load(history, wanted);
+          if (wanted === undefined) return current;
+          const spec = await load(history, wanted);
+          if (isRefusal(spec)) return spec;
+          const made = broughtBack(head, spec, args.blocks, wanted);
+          return isRefusal(made) ? made : made.spec;
         });
       }
       const { head, documentId } = current.history;
@@ -1140,18 +1176,29 @@ export function createDocumentService(options: DocumentServiceOptions): Document
             : `restore needs the revision to bring back, 1 to ${head}`,
         );
       }
-      const spec = await load(current.history, target);
-      if (isRefusal(spec)) return spec;
+      const wanted = await load(current.history, target);
+      if (isRefusal(wanted)) return wanted;
+      const made = broughtBack(current.spec, wanted, args.blocks, target);
+      if (isRefusal(made)) return { ...made, currentRevision: head };
+      const { spec, keptDatasets } = made;
       const summary =
         parsed.summary ??
-        (action === 'undo' ? `Undo revision ${head}` : `Restore revision ${target}`);
+        (action === 'undo'
+          ? `Undo revision ${head}`
+          : (only === ''
+              ? `Restore revision ${target}`
+              : `Restore${only} from revision ${target}`
+            ).slice(0, DOCUMENT_SERVICE_LIMITS.summaryChars));
       const overridden = overriddenLocks(current.spec, spec);
       const next = { ...keyed, summary };
       const overwrite = refused !== undefined;
       const answer = await commit(next, current.history, current.spec, spec, undefined, overwrite);
-      return answer.ok && overridden.length > 0
-        ? { ...answer, overriddenLocks: overridden }
-        : answer;
+      if (!answer.ok) return answer;
+      return {
+        ...answer,
+        ...(overridden.length > 0 ? { overriddenLocks: overridden } : {}),
+        ...(keptDatasets === undefined ? {} : { keptDatasets }),
+      };
     });
   }
 

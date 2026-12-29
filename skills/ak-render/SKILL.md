@@ -366,6 +366,10 @@ These go beyond the core loop above. Reach for one when it saves a round trip.
 
 ## Newer than 0.8.0
 
+- **Selective restore.** `document restore <id> --revision <n> --base <head>
+  --block <ids> --confirm` (MCP: `restore` with `blocks`) brings back only those
+  blocks and keeps every other edit.
+
 - **Theme facts.** `themes` gives each preset's mood, best use, fonts and
   colours; `themes <name>` (MCP: `themes` with `name`) gives one in full.
 - **MCP `file`.** `render` and `validate` take `file` (a spec file) instead of

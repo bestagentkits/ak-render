@@ -9,7 +9,7 @@
  *   POST   /v1/documents/:id/revisions       write { baseRevision, ops | spec, summary?, idempotencyKey? }
  *   GET    /v1/documents/:id/revisions?cursor=&limit=   history, newest first
  *   GET    /v1/documents/:id/diff?from=&to=  block-level JSON Patch between two revisions
- *   POST   /v1/documents/:id/restore         { baseRevision, revision, summary?, idempotencyKey? }
+ *   POST   /v1/documents/:id/restore         { baseRevision, revision, blocks?, summary?, idempotencyKey? }
  *   GET    /v1/documents/:id/export          ak-render.document-export/v1 bundle
  *   DELETE /v1/documents/:id                 soft delete; purged after 30 days
  *   POST   /v1/documents/:id/undelete        undo a delete inside that window

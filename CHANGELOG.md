@@ -11,8 +11,10 @@ Release mechanics and the compatibility contract live in
 
 ### Added
 
-- The hosted `document` tool and REST API read single blocks (`blocks`), and
-  their diff and conflict answers name changed blocks inside other blocks.
+- `document restore` takes `blocks` (CLI `--block`), locally and hosted, to
+  bring back only those blocks from a revision. The hosted `document` tool and
+  REST API also read single blocks (`blocks`), and their diff and conflict
+  answers name changed blocks inside other blocks.
 
 ### Fixed
 

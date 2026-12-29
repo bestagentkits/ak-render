@@ -53,7 +53,7 @@ export const REMOTE_DOCUMENT_DEFINITION: McpToolDefinition = {
   name: 'document',
   annotations: REMOTE_DOCUMENT_ANNOTATIONS,
   description:
-    'Experimental persistent documents with immutable revisions. create: store a spec as revision 1. list: your documents (workspaceId: a Workspace\'s). get: metadata, outline, spec with includeSpec. patch: ops (paths like /blocks/@<id>/title) or a whole spec at baseRevision; a stale base answers DOC_CONFLICT with currentRevision and changedBlocks, so re-read and retry. history, diff (JSON Patch between revisions). get with blocks reads only those. restore: bring back revision; undo: back to baseRevision-1; both append. export/import: ak-render.document-export/v1 bundle.',
+    'Experimental persistent documents with immutable revisions. create: store a spec as revision 1. list: your documents (workspaceId: a Workspace\'s). get: metadata, outline, spec with includeSpec. patch: ops (paths like /blocks/@<id>/title) or a whole spec at baseRevision; a stale base answers DOC_CONFLICT with currentRevision and changedBlocks, so re-read and retry. history, diff (JSON Patch between revisions). get with blocks reads only those. restore: bring back revision (blocks: only those); undo: back to baseRevision-1; both append. export/import: ak-render.document-export/v1 bundle.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -69,7 +69,7 @@ export const REMOTE_DOCUMENT_DEFINITION: McpToolDefinition = {
       from: WHOLE,
       to: WHOLE,
       includeSpec: { type: 'boolean' },
-      blocks: { type: 'array', items: { type: 'string' }, description: 'get: block ids to read.' },
+      blocks: { type: 'array', items: { type: 'string' }, description: 'get: block ids to read; restore: bring back only these.' },
       cursor: { type: 'string' },
       deleted: { type: 'boolean', description: 'list: deleted documents still inside their restore window.' },
       limit: { type: 'integer', minimum: 1, maximum: 100 },
@@ -142,10 +142,11 @@ export const REMOTE_DOCUMENT_TOOL: RemoteTool = {
         );
       case 'restore':
         return reply(
-          await documentOp(env, caller, actor, id, 'restore', pick(args, ['baseRevision', 'revision', 'summary', 'idempotencyKey']), now),
+          await documentOp(env, caller, actor, id, 'restore', pick(args, ['baseRevision', 'revision', 'blocks', 'summary', 'idempotencyKey']), now),
         );
       default: {
         // undo: bring back the revision before the head the caller read.
+        if (args.blocks !== undefined) throw new ToolArgumentError('"undo" takes no blocks; use restore with blocks');
         const base = args.baseRevision;
         if (typeof base !== 'number' || !Number.isSafeInteger(base) || base < 2) {
           throw new ToolArgumentError('"undo" needs baseRevision of 2 or more: the head you last read');

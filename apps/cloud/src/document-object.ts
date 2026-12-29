@@ -70,6 +70,7 @@ import {
   blockChanges,
   nestedChanges,
   readBlocks,
+  restoreBlocks,
   withBlockIds,
 } from '../../../src/document/block-access.js';
 import { changedBlocks, documentDiff } from './document-diff.js';
@@ -458,6 +459,7 @@ export class DocumentObject {
         spec: (body.spec ?? null) as JsonValue,
         ...(Array.isArray(body.unlocked) ? { unlocked: body.unlocked as JsonValue } : {}),
         revision: (body.revision ?? null) as JsonValue,
+        ...(body.blocks === undefined ? {} : { blocks: body.blocks as JsonValue }),
         summary,
       }),
     );
@@ -479,12 +481,29 @@ export class DocumentObject {
 
     let prepared: PreparedSpec | DocRefusal;
     let restoredFrom: number | undefined;
+    let keptDatasets: string[] = [];
     if (op === 'restore') {
       restoredFrom = wholeNumber(body.revision);
       if (restoredFrom === undefined) return refuse(docRefusal('DOC_BAD_REQUEST', 'restore needs the revision to bring back'));
       const target = await this.specAt(meta, restoredFrom);
       if (isDocRefusal(target)) return refuse(target);
-      prepared = { spec: target.spec, ...(await hashSpec(target.spec)) };
+      if (body.blocks === undefined) {
+        prepared = { spec: target.spec, ...(await hashSpec(target.spec)) };
+      } else {
+        const ids = blockIdList(body.blocks, head.spec);
+        if (isDocRefusal(ids)) return refuse(ids);
+        if (isCanvas(head.spec)) return refuse(docRefusal('DOC_BAD_REQUEST', 'a design has no blocks'));
+        const made = restoreBlocks(head.spec, target.spec, ids);
+        if (!made.ok) {
+          return refuse(
+            'missing' in made
+              ? docRefusal('DOC_NOT_FOUND', `no block "${made.missing}" in revision ${restoredFrom} to bring back`)
+              : docRefusal('DOC_REJECTED', made.message),
+          );
+        }
+        keptDatasets = made.keptDatasets;
+        prepared = await prepareSpec({ spec: made.spec });
+      }
     } else {
       if ((body.ops === undefined) === (body.spec === undefined)) {
         return refuse(docRefusal('DOC_BAD_REQUEST', 'send exactly one of ops or spec'));
@@ -522,7 +541,13 @@ export class DocumentObject {
     const content = (spec: JsonValue) => canonicalStringify(nameDocumentIds(spec));
     if (prepared.specHash === head.record.specHash || (!meta.canvas && content(prepared.spec) === content(head.spec))) {
       // Nothing changed: no revision is appended, so Undo stays meaningful.
-      const answer = { ok: true, unchanged: true, document: viewOf(meta), revision: publicRevision(head.record) };
+      const answer = {
+        ok: true,
+        unchanged: true,
+        ...(keptDatasets.length > 0 ? { keptDatasets } : {}),
+        document: viewOf(meta),
+        revision: publicRevision(head.record),
+      };
       await this.state.storage.put(await this.remembered(idem.key, fingerprint, 200, answer));
       return reply(answer);
     }
@@ -572,7 +597,12 @@ export class DocumentObject {
       headRevision: record.revision,
       storedBytes: meta.storedBytes + addBytes,
     };
-    const answer = { ok: true, document: viewOf(next), revision: publicRevision(record) };
+    const answer = {
+      ok: true,
+      ...(keptDatasets.length > 0 ? { keptDatasets } : {}),
+      document: viewOf(next),
+      revision: publicRevision(record),
+    };
     const owed = await this.owners.owed(meta.documentId, next, { staged: [] });
     try {
       await this.audit(
