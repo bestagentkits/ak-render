@@ -336,7 +336,7 @@ export function sparkPaths(series: number[]): {
   };
 }
 
-/** Must match the `data-ak-len` rules in the kpi sheet. */
+/** The kpi sheet has a `data-ak-len` rule up to one and three quarters times this. */
 const KPI_FIT_MAX = 12;
 
 function verdict(trend: string, good: string): 'good' | 'bad' | 'neutral' {
@@ -345,12 +345,15 @@ function verdict(trend: string, good: string): 'good' | 'bad' | 'neutral' {
 }
 
 /**
- * A figure longer than four characters is sized to its card so "182 ms" never
- * breaks; past twelve it is a phrase and wraps like text.
+ * A figure of up to twelve characters is sized to its card, so neither "238k"
+ * nor "182 ms" ever breaks; a longer one is a phrase and wraps like text. A
+ * wide glyph counts for one and three quarters.
  */
 function fitAttribute(value: string): string {
-  const length = [...value].length;
-  return length > 4 && length <= KPI_FIT_MAX ? ` data-ak-len="${length}"` : '';
+  const glyphs = [...value];
+  if (glyphs.length === 0 || glyphs.length > KPI_FIT_MAX) return '';
+  const wide = glyphs.filter((glyph) => /[MWmw%@]/u.test(glyph)).length;
+  return ` data-ak-len="${glyphs.length + Math.ceil(wide * 0.75)}"`;
 }
 
 function kpi(node: IrNode): string {

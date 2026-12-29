@@ -482,7 +482,7 @@ describe('kpi cite', () => {
       },
     ]);
     const first = compile(spec);
-    expect(first.html).toContain('<p class="ak-kpi-value" data-ak-count>370</p>');
+    expect(first.html).toContain('<p class="ak-kpi-value" data-ak-len="3" data-ak-count>370</p>');
     expect(compile(spec).html).toBe(first.html);
   });
 });
