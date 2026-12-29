@@ -138,6 +138,8 @@ import { parseSpec } from './spec/parse.js';
 import { patchSpecFile } from './spec/patch-file.js';
 import { repair } from './spec/repair.js';
 import { validate } from './spec/validate.js';
+import { presetDetail, presetSummary } from './theme/preset-guide.js';
+import type { PresetEntry } from './theme/presets.js';
 import { buildThemeCatalog, type ThemeCatalog } from './theme/theme-catalog.js';
 import { PACKAGE_NAME, VERSION } from './version.js';
 import {
@@ -1990,26 +1992,51 @@ const COMMANDS: Record<string, Command> = {
     },
   },
   themes: {
-    summary: 'List available theme presets, including discovered project or user presets.',
-    usage: 'ak-render themes [--theme-file <file>] [--no-theme-discovery] [--json]',
-    run: (_args, io, flags) => {
+    summary: 'List theme presets (mood, best-for, fonts, colours), or one in full.',
+    usage: 'ak-render themes [name] [--theme-file <file>] [--no-theme-discovery] [--json]',
+    run: (args, io, flags) => {
       const catalog = themeCatalogFor(flags, io);
       const names = Object.keys(catalog.entries).sort();
-      if (flags.json) {
+      const [name, ...extra] = args;
+      if (extra.length > 0) {
+        io.stderr('ak-render: themes takes at most one preset name\n');
+        return 2;
+      }
+      if (name !== undefined) {
+        const entry = Object.hasOwn(catalog.entries, name) ? catalog.entries[name] : undefined;
+        if (entry === undefined) {
+          io.stderr(`ak-render: unknown theme preset "${name}"; presets: ${names.join(', ')}\n`);
+          return 2;
+        }
+        const detail = presetDetail(catalog.entries, entry);
+        if (flags.json) {
+          io.stdout(`${JSON.stringify(detail, null, 2)}\n`);
+          return 0;
+        }
+        const { fonts, colors, ...rest } = detail;
+        for (const [key, value] of Object.entries(rest)) io.stdout(`${key.padEnd(12)}${value}\n`);
         io.stdout(
-          `${JSON.stringify(
-            catalog.sources.sort((a, b) => (a.name < b.name ? -1 : 1)),
-            null,
-            2,
-          )}\n`,
+          `fonts       heading ${fonts.heading}, body ${fonts.body}, mono ${fonts.mono}\n` +
+            `colors      light ${colors.light}; dark ${colors.dark} (background text accent)\n`,
         );
         return 0;
       }
-      for (const name of names) {
-        const source = catalog.sources.find((entry) => entry.name === name);
-        const origin = source?.origin ?? 'built-in';
-        const file = source?.file;
-        io.stdout(`${name.padEnd(16)} ${origin}${file === undefined ? '' : ` (${file})`}\n`);
+      const summaries = names.map((key) =>
+        presetSummary(catalog.entries, catalog.entries[key] as PresetEntry),
+      );
+      if (flags.json) {
+        io.stdout(`[\n${summaries.map((summary) => JSON.stringify(summary)).join(',\n')}\n]\n`);
+        return 0;
+      }
+      for (const summary of summaries) {
+        const about =
+          summary.mood === undefined
+            ? (summary.description ?? '')
+            : `${summary.mood}; ${summary.bestFor}`;
+        const file = summary.file === undefined ? '' : ` (${summary.file})`;
+        io.stdout(
+          `${summary.name.padEnd(17)} ${summary.origin.padEnd(8)} ${about} | ${summary.fonts} | ${summary.colors}${file}\n`,
+        );
       }
       return 0;
     },

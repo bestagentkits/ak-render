@@ -195,7 +195,8 @@ and an extends cycle is reported as an error rather than recursing.
 ak-render page.yaml --out page.html --theme team-theme
 ak-render page.yaml --theme-file ./themes/team.yaml
 ak-render page.yaml --no-theme-discovery      # built-ins only
-ak-render themes                              # lists presets with their origin
+ak-render themes                              # one line per preset: origin, mood, best use, fonts, colours
+ak-render themes executive-report             # one preset: description, fonts, light and dark colours
 ```
 
 A malformed preset file is reported as a warning and skipped; it does not make
@@ -274,3 +275,9 @@ as a failing hash assertion.
 | `density: gigantic` | `POLICY_VIOLATION` |
 | Unknown field in a preset file | `SPEC_VALIDATION_ERROR` listing allowed fields |
 | `recipes: { tables: spreadsheet }` or an unknown surface | `SPEC_VALIDATION_ERROR` with `details.allowed` |
+
+## Adding a built-in preset
+
+Give it a `mood` and `bestFor` entry in `src/theme/preset-guide.ts` and a row
+in `skills/ak-render/references/themes.md`; the unit tests require both. Fonts
+and colours in `themes` come from the preset's tokens.

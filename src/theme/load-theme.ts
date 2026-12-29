@@ -13,6 +13,7 @@
 
 import { type Diagnostic, DiagnosticBag } from '../diagnostics.js';
 import { RenderError } from '../errors.js';
+import { suggestNames } from '../icons/icon-catalog.js';
 import {
   DEFAULT_ICON_PROFILE,
   ICON_PROFILE_NAMES,
@@ -123,6 +124,11 @@ function carryModeIndependent(
   return carried;
 }
 
+function closestHint(name: string, catalog: ThemeCatalog): string {
+  const [closest] = suggestNames(name.toLowerCase(), catalogPresetNames(catalog), 1);
+  return closest === undefined ? '' : `; closest: ${closest} (themes lists the presets)`;
+}
+
 function resolveChain(
   name: string,
   catalog: ThemeCatalog,
@@ -134,7 +140,7 @@ function resolveChain(
     bag.add({
       code: 'SPEC_VALIDATION_ERROR',
       path: 'theme.preset',
-      message: `unknown theme preset "${name}"`,
+      message: `unknown theme preset "${name}"${closestHint(name, catalog)}`,
       details: { known: catalogPresetNames(catalog) },
     });
     return undefined;

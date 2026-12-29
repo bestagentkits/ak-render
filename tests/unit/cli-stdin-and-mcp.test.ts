@@ -340,6 +340,20 @@ describe('MCP server', () => {
     expect(readFileSync(summary.out, 'utf8')).toContain('<title>Agent fixture</title>');
   });
 
+  it('renders and validates a spec file, and refuses a path passed as the spec', async () => {
+    writeFileSync(join(workspace, 'from-file.yaml'), SPEC, 'utf8');
+    expect((await call('validate', { file: 'from-file.yaml' })).isError).toBeUndefined();
+    const rendered = await call('render', { file: 'from-file.yaml', out: 'from-file.html' });
+    expect(rendered.isError).toBeUndefined();
+    const asSpec = await call('render', { spec: 'from-file.yaml', out: 'x.html' });
+    expect(asSpec.content[0]?.text).toContain('use "file"');
+    const outside = await call('render', { file: '/etc/hostname', out: 'x.html' });
+    expect(outside.isError).toBe(true);
+    const both = await call('validate', { spec: SPEC, file: 'from-file.yaml' });
+    expect(both.content[0]?.text).toContain('not both');
+    expect((await call('validate', {})).content[0]?.text).toContain('"spec" is required');
+  });
+
   it('accepts a parsed spec object', async () => {
     const spec = { version: 1, meta: { title: 'Object' }, blocks: [{ type: 'text', text: 'x' }] };
     expect((await call('render', { spec, out: 'object.html' })).isError).toBeUndefined();
