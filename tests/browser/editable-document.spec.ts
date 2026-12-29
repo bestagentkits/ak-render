@@ -330,4 +330,165 @@ test.describe('editable document', () => {
     await expect(target.locator('.ak-ed-bar')).toBeHidden();
     await expect(target.locator('.ak-ed-host')).toBeHidden();
   });
+
+  const order = async (target: Page) => blocksOf(await editorSpec(target)).map((block) => block.id);
+  const handleOf = (target: Page) => target.locator('.ak-ed-drag');
+
+  /** Press the handle of `id` and hold it over `over`, `where` of the way down. */
+  async function hold(target: Page, id: string, over: string, where: number): Promise<void> {
+    await target.locator(`.ak-ed-doc [data-block-id="${id}"]`).hover();
+    const handle = await handleOf(target).boundingBox();
+    if (handle === null) throw new Error('no drag handle');
+    await target.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2);
+    await target.mouse.down();
+    const box = await target.locator(`.ak-ed-doc [data-block-id="${over}"]`).boundingBox();
+    if (box === null) throw new Error(`no block ${over}`);
+    await target.mouse.move(box.x + box.width / 2, box.y + box.height * where, { steps: 8 });
+  }
+
+  test('drags a block to a new place and undoes it in one step', async ({ page: target }) => {
+    const errors: string[] = [];
+    target.on('pageerror', (error) => errors.push(error.message));
+    await target.goto(page('drag', notesSpec()));
+    await target.getByRole('button', { name: 'Edit' }).click();
+    const before = await editorSpec(target);
+    const ids = await order(target);
+    const hero = ids[0] as string;
+    const list = ids[3] as string;
+
+    await hold(target, 'intro', hero, 0.2);
+    await expect(target.locator('.ak-ed-drop')).toBeVisible();
+    await expect(target.locator('.ak-ed-drag-chip')).toBeVisible();
+    await target.mouse.up();
+    await expect(target.locator('.ak-ed-drop')).toBeHidden();
+    expect(await order(target)).toEqual(['intro', hero, ids[1], list, ids[4]]);
+    // Ids and contents travel with the block.
+    const byId = (spec: Record<string, unknown>) =>
+      new Map(blocksOf(spec).map((block) => [block.id, block]));
+    expect(byId(await editorSpec(target))).toEqual(byId(before));
+
+    await target.keyboard.press('ControlOrMeta+z');
+    expect(await editorSpec(target)).toEqual(before);
+    await expect(target.locator('.ak-ed-status')).toHaveText(/No changes/);
+
+    // Text typed just before a drag is not undone with it.
+    await target.locator('.ak-ed-doc [data-block-id="intro"]').click();
+    await target.keyboard.press('End');
+    await target.keyboard.type('!');
+    await hold(target, 'intro', list, 0.9);
+    await target.mouse.up();
+    expect(await order(target)).toEqual([hero, ids[1], list, 'intro', ids[4]]);
+    await target.getByRole('button', { name: 'Undo' }).click();
+    expect(await order(target)).toEqual(ids);
+    expect(JSON.stringify(await editorSpec(target))).toContain('review.!');
+    expect(errors).toEqual([]);
+  });
+
+  test('a drag cancelled with Escape or dropped in place changes nothing', async ({
+    page: target,
+  }) => {
+    await target.goto(page('drag-cancel', notesSpec()));
+    await target.getByRole('button', { name: 'Edit' }).click();
+    const ids = await order(target);
+    await hold(target, 'intro', ids[0] as string, 0.2);
+    await target.keyboard.press('Escape');
+    await expect(target.locator('.ak-ed-drop')).toBeHidden();
+    await target.mouse.up();
+    expect(await order(target)).toEqual(ids);
+
+    await hold(target, 'intro', 'intro', 0.8);
+    await expect(target.locator('.ak-ed-drop')).toBeHidden();
+    await target.mouse.up();
+    expect(await order(target)).toEqual(ids);
+    await expect(target.locator('.ak-ed-status')).toHaveText(/No changes/);
+  });
+
+  test('shows the drag handle on focus, and keeps the keyboard moves', async ({ page: target }) => {
+    await target.goto(page('drag-keys', notesSpec()));
+    await expect(handleOf(target)).toHaveCount(0);
+    await target.getByRole('button', { name: 'Edit' }).click();
+    const ids = await order(target);
+    await target.locator('.ak-ed-doc [data-block-id="intro"]').click();
+    await target.mouse.move(0, 0);
+    await expect(handleOf(target)).toBeVisible();
+    await expect(handleOf(target)).toHaveAccessibleName('Drag to move: Text');
+
+    await target.keyboard.press('Alt+ArrowUp');
+    expect(await order(target)).toEqual([ids[0], 'intro', ids[1], ids[3], ids[4]]);
+    await target.getByRole('button', { name: 'Move down' }).click();
+    expect(await order(target)).toEqual(ids);
+
+    await handleOf(target).focus();
+    await target.keyboard.press('ArrowDown');
+    await target.keyboard.press('ArrowDown');
+    expect(await order(target)).toEqual([ids[0], ids[1], ids[3], ids[4], 'intro']);
+    await expect(handleOf(target)).toBeFocused();
+
+    await target.getByRole('button', { name: 'Review' }).click();
+    await expect(handleOf(target)).toBeHidden();
+  });
+
+  test('keeps a section child inside its section', async ({ page: target }) => {
+    await target.goto(
+      page('drag-section', {
+        version: 1,
+        meta: { title: 'Sections', locale: 'en' },
+        blocks: [
+          { type: 'text', id: 'top', text: 'Above the section.' },
+          {
+            type: 'section',
+            id: 'part',
+            title: 'Part one',
+            blocks: [
+              { type: 'text', id: 'first', text: 'First.' },
+              { type: 'text', id: 'second', text: 'Second.' },
+            ],
+          },
+        ],
+      }),
+    );
+    await target.getByRole('button', { name: 'Edit' }).click();
+    // Held far above the section, the block goes to the top of it, not out.
+    await hold(target, 'second', 'top', 0.1);
+    await target.mouse.up();
+    const section = blocksOf(await editorSpec(target))[1] as { blocks: { id: string }[] };
+    expect(section.blocks.map((block) => block.id)).toEqual(['second', 'first']);
+    expect(await order(target)).toEqual(['top', 'part']);
+  });
+
+  test('drags with a finger on a narrow screen', async ({ browser }) => {
+    const context = await browser.newContext({
+      viewport: { width: 375, height: 740 },
+      isMobile: true,
+      hasTouch: true,
+    });
+    const target = await context.newPage();
+    await target.goto(page('drag-touch', notesSpec()));
+    await target.getByRole('button', { name: 'Edit' }).tap();
+    const ids = await order(target);
+    await target.locator('.ak-ed-doc [data-block-id="intro"]').tap();
+    const handle = await handleOf(target).boundingBox();
+    const top = await target.locator(`.ak-ed-doc [data-block-id="${ids[0]}"]`).boundingBox();
+    if (handle === null || top === null) throw new Error('no handle or block');
+    expect(Math.min(handle.width, handle.height)).toBeGreaterThanOrEqual(44);
+    expect(handle.x).toBeGreaterThanOrEqual(0);
+    expect(handle.x + handle.width).toBeLessThanOrEqual(375);
+
+    const touch = await context.newCDPSession(target);
+    const send = (type: 'touchStart' | 'touchMove' | 'touchEnd', x?: number, y?: number) =>
+      touch.send('Input.dispatchTouchEvent', {
+        type,
+        touchPoints: x === undefined || y === undefined ? [] : [{ x, y }],
+      });
+    const x = handle.x + handle.width / 2;
+    const y = handle.y + handle.height / 2;
+    await send('touchStart', x, y);
+    for (let step = 1; step <= 8; step += 1) {
+      await send('touchMove', x, y + ((top.y + 8 - y) * step) / 8);
+    }
+    await expect(target.locator('.ak-ed-drop')).toBeVisible();
+    await send('touchEnd');
+    expect(await order(target)).toEqual(['intro', ids[0], ids[1], ids[3], ids[4]]);
+    await context.close();
+  });
 });

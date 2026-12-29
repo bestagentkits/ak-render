@@ -22,6 +22,7 @@ import { aimAt, blockTargetExtension, namedBlock } from './block-target.js';
 import { button } from './button.js';
 import { checkBlocks } from './check.js';
 import { blockIndex, fromDoc, toDoc } from './convert.js';
+import { createDragHandle } from './drag.js';
 import { createHistory } from './history.js';
 import { connectHost, markLanguage, uiLanguage } from './host.js';
 import { InsertMenu } from './insert-menu.js';
@@ -178,6 +179,7 @@ function boot() {
   let editor = null;
   let menu = null;
   let inspector = null;
+  let drag = null;
   // Listeners the editor adds outside its own elements, removed together.
   const lifetime = new AbortController();
   let mode = 'read';
@@ -652,7 +654,10 @@ function boot() {
         },
       },
       onUpdate: () => update(),
-      onTransaction: () => syncTarget(),
+      onTransaction: () => {
+        syncTarget();
+        drag?.sync();
+      },
       onSelectionUpdate: () => {
         menu?.sync();
         syncFormat();
@@ -684,6 +689,18 @@ function boot() {
       },
       // A click on a disabled Save would not leave the field and store it.
       onInput: () => saveMenu?.setEnabled(problems.length === 0),
+    });
+    drag = createDragHandle({
+      editor,
+      host,
+      strings,
+      nameOf: (node) => label(node.attrs.specType ?? node.type.name),
+      bottomInset: () => bar.offsetHeight,
+      onStart: () => {
+        menu?.hide();
+        inspector?.close();
+        showMore(false);
+      },
     });
     // Give every block an id before the first edit.
     editor.view.dispatch(editor.state.tr.setMeta('addToHistory', false));
@@ -957,6 +974,7 @@ function boot() {
       if (next !== 'edit') inspector?.close();
       markReview();
       if (next === 'edit') editor.commands.focus();
+      drag?.sync();
     }
     renderStatus();
   }
@@ -973,6 +991,7 @@ function boot() {
     locked = on;
     format.inert = on;
     editor?.setEditable(mode === 'edit' && !on, false);
+    drag?.sync();
     renderStatus();
   }
 
@@ -1002,6 +1021,8 @@ function boot() {
       menu?.hide();
       menu?.element.remove();
       inspector?.destroy();
+      drag?.destroy();
+      drag = null;
       const host = editor.options.element;
       editor.destroy();
       host?.remove();

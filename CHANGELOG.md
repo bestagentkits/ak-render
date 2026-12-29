@@ -11,6 +11,10 @@ Release mechanics and the compatibility contract live in
 
 ### Added
 
+- Editable pages reorder blocks by dragging a handle shown beside the hovered
+  or selected block, by mouse or touch, with a drop line, Escape to cancel and
+  one-step undo. Block ids are kept, and Move up/down and Alt+arrows work as
+  before. Published HTML is unchanged. (#519)
 - `document restore` takes `blocks` (CLI `--block`), locally and hosted, to
   bring back only those blocks from a revision. The hosted `document` tool and
   REST API also read single blocks (`blocks`), and their diff and conflict
