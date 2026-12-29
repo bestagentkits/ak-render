@@ -89,20 +89,34 @@ interface StagePixels {
   edge: number[];
 }
 
-/** RGB of the screen pixel at (x, y), read through a small clip around it. */
-async function pixel(page: Page, x: number, y: number): Promise<number[]> {
-  const shot = await page.screenshot({ clip: { x: x - 1, y: y - 1, width: 4, height: 4 } });
-  return page.evaluate(async (png) => {
-    const image = new Image();
-    image.src = `data:image/png;base64,${png}`;
-    await image.decode();
-    const canvas = document.createElement('canvas');
-    canvas.width = image.width;
-    canvas.height = image.height;
-    const context = canvas.getContext('2d') as CanvasRenderingContext2D;
-    context.drawImage(image, 0, 0);
-    return [...context.getImageData(1, 1, 1, 1).data].slice(0, 3);
-  }, shot.toString('base64'));
+/**
+ * RGB of the screen around (x, y): one pixel, or the mean of a `span` square.
+ * Chromium dithers gradients, so one pixel of a flat-looking stage can sit a
+ * whole channel step off the colour painted there.
+ */
+async function pixel(page: Page, x: number, y: number, span = 1): Promise<number[]> {
+  const shot = await page.screenshot({
+    clip: { x: x - 1, y: y - 1, width: span + 3, height: span + 3 },
+  });
+  return page.evaluate(
+    async ({ png, span }) => {
+      const image = new Image();
+      image.src = `data:image/png;base64,${png}`;
+      await image.decode();
+      const canvas = document.createElement('canvas');
+      canvas.width = image.width;
+      canvas.height = image.height;
+      const context = canvas.getContext('2d') as CanvasRenderingContext2D;
+      context.drawImage(image, 0, 0);
+      const data = context.getImageData(1, 1, span, span).data;
+      return [0, 1, 2].map((channel) => {
+        let sum = 0;
+        for (let at = channel; at < data.length; at += 4) sum += data[at] ?? 0;
+        return sum / (span * span);
+      });
+    },
+    { png: shot.toString('base64'), span },
+  );
 }
 
 /** RGB of the page background and of each stage's centre and corner pixels. */
@@ -123,7 +137,7 @@ async function measure(page: Page): Promise<{ page: number[]; stages: StagePixel
     await stage.scrollIntoViewIfNeeded();
     const box = await stage.boundingBox();
     if (!box) continue;
-    const centre = await pixel(page, box.x + box.width / 2 - 1, box.y + box.height / 2 - 1);
+    const centre = await pixel(page, box.x + box.width / 2 - 4, box.y + box.height / 2 - 4, 8);
     // Clear of the rounded border, inside the stage's own paint.
     const corner = await pixel(page, box.x + 12, box.y + 12);
     const edge = await pixel(page, box.x + 12, box.y + box.height / 2 - 1);

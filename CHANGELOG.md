@@ -22,6 +22,10 @@ Release mechanics and the compatibility contract live in
   find, at `$.theme.preset` or `$.theme.extends`, naming the closest one. The
   local MCP `file` argument now says which file is a directory or empty, and what
   to pass instead.
+- A page printed or exported to PDF from a dark scheme, by the system setting or
+  the theme toggle, uses the light palette, so text stays readable on white
+  paper. `export --format pdf --scheme dark` of a page now gives a light PDF;
+  decks keep the chosen scheme. (#515)
 
 ### Changed
 

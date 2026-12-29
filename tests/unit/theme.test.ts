@@ -56,7 +56,9 @@ describe('theme presets', () => {
   it('emits both schemes and a reduced-motion override', () => {
     const { html } = compile(SPEC, { theme: 'editorial' });
     expect(html).toContain(':root[data-theme="dark"]');
-    expect(html).toContain('@media (prefers-color-scheme: dark)');
+    // Dark rules are screen only, so paper takes the light palette.
+    expect(html).toContain('@media screen and (prefers-color-scheme: dark)');
+    expect(html).toContain('@media screen{:root[data-theme="dark"]');
     expect(html).toContain('@media (prefers-reduced-motion: reduce)');
   });
 

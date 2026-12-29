@@ -69,6 +69,7 @@ import {
 import { LIVE_MEDIA_CSS, liveMediaMarkup } from './live-media-runtime.js';
 import { applyMotionPolicy, motionPolicyOf, PRINT_STILL_CSS } from './motion.js';
 import { hasOutline, renderOutline } from './outline.js';
+import { screenOnlyDarkScheme } from './print-scheme.js';
 import { recipeCss } from './recipe-styles.js';
 import { buildRuntime, needsLiveRegion } from './runtime.js';
 import { BASE_CSS, FEATURE_CSS } from './styles.js';
@@ -141,6 +142,11 @@ export interface RenderOptions {
    * default, and a page compiled without it carries no editor byte.
    */
   editable?: boolean;
+  /**
+   * Keep the dark scheme in print. Only for a compiler that paints its own
+   * ground on paper (deck widgets); a page prints with the light palette.
+   */
+  keepDarkPrint?: boolean;
   /**
    * The document id an editable page carries for its drafts and history
    * (`[a-z0-9][a-z0-9-]{0,63}`). Defaults to an id derived from the spec's
@@ -821,10 +827,12 @@ export function compile(spec: unknown, options: RenderOptions = {}): CompileResu
   const edit = editable
     ? editableSource(parsed, options, resolved, features.has('canvas-frame'))
     : undefined;
+  // Deck slides paint their own ground in print, so they keep the chosen scheme.
+  const paper = options.keepDarkPrint === true ? (sheet: string) => sheet : screenOnlyDarkScheme;
   const css = stage('compile.css', () =>
     [
       fonts,
-      buildCss(features, moduleFeatures, resolved, ir, usesIcons, motionUsed, live),
+      paper(buildCss(features, moduleFeatures, resolved, ir, usesIcons, motionUsed, live)),
       editable ? `${EDITOR_CSS}\n${EDITOR_WIDGET_CSS}\n${HISTORY_CSS}` : '',
     ]
       .filter((sheet) => sheet !== '')

@@ -76,7 +76,7 @@ const SUNRISE = skin('sunrise', {
   base: [
     [
       '.ak-hero',
-      `overflow:hidden;margin-bottom:${unit(2)};padding:${unit(7)} ${unit(6)};border-radius:40px;background:repeating-radial-gradient(circle at 100% 0%,${wash('accent-contrast', 14)} 0 2px,transparent 2px 46px),${SUNRISE_FILL};${EXACT}`,
+      `overflow:hidden;margin-bottom:${unit(2)};padding:${unit(7)} ${unit(6)};border-radius:40px;background:repeating-radial-gradient(circle at 100% 0%,${wash('accent-contrast', 14)} 0 2px,transparent 2px 46px),${SUNRISE_FILL};background-color:${ACCENT};${EXACT}`,
     ],
     [`${EYEBROW},${TITLE},${LEDE}`, `color:${ON_ACCENT}`],
     [EYEBROW_DASH, 'width:14px;height:14px;border-radius:50%'],
