@@ -55,7 +55,7 @@ import { CITE_MARKUP } from './citations.js';
 import { DIAGRAM_VIEWER_MARKUP } from './diagram-viewer.js';
 import { assembleDocument } from './document.js';
 import { renderAttributes, serializeJsonForScript } from './escape.js';
-import { embeddedFamilies, embeddedFontCss } from './font-faces.js';
+import { embeddedFamilies, embeddedFontCss, embeddedFontPreloads } from './font-faces.js';
 import {
   blockHash,
   blockLifecycle,
@@ -864,6 +864,8 @@ export function compile(spec: unknown, options: RenderOptions = {}): CompileResu
       css,
       js,
       body,
+      // A live frame holds its first paint for the faces instead.
+      fontPreloads: live ? [] : embeddedFontPreloads(resolved, `${ir.meta.title}\n${body}`),
       allowedOrigins: collectOrigins(ir, registry, DISPLAY_CAPABILITIES),
       connectOrigins: [
         ...collectOrigins(ir, registry, CONNECT_CAPABILITIES),

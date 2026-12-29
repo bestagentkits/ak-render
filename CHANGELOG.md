@@ -33,6 +33,9 @@ Release mechanics and the compatibility contract live in
 - Every preset keeps the edge shade that shows a table scrolls sideways.
 - A live preview frame paints once its embedded faces are ready, so a title no
   longer wraps in a system font and then shifts the page.
+- A compiled page preloads its embedded heading and body faces, so a long title
+  no longer paints in a system font and then moves the page. Those faces appear
+  twice in the file (about 50 to 150 KB more).
 - Gradient figures, call-to-action titles and outlined marquee words print in
   solid ink, so they no longer vanish when background graphics are off.
 - KPI figures in one grid share one size, a long hero title word shrinks the

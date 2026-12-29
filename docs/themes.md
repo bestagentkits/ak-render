@@ -237,6 +237,12 @@ Vietnamese subset is added only when the page text needs it. The CSP opens
 `font-src data:` on those pages and keeps `font-src 'none'` everywhere else, and
 verification rejects any `@font-face` source that is not inlined.
 
+The heading and body faces are also named in a `<link rel="preload">` in the
+head, so a browser decodes them before the first layout and text does not wrap
+in the fallback and then move. A preload has to carry the same `data:` URL as
+the `@font-face` rule, so those faces are in the file twice. A live preview
+frame carries no preload, because it holds its first paint instead.
+
 A custom stack that names no `AK ` family embeds nothing. A font stack is still
 validated as a list of names only: `url(...)`, `@import`, expressions, and
 backslashes are rejected. A non-colour token set under `tokens` (a font, a
