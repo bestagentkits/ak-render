@@ -6,7 +6,7 @@
   },
   "surfaces": {
     "stdio": {
-      "hash": "sha256:dbe7b0c6414f5c765efa4080a15c144bad1f76dbe6c31a88784075d97f3001ea",
+      "hash": "sha256:4c8ba5a46baeef1b2dc5c1173a7e4d25b2d5fb561b8980a2167fc9e89b213d18",
       "protocolVersions": [
         "2026-07-28",
         "2025-11-25",
@@ -116,7 +116,7 @@
         },
         {
           "name": "validate",
-          "inputSchemaHash": "sha256:42ddb26d39abc8debff40d73f4a9cd0d039c598b19fbecd729a37c038aab26b8",
+          "inputSchemaHash": "sha256:46795c416878dee225efebde9efef3358f77ad10f932bf43bae6cec697b0d8dd",
           "resultContract": 1,
           "auth": "none",
           "annotations": {
@@ -193,7 +193,7 @@
         },
         {
           "name": "render",
-          "inputSchemaHash": "sha256:ddd7d64d259466c6723b6c8991b1c030b6f3ccd96ae0e6b9154df7a4cf8bc307",
+          "inputSchemaHash": "sha256:da574b01e09d0564ea537f59e9c6fbbe2ffeead6607ec858fe567634bfe23149",
           "resultContract": 1,
           "auth": "none",
           "annotations": {
@@ -204,7 +204,7 @@
         },
         {
           "name": "themes",
-          "inputSchemaHash": "sha256:99334726611ccf58a148b0814696bfa6fe08c1b2d027e946beccf5a74331c9aa",
+          "inputSchemaHash": "sha256:a9faa39ee10a2941d953489e376aea8dbed04e8b0dca56fc14152d7dd6abe95d",
           "resultContract": 1,
           "auth": "none",
           "annotations": {
@@ -217,7 +217,7 @@
       "skills": [
         {
           "uri": "skill://ak-render/SKILL.md",
-          "entryHash": "sha256:9f46c1d85007004dfb1ff363740ad75e259978c3013b3751ab2519e5bcd842e5"
+          "entryHash": "sha256:341820d872a522f1723709f239473a5ae5a04ea29582e65fdd4e7e53668cfcff"
         }
       ],
       "views": [
@@ -237,7 +237,7 @@
       ]
     },
     "remote": {
-      "hash": "sha256:6b80dc2438e2155503b9083935ea9f824d3eb41e1fcff3fde2b3f46d1111e189",
+      "hash": "sha256:ee566d88eaa92e9e228055df7ae268c3be129e554fb841cd12f45d15e467c46b",
       "protocolVersions": [
         "2026-07-28",
         "2025-11-25",
@@ -435,7 +435,7 @@
         },
         {
           "name": "themes",
-          "inputSchemaHash": "sha256:99334726611ccf58a148b0814696bfa6fe08c1b2d027e946beccf5a74331c9aa",
+          "inputSchemaHash": "sha256:a9faa39ee10a2941d953489e376aea8dbed04e8b0dca56fc14152d7dd6abe95d",
           "resultContract": 1,
           "auth": "none",
           "annotations": {
@@ -470,12 +470,12 @@
       "skills": [
         {
           "uri": "skill://ak-render/SKILL.md",
-          "entryHash": "sha256:9f46c1d85007004dfb1ff363740ad75e259978c3013b3751ab2519e5bcd842e5"
+          "entryHash": "sha256:ee9db5277f1a5d8fd86d0c176ed63b639327465d4631fe5c4c193158d18b0efe"
         }
       ]
     },
     "remoteDocuments": {
-      "hash": "sha256:355a5609bd9167ff19be879d4d28bce2473b566b282b9fa86eaab68daa9683b9",
+      "hash": "sha256:4bed05c84f70b1e42a42b77b3fc41ca64e3c9477801c1be7972e940174267dac",
       "protocolVersions": [
         "2026-07-28",
         "2025-11-25",
@@ -673,7 +673,7 @@
         },
         {
           "name": "themes",
-          "inputSchemaHash": "sha256:99334726611ccf58a148b0814696bfa6fe08c1b2d027e946beccf5a74331c9aa",
+          "inputSchemaHash": "sha256:a9faa39ee10a2941d953489e376aea8dbed04e8b0dca56fc14152d7dd6abe95d",
           "resultContract": 1,
           "auth": "none",
           "annotations": {
@@ -706,7 +706,7 @@
         },
         {
           "name": "document",
-          "inputSchemaHash": "sha256:a2745c00e3c67ca0dcc265dbcc63884a2fb23c9ffb29c6e0aef7e295d7c407ea",
+          "inputSchemaHash": "sha256:562ca2dddf6040c5ea3f083184a6ec7db4c116bb6c11de89a6044617a8bb731c",
           "resultContract": 1,
           "auth": "render",
           "annotations": {
@@ -719,7 +719,7 @@
       "skills": [
         {
           "uri": "skill://ak-render/SKILL.md",
-          "entryHash": "sha256:9f46c1d85007004dfb1ff363740ad75e259978c3013b3751ab2519e5bcd842e5"
+          "entryHash": "sha256:ee9db5277f1a5d8fd86d0c176ed63b639327465d4631fe5c4c193158d18b0efe"
         }
       ]
     }

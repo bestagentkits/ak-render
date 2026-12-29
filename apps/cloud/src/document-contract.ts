@@ -86,6 +86,8 @@ export interface DocRefusal {
   currentRevision?: number;
   /** DOC_CONFLICT: top-level block keys changed since `baseRevision`. */
   changedBlocks?: string[];
+  /** DOC_CONFLICT: blocks inside other blocks that changed since `baseRevision`. */
+  changedNested?: string[];
   /** DOC_CONFLICT: something outside `blocks` (title, theme, policy) changed too. */
   changedFrame?: boolean;
   /** DOC_REJECTED: what the compiler or validator found. */

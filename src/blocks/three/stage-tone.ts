@@ -44,7 +44,9 @@ export function stageAccent(light: string, dark: string, darkFloor?: number): st
  */
 export function inDarkStages(scope: string, declarations: string): string {
   const stage = `${scope} .ak-3d-stage`.trim();
-  return `:root[data-theme="dark"] ${stage},[data-surface="inverse"] ${stage}{${declarations}}
+  // The toggle and the inverse band are separate rules: print keeps the band only.
+  return `:root[data-theme="dark"] ${stage}{${declarations}}
+[data-surface="inverse"] ${stage}{${declarations}}
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]) ${stage}{${declarations}}}`;
 }
 

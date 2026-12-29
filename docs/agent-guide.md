@@ -344,7 +344,9 @@ with `compact`), `recipes`, `recipe` (`name`), `validate` (optional `suggest`), 
 or `spec`, optional `baseHash`), `audit-motion`
 (`spec` or `html`, optional `qgp`), `audit-ui` (`spec` or `html`, optional `preset`, `rubric: editorial`, `qgp`), `compose` (`intent`, `content`, optional `theme`, `out`,
 `dryRun`, `returnSpec`), `publish` (`intent` and `content`, or `spec`; `out`;
-optional `quality`, `idempotencyKey`, `retainSpec`, `specOut`), `render` and `themes`.
+optional `quality`, `idempotencyKey`, `retainSpec`, `specOut`), `render` and `themes`
+(optional `name`). `validate` and `render` take `file`, a spec file under the
+server's directory, instead of `spec`.
 `render`, `compose` and `publish` write the HTML to the
 `out` path and returns only the summary, so the page never enters your context.
 `out` must end in `.html` or `.htm`. A relative path resolves against the

@@ -11,6 +11,7 @@ import { encodedSeriesChart, scatterChart, stackedBarChart } from './chart-kinds
 import { encodedOriginalKind, funnelChart, heatmapChart } from './chart-kinds-composite.js';
 import { gaugeChart, treemapChart } from './chart-kinds-gauge-treemap.js';
 import { histogramChart, waterfallChart } from './chart-kinds-histogram-waterfall.js';
+import { chartHints } from './chart-legibility.js';
 import { annotationLayer, annotationList, markerLayer, overlaySummary } from './chart-overlays.js';
 import { numberFormatter, safeId } from './chart-scales.js';
 import { renderLegend, renderTable, seriesTable } from './chart-text.js';
@@ -73,7 +74,16 @@ export function renderEncodedChart(input: ChartInput, encoded: EncodedChart): st
     input.title === undefined ? '' : `<figcaption>${escapeText(input.title)}</figcaption>`;
 
   return [
-    `<figure class="ak-chart"${renderAttributes({ 'data-ak-kind': input.kind })}>`,
+    `<figure class="ak-chart"${renderAttributes({
+      'data-ak-kind': input.kind,
+      ...chartHints(
+        input.kind,
+        input.series.length,
+        drawn.body,
+        drawn.viewBox.width,
+        overlays !== '',
+      ),
+    })}>`,
     caption,
     `<div class="ak-chart-canvas"><svg viewBox="0 0 ${drawn.viewBox.width} ${drawn.viewBox.height}" role="img"${renderAttributes(
       {

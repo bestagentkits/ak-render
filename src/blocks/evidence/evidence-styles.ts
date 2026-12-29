@@ -45,9 +45,13 @@ const SERIES_RULES = Array.from(
   (_, index) => `.ak-breakdown [data-series="${index}"]{--ak-part:var(--ak-c${index})}`,
 ).join('\n');
 
-const BREAKDOWN_CSS = `.ak-breakdown{display:flex;flex-direction:column;gap:${UNIT(1.5)};--ak-c0:var(--ak-color-accent);--ak-c1:var(--ak-color-info);--ak-c2:var(--ak-color-success);--ak-c3:var(--ak-color-warning);--ak-c4:var(--ak-color-danger);--ak-c5:var(--ak-color-text-muted)}
+const BREAKDOWN_CSS = `.ak-breakdown{display:flex;flex-direction:column;gap:${UNIT(1.5)};padding:${UNIT(3)};border:var(--ak-border-width) solid var(--ak-color-border);border-radius:var(--ak-radius-medium);background:var(--ak-fill);box-shadow:var(--ak-elevation-card);--ak-c0:var(--ak-color-accent);--ak-c1:var(--ak-color-info);--ak-c2:var(--ak-color-success);--ak-c3:var(--ak-color-warning);--ak-c4:var(--ak-color-danger);--ak-c5:var(--ak-color-text-muted)}
 @supports (color:oklch(from red l c h)){.ak-breakdown{--ak-c1:oklch(from var(--ak-color-accent) l max(c,.1) calc(h + 210));--ak-c2:oklch(from var(--ak-color-accent) l max(c,.1) calc(h + 120));--ak-c3:oklch(from var(--ak-color-accent) l max(c,.1) calc(h + 60));--ak-c4:oklch(from var(--ak-color-accent) l max(c,.1) calc(h + 290));--ak-c5:oklch(from var(--ak-color-accent) l max(c,.1) calc(h + 165))}}
 ${SERIES_RULES}
+.ak-breakdown > .ak-section-head{margin:0}
+.ak-breakdown > .ak-section-head h2{font-size:calc(var(--ak-font-size-base) * 1.06);letter-spacing:-.01em}
+.ak-grid-item > .ak-breakdown:only-child{flex:1}
+.ak-nested .ak-breakdown{box-shadow:none}
 .ak-breakdown [data-tone="neutral"]{--ak-part:var(--ak-color-text-muted)}
 .ak-breakdown [data-tone="info"]{--ak-part:var(--ak-color-info)}
 .ak-breakdown [data-tone="success"]{--ak-part:var(--ak-color-success)}
@@ -66,6 +70,7 @@ ${steppedRules('.ak-breakdown-seg', 'data-ak-pct', 'width', 1)}
 .ak-breakdown-list li:last-child{border-bottom:0}
 .ak-breakdown-swatch{align-self:center;width:.75em;height:.75em;border-radius:3px;background-color:var(--ak-part);print-color-adjust:exact;-webkit-print-color-adjust:exact}
 .ak-breakdown-label{overflow-wrap:anywhere}
+@media print{.ak-breakdown-list li{display:flex;flex-wrap:wrap;column-gap:.6em}.ak-breakdown-label{flex:1 0 auto;max-width:calc(100% - 2em);overflow-wrap:break-word}.ak-breakdown-value{margin-left:auto}.ak-breakdown-share{min-width:3.4em;margin-left:auto}}
 .ak-breakdown-value{font-variant-numeric:tabular-nums;text-align:right;font-weight:600}
 .ak-breakdown-share{font-family:var(--ak-font-mono);font-size:.8rem;font-variant-numeric:tabular-nums;text-align:right;color:var(--ak-color-text-muted)}`;
 

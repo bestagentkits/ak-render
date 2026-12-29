@@ -22,10 +22,18 @@ import Ajv2020Import from 'ajv/dist/2020.js';
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
 import { handleRequest } from '../../apps/cloud/src/index.js';
+import { REMOTE_TOOLS } from '../../apps/cloud/src/remote-mcp-endpoint.js';
 import { handleMcpHttpRequest } from '../../src/mcp/mcp-http-transport.js';
+import { LOCAL_TOOLS } from '../../src/mcp/mcp-local-tools.js';
 import { CATALOG_TOOL } from '../../src/mcp/mcp-tool-definitions.js';
-import { SERVED_SKILLS, SKILLS_EXTENSION } from '../../src/mcp/skills/skill-methods.js';
+import {
+  REMOTE_SKILLS,
+  SERVED_SKILLS,
+  SKILLS_EXTENSION,
+  skillEntry,
+} from '../../src/mcp/skills/skill-methods.js';
 import { handleMcpMessage } from '../../src/mcp-server.js';
+import { presetNames } from '../../src/theme/presets.js';
 import { harness, ORIGIN } from './support/cloud-worker-harness.js';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
@@ -89,6 +97,12 @@ function filesOnDisk(dir: string): string[] {
   return out.sort();
 }
 
+/** A served `SKILL.md`: the surface's section inside its `mcp-skills/` template. */
+function surfaceSkill(name: string, surface: string): string {
+  const read = (file: string) => readFileSync(join(ROOT, 'mcp-skills', name, file), 'utf8');
+  return read('SKILL.md').replace('{{surface}}', read(`${surface}.md`).trimEnd());
+}
+
 describe('served skills bundle', () => {
   it('validates against the published schema, which rejects a malformed entry', () => {
     const validate = ajv.getSchema(`${schema.$id}#/$defs/ListSkillsResultResponse`);
@@ -96,19 +110,53 @@ describe('served skills bundle', () => {
     expect(validate?.(malformed)).toBe(false);
   });
 
-  it('serves every skill under skills/ with the raw bytes, digests and sizes on disk', () => {
-    const names = readdirSync(join(ROOT, 'skills')).sort();
-    expect(SERVED_SKILLS.map((skill) => skill.name)).toEqual(names);
-    for (const skill of SERVED_SKILLS) {
-      const dir = join(ROOT, 'skills', skill.name);
-      expect(skill.files.map((file) => file.path)).toEqual(filesOnDisk(dir));
-      for (const file of skill.files) {
-        const bytes = readFileSync(join(dir, file.path));
-        expect(Buffer.from(file.text, 'utf8').equals(bytes), file.path).toBe(true);
-        expect(file.size).toBe(bytes.length);
-        expect(file.digest).toBe(`sha256:${createHash('sha256').update(bytes).digest('hex')}`);
+  it.each([
+    ['local', SERVED_SKILLS],
+    ['remote', REMOTE_SKILLS],
+  ])(
+    'serves the %s surface: its own SKILL.md and the reference files on disk',
+    (surface, served) => {
+      const names = readdirSync(join(ROOT, 'skills')).sort();
+      expect(served.map((skill) => skill.name)).toEqual(names);
+      for (const skill of served) {
+        const dir = join(ROOT, 'skills', skill.name);
+        expect(skill.files.map((file) => file.path)).toEqual(filesOnDisk(dir));
+        for (const file of skill.files) {
+          const bytes =
+            file.path === 'SKILL.md'
+              ? Buffer.from(surfaceSkill(skill.name, surface))
+              : readFileSync(join(dir, file.path));
+          expect(Buffer.from(file.text, 'utf8').equals(bytes), file.path).toBe(true);
+          expect(file.size).toBe(bytes.length);
+          expect(file.digest).toBe(`sha256:${createHash('sha256').update(bytes).digest('hex')}`);
+        }
+      }
+    },
+  );
+
+  it('tells neither surface to run a shell, and names only tools each server lists', () => {
+    const tools = { local: LOCAL_TOOLS, remote: REMOTE_TOOLS };
+    for (const [surface, served] of [
+      ['local', SERVED_SKILLS],
+      ['remote', REMOTE_SKILLS],
+    ] as const) {
+      const text = served.flatMap((skill) => skill.files.map((file) => file.text)).join('\n');
+      expect(text, surface).not.toMatch(/\bnpx\b|ak-render [a-z-]+ |```(?:bash|sh)/u);
+      const listed = new Set(tools[surface].map((tool) => tool.name));
+      for (const name of ['catalog', 'describe', 'validate', 'render', 'patch', 'themes']) {
+        expect(listed.has(name)).toBe(true);
       }
     }
+    const remote = REMOTE_SKILLS[0]?.files.find((file) => file.path === 'SKILL.md')?.text ?? '';
+    for (const name of ['publish', 'destination', 'artifact-export']) {
+      expect(remote).toContain(`\`${name}\``);
+      expect(REMOTE_TOOLS.map((tool) => tool.name)).toContain(name);
+    }
+  });
+
+  it('names every built-in preset in the theme reference', () => {
+    const themes = readFileSync(join(ROOT, 'skills/ak-render/references/themes.md'), 'utf8');
+    for (const name of presetNames()) expect(themes).toContain(`\`${name}\``);
   });
 
   it('carries the SKILL.md frontmatter verbatim, named after its directory', () => {
@@ -141,7 +189,7 @@ describe('Skills extension over stdio (2026-07-28)', () => {
     const [entry] = reply.result.skills;
     expect(entry.uri).toBe(SKILL_URI);
     expect(entry.frontmatter.name).toBe('ak-render');
-    const disk = readFileSync(join(ROOT, 'skills/ak-render/SKILL.md'));
+    const disk = Buffer.from(surfaceSkill('ak-render', 'local'));
     expect(entry.resources).toContainEqual({
       uri: SKILL_URI,
       digest: `sha256:${createHash('sha256').update(disk).digest('hex')}`,
@@ -300,6 +348,6 @@ describe('Skills extension on the hosted Worker', () => {
     expect(response.status).toBe(200);
     const reply = (await response.json()) as RpcBody;
     conforms('ListSkillsResultResponse', reply);
-    expect(reply.result.skills).toEqual((await stdio('skills/list')).result.skills);
+    expect(reply.result.skills).toEqual(REMOTE_SKILLS.map(skillEntry));
   });
 });

@@ -52,7 +52,7 @@ export function renderSlideBlocks(
       ...usedAssets(deck, blocks),
       blocks: blocks.map((entry, i) => ({ ...entry.block, id: `deck-widget-${i}` })),
     },
-    { ...options, themeToggle: false },
+    { ...options, themeToggle: false, keepDarkPrint: true },
   );
   const { html } = result;
   const end = html.lastIndexOf('</main>');

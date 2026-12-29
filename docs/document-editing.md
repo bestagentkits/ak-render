@@ -43,6 +43,7 @@ Revision 3 differs from revision 2 only in the chart title. The person's conclus
 ## Rules
 
 - `get` answers an outline (`key`, `type`, short `text`); `blocks` reads those blocks and the datasets they use; `includeSpec` reads everything. No answer holds HTML or binary data.
+- `restore` with `blocks` (CLI `--block <id,...>`) brings back only those blocks, everything inside them included, and leaves every other edit. A block still there stays in place; a removed one goes back beside its old neighbours. Ids are the ones the named revision answers with; one it does not have is refused (`DOC_NOT_FOUND`). A block without a written `id` is followed by its content, and when it cannot be told whether it was removed or rewritten the restore is refused (`DOC_REJECTED`) with nothing written. A changed dataset that other blocks also read is left as it is and listed in `keptDatasets`; a changed asset is always left and listed in `keptAssets`. Confirmation, stale bases and deck locks work as in a whole restore. `undo` takes no `blocks`.
 - A patch applies completely or not at all. A failed operation or an invalid result is `DOC_REJECTED` and writes no revision.
 - A conflict lists `changedBlocks` (including blocks whose data changed), `changedDatasets`, and in `overlap` the blocks your edit reaches that someone else also changed. Read them before writing again.
 - A block keeps its id when another program edits the file, or a whole spec arrives without ids, as long as its content still identifies it.
@@ -74,10 +75,10 @@ Revision 3 differs from revision 2 only in the chart title. The person's conclus
 | `documentId` | a `doc-…` id or a file path; `create` may choose it | a `doc_…` id; `create` assigns it |
 | Revisions as arguments | a number, or the store's `r-…` id | a number |
 | Confirmation | `restore`, `undo`, whole-document `patch`, overwrite and HTML export need `confirm` | no `confirm` argument; `restore`, `undo` and a whole-`spec` patch run at once |
-| `get` | outline with `key`, `type`, `text`, `in`; `blocks` reads named blocks; `query` belongs to `list` | metadata, outline, `includeSpec`; no `blocks` |
-| `diff` | changed blocks and fields, no operations | JSON Patch `ops` |
+| `get` | outline with `key`, `type`, `text`, `in`; `blocks` reads named blocks; `query` belongs to `list` | metadata, outline of top-level blocks, `includeSpec`; `blocks` reads named blocks |
+| `diff` | changed blocks and fields, no operations | JSON Patch `ops`, plus changed blocks and fields |
 | File edited or deleted outside | `DOC_FILE_INVALID`, `DOC_FILE_MISSING` | no file, so no such codes |
-| Changed blocks | nested blocks too, plus `changedDatasets` | top-level blocks |
+| Changed blocks | nested blocks too, plus `changedDatasets` | `changedBlocks` holds top-level blocks; `diff` `blocks` and conflict `changedNested` add nested ones |
 | Conflict | adds `changedDatasets`, `overlap`, `next` | `currentRevision`, `changedBlocks`, `changedFrame` |
 | `export` | writes `out` in the folder | returns an export bundle |
 

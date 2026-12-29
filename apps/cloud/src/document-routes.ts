@@ -5,11 +5,11 @@
  *   POST   /v1/documents                     create { spec, summary?, workspaceId?, visibility?, idempotencyKey? }
  *   GET    /v1/documents?workspaceId=&cursor=&limit=&deleted=   list (metadata only, paged)
  *   POST   /v1/documents/import              import { bundle, workspaceId?, idempotencyKey? } as a new document
- *   GET    /v1/documents/:id?revision=&spec=1      metadata, revision, outline; spec on request
+ *   GET    /v1/documents/:id?revision=&spec=1&blocks=a,b  metadata, revision, outline; spec or blocks on request
  *   POST   /v1/documents/:id/revisions       write { baseRevision, ops | spec, summary?, idempotencyKey? }
  *   GET    /v1/documents/:id/revisions?cursor=&limit=   history, newest first
  *   GET    /v1/documents/:id/diff?from=&to=  block-level JSON Patch between two revisions
- *   POST   /v1/documents/:id/restore         { baseRevision, revision, summary?, idempotencyKey? }
+ *   POST   /v1/documents/:id/restore         { baseRevision, revision, blocks?, summary?, idempotencyKey? }
  *   GET    /v1/documents/:id/export          ak-render.document-export/v1 bundle
  *   DELETE /v1/documents/:id                 soft delete; purged after 30 days
  *   POST   /v1/documents/:id/undelete        undo a delete inside that window
@@ -221,6 +221,8 @@ export async function handleDocuments(request: Request, env: Env, deps: Document
     if (url.searchParams.has('cursor')) args.cursor = url.searchParams.get('cursor');
     const spec = url.searchParams.get('spec');
     if (spec === '1' || spec === 'true') args.includeSpec = true;
+    const blocks = url.searchParams.get('blocks');
+    if (blocks !== null) args.blocks = blocks.split(',');
   } else if (method === 'POST') {
     const body = await readBody(request);
     if (!('value' in body)) return refused(body);

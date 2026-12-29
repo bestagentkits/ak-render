@@ -15,7 +15,7 @@ import {
   type SurfaceCapabilities,
   surfaceCapabilities,
 } from '../../../src/mcp/capability-manifest.js';
-import { SERVED_SKILLS } from '../../../src/mcp/skills/skill-methods.js';
+import { REMOTE_SKILLS } from '../../../src/mcp/skills/skill-methods.js';
 import type { Env } from './bindings.js';
 import { type RemoteVersion, remoteTools, remoteVersion } from './remote-mcp-endpoint.js';
 
@@ -31,7 +31,7 @@ export function remoteCapabilities(env: Pick<Env, 'DOCUMENTS_ENABLED'> = {}): Pr
   const key = tools.map((tool) => tool.name).join(',');
   let manifest = cached.get(key);
   if (manifest === undefined) {
-    manifest = surfaceCapabilities(tools, remoteVersion({}).protocolVersions, SERVED_SKILLS);
+    manifest = surfaceCapabilities(tools, remoteVersion({}).protocolVersions, REMOTE_SKILLS);
     cached.set(key, manifest);
   }
   return manifest;

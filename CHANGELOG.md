@@ -9,7 +9,61 @@ Release mechanics and the compatibility contract live in
 
 ## [Unreleased]
 
+### Added
+
+- `document restore` takes `blocks` (CLI `--block`), locally and hosted, to
+  bring back only those blocks from a revision. The hosted `document` tool and
+  REST API also read single blocks (`blocks`), and their diff and conflict
+  answers name changed blocks inside other blocks.
+
+### Fixed
+
+- The hosted `validate` also refuses a theme preset that is not built in.
+- `validate` (CLI and local MCP) reports a theme preset that `render` would not
+  find, at `$.theme.preset` or `$.theme.extends`, naming the closest one. The
+  local MCP `file` argument now says which file is a directory or empty, and what
+  to pass instead.
+- A page printed or exported to PDF from a dark scheme, by the system setting or
+  the theme toggle, uses the light palette, so text stays readable on white
+  paper. `export --format pdf --scheme dark` of a page now gives a light PDF;
+  decks keep the chosen scheme. (#515)
+- With background graphics off, primary button labels and the recommended plan
+  badge keep their fill, the feature matrix's "not included" cross prints, and
+  wrapped metric breakdown shares stay right-aligned.
+- Every preset keeps the edge shade that shows a table scrolls sideways.
+- A live preview frame paints once its embedded faces are ready, so a title no
+  longer wraps in a system font and then shifts the page.
+- Gradient figures, call-to-action titles and outlined marquee words print in
+  solid ink, so they no longer vanish when background graphics are off.
+- KPI figures in one grid share one size, a long hero title word shrinks the
+  title only as far as it needs to on a phone, metric breakdown labels no longer
+  break inside a word in print, and `newspaper` pads its bordered comparison.
+
 ### Changed
+
+- The 12 built-in theme presets now look clearly different, not only in accent
+  and display face. Each has its own page atmosphere, hero, section heads,
+  panels, KPIs, tables and light and dark palette, through a new `skin` theme
+  recipe (`skin: none` turns it off). Pages rendered with a built-in preset,
+  including the default `editorial`, change their appearance. (#511)
+- `themes` (CLI and both MCP servers) lists each preset's mood, best use, fonts
+  and light colours, one line each, and `themes <name>` (MCP: `name`) gives one
+  preset in full. (#512)
+
+- MCP servers now serve a tool-based `ak-render` skill, with a section for the
+  local or the hosted server, plus reference files for themes, recipes, common
+  diagnostics and `patch`. `npx skills add` still installs the CLI skill, which
+  gains the same references. (#512, #295)
+
+- The local MCP `render` and `validate` tools take `file` instead of `spec`.
+  Errors name the next step: a path passed as `spec`, a missing argument, and
+  near names for an unknown theme, block type or motion recipe. A `patch` that
+  applies nothing no longer echoes the spec back. (#512)
+- Pages read better without a pointer or a wide screen: uncrowded charts show
+  their values, a single line gets an area wash, sparse charts scale to phones,
+  `metric-breakdown` is a card, and long KPI figures such as "182 ms" no longer
+  wrap. Phone tables lose a stray header underline and a doubled card border.
+  (#513)
 
 - The landing page clarifies OAuth inactivity expiry, the local MCP
   `publish` tool and the minimum Node.js version. (#504)

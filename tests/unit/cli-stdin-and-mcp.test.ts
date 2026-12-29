@@ -1,4 +1,12 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -338,6 +346,65 @@ describe('MCP server', () => {
     expect(summary.out).toBe(join(workspace, 'nested/page.html'));
     expect(result.content[0]?.text).not.toContain('<html');
     expect(readFileSync(summary.out, 'utf8')).toContain('<title>Agent fixture</title>');
+  });
+
+  it('renders and validates a spec file, and refuses a path passed as the spec', async () => {
+    writeFileSync(join(workspace, 'from-file.yaml'), SPEC, 'utf8');
+    expect((await call('validate', { file: 'from-file.yaml' })).isError).toBeUndefined();
+    const rendered = await call('render', { file: 'from-file.yaml', out: 'from-file.html' });
+    expect(rendered.isError).toBeUndefined();
+    const asSpec = await call('render', { spec: 'from-file.yaml', out: 'x.html' });
+    expect(asSpec.content[0]?.text).toContain('use "file"');
+    const outside = await call('render', { file: '/etc/hostname', out: 'x.html' });
+    expect(outside.isError).toBe(true);
+    const both = await call('validate', { spec: SPEC, file: 'from-file.yaml' });
+    expect(both.content[0]?.text).toContain('not both');
+    expect((await call('validate', {})).content[0]?.text).toContain('"spec" is required');
+  });
+
+  it('refuses a theme preset render would not find, naming the closest', async () => {
+    const spec = `${SPEC}theme:\n  preset: editoral\n`;
+    const result = await call('validate', { spec, suggest: true });
+    expect(result.isError).toBe(true);
+    const [first] = JSON.parse(result.content[0]?.text ?? '').diagnostics;
+    expect(first.path).toBe('$.theme.preset');
+    expect(first.message).toContain('closest: editorial');
+
+    mkdirSync(join(workspace, '.ak-render/themes'), { recursive: true });
+    const preset = join(workspace, '.ak-render/themes/editoral.yaml');
+    writeFileSync(preset, 'name: editoral\nextends: editorial\n', 'utf8');
+    expect((await call('validate', { spec })).isError).toBeUndefined();
+    rmSync(preset);
+
+    writeFileSync(join(workspace, 'typo.yaml'), spec, 'utf8');
+    const c = io();
+    expect(run(['validate', join(workspace, 'typo.yaml'), '--no-theme-discovery'], c.io)).toBe(1);
+    expect(c.err()).toContain('closest: editorial');
+  });
+
+  it('names a spec file that is a directory or empty, and the fix', async () => {
+    mkdirSync(join(workspace, 'd.yaml'));
+    writeFileSync(join(workspace, 'empty.yaml'), '', 'utf8');
+    for (const tool of ['validate', 'patch']) {
+      const args = tool === 'patch' ? { ops: [] } : {};
+      const folder = await call(tool, { ...args, file: 'd.yaml' });
+      expect(folder.content[0]?.text).toContain('d.yaml is a directory; pass the path of a spec');
+      const empty = await call(tool, { ...args, file: 'empty.yaml' });
+      expect(empty.content[0]?.text).toContain('empty.yaml is empty; write a Page Spec');
+    }
+  });
+
+  it('refuses a symlink that leads outside the working directory', async () => {
+    const elsewhere = mkdtempSync(join(tmpdir(), 'ak-render-elsewhere-'));
+    writeFileSync(join(elsewhere, 'secret.yaml'), SPEC, 'utf8');
+    symlinkSync(join(elsewhere, 'secret.yaml'), join(workspace, 'link.yaml'));
+    for (const tool of ['validate', 'patch']) {
+      const args = tool === 'patch' ? { ops: [] } : {};
+      const result = await call(tool, { ...args, file: 'link.yaml' });
+      expect(result.isError).toBe(true);
+      expect(result.content[0]?.text).toContain('link.yaml is outside the working directory');
+    }
+    rmSync(elsewhere, { recursive: true, force: true });
   });
 
   it('accepts a parsed spec object', async () => {

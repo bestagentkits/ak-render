@@ -155,6 +155,15 @@ The twelve built-in presets in 0.8.0 are `blueprint`, `crimson-press`,
 `themes` also lists any project or user presets it finds. Use only a name it
 lists. Don't try to restyle the page.
 
+## Reference files
+
+Read one only when you need it:
+
+- [themes](references/themes.md): which preset for which page.
+- [recipes](references/recipes.md): which starter spec for which job.
+- [common mistakes](references/errors.md): diagnostics and their fixes.
+- [patch](references/patch.md): iterate without rewriting the spec.
+
 ## Rules
 
 - **The outer shape is fixed.** Root fields are `version`, `meta`, `theme`,
@@ -357,4 +366,11 @@ These go beyond the core loop above. Reach for one when it saves a round trip.
 
 ## Newer than 0.8.0
 
-No additional commands yet.
+- **Selective restore.** `document restore <id> --revision <n> --base <head>
+  --block <ids> --confirm` (MCP: `restore` with `blocks`) brings back only those
+  blocks and keeps every other edit.
+
+- **Theme facts.** `themes` gives each preset's mood, best use, fonts and
+  colours; `themes <name>` (MCP: `themes` with `name`) gives one in full.
+- **MCP `file`.** `render` and `validate` take `file` (a spec file) instead of
+  `spec`, so after a `patch` you don't send the spec again.

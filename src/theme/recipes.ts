@@ -10,6 +10,21 @@ import { isPlainObject } from '../json.js';
 
 /** Surfaces and their recipe values; the first value of each list is the default. */
 export const THEME_RECIPE_SPECS = {
+  skin: [
+    'none',
+    'drafting',
+    'magazine',
+    'riso',
+    'phosphor',
+    'swiss',
+    'sunrise',
+    'console',
+    'boardroom',
+    'studio',
+    'notebook',
+    'press',
+    'broadsheet',
+  ],
   cards: ['raised', 'flat', 'outlined', 'unboxed'],
   sections: ['ruled', 'divided', 'plain', 'newspaper'],
   tables: ['default', 'ledger', 'minimal'],

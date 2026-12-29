@@ -1,5 +1,7 @@
 /** Feature sheet for the chart block, including its data-table disclosure. */
 
+import { PHONE_CHART_FONT, PHONE_TICK_LIFT } from '../../render/chart-legibility.js';
+import { scrollEdges } from '../../render/derived-variables.js';
 import { disclosureSummary, TRANSITION } from '../../render/style-units.js';
 
 export const CHART_CSS = `.ak-chart{display:flex;flex-direction:column;gap:calc(var(--ak-space-unit) * 2);background:var(--ak-fill);border:var(--ak-border-width) solid var(--ak-color-border);border-radius:var(--ak-radius-medium);padding:calc(var(--ak-space-unit) * 3);box-shadow:var(--ak-elevation-card);--ak-c0:var(--ak-color-accent);--ak-c1:var(--ak-color-info);--ak-c2:var(--ak-color-success);--ak-c3:var(--ak-color-warning);--ak-c4:var(--ak-color-danger);--ak-c5:var(--ak-color-text-muted)}
@@ -75,4 +77,18 @@ ${disclosureSummary('.ak-details')}
 .ak-chart .ak-chart-note-number{fill:var(--ak-color-accent-contrast);font-family:var(--ak-font-mono);font-size:11px;font-weight:700;pointer-events:none}
 .ak-chart-notes{margin:0;padding-left:1.6em;font-size:.86rem;color:var(--ak-color-text);display:grid;gap:.25em}
 .ak-chart-notes li::marker{font-family:var(--ak-font-mono);font-weight:700;color:var(--ak-color-accent)}
-.ak-chart-note-at{color:var(--ak-color-text-muted);font-family:var(--ak-font-mono);font-size:.8em;font-variant-numeric:tabular-nums}`;
+.ak-chart-note-at{color:var(--ak-color-text-muted);font-family:var(--ak-font-mono);font-size:.8em;font-variant-numeric:tabular-nums}
+.ak-chart .ak-chart-area--wash{opacity:.55}
+.ak-chart[data-ak-labels] .ak-chart-value{opacity:1;paint-order:stroke;stroke:var(--ak-color-surface);stroke-width:3px;stroke-linejoin:round}
+@media (max-width:768px){.ak-chart-canvas{--ak-fill:transparent}
+${scrollEdges('.ak-chart-canvas')}}
+@media (max-width:560px){.ak-chart[data-ak-fit] .ak-chart-canvas{padding-top:18px;padding-bottom:14px;background:none;animation:none}
+.ak-chart[data-ak-fit] .ak-chart-canvas svg{min-width:0}
+html .ak-chart[data-ak-fit][data-ak-kind] :is(.ak-chart-label,.ak-chart-value,.ak-chart-axis-title){font-size:${PHONE_CHART_FONT}px}
+.ak-chart[data-ak-fit] .ak-chart-label[text-anchor="middle"]{translate:0 10px}
+.ak-chart[data-ak-fit] .ak-chart-label[text-anchor="end"]{translate:0 -${PHONE_TICK_LIFT}px}
+.ak-chart[data-ak-fit] .ak-chart-axis-title[text-anchor="start"]{translate:0 -32px}
+.ak-chart[data-ak-fit] .ak-chart-axis-title[text-anchor="middle"]{translate:0 22px}
+.ak-chart[data-ak-fit="axis"] .ak-chart-value{opacity:0}
+.ak-chart[data-ak-fit] :is(.ak-chart-bar,.ak-chart-point):is(:hover,:focus-visible) + .ak-chart-value{opacity:1}}
+@media print{html .ak-chart[data-ak-kind] .ak-chart-canvas svg{min-width:0}}`;

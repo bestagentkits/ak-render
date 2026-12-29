@@ -29,7 +29,7 @@ describe('night band', () => {
     );
     expect(html).toMatch(/<section class="ak-block ak-section"[^>]*data-surface="inverse"/u);
     // Blueprint's dark text colour, declared as a literal inside the band.
-    expect(css(html)).toMatch(/\[data-surface="inverse"\]\{[^}]*--ak-color-text:#dbe7f3/u);
+    expect(css(html)).toMatch(/\[data-surface="inverse"\]\{[^}]*--ak-color-text:#f2f7ff/u);
     expect(css(html)).toContain('color-scheme:dark');
   });
 

@@ -18,7 +18,8 @@ describe('showcase blocks', () => {
   it('splits the hero title into word wrappers without changing its text', () => {
     const { html } = compile(page(''));
     expect(html).toContain(
-      '<h1><span class="ak-word"><span>Showcase</span></span> <span class="ak-word"><span>fixture</span></span> <span class="ak-word"><span>now</span></span></h1>',
+      // The longest word's length lets a phone title shrink only when it has to.
+      '<h1 data-ak-word="9"><span class="ak-word"><span>Showcase</span></span> <span class="ak-word"><span>fixture</span></span> <span class="ak-word"><span>now</span></span></h1>',
     );
   });
 

@@ -66,6 +66,13 @@ import {
   viewOf,
 } from './document-contract.js';
 import { isCanvas, guardCanvas } from './document-canvas.js';
+import {
+  blockChanges,
+  nestedChanges,
+  readBlocks,
+  restoreBlocks,
+  withBlockIds,
+} from '../../../src/document/block-access.js';
 import { changedBlocks, documentDiff } from './document-diff.js';
 import { callOwnerIndex } from './document-owner-object.js';
 import {
@@ -152,6 +159,21 @@ interface Gated {
   meta: DocumentMeta;
   decision: Exclude<Decision, DocRefusal>;
   membership?: Membership;
+}
+
+/** The `blocks` argument; an outline's `#<index>` key names that top-level block. */
+function blockIdList(value: unknown, spec: JsonValue): string[] | DocRefusal {
+  if (
+    !Array.isArray(value) ||
+    value.length === 0 ||
+    value.length > 50 ||
+    !value.every((id) => typeof id === 'string')
+  ) {
+    return docRefusal('DOC_BAD_REQUEST', 'blocks is a list of 1 to 50 block ids');
+  }
+  if (isCanvas(spec) || isDeckSpec(spec)) return value as string[];
+  const named = withBlockIds(spec) as { blocks?: { id?: string }[] };
+  return (value as string[]).map((id) => (/^#\d+$/u.test(id) ? (named.blocks?.[Number(id.slice(1))]?.id ?? id) : id));
 }
 
 /** A revision as answers show it: the actor's user id stays server-side. */
@@ -396,15 +418,27 @@ export class DocumentObject {
       for (const key of record?.changedBlocks ?? []) keys.add(key);
       frame ||= record?.changedFrame === true;
     }
+    const nested = await this.nestedSince(meta, baseRevision);
     return docRefusal(
       'DOC_CONFLICT',
       `the document moved on: baseRevision ${baseRevision} is not the head ${meta.headRevision}; re-read it and apply your change again`,
       {
         currentRevision: meta.headRevision,
         changedBlocks: [...keys].slice(0, DOCUMENT_LIMITS.conflictBlocks),
+        ...(nested.length > 0 ? { changedNested: nested.slice(0, DOCUMENT_LIMITS.conflictBlocks) } : {}),
         ...(frame || (meta.canvas && keys.size > DOCUMENT_LIMITS.conflictBlocks) ? { changedFrame: true } : {}),
       },
     );
+  }
+
+  /** Blocks inside other blocks changed since `base`; none when that cannot be read. */
+  private async nestedSince(meta: DocumentMeta, base: number): Promise<string[]> {
+    // A deck already names its objects, and a design has no nesting.
+    if (meta.deck || meta.canvas || base < 1 || base >= meta.headRevision) return [];
+    const before = await this.specAt(meta, base);
+    const after = await this.specAt(meta, meta.headRevision);
+    if (isDocRefusal(before) || isDocRefusal(after)) return [];
+    return nestedChanges(before.spec, after.spec);
   }
 
   /** Edit, restore or undo: append one revision at `baseRevision`. */
@@ -425,6 +459,7 @@ export class DocumentObject {
         spec: (body.spec ?? null) as JsonValue,
         ...(Array.isArray(body.unlocked) ? { unlocked: body.unlocked as JsonValue } : {}),
         revision: (body.revision ?? null) as JsonValue,
+        ...(body.blocks === undefined ? {} : { blocks: body.blocks as JsonValue }),
         summary,
       }),
     );
@@ -446,12 +481,32 @@ export class DocumentObject {
 
     let prepared: PreparedSpec | DocRefusal;
     let restoredFrom: number | undefined;
+    let kept: { keptDatasets?: string[]; keptAssets?: string[] } = {};
     if (op === 'restore') {
       restoredFrom = wholeNumber(body.revision);
       if (restoredFrom === undefined) return refuse(docRefusal('DOC_BAD_REQUEST', 'restore needs the revision to bring back'));
       const target = await this.specAt(meta, restoredFrom);
       if (isDocRefusal(target)) return refuse(target);
-      prepared = { spec: target.spec, ...(await hashSpec(target.spec)) };
+      if (body.blocks === undefined) {
+        prepared = { spec: target.spec, ...(await hashSpec(target.spec)) };
+      } else {
+        const ids = blockIdList(body.blocks, target.spec);
+        if (isDocRefusal(ids)) return refuse(ids);
+        if (isCanvas(head.spec)) return refuse(docRefusal('DOC_BAD_REQUEST', 'a design has no blocks'));
+        const made = restoreBlocks(head.spec, target.spec, ids);
+        if (!made.ok) {
+          return refuse(
+            'missing' in made
+              ? docRefusal('DOC_NOT_FOUND', `no block "${made.missing}" in revision ${restoredFrom} to bring back`)
+              : docRefusal('DOC_REJECTED', made.message),
+          );
+        }
+        kept = {
+          ...(made.keptDatasets.length > 0 ? { keptDatasets: made.keptDatasets } : {}),
+          ...(made.keptAssets.length > 0 ? { keptAssets: made.keptAssets } : {}),
+        };
+        prepared = await prepareSpec({ spec: made.spec });
+      }
     } else {
       if ((body.ops === undefined) === (body.spec === undefined)) {
         return refuse(docRefusal('DOC_BAD_REQUEST', 'send exactly one of ops or spec'));
@@ -489,7 +544,13 @@ export class DocumentObject {
     const content = (spec: JsonValue) => canonicalStringify(nameDocumentIds(spec));
     if (prepared.specHash === head.record.specHash || (!meta.canvas && content(prepared.spec) === content(head.spec))) {
       // Nothing changed: no revision is appended, so Undo stays meaningful.
-      const answer = { ok: true, unchanged: true, document: viewOf(meta), revision: publicRevision(head.record) };
+      const answer = {
+        ok: true,
+        unchanged: true,
+        ...kept,
+        document: viewOf(meta),
+        revision: publicRevision(head.record),
+      };
       await this.state.storage.put(await this.remembered(idem.key, fingerprint, 200, answer));
       return reply(answer);
     }
@@ -539,7 +600,12 @@ export class DocumentObject {
       headRevision: record.revision,
       storedBytes: meta.storedBytes + addBytes,
     };
-    const answer = { ok: true, document: viewOf(next), revision: publicRevision(record) };
+    const answer = {
+      ok: true,
+      ...kept,
+      document: viewOf(next),
+      revision: publicRevision(record),
+    };
     const owed = await this.owners.owed(meta.documentId, next, { staged: [] });
     try {
       await this.audit(
@@ -628,6 +694,17 @@ export class DocumentObject {
     if (revision === undefined) return refuse(docRefusal('DOC_BAD_REQUEST', 'revision must be a whole number'));
     const at = await this.specAt(meta, revision);
     if (isDocRefusal(at)) return refuse(at);
+    let read: object | undefined;
+    if (body.blocks !== undefined && body.includeSpec !== true) {
+      if (isCanvas(at.spec)) return refuse(docRefusal('DOC_BAD_REQUEST', 'a design has no blocks; use includeSpec'));
+      const ids = blockIdList(body.blocks, at.spec);
+      if (isDocRefusal(ids)) return refuse(ids);
+      const found = readBlocks(withBlockIds(at.spec), ids);
+      if ('missing' in found) {
+        return refuse(docRefusal('DOC_NOT_FOUND', `no block "${found.missing}" in revision ${revision}`));
+      }
+      read = found;
+    }
     return reply({
       ok: true,
       document: viewOf(meta),
@@ -638,7 +715,9 @@ export class DocumentObject {
         canExport: !isDocRefusal(authorizeDocument(body.caller, 'export', meta, membership)),
       } : {}),
       ...(meta.canvas ? { canExport: !isDocRefusal(authorizeDocument(body.caller, 'export', meta, membership)) } : {}),
-      outline: isCanvas(at.spec) ? Object.values(at.spec.nodes).map(({id,type})=>({key:id,type})) : (isDeckSpec(at.spec) ? deckOutline(at.spec) : outlineOf(at.spec)).map(({ key, type }) => ({ key, type })),
+      ...(read ?? {
+        outline: isCanvas(at.spec) ? Object.values(at.spec.nodes).map(({id,type})=>({key:id,type})) : (isDeckSpec(at.spec) ? deckOutline(at.spec) : outlineOf(at.spec)).map(({ key, type }) => ({ key, type })),
+      }),
       ...(body.includeSpec === true ? { spec: at.spec } : {}),
     });
   }
@@ -678,7 +757,15 @@ export class DocumentObject {
       // The first revision against an empty document.
       const first = await this.specAt(meta, 1);
       if (isDocRefusal(first)) return refuse(first);
-      return reply({ ok: true, from: 0, to: 1, ops: [{ op: 'replace', path: '', value: first.spec }], ...changedBlocks(undefined, first.spec) });
+      const empty = isDeckSpec(first.spec) ? { kind: 'deck', version: 1, slides: [] } : { version: 1, blocks: [] };
+      return reply({
+        ok: true,
+        from: 0,
+        to: 1,
+        ops: [{ op: 'replace', path: '', value: first.spec }],
+        ...changedBlocks(undefined, first.spec),
+        ...(isCanvas(first.spec) ? {} : { blocks: blockChanges(empty, first.spec) }),
+      });
     }
     const left = await this.specAt(meta, from);
     if (isDocRefusal(left)) return refuse(left);
@@ -690,6 +777,7 @@ export class DocumentObject {
       to,
       ops: documentDiff(left.spec, right.spec),
       ...changedBlocks(left.spec, right.spec),
+      ...(isCanvas(right.spec) ? {} : { blocks: blockChanges(left.spec, right.spec) }),
     });
   }
 

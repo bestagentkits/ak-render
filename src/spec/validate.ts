@@ -4,10 +4,19 @@
  */
 
 import { validateDeck } from '../deck/validate.js';
-import { type Diagnostic, type DiagnosticFix, type FixHint, fixHintsOf } from '../diagnostics.js';
+import {
+  type Diagnostic,
+  DiagnosticBag,
+  type DiagnosticFix,
+  type FixHint,
+  fixHintsOf,
+} from '../diagnostics.js';
 import { isRenderError, RenderError } from '../errors.js';
-import { isJsonValue } from '../json.js';
+import { isJsonValue, isPlainObject } from '../json.js';
+import { enumFixHints } from '../registry/fix-hints.js';
 import { DEFAULT_REGISTRY } from '../registry/registry.js';
+import { unknownPresetMessage } from '../theme/load-theme.js';
+import { catalogPresetNames, type ThemeCatalog } from '../theme/theme-catalog.js';
 import { documentSegments, toPointer, valueAt } from './json-patch.js';
 import { type LocalAssetCheck, missingLocalAssets } from './local-asset-references.js';
 import { isDeckFile, normalizeSpec } from './normalize.js';
@@ -25,6 +34,11 @@ export interface ValidateOptions extends ParseOptions {
    * warnings; see `createLocalAssetCheck`. Without it nothing is checked.
    */
   localAssetCheck?: LocalAssetCheck;
+  /**
+   * The presets a render here would find. With it, a `theme.preset` (or
+   * `theme.extends`) none of them has is an error, as it is at render.
+   */
+  themeCatalog?: ThemeCatalog;
 }
 
 export interface ValidateSummary {
@@ -78,15 +92,16 @@ export function validate(input: unknown, options: ValidateOptions = {}): Validat
       summary: emptySummary(),
     };
   }
-  const errors = result.diagnostics.some((diagnostic) => diagnostic.severity === 'error');
+  const found =
+    options.themeCatalog === undefined
+      ? result.diagnostics
+      : [...result.diagnostics, ...unknownPreset(document, options.themeCatalog)];
+  const errors = found.some((diagnostic) => diagnostic.severity === 'error');
   // Only a spec that normalized cleanly has trustworthy asset paths to check.
   const diagnostics =
     errors || options.localAssetCheck === undefined
-      ? result.diagnostics
-      : [
-          ...result.diagnostics,
-          ...missingLocalAssets(result.ir, DEFAULT_REGISTRY, options.localAssetCheck),
-        ];
+      ? found
+      : [...found, ...missingLocalAssets(result.ir, DEFAULT_REGISTRY, options.localAssetCheck)];
   return {
     ok: !errors,
     diagnostics: options.suggest === true ? withFixes(diagnostics, document) : diagnostics,
@@ -99,6 +114,25 @@ export function validate(input: unknown, options: ValidateOptions = {}): Validat
       bytes: result.bounds.bytes,
     },
   };
+}
+
+/** The name a render would look up: `extends` when given, else `preset`. */
+function unknownPreset(document: unknown, catalog: ThemeCatalog): Diagnostic[] {
+  const theme = isPlainObject(document) ? document.theme : undefined;
+  if (!isPlainObject(theme)) return [];
+  const field = theme.extends === undefined ? 'preset' : 'extends';
+  const name = theme[field];
+  if (typeof name !== 'string') return [];
+  const message = unknownPresetMessage(name, catalog);
+  if (message === undefined) return [];
+  const bag = new DiagnosticBag();
+  bag.add({
+    code: 'SPEC_VALIDATION_ERROR',
+    path: `$.theme.${field}`,
+    message,
+    fixes: enumFixHints(name, catalogPresetNames(catalog), 'enum'),
+  });
+  return bag.list();
 }
 
 /** Validate or throw the first error, for callers that want exception flow. */

@@ -3,22 +3,25 @@
  * revision 2026-07-28): `skills/list`, `skills/get` and the Resources methods
  * that serve the skill files as `skill://<name>/<path>`.
  *
- * Every answer comes from the generated bundle of `skills/`, so the skill a
- * client reads over MCP is byte-for-byte the canonical skill the plugins and
- * the docs point to. The module is pure data plus Web-standard code: the
+ * Every answer comes from the generated bundle: `mcp-skills/` holds each
+ * surface's `SKILL.md`, and the reference files are byte-for-byte those of
+ * `skills/`. The module is pure data plus Web-standard code: the
  * Worker bundles it as is. `resources/directory/read` is not offered (the
  * capability's `directoryRead` stays unset): every skill here carries a
  * complete manifest, so a directory read would add nothing.
  */
 
 import type { BundledSkill } from './skill-types.js';
-import { BUNDLED_SKILLS } from './skills.generated.js';
+import { BUNDLED_REMOTE_SKILLS, BUNDLED_SKILLS } from './skills.generated.js';
 
 /** The extension identifier a server declares in `server/discover`. */
 export const SKILLS_EXTENSION = 'io.modelcontextprotocol/skills';
 
-/** The skills both MCP surfaces serve: every skill under `skills/`. */
+/** The skills the stdio server serves: every skill under `skills/`, for local tools. */
 export const SERVED_SKILLS: readonly BundledSkill[] = BUNDLED_SKILLS;
+
+/** The same skills as the hosted server serves them: no files and no shell. */
+export const REMOTE_SKILLS: readonly BundledSkill[] = BUNDLED_REMOTE_SKILLS;
 
 /** Methods this module answers. */
 export const SKILL_METHODS = [

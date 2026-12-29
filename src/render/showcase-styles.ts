@@ -29,6 +29,36 @@ const TERMINAL_STEPS = Array.from({ length: TERMINAL_STEP_COUNT }, (_, index) =>
 }).join('');
 
 /** Each KPI card's sparkline draws a beat after the previous one. */
+/**
+ * A long figure shrinks to its card: the card is the size container, and a
+ * character of the heading face takes about 0.68em.
+ */
+const KPI_FIT = Array.from({ length: 21 }, (_, index) => index + 1)
+  .map(
+    (length) =>
+      `html li.ak-kpi-card > .ak-kpi-value[data-ak-len="${length}"]{white-space:nowrap;font-size:min(var(--ak-kpi-size,calc(var(--ak-font-size-base) * pow(var(--ak-font-scale),4))),${(100 / (length * 0.68)).toFixed(2)}cqi)}`,
+  )
+  .join('')
+  // The headline figure dialect sets a larger size; the fit keeps it as the cap.
+  .concat(
+    'html[data-r-metrics="headline"] .ak-kpi-card{--ak-kpi-size:calc(var(--ak-font-size-base) * pow(var(--ak-font-scale),5.2))}',
+  );
+
+/**
+ * On a phone the last odd card spans both columns, which would size its figure
+ * larger than its neighbours'. The grid becomes the measure instead: every
+ * figure fits one column of two.
+ */
+const KPI_PHONE_FIT = `@media screen and (max-width:480px){.ak-kpi-grid{container-type:inline-size}.ak-kpi-card{container-type:normal}${Array.from(
+  { length: 21 },
+  (_, index) => index + 1,
+)
+  .map(
+    (length) =>
+      `html li.ak-kpi-card > .ak-kpi-value[data-ak-len="${length}"]{font-size:min(var(--ak-kpi-size,calc(var(--ak-font-size-base) * pow(var(--ak-font-scale),4))),calc((50cqi - ${UNIT(6.75)}) * ${(1 / (length * 0.68)).toFixed(4)}))}`,
+  )
+  .join('')}}`;
+
 const KPI_STEPS = [2, 3, 4]
   .map((position) => {
     const nth = position === 4 ? 'n + 4' : String(position);
@@ -49,6 +79,7 @@ export const SHOWCASE_CSS: Readonly<Partial<Record<RuntimeFeature, string>>> = {
 .ak-marquee li{display:inline-flex;align-items:center;gap:${UNIT(3)};padding-right:${UNIT(3)};font-family:var(--ak-font-heading);font-size:clamp(1.3rem,2.8vw,2.3rem);font-weight:650;line-height:1.15;letter-spacing:-.03em;white-space:nowrap}
 .ak-marquee li::after{content:"";flex:none;width:.34em;height:.34em;border-radius:2px;background:var(--ak-color-accent);rotate:45deg}
 @supports (-webkit-text-stroke:1px black){.ak-marquee li:nth-child(even){color:transparent;-webkit-text-stroke:1.2px var(--ak-color-text)}}
+@media print{.ak-marquee li:nth-child(even){color:var(--ak-color-text)}}
 @keyframes ak-marquee{to{transform:translateX(-100%)}}
 @media (prefers-reduced-motion:no-preference){.ak-marquee-viewport{-webkit-mask-image:linear-gradient(90deg,transparent,#000 9%,#000 91%,transparent);mask-image:linear-gradient(90deg,transparent,#000 9%,#000 91%,transparent)}.ak-marquee-track{flex:none;flex-wrap:nowrap;animation:ak-marquee var(--ak-marquee-time) linear infinite}.ak-marquee-track[aria-hidden="true"]{display:flex}.ak-marquee:hover .ak-marquee-track{animation-play-state:paused}}
 @media print{.ak-marquee-track{animation:none!important;flex-wrap:wrap}.ak-marquee-track[aria-hidden="true"]{display:none!important}}`,
@@ -124,13 +155,17 @@ export const SHOWCASE_CSS: Readonly<Partial<Record<RuntimeFeature, string>>> = {
 @media (max-width:560px){.ak-ba-stage{grid-template-columns:1fr}}`,
 
   kpi: `.ak-kpi-grid{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:${UNIT(2)}}
-.ak-kpi-card{--ak-verdict:var(--ak-color-accent);position:relative;isolation:isolate;overflow:hidden;display:flex;flex-direction:column;gap:.5em;min-width:0;padding:${UNIT(2.75)} ${UNIT(2.75)} 0;border:var(--ak-border-width) solid var(--ak-color-border);border-radius:var(--ak-radius-large);background:var(--ak-fill);box-shadow:var(--ak-elevation-card);transition:translate ${MID} ${EASE_OUT},box-shadow ${MID} ${EASE_OUT}}
+.ak-kpi-card{container-type:inline-size;--ak-verdict:var(--ak-color-accent);position:relative;isolation:isolate;overflow:hidden;display:flex;flex-direction:column;gap:.5em;min-width:0;padding:${UNIT(2.75)} ${UNIT(2.75)} 0;border:var(--ak-border-width) solid var(--ak-color-border);border-radius:var(--ak-radius-large);background:var(--ak-fill);box-shadow:var(--ak-elevation-card);transition:translate ${MID} ${EASE_OUT},box-shadow ${MID} ${EASE_OUT}}
 .ak-kpi-card:hover{translate:0 -3px;box-shadow:var(--ak-elevation-popover)}
 .ak-kpi-card[data-verdict="good"]{--ak-verdict:var(--ak-color-success)}
 .ak-kpi-card[data-verdict="bad"]{--ak-verdict:var(--ak-color-danger)}
 .ak-kpi-card > p{margin:0}
 .ak-kpi-label{font-family:var(--ak-font-mono);font-size:.72rem;letter-spacing:.1em;text-transform:uppercase;color:var(--ak-color-text-muted)}
 .ak-kpi-value{font-family:var(--ak-font-heading);font-size:calc(var(--ak-font-size-base) * pow(var(--ak-font-scale),4));font-weight:700;line-height:1;letter-spacing:-.045em;font-variant-numeric:tabular-nums}
+${KPI_FIT}
+@media (max-width:480px){.ak-kpi-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.ak-kpi-card:last-child:nth-child(odd){grid-column:1/-1}}
+${KPI_PHONE_FIT}
+@media print{.ak-kpi-grid:has(> :nth-child(4):last-child),.ak-kpi-grid:has(> :nth-child(8):last-child){grid-template-columns:repeat(4,minmax(0,1fr))}}
 .ak-kpi-delta{align-self:flex-start;display:inline-flex;align-items:center;gap:.35em;padding:.2em .65em;border-radius:999px;font-family:var(--ak-font-mono);font-size:.76rem;font-weight:600;color:color-mix(in srgb,var(--ak-verdict) 80%,var(--ak-color-text));background:color-mix(in srgb,var(--ak-verdict) 13%,transparent)}
 .ak-kpi-card[data-verdict="neutral"] .ak-kpi-delta{color:var(--ak-color-text-muted);background:color-mix(in srgb,var(--ak-color-text) 7%,transparent)}
 .ak-kpi-card > .ak-caption{color:var(--ak-color-text-muted);font-size:.82rem}
@@ -176,7 +211,7 @@ export const SHOWCASE_CSS: Readonly<Partial<Record<RuntimeFeature, string>>> = {
 .ak-cta::after{content:"";position:absolute;z-index:-1;right:-12%;bottom:-40%;width:min(640px,70%);aspect-ratio:1;border-radius:50%;background:radial-gradient(closest-side,color-mix(in srgb,var(--ak-color-accent) 40%,transparent),transparent);filter:blur(40px);pointer-events:none}
 @media (prefers-reduced-motion:no-preference){.ak-cta::after{animation:ak-aurora 16s ease-in-out infinite}}
 @media (max-width:768px){.ak-cta{padding:${UNIT(7)} ${UNIT(3.5)}}}
-@media print{.ak-cta::after{display:none}.ak-cta-title{background:none;color:inherit}}`,
+@media print{.ak-cta::after{display:none}.ak-cta-title{background:none;color:var(--ak-color-text)}}`,
   // Browser chrome around a capture: the hero shot and the showcase spotlight.
   frame: `.ak-frame-bar{display:flex;align-items:center;gap:calc(var(--ak-space-unit) * 1.5);padding:.6em .9em;border-bottom:var(--ak-border-width) solid var(--ak-color-border);background:color-mix(in srgb,var(--ak-color-text) 4%,var(--ak-color-surface))}
 .ak-frame-bar .ak-window-dots{color:var(--ak-color-text-muted)}

@@ -41,12 +41,12 @@ describe('theme snapshots', () => {
 
   it('carries each preset own accent into the artifact', () => {
     const accents: Record<string, string> = {
-      blueprint: '--ak-color-background:#f4f2ed',
+      blueprint: '--ak-color-background:#eaf1fb',
       editorial: '--ak-color-background:#faf8f2',
-      'paper-ink': '--ak-color-background:#faf6f0',
-      'terminal-mono': '--ak-color-background:#f4f4ef',
+      'paper-ink': '--ak-color-background:#f1e6d0',
+      'terminal-mono': '--ak-color-background:#eef6e9',
       'swiss-clean': '--ak-color-background:#ffffff',
-      'warm-signal': '--ak-color-background:#fbf7f1',
+      'warm-signal': '--ak-color-background:#fff5e8',
     };
     for (const [preset, marker] of Object.entries(accents)) {
       expect(readFileSync(`${snapshotDir}/theme-${preset}.html`, 'utf8'), preset).toContain(marker);

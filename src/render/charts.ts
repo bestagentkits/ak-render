@@ -21,6 +21,7 @@
 
 import { withMarks } from '../data/number-marks.js';
 import { renderEncodedChart } from './chart-figure-encoded.js';
+import { chartHints } from './chart-legibility.js';
 import {
   bandCentre,
   CARTESIAN,
@@ -55,6 +56,8 @@ export type { ChartInput, ChartSeries } from './chart-types.js';
 /** Bars wider than this read as slabs rather than marks. */
 const MAX_BAR_WIDTH = 56;
 const PROGRESS_ROW = 32;
+/** Width of one value-label character in viewBox units. */
+const VALUE_ADVANCE = 7.2;
 const PROGRESS_LABEL_WIDTH = 132;
 
 /**
@@ -143,6 +146,12 @@ function linePath(values: number[], bounds: TickBounds, frame: Frame): string {
     .join(' ');
 }
 
+/** Keeps the first and last point's label inside the plot, off the value ticks. */
+function clearOfAxis(x: number, text: string, frame: Frame): number {
+  const half = (text.length * VALUE_ADVANCE) / 2;
+  return round(Math.min(Math.max(x, frame.left + half + 2), frame.width - half));
+}
+
 export function lineChart(
   input: ChartInput,
   area: boolean,
@@ -155,7 +164,10 @@ export function lineChart(
   input.series.forEach((series, seriesIndex) => {
     const colour = seriesClass(seriesIndex);
     const path = linePath(series.values, bounds, frame);
-    if (area) {
+    // A lone line over a zero baseline gets a faint wash under it, so the trend
+    // has weight; several lines would muddy one another.
+    const wash = !area && input.series.length === 1 && bounds.min === 0;
+    if (area || wash) {
       // Stops inherit the series colour through the gradient's series class,
       // so the fade stays theme-driven while the path references it by id.
       const id = gradientId(input, seriesIndex);
@@ -163,7 +175,7 @@ export function lineChart(
         `<linearGradient id="${id}" class="${colour}" x1="0" y1="0" x2="0" y2="1"><stop class="ak-chart-stop" offset="0"/><stop class="ak-chart-stop ak-chart-stop--end" offset="1"/></linearGradient>`,
       );
       parts.push(
-        `<path class="ak-chart-area ${colour}" fill="url(#${id})" d="${path} L${pointX(series.values.length - 1, series.values.length, frame)},${baseY} L${pointX(
+        `<path class="ak-chart-area${wash ? ' ak-chart-area--wash' : ''} ${colour}" fill="url(#${id})" d="${path} L${pointX(series.values.length - 1, series.values.length, frame)},${baseY} L${pointX(
           0,
           series.values.length,
           frame,
@@ -179,7 +191,11 @@ export function lineChart(
         `<circle class="ak-chart-point ${colour}" tabindex="0" cx="${cx}" cy="${cy}" r="4"><title>${escapeText(
           options.title(label, series, index),
         )}</title></circle>`,
-        textValueLabel(cx, cy - 12, options.format(value)),
+        textValueLabel(
+          clearOfAxis(cx, options.format(value), frame),
+          cy - 12,
+          options.format(value),
+        ),
       );
     });
   });
@@ -400,7 +416,10 @@ export function renderChart(input: ChartInput): string {
     input.title === undefined ? '' : `<figcaption>${escapeText(input.title)}</figcaption>`;
 
   return [
-    `<figure class="ak-chart"${renderAttributes({ 'data-ak-kind': input.kind })}>`,
+    `<figure class="ak-chart"${renderAttributes({
+      'data-ak-kind': input.kind,
+      ...chartHints(input.kind, input.series.length, body, frame.width, false),
+    })}>`,
     caption,
     `<div class="ak-chart-canvas"><svg viewBox="0 0 ${frame.width} ${frame.height}" role="img"${renderAttributes(
       {

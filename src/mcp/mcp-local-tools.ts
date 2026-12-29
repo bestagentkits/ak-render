@@ -10,7 +10,7 @@
  * network.
  */
 
-import { mkdirSync, realpathSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
 import { createLocalAssetCheck } from '../assets/local-asset-check.js';
 import { createModelResolver } from '../assets/model-assets.js';
@@ -53,6 +53,7 @@ import {
   auditUiArgs,
   auditUiDefinition,
   CATALOG_TOOL,
+  checkSpecArgument,
   composeReplyExtras,
   composeToolStep,
   DESCRIBE_ICON_TOOL,
@@ -76,6 +77,7 @@ import {
   requireString,
   SEARCH_CATALOG_TOOL,
   SEARCH_ICONS_TOOL,
+  SPEC_FILE_INPUT,
   THEMES_DEFINITION,
   themesResult,
   VALIDATE_TOOL,
@@ -112,7 +114,8 @@ function profilerOption(context: McpContext): { profiler?: StageProfiler } {
 
 export const LOCAL_INSTRUCTIONS = `AK Render compiles a Page Spec (YAML or JSON) into one self-contained, offline HTML file.
 Fastest path: compose builds a whole page from a typed intent and content (investment-report, news-digest; describe with intent gives its content schema) in one call; pass dryRun or returnSpec to get the Page Spec back for edits.
-Full control: call catalog once (or search-catalog with a few words), describe only the block types you plan to use (several at once with types, compact: true for the short form), find icons by meaning with search-icons (describe-icon, icon-packs for detail), find motion recipes with motions, optionally start from a recipe (list them with recipes), validate the spec and fix every diagnostic by its JSON path (repair applies the safe fixes; validate with suggest: true lists the rest as JSON Patches; audit-motion checks the motion it names), then render to a file (themes lists the presets). publish does the whole loop in one call (compose or validate, safe repair, compile, quick audit, write, read back) and returns a receipt with the file path and hashes. audit-ui checks the page visually: quick needs no browser, publication runs a real one before you publish. For a later edit, patch the spec file in place (file plus ops, paths like /blocks/@<id>/title) instead of rewriting it.
+Full control: call catalog once (or search-catalog with a few words), describe only the block types you plan to use (several at once with types, compact: true for the short form), find icons by meaning with search-icons (describe-icon, icon-packs for detail), find motion recipes with motions, optionally start from a recipe (list them with recipes), validate the spec and fix every diagnostic by its JSON path (repair applies the safe fixes; validate with suggest: true lists the rest as JSON Patches; audit-motion checks the motion it names), then render to a file (themes helps choose a preset). publish does the whole loop in one call (compose or validate, safe repair, compile, quick audit, write, read back) and returns a receipt with the file path and hashes. audit-ui checks the page visually: quick needs no browser, publication runs a real one before you publish. For a later edit, patch the spec file in place (file plus ops, paths like /blocks/@<id>/title) instead of rewriting it, then render with file.
+The ak-render skill (skill://ak-render/SKILL.md) covers theme choice, common diagnostics and the edit loop.
 Describe meaning, not presentation: the compiler owns layout, colour, typography and motion.`;
 
 const HTML_FILE = /\.html?$/iu;
@@ -129,6 +132,7 @@ const LOCAL_RENDER_TOOL: McpTool<McpContext, ToolResult | Promise<ToolResult>> =
     // The tool only ever writes pages; refusing other extensions keeps a
     // misdirected call from replacing a config or source file with HTML.
     if (!HTML_FILE.test(out)) throw new TypeError('"out" must end in .html or .htm');
+    args = withSpecFile(args, context);
     if (isDeckInput(args.spec)) return renderDeckTool(args, context.cwd, out);
     refusePageOverflow(args, 'render');
     const theme = optionalTheme(args);
@@ -301,8 +305,9 @@ const LOCAL_PATCH_TOOL: McpTool<McpContext> = {
 };
 
 /**
- * The real path of `file` when it lies under the working directory. An agent
- * edits the project's specs, never a file elsewhere on the machine.
+ * The real path of `file` when it is a non-empty file under the working
+ * directory. An agent edits the project's specs, never a file elsewhere on the
+ * machine.
  */
 function specFileInside(cwd: string, file: string): string {
   let real: string;
@@ -314,6 +319,17 @@ function specFileInside(cwd: string, file: string): string {
   const inside = relative(realpathSync(cwd), real);
   if (inside === '' || inside.split(sep)[0] === '..' || isAbsolute(inside)) {
     throw new ToolArgumentError(`${file} is outside the working directory`);
+  }
+  const stat = statSync(real);
+  if (!stat.isFile()) {
+    throw new ToolArgumentError(
+      `${file} is ${stat.isDirectory() ? 'a directory' : 'not a regular file'}; pass the path of a spec file (.yaml, .yml or .json) instead`,
+    );
+  }
+  if (readFileSync(real, 'utf8').trim() === '') {
+    throw new ToolArgumentError(
+      `${file} is empty; write a Page Spec into it, or pass the text as "spec" instead`,
+    );
   }
   return real;
 }
@@ -364,6 +380,24 @@ function refusePageOverflow(args: Record<string, unknown>, tool: string): undefi
   }
 }
 
+/**
+ * `file` in place of `spec`: after a `patch` of a spec file, the agent renders
+ * or checks that file without reading it back into the call.
+ */
+function withSpecFile(args: Record<string, unknown>, context: McpContext): Record<string, unknown> {
+  if (args.file === undefined) {
+    checkSpecArgument(args.spec, 'pass the YAML or JSON text, or use "file" for a spec file');
+    return args;
+  }
+  if (args.spec !== undefined) throw new ToolArgumentError('pass "spec" or "file", not both');
+  const file = specFileInside(context.cwd, requireString(args, 'file'));
+  if (!SPEC_FILE.test(file)) {
+    throw new ToolArgumentError('"file" must end in .yaml, .yml or .json');
+  }
+  const { file: _file, ...rest } = args;
+  return { ...rest, spec: readFileSync(file, 'utf8') };
+}
+
 /** `validate` that also reports local image and media files missing under the working directory. */
 const LOCAL_VALIDATE_TOOL: McpTool<McpContext> = {
   ...VALIDATE_TOOL,
@@ -371,17 +405,21 @@ const LOCAL_VALIDATE_TOOL: McpTool<McpContext> = {
     ...VALIDATE_TOOL.inputSchema,
     properties: {
       ...(VALIDATE_TOOL.inputSchema.properties as Record<string, unknown>),
+      file: SPEC_FILE_INPUT,
       allowOverflow: {
         type: 'boolean',
         description: 'Deck only: accept cut-off content, as --allow-overflow does.',
       },
     },
+    required: [],
   },
-  run: (args, context) =>
-    isDeckInput(args.spec)
+  run: (input, context) => {
+    const args = withSpecFile(input, context);
+    return isDeckInput(args.spec)
       ? validateDeckTool(args, context.cwd)
       : (refusePageOverflow(args, 'validate') ??
-        validateToolResult(args, createLocalAssetCheck(context.cwd))),
+          validateToolResult(args, createLocalAssetCheck(context.cwd), themeCatalogFor(context)));
+  },
 };
 
 const LOCAL_REPAIR_TOOL: McpTool<unknown> = {
@@ -414,7 +452,7 @@ const LOCAL_DESCRIBE_TOOL: McpTool<unknown> = {
 
 const LOCAL_THEMES_TOOL: McpTool<McpContext> = {
   ...THEMES_DEFINITION,
-  run: (_args, context) => themesResult(themeCatalogFor(context)),
+  run: (args, context) => themesResult(themeCatalogFor(context), args),
 };
 
 /** Local tools, in the order an agent uses them. */

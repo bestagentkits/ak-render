@@ -189,7 +189,8 @@ export function describeMotion(
     const suggestions = searchMotions(id.replace(/-/gu, ' '), MOTION_SEARCH_LIMITS.maxHits).map(
       (hit) => hit.id,
     );
-    throw new RenderError('SPEC_VALIDATION_ERROR', `unknown motion recipe "${id}"`, {
+    const hint = suggestions.length === 0 ? '' : `; closest: ${suggestions.slice(0, 3).join(', ')}`;
+    throw new RenderError('SPEC_VALIDATION_ERROR', `unknown motion recipe "${id}"${hint}`, {
       path: 'id',
       details: { id, suggestions, known: MOTION_RECIPES.map((entry) => entry.id) },
     });

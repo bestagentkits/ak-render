@@ -15,46 +15,11 @@
  */
 
 import type { RuntimeFeature } from '../registry/roster.js';
-import { nonDefaultRecipes, type ThemeRecipeSurface } from '../theme/recipes.js';
+import { nonDefaultRecipes } from '../theme/recipes.js';
+import { at, type RecipeSheet, scoped, unit } from './recipe-scope.js';
+import { SKIN_SHEETS } from './skins/index.js';
 
-export interface RecipeSheet {
-  /** Emit only when the page uses this feature; absent means always. */
-  feature?: RuntimeFeature;
-  css: string;
-}
-
-/** The scope every rule of one recipe hangs from. */
-const at = (surface: ThemeRecipeSurface, value: string): string =>
-  `html[data-r-${surface}="${value}"]`;
-
-/** `calc()` over the spacing unit, matching the base sheet's rhythm. */
-const unit = (factor: number): string => `calc(var(--ak-space-unit) * ${factor})`;
-
-/** Split a selector list on its top-level commas, leaving `:is(a,b)` whole. */
-function selectorList(selectors: string): string[] {
-  const list: string[] = [];
-  let depth = 0;
-  let start = 0;
-  for (let index = 0; index < selectors.length; index += 1) {
-    const char = selectors[index];
-    if (char === '(') depth += 1;
-    else if (char === ')') depth -= 1;
-    else if (char === ',' && depth === 0) {
-      list.push(selectors.slice(start, index).trim());
-      start = index + 1;
-    }
-  }
-  list.push(selectors.slice(start).trim());
-  return list;
-}
-
-/** Prefix each selector of a rule with the recipe scope. */
-function scoped(scope: string, selectors: string, body: string): string {
-  const list = selectorList(selectors)
-    .map((selector) => `${scope} ${selector}`)
-    .join(',');
-  return `${list}{${body}}`;
-}
+export type { RecipeSheet } from './recipe-scope.js';
 
 const SECTION_BREAK = '.ak-main > .ak-block + .ak-block:is(.ak-section,:has(> .ak-section-head))';
 const SECTION_HEAD = '.ak-main > .ak-section > .ak-section-head';
@@ -88,7 +53,7 @@ function minimalTable(scope: string, root: string): string {
     scoped(
       scope,
       `${root} thead th`,
-      'background:transparent;border-bottom-color:color-mix(in srgb,var(--ak-color-text) 30%,var(--ak-color-border))',
+      'background:transparent;color:var(--ak-color-text-muted);border-bottom-color:color-mix(in srgb,var(--ak-color-text) 30%,var(--ak-color-border))',
     ),
   ].join('\n');
 }
@@ -125,6 +90,8 @@ const DOUBLE_RULE = 'calc(var(--ak-border-width) * 3) double var(--ak-color-text
 export const RECIPE_CSS: Readonly<
   Record<string, Readonly<Record<string, readonly RecipeSheet[]>>>
 > = {
+  // A preset's whole signature; first in order, so every other recipe overrides it.
+  skin: SKIN_SHEETS,
   cards: {
     // Surface only: a tonal fill carries the card, with no border or shadow.
     flat: [
@@ -248,7 +215,7 @@ export const RECIPE_CSS: Readonly<
           scoped(
             TABLES_MINIMAL,
             '.ak-table-wrap',
-            'background:transparent;border-color:transparent;border-radius:0;box-shadow:none',
+            '--ak-fill:transparent;border-color:transparent;border-radius:0;box-shadow:none',
           ),
           minimalTable(TABLES_MINIMAL, '.ak-table-wrap'),
         ].join('\n'),
