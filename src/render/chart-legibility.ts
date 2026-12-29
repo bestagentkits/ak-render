@@ -21,6 +21,8 @@ const ADVANCE = 0.6;
 const WIDE_SIZE = 12;
 /** The phone type size; CHART_CSS sets the same figure. */
 export const PHONE_CHART_FONT = 26;
+/** How far CHART_CSS raises the value ticks on a phone, off the first category. */
+export const PHONE_TICK_LIFT = 10;
 
 interface Text {
   x: number;
@@ -77,12 +79,13 @@ export function chartHints(
   const categories = texts(body, 'ak-chart-label', 'middle');
   const ticks = texts(body, 'ak-chart-label', 'end');
   // A value label must also clear the value ticks, which hang left of their x.
-  const clear = (size: number) =>
+  // On a phone the ticks sit higher, and a glyph box is taller than its size.
+  const clear = (size: number, lift = 0, box = size) =>
     !collide(values, size) &&
     !values.some((value) =>
       ticks.some(
         (tick) =>
-          Math.abs(value.y - tick.y) < size &&
+          Math.abs(value.y - (tick.y - lift)) < box &&
           value.x - (value.chars * size * ADVANCE) / 2 < tick.x,
       ),
     );
@@ -93,7 +96,10 @@ export function chartHints(
     ticks.every((tick) => tick.chars <= MAX_TICK_CHARS)
   ) {
     hints['data-ak-fit'] =
-      hints['data-ak-labels'] === 'shown' && clear(PHONE_CHART_FONT) ? 'labels' : 'axis';
+      hints['data-ak-labels'] === 'shown' &&
+      clear(PHONE_CHART_FONT, PHONE_TICK_LIFT, PHONE_CHART_FONT * 1.35)
+        ? 'labels'
+        : 'axis';
   }
   return hints;
 }

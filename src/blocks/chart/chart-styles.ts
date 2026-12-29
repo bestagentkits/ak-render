@@ -1,6 +1,6 @@
 /** Feature sheet for the chart block, including its data-table disclosure. */
 
-import { PHONE_CHART_FONT } from '../../render/chart-legibility.js';
+import { PHONE_CHART_FONT, PHONE_TICK_LIFT } from '../../render/chart-legibility.js';
 import { scrollEdges } from '../../render/derived-variables.js';
 import { disclosureSummary, TRANSITION } from '../../render/style-units.js';
 
@@ -80,13 +80,15 @@ ${disclosureSummary('.ak-details')}
 .ak-chart-note-at{color:var(--ak-color-text-muted);font-family:var(--ak-font-mono);font-size:.8em;font-variant-numeric:tabular-nums}
 .ak-chart .ak-chart-area--wash{opacity:.55}
 .ak-chart[data-ak-labels] .ak-chart-value{opacity:1;paint-order:stroke;stroke:var(--ak-color-surface);stroke-width:3px;stroke-linejoin:round}
-@media (max-width:768px){.ak-chart-canvas{--ak-fill:var(--ak-color-surface)}
+@media (max-width:768px){.ak-chart-canvas{--ak-fill:transparent}
 ${scrollEdges('.ak-chart-canvas')}}
-@media (max-width:560px){.ak-chart[data-ak-fit] .ak-chart-canvas{padding-top:10px;padding-bottom:8px}
+@media (max-width:560px){.ak-chart[data-ak-fit] .ak-chart-canvas{padding-top:18px;padding-bottom:14px;background:none;animation:none}
 .ak-chart[data-ak-fit] .ak-chart-canvas svg{min-width:0}
 html .ak-chart[data-ak-fit][data-ak-kind] :is(.ak-chart-label,.ak-chart-value,.ak-chart-axis-title){font-size:${PHONE_CHART_FONT}px}
-.ak-chart[data-ak-fit] .ak-chart-label[text-anchor="middle"]{translate:0 6px}
-.ak-chart[data-ak-fit] .ak-chart-axis-title[text-anchor="start"]{translate:0 -14px}
-.ak-chart[data-ak-fit] .ak-chart-axis-title[text-anchor="middle"]{translate:0 10px}
+.ak-chart[data-ak-fit] .ak-chart-label[text-anchor="middle"]{translate:0 10px}
+.ak-chart[data-ak-fit] .ak-chart-label[text-anchor="end"]{translate:0 -${PHONE_TICK_LIFT}px}
+.ak-chart[data-ak-fit] .ak-chart-axis-title[text-anchor="start"]{translate:0 -32px}
+.ak-chart[data-ak-fit] .ak-chart-axis-title[text-anchor="middle"]{translate:0 22px}
 .ak-chart[data-ak-fit="axis"] .ak-chart-value{opacity:0}
-.ak-chart[data-ak-fit] :is(.ak-chart-bar,.ak-chart-point):is(:hover,:focus-visible) + .ak-chart-value{opacity:1}}`;
+.ak-chart[data-ak-fit] :is(.ak-chart-bar,.ak-chart-point):is(:hover,:focus-visible) + .ak-chart-value{opacity:1}}
+@media print{html .ak-chart[data-ak-kind] .ak-chart-canvas svg{min-width:0}}`;
