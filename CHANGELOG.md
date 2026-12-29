@@ -9,6 +9,11 @@ Release mechanics and the compatibility contract live in
 
 ## [Unreleased]
 
+### Added
+
+- The hosted `document` tool and REST API read single blocks (`blocks`), and
+  their diff and conflict answers name changed blocks inside other blocks.
+
 ### Fixed
 
 - `validate` (CLI and local MCP) reports a theme preset that `render` would not

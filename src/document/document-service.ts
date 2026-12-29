@@ -15,13 +15,14 @@
 
 import type { LockOverride } from '../deck/agent/scoped-edit.js';
 import { pinLockedCards } from '../deck/agent/scoped-edit.js';
-import { deckNodes, deckOutline, deckTargets } from '../deck/outline.js';
+import { deckOutline, deckTargets } from '../deck/outline.js';
 import type { Diagnostic } from '../diagnostics.js';
 import { canonicalStringify, isPlainObject, type JsonValue } from '../json.js';
 import { blockSites, materializeIds } from '../spec/block-identity.js';
 import { parseSpec } from '../spec/parse.js';
 import { patch } from '../spec/patch.js';
 import { specHash } from '../spec/spec-hash.js';
+import { binds, blocksOf, isBlock, readBlocks } from './block-access.js';
 import type { SpecDiff } from './block-diff.js';
 import { documentIdFrom, isDocumentId } from './document-identity.js';
 import {
@@ -382,38 +383,6 @@ function publicRevision(meta: RevisionMeta, revision: number): Record<string, un
   };
 }
 
-function isBlock(value: unknown): value is Record<string, JsonValue> & {
-  id: string;
-  type: string;
-} {
-  return isPlainObject(value) && typeof value.id === 'string' && typeof value.type === 'string';
-}
-
-interface FoundBlock {
-  block: Record<string, JsonValue> & { id: string; type: string };
-  parent?: string;
-  /** What a read returns when that is not `block` itself. */
-  value?: Record<string, JsonValue>;
-}
-
-/** Every id-bearing block in reading order, nested ones after their parent. */
-function blocksOf(spec: JsonValue): FoundBlock[] {
-  if (isDeckSpec(spec)) return deckNodes(spec);
-  const found: FoundBlock[] = [];
-  const walk = (value: unknown, parent: string | undefined): void => {
-    if (Array.isArray(value)) {
-      for (const item of value) walk(item, parent);
-    } else if (isBlock(value)) {
-      found.push(parent === undefined ? { block: value } : { block: value, parent });
-      for (const child of Object.values(value)) walk(child, value.id);
-    } else if (isPlainObject(value)) {
-      for (const child of Object.values(value)) walk(child, parent);
-    }
-  };
-  if (isPlainObject(spec)) walk(spec.blocks, undefined);
-  return found;
-}
-
 function plain(value: unknown): string | undefined {
   if (typeof value === 'string') return value;
   if (!Array.isArray(value)) return undefined;
@@ -524,14 +493,6 @@ function targetsOf(spec: JsonValue, ops: unknown): string[] {
   return [...ids];
 }
 
-/** Whether `value` binds one of these datasets itself, not through a child block. */
-function binds(value: unknown, datasets: readonly string[]): boolean {
-  if (Array.isArray(value)) return value.some((item) => !isBlock(item) && binds(item, datasets));
-  if (!isPlainObject(value)) return false;
-  if (typeof value.dataRef === 'string' && datasets.includes(value.dataRef)) return true;
-  return Object.values(value).some((child) => !isBlock(child) && binds(child, datasets));
-}
-
 /** Ids of the blocks that draw on any of these datasets. */
 function readersOf(spec: JsonValue, datasets: readonly string[]): string[] {
   return blocksOf(spec)
@@ -584,6 +545,17 @@ function replacesAll(ops: unknown, spec: unknown): boolean {
         (op.path === '' || op.path === '/blocks' || op.path === '/slides'),
     )
   );
+}
+
+function badBlocks(blocks: unknown): DocRefusal | undefined {
+  const max = DOCUMENT_SERVICE_LIMITS.blocksPerRead;
+  return blocks === undefined ||
+    (Array.isArray(blocks) &&
+      blocks.length > 0 &&
+      blocks.length <= max &&
+      blocks.every((key) => typeof key === 'string'))
+    ? undefined
+    : refusal('DOC_BAD_REQUEST', `blocks is a list of 1 to ${max} block ids`);
 }
 
 interface WriteArgs {
@@ -1235,16 +1207,8 @@ export function createDocumentService(options: DocumentServiceOptions): Document
 
     async get(args) {
       const { blocks } = args;
-      const max = DOCUMENT_SERVICE_LIMITS.blocksPerRead;
-      if (
-        blocks !== undefined &&
-        (!Array.isArray(blocks) ||
-          blocks.length === 0 ||
-          blocks.length > max ||
-          !blocks.every((key) => typeof key === 'string'))
-      ) {
-        return refusal('DOC_BAD_REQUEST', `blocks is a list of 1 to ${max} block ids`);
-      }
+      const bad = badBlocks(blocks);
+      if (bad !== undefined) return bad;
       // Asked first: reading records an unrecorded file, which ends the note.
       const problem = isReference(args.documentId) ? await fileProblem(args.documentId) : undefined;
       const at = await read(args);
@@ -1263,28 +1227,13 @@ export function createDocumentService(options: DocumentServiceOptions): Document
         return { ...head, spec: showTitle(at.spec, title) };
       }
       if (blocks === undefined) return { ...head, outline: outline(at.spec) };
-      const all = blocksOf(at.spec);
-      const wanted: Record<string, JsonValue>[] = [];
-      const datasets: Record<string, JsonValue> = {};
-      const shared =
-        isPlainObject(at.spec) && isPlainObject(at.spec.datasets) ? at.spec.datasets : {};
-      for (const key of blocks as string[]) {
-        const found = all.find(({ block }) => block.id === key);
-        if (found === undefined) {
-          return refusal('DOC_NOT_FOUND', `no block "${key}" in revision ${at.revision}`, {
-            next: { action: 'get', documentId: at.history.documentId },
-          });
-        }
-        wanted.push(found.value ?? found.block);
-        for (const [name, rows] of Object.entries(shared)) {
-          if (binds(found.block, [name])) datasets[name] = rows;
-        }
+      const found = readBlocks(at.spec, blocks as string[]);
+      if ('missing' in found) {
+        return refusal('DOC_NOT_FOUND', `no block "${found.missing}" in revision ${at.revision}`, {
+          next: { action: 'get', documentId: at.history.documentId },
+        });
       }
-      return {
-        ...head,
-        blocks: wanted,
-        ...(Object.keys(datasets).length > 0 ? { datasets } : {}),
-      };
+      return { ...head, ...found };
     },
 
     async patch(args) {

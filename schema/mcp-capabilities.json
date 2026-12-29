@@ -475,7 +475,7 @@
       ]
     },
     "remoteDocuments": {
-      "hash": "sha256:b1facdd708bc354795aa0774c870b3677347ebc8f0d0aeae9f7eba599137aa5a",
+      "hash": "sha256:3c1b5af612b09ec1cc12c0164b0b9438e7d3cc9b2d2e26f0f3888dba7cd9e839",
       "protocolVersions": [
         "2026-07-28",
         "2025-11-25",
@@ -706,7 +706,7 @@
         },
         {
           "name": "document",
-          "inputSchemaHash": "sha256:a2745c00e3c67ca0dcc265dbcc63884a2fb23c9ffb29c6e0aef7e295d7c407ea",
+          "inputSchemaHash": "sha256:f7f0a9f30e80ac0252573e19ea0e8e9a576e008f8a304ed2baa63d7ce59bd654",
           "resultContract": 1,
           "auth": "render",
           "annotations": {

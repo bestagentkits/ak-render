@@ -74,10 +74,10 @@ Revision 3 differs from revision 2 only in the chart title. The person's conclus
 | `documentId` | a `doc-…` id or a file path; `create` may choose it | a `doc_…` id; `create` assigns it |
 | Revisions as arguments | a number, or the store's `r-…` id | a number |
 | Confirmation | `restore`, `undo`, whole-document `patch`, overwrite and HTML export need `confirm` | no `confirm` argument; `restore`, `undo` and a whole-`spec` patch run at once |
-| `get` | outline with `key`, `type`, `text`, `in`; `blocks` reads named blocks; `query` belongs to `list` | metadata, outline, `includeSpec`; no `blocks` |
-| `diff` | changed blocks and fields, no operations | JSON Patch `ops` |
+| `get` | outline with `key`, `type`, `text`, `in`; `blocks` reads named blocks; `query` belongs to `list` | metadata, outline of top-level blocks, `includeSpec`; `blocks` reads named blocks |
+| `diff` | changed blocks and fields, no operations | JSON Patch `ops`, plus changed blocks and fields |
 | File edited or deleted outside | `DOC_FILE_INVALID`, `DOC_FILE_MISSING` | no file, so no such codes |
-| Changed blocks | nested blocks too, plus `changedDatasets` | top-level blocks |
+| Changed blocks | nested blocks too, plus `changedDatasets` | `changedBlocks` holds top-level blocks; `diff` `blocks` and conflict `changedNested` add nested ones |
 | Conflict | adds `changedDatasets`, `overlap`, `next` | `currentRevision`, `changedBlocks`, `changedFrame` |
 | `export` | writes `out` in the folder | returns an export bundle |
 

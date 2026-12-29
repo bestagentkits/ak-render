@@ -177,13 +177,13 @@ limit, writes against `render`, per subject. Bodies are JSON, at most 1 MiB.
 | `POST /v1/documents` | Create: `{ spec, summary?, workspaceId?, visibility?, idempotencyKey? }` → `201 { ok, document, revision }` |
 | `GET /v1/documents?workspaceId=&limit=&cursor=&deleted=true` | List your own documents, or those you can see in a Workspace: metadata only, newest created first; `nextCursor` while more remain |
 | `POST /v1/documents/import` | Import an export bundle as a new document: `{ bundle, workspaceId?, idempotencyKey? }` → `201` |
-| `GET /v1/documents/:id?revision=&spec=1` | Metadata, the revision (head by default), its outline; the spec with `spec=1` |
+| `GET /v1/documents/:id?revision=&spec=1&blocks=a,b` | Metadata, the revision (head by default), its outline; the spec with `spec=1`; with `blocks`, only those blocks and the datasets they use |
 | `POST /v1/documents/:id/revisions` | Write: `{ baseRevision, ops \| spec, summary?, idempotencyKey? }` → `201 { ok, document, revision }` |
 | `GET /v1/documents/:id/revisions?limit=&cursor=` | History, newest first |
 | `GET /v1/documents/:id/reviews` | Read slide or layer comments with a document grant |
 | `POST /v1/documents/:id/reviews` | `{ baseRevision, slideId, text, idempotencyKey? }` → `201`, no new revision. Use `layerId` for Canvas |
 | `POST /v1/documents/:id/presence?canvas=1` | Record recent activity for this Canvas and return the count, head revision, role, export permission and comment count |
-| `GET /v1/documents/:id/diff?from=&to=` | `{ from, to, ops, changedBlocks, changedFrame }`; defaults to head−1 → head |
+| `GET /v1/documents/:id/diff?from=&to=` | `{ from, to, ops, changedBlocks, changedFrame, blocks }`; defaults to head−1 → head |
 | `POST /v1/documents/:id/restore` | `{ baseRevision, revision, summary?, idempotencyKey? }`: append a revision whose body is `revision`'s |
 | `GET /v1/documents/:id/export` | `{ ok, bundle }`, an `ak-render.document-export/v1` bundle |
 | `DELETE /v1/documents/:id` | Soft delete: `{ ok, document, purgeAfter }` |
@@ -211,6 +211,8 @@ answer is `409`:
   "changedBlocks": ["revenue-chart"] }
 ```
 
+`changedBlocks` names top-level blocks. When blocks inside them changed (in a
+section, tabs or another container), `changedNested` names those too.
 `changedFrame: true` is added when the title, theme or another field outside `blocks` changed too.
 Nothing is written. Re-read the document (`GET …?spec=1`), re-apply your
 change against `currentRevision` and send it again. There is no silent merge
@@ -230,13 +232,21 @@ if the listing was lost. If a create or import answers `DOC_UNAVAILABLE` saying
 the document may have been created, check the list before retrying without a
 key; the slot held for it is freed after 10 minutes if nothing committed.
 
+### Reading single blocks
+
+`blocks` takes 1 to 50 block ids at any depth (a deck: slide, object or group
+ids). An outline key such as `#2` names that top-level block. An unknown id is
+`DOC_NOT_FOUND`.
+
 ### Diff
 
 The diff is an RFC 6902 patch from `from` to `to` that addresses blocks by
 `/blocks/@<id>` when every top-level block has a unique id, and otherwise
 replaces the `blocks` list. It is checked by applying it before it is returned,
 and it carries ids, paths and values, never HTML. `from=0&to=1` gives the
-first revision as one `replace` of the whole spec.
+first revision as one `replace` of the whole spec. Beside the patch, `blocks`
+lists each added, removed, changed or moved block, nested ones included, as
+`{ id, type, kind, fields? }`.
 
 ### Restore and Undo
 

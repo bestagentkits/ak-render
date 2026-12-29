@@ -808,3 +808,59 @@ describe('documents: block-level diff', () => {
     });
   }
 });
+
+describe('targeted reads, nested changes and selective restore', () => {
+  const section = (...blocks: object[]) => ({ type: 'section', id: 's', title: 'S', blocks });
+  const chart = {
+    type: 'chart',
+    id: 'sales-chart',
+    kind: 'bar',
+    title: 'Sales',
+    dataRef: 'sales',
+    x: { field: 'month' },
+    y: { field: 'value' },
+  };
+  const first = {
+    title: 'Notes',
+    datasets: { sales: [{ month: 'Jan', value: 1 }] },
+    blocks: [section(block('a'), block('b'), chart), block('tail')],
+  };
+  const edit = (env: Env, id: string, ...ops: object[]) =>
+    call(env, 'POST', `/v1/documents/${id}/revisions`, { baseRevision: 1, ops });
+  const set = (id: string, value: string) => ({
+    op: 'replace',
+    path: `/blocks/@${id}/text`,
+    value,
+  });
+
+  it('reads only the named blocks and their datasets', async () => {
+    const h = setup();
+    const id = await create(h.env, first);
+    const read = await mcp(h.env, { action: 'get', documentId: id, blocks: ['sales-chart', '#1'] });
+    expect(read.value.blocks).toEqual([chart, block('tail')]);
+    expect(read.value.datasets).toEqual(first.datasets);
+    expect(read.value.outline).toBeUndefined();
+    const rest = await call(h.env, 'GET', `/v1/documents/${id}?blocks=a`);
+    expect(rest.body.blocks).toEqual([block('a')]);
+    expect(rest.body.datasets).toBeUndefined();
+    const missing = await call(h.env, 'GET', `/v1/documents/${id}?blocks=zzz`);
+    expect(missing).toMatchObject({ status: 404, body: { code: 'DOC_NOT_FOUND' } });
+  });
+
+  it('names nested blocks in diff and conflict, beside the top-level ones', async () => {
+    const h = setup();
+    const id = await create(h.env, first);
+    await edit(h.env, id, set('b', 'changed'));
+    const diff = await mcp(h.env, { action: 'diff', documentId: id });
+    expect(diff.value.changedBlocks).toEqual(['s']);
+    expect(diff.value.blocks).toEqual([
+      { id: 'b', type: 'text', kind: 'changed', fields: ['text'] },
+    ]);
+    const stale = await edit(h.env, id, set('a', 'late'));
+    expect(stale.body).toMatchObject({
+      code: 'DOC_CONFLICT',
+      changedBlocks: ['s'],
+      changedNested: ['b'],
+    });
+  });
+});
