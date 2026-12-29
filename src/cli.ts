@@ -1778,6 +1778,7 @@ const COMMANDS: Record<string, Command> = {
           source: sourceLabel(file),
           suggest: flags.suggest,
           localAssetCheck: createLocalAssetCheck(specDir(file)),
+          themeCatalog: themeCatalogFor(flags, io),
         }),
       );
       if (flags.json) {

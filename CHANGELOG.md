@@ -9,6 +9,13 @@ Release mechanics and the compatibility contract live in
 
 ## [Unreleased]
 
+### Fixed
+
+- `validate` (CLI and local MCP) reports a theme preset that `render` would not
+  find, at `$.theme.preset` or `$.theme.extends`, naming the closest one. The
+  local MCP `file` argument now says which file is a directory or empty, and what
+  to pass instead.
+
 ### Changed
 
 - The 12 built-in theme presets now look clearly different, not only in accent

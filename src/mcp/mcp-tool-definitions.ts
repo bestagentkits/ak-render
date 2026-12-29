@@ -453,12 +453,14 @@ export const VALIDATE_TOOL: McpTool<unknown> = {
 export function validateToolResult(
   args: Record<string, unknown>,
   localAssetCheck?: LocalAssetCheck,
+  themeCatalog?: ThemeCatalog,
 ): ToolResult {
   checkSpecArgument(args.spec);
   const result = validate(args.spec, {
     source: '<spec>',
     suggest: optionalBoolean(args, 'suggest'),
     ...(localAssetCheck === undefined ? {} : { localAssetCheck }),
+    ...(themeCatalog === undefined ? {} : { themeCatalog }),
   });
   const reply = { ...result, ...boundedDiagnostics(result.diagnostics) };
   return result.ok ? text(reply) : failure(reply);

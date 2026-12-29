@@ -129,6 +129,12 @@ function closestHint(name: string, catalog: ThemeCatalog): string {
   return closest === undefined ? '' : `; closest: ${closest} (themes lists the presets)`;
 }
 
+/** The diagnostic for a name no built-in, project or user preset has, or none. */
+export function unknownPresetMessage(name: string, catalog: ThemeCatalog): string | undefined {
+  if (Object.hasOwn(catalog.entries, name)) return undefined;
+  return `unknown theme preset "${name}"${closestHint(name, catalog)}`;
+}
+
 function resolveChain(
   name: string,
   catalog: ThemeCatalog,
@@ -140,7 +146,7 @@ function resolveChain(
     bag.add({
       code: 'SPEC_VALIDATION_ERROR',
       path: 'theme.preset',
-      message: `unknown theme preset "${name}"${closestHint(name, catalog)}`,
+      message: unknownPresetMessage(name, catalog) as string,
       details: { known: catalogPresetNames(catalog) },
     });
     return undefined;

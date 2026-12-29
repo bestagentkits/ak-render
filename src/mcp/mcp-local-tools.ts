@@ -10,7 +10,7 @@
  * network.
  */
 
-import { mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
 import { createLocalAssetCheck } from '../assets/local-asset-check.js';
 import { createModelResolver } from '../assets/model-assets.js';
@@ -305,8 +305,9 @@ const LOCAL_PATCH_TOOL: McpTool<McpContext> = {
 };
 
 /**
- * The real path of `file` when it lies under the working directory. An agent
- * edits the project's specs, never a file elsewhere on the machine.
+ * The real path of `file` when it is a non-empty file under the working
+ * directory. An agent edits the project's specs, never a file elsewhere on the
+ * machine.
  */
 function specFileInside(cwd: string, file: string): string {
   let real: string;
@@ -318,6 +319,17 @@ function specFileInside(cwd: string, file: string): string {
   const inside = relative(realpathSync(cwd), real);
   if (inside === '' || inside.split(sep)[0] === '..' || isAbsolute(inside)) {
     throw new ToolArgumentError(`${file} is outside the working directory`);
+  }
+  const stat = statSync(real);
+  if (!stat.isFile()) {
+    throw new ToolArgumentError(
+      `${file} is ${stat.isDirectory() ? 'a directory' : 'not a regular file'}; pass the path of a spec file (.yaml, .yml or .json) instead`,
+    );
+  }
+  if (readFileSync(real, 'utf8').trim() === '') {
+    throw new ToolArgumentError(
+      `${file} is empty; write a Page Spec into it, or pass the text as "spec" instead`,
+    );
   }
   return real;
 }
@@ -406,7 +418,7 @@ const LOCAL_VALIDATE_TOOL: McpTool<McpContext> = {
     return isDeckInput(args.spec)
       ? validateDeckTool(args, context.cwd)
       : (refusePageOverflow(args, 'validate') ??
-          validateToolResult(args, createLocalAssetCheck(context.cwd)));
+          validateToolResult(args, createLocalAssetCheck(context.cwd), themeCatalogFor(context)));
   },
 };
 
