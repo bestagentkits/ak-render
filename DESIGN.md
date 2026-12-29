@@ -95,6 +95,17 @@ The signature layer is `src/render/signature-styles.ts`, which ships on every pa
 - **Primary buttons** get a light sweep on hover.
 - Shared pieces that more than one feature uses live here: window dots, the browser frame (`.ak-frame-bar`, `.ak-frame-view`), and the checklist.
 
+## Skins
+
+Each built-in preset has a signature, the `skin` theme recipe (`src/render/skins/`). Tokens alone left the presets looking alike: the same aurora, white cards and layout with a different accent.
+
+- A skin covers atmosphere, hero, section heads, panels, KPIs, tables and chart strokes. It replaces the hero aurora.
+- It is token-driven like any recipe: no colour literal, no `url()`, no animation. Both schemes, token overrides, reduced motion and the night band keep working.
+- It applies before every other recipe, so an explicit recipe wins.
+- Text on a filled surface uses a pair the contrast test already guarantees (accent with `color-accent-contrast`, text with background), and keeps its colours in print.
+- Page grounds are dropped in print. Feature selectors go in that feature's sheet (`skin()` does this), so verification stays clean.
+- A new skin must be tellable from the others on an unlabelled contact sheet, in light and dark, and must read at 375px.
+
 ## Night band
 
 `src/render/surface-styles.ts`, emitted only on pages that use it: a section with `surface: inverse`, or a `cta`.

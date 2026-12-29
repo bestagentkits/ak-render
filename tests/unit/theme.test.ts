@@ -48,7 +48,7 @@ describe('theme presets', () => {
 
   it('emits token values as CSS custom properties', () => {
     const { html } = compile(SPEC, { theme: 'blueprint' });
-    expect(html).toContain('--ak-color-background:#f4f2ed');
+    expect(html).toContain('--ak-color-background:#eaf1fb');
     expect(html).toContain('--ak-font-mono:ui-monospace');
     expect(html).toContain('--ak-density'.replace('--ak-density', '--ak-motion-duration'));
   });

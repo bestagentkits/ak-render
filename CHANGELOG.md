@@ -11,6 +11,12 @@ Release mechanics and the compatibility contract live in
 
 ### Changed
 
+- The 12 built-in theme presets now look clearly different, not only in accent
+  and display face. Each has its own page atmosphere, hero, section heads,
+  panels, KPIs, tables and light and dark palette, through a new `skin` theme
+  recipe (`skin: none` turns it off). Pages rendered with a built-in preset,
+  including the default `editorial`, change their appearance. (#511)
+
 - The landing page clarifies OAuth inactivity expiry, the local MCP
   `publish` tool and the minimum Node.js version. (#504)
 
