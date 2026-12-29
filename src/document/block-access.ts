@@ -10,7 +10,7 @@
 import { deckNodes } from '../deck/outline.js';
 import { canonicalStringify, isPlainObject, type JsonValue } from '../json.js';
 import { type BlockChange, diffSpecs } from './block-diff.js';
-import { assignBlockIds, identifiedPair } from './block-ids.js';
+import { assignBlockIds, contentKey, identifiedPair } from './block-ids.js';
 import { diffByKind, isDeckSpec, nameDocumentIds } from './document-kind.js';
 
 type Block = Record<string, JsonValue> & { id: string; type: string };
@@ -123,32 +123,11 @@ function sitesOf(spec: JsonValue): Site[] {
 
 const idOf = (site: Site): string => site.node.id as string;
 
-/** The ids written in a spec, as opposed to ones derived from type and place. */
-function writtenIds(spec: JsonValue): Set<string> {
-  const ids = new Set<string>();
-  const walk = (value: unknown): void => {
-    if (Array.isArray(value)) for (const item of value) walk(item);
-    else if (isPlainObject(value)) {
-      if (typeof value.id === 'string') ids.add(value.id);
-      for (const child of Object.values(value)) walk(child);
-    }
-  };
-  walk(spec);
-  return ids;
-}
-
 /**
  * `spec` with every id the compiler would derive, the ids a read answers with.
  */
 export function withBlockIds(spec: JsonValue): JsonValue {
   return isDeckSpec(spec) ? nameDocumentIds(spec) : assignBlockIds(spec);
-}
-
-/** Both revisions named alike: `after` blocks carry the ids of the ones they continue. */
-function paired(before: JsonValue, after: JsonValue): [JsonValue, JsonValue] {
-  if (!isDeckSpec(before)) return identifiedPair(before, after);
-  const then = nameDocumentIds(before);
-  return [then, nameDocumentIds(after, then)];
 }
 
 /**
@@ -185,41 +164,104 @@ export function nestedChanges(before: JsonValue, after: JsonValue): string[] {
 export type RestoredBlocks =
   | {
       ok: true;
+      /** The result, with ids written only where a revision wrote them. */
       spec: JsonValue;
+      /** The same with an id on every block, those of `head` kept. */
+      named: JsonValue;
       /** Datasets left as they are now, because other blocks read them too. */
       keptDatasets: string[];
+      /** Assets the restored blocks use that are left as they are now. */
+      keptAssets: string[];
     }
   | { ok: false; missing: string }
   | { ok: false; message: string };
 
+type Node = Record<string, JsonValue>;
+
+/** The nodes of `named` whose id was derived: `raw` has none there. */
+function unwrittenIn(raw: unknown, named: unknown, out = new Set<Node>()): Set<Node> {
+  if (Array.isArray(named)) {
+    for (const [i, item] of named.entries()) unwrittenIn((raw as unknown[])?.[i], item, out);
+  } else if (isPlainObject(named)) {
+    const source = (isPlainObject(raw) ? raw : {}) as Node;
+    if (typeof named.id === 'string' && source.id === undefined) out.add(named as Node);
+    for (const [key, child] of Object.entries(named)) unwrittenIn(source[key], child, out);
+  }
+  return out;
+}
+
+/** A copy of `value` whose derived ids are noted in `to` as they were in `from`. */
+function copy<T>(value: T, from: ReadonlySet<Node>, to: Set<Node>): T {
+  if (Array.isArray(value)) return value.map((item) => copy(item, from, to)) as T;
+  if (!isPlainObject(value)) return value;
+  const out = Object.fromEntries(
+    Object.entries(value).map(([key, item]) => [key, copy(item, from, to)]),
+  ) as Node;
+  if (from.has(value as Node)) to.add(out);
+  return out as T;
+}
+
+/**
+ * For each block of `target`, the block of `now` that is the same one, or none.
+ * A written id settles it; otherwise only the content does, as when a file is
+ * edited by hand. Place alone is never taken as proof.
+ */
+function counterparts(
+  target: JsonValue,
+  was: readonly Site[],
+  now: JsonValue,
+  unwritten: ReadonlySet<Node>,
+): (Node | undefined)[] {
+  const held = new Map(sitesOf(now).map((site) => [idOf(site), site.node]));
+  const writtenNow = new Set(
+    [...held].filter(([, node]) => !unwritten.has(node)).map(([id]) => id),
+  );
+  const open = structuredClone(target);
+  const strip = (value: unknown): void => {
+    if (Array.isArray(value)) value.forEach(strip);
+    else if (isPlainObject(value)) {
+      if (typeof value.id === 'string' && !writtenNow.has(value.id)) delete value.id;
+      Object.values(value).forEach(strip);
+    }
+  };
+  strip(open);
+  const paired = sitesOf(isDeckSpec(open) ? nameDocumentIds(open, now) : assignBlockIds(open, now));
+  return was.map((_, i) => {
+    const id = paired[i]?.node.id;
+    return typeof id === 'string' ? held.get(id) : undefined;
+  });
+}
+
 /**
  * `head` with the blocks in `ids` as `target` had them, everything inside them
- * included. A block still there stays where it is; a removed one goes back
- * beside its old neighbours. Nothing else changes, and the caller validates the
- * result.
+ * included. The ids are the ones a read of `target` answers with. A block still
+ * there stays where it is; a removed one goes back beside its old neighbours.
+ * Where it cannot be told whether a block was removed or rewritten, nothing is
+ * restored. Nothing else changes, and the caller validates the result.
  */
 export function restoreBlocks(
   head: JsonValue,
   target: JsonValue,
   ids: readonly string[],
 ): RestoredBlocks {
-  const [now, then] = paired(head, target);
-  const next = structuredClone(now);
+  const next = structuredClone(withBlockIds(head));
+  const then = withBlockIds(target);
+  const unwritten = unwrittenIn(head, next);
+  const derived = unwrittenIn(target, then);
   const was = sitesOf(then);
-  // A removed block may be asked for by the id a read of `target` answers with.
-  const alias = sitesOf(withBlockIds(target));
-  const held = new Set(sitesOf(now).map(idOf));
   const wanted = new Set<string>();
   for (const id of ids) {
-    let found = was.find((site) => idOf(site) === id);
-    if (found === undefined && !held.has(id)) {
-      found = was[alias.findIndex((site) => idOf(site) === id)];
-    }
-    if (found === undefined) return { ok: false, missing: id };
-    wanted.add(idOf(found));
+    if (!was.some((site) => idOf(site) === id)) return { ok: false, missing: id };
+    wanted.add(id);
   }
 
-  const restored: Record<string, JsonValue>[] = [];
+  const now = counterparts(target, was, next, unwritten);
+  const claimed = new Set(now.filter((node) => node !== undefined));
+  const loose = sitesOf(next)
+    .map((site) => site.node)
+    .filter((node) => !claimed.has(node));
+
+  const restored: Node[] = [];
   const covered = new Set<string>();
   // Reading order, so a container is back before what goes into it.
   for (const [index, site] of was.entries()) {
@@ -227,20 +269,23 @@ export function restoreBlocks(
     if (site.parent !== undefined && covered.has(site.parent)) covered.add(id);
     if (!wanted.has(id) || covered.has(id)) continue;
     covered.add(id);
-    const node = structuredClone(site.node);
-    restored.push(node);
-    const sites = sitesOf(next);
-    const current = sites.find((other) => idOf(other) === id);
+    const written = !derived.has(site.node);
+    const node = copy(site.node, derived, unwritten);
+    const current = now[index];
     if (current !== undefined) {
-      for (const key of Object.keys(current.node)) delete current.node[key];
-      Object.assign(current.node, node);
+      if (!written) node.id = current.id as string;
+      const keptDerived = written ? false : unwritten.has(current);
+      for (const key of Object.keys(current)) delete current[key];
+      Object.assign(current, node);
+      if (keptDerived) unwritten.add(current);
+      else unwritten.delete(current);
+      unwritten.delete(node);
+      restored.push(current);
       continue;
     }
-    const container =
-      site.parent === undefined
-        ? (next as Record<string, JsonValue>)
-        : sites.find((other) => idOf(other) === site.parent)?.node;
-    let holder: unknown = container;
+
+    const parentAt = was.findIndex((other) => idOf(other) === site.parent);
+    let holder: unknown = site.parent === undefined ? next : now[parentAt];
     for (const step of site.path.slice(0, -1)) {
       holder = (holder as Record<string, unknown> | undefined)?.[step];
     }
@@ -255,49 +300,67 @@ export function restoreBlocks(
         } instead`,
       };
     }
-    const placeOf = (other: Site) =>
-      list.findIndex((item) => isPlainObject(item) && item.id === idOf(other));
-    const beside = (other: Site) =>
-      other.parent === site.parent && other.path.join('/') === site.path.join('/');
-    const before = was
-      .slice(0, index)
-      .filter((other) => beside(other) && placeOf(other) >= 0)
-      .at(-1);
-    const after = was.slice(index + 1).find((other) => beside(other) && placeOf(other) >= 0);
-    const at =
-      before !== undefined
-        ? placeOf(before) + 1
-        : after !== undefined
-          ? placeOf(after)
-          : list.length;
+    const placeOf = (at: number) => (now[at] === undefined ? -1 : list.indexOf(now[at]));
+    const beside = was.flatMap((other, at) =>
+      other.parent === site.parent && other.path.join('/') === site.path.join('/') ? [at] : [],
+    );
+    const before = beside.filter((at) => at < index && placeOf(at) >= 0).at(-1);
+    const after = beside.find((at) => at > index && placeOf(at) >= 0);
+    const low = before === undefined ? -1 : placeOf(before);
+    let high = after === undefined ? list.length : placeOf(after);
+    if (high <= low) high = list.length;
+    const rewritten = (list.slice(low + 1, high) as Node[]).some(
+      (other) =>
+        loose.includes(other) &&
+        other.type === site.node.type &&
+        (!written || unwritten.has(other)),
+    );
+    const moved = !written && loose.some((other) => contentKey(other) === contentKey(site.node));
+    if (rewritten || moved) {
+      return {
+        ok: false,
+        message: `block "${id}" has no written id and may have been rewritten or moved since, so which block it is now cannot be told; restore the whole revision, or edit that block`,
+      };
+    }
+    const at = before !== undefined ? low + 1 : after !== undefined ? placeOf(after) : list.length;
     list.splice(at, 0, node);
+    now[index] = node;
+    restored.push(node);
   }
 
   const seen = new Set<string>();
-  for (const site of sitesOf(next)) {
-    if (seen.has(idOf(site))) {
+  const sites = sitesOf(next);
+  for (const { node } of sites) {
+    if (unwritten.has(node)) continue;
+    if (seen.has(node.id as string)) {
       return {
         ok: false,
-        message: `block "${idOf(site)}" has moved since; restore the blocks that held it then and hold it now together`,
+        message: `block "${node.id}" has moved since; restore the blocks that held it then and hold it now together`,
       };
     }
-    seen.add(idOf(site));
+    seen.add(node.id as string);
+  }
+  for (const { node } of sites) {
+    if (!unwritten.has(node)) continue;
+    let id = node.id as string;
+    for (let n = 2; seen.has(id); n += 1) id = `${node.id}-${n}`;
+    node.id = id;
+    seen.add(id);
   }
 
-  const keptDatasets = restoreTables(next, then, restored);
-
-  // Ids nobody wrote stay unwritten.
-  const written = new Set([...writtenIds(head), ...writtenIds(target)]);
-  for (const site of sitesOf(next)) if (!written.has(idOf(site))) delete site.node.id;
-  return { ok: true, spec: next, keptDatasets };
+  const kept = restoreTables(next, then, restored);
+  const bare = new Set<Node>();
+  const spec = copy(next, unwritten, bare);
+  for (const node of bare) delete (node as Node).id;
+  return { ok: true, spec, named: next, ...kept };
 }
 
 /** Bring back the datasets and assets the restored blocks need. */
 function restoreTables(
   next: JsonValue,
   then: JsonValue,
-  restored: readonly Record<string, JsonValue>[],
-): string[] {
+  restored: readonly Node[],
+): { keptDatasets: string[]; keptAssets: string[] } {
   // Datasets are named by `dataRef`; an asset by any string that says its key.
   const refs = new Set<string>();
   const used = new Set<string>();
@@ -306,27 +369,31 @@ function restoreTables(
     if (typeof value === 'string') used.add(value);
     else if (Array.isArray(value)) value.forEach(walk);
     else if (isPlainObject(value)) {
-      inside.add(value.id);
+      inside.add(value);
       if (typeof value.dataRef === 'string') refs.add(value.dataRef);
       Object.values(value).forEach(walk);
     }
   };
   for (const node of restored) walk(node);
 
-  const kept: string[] = [];
+  const keptDatasets: string[] = [];
+  const keptAssets: string[] = [];
   for (const table of ['datasets', 'assets'] as const) {
     const current = tableOf(next, table);
     for (const [name, value] of Object.entries(tableOf(then, table))) {
       if (!(table === 'assets' ? used : refs).has(name)) continue;
       const present = current[name];
       if (present !== undefined) {
-        if (table === 'assets' || canonicalStringify(present) === canonicalStringify(value))
+        if (canonicalStringify(present) === canonicalStringify(value)) continue;
+        if (table === 'assets') {
+          keptAssets.push(name);
           continue;
+        }
         const shared = blocksOf(next).some(
-          ({ block }) => !inside.has(block.id) && binds(block, [name]),
+          (found) => !inside.has(found.value ?? found.block) && binds(found.block, [name]),
         );
         if (shared) {
-          kept.push(name);
+          keptDatasets.push(name);
           continue;
         }
       }
@@ -334,5 +401,5 @@ function restoreTables(
       root[table] = { ...tableOf(next, table), [name]: structuredClone(value) };
     }
   }
-  return kept;
+  return { keptDatasets, keptAssets };
 }

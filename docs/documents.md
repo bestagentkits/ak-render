@@ -239,12 +239,17 @@ ids). An outline key such as `#2` names that top-level block. An unknown id is
 `DOC_NOT_FOUND`.
 
 A restore with `blocks` brings those blocks back as `revision` had them,
-everything inside them included, and changes nothing else. A block still in the
-document stays where it is; a removed one goes back beside its old neighbours.
-A block that was added after `revision` is not in it and is refused. A missing
-dataset the block reads comes back with it. A changed one comes back only when
-no other block reads it; otherwise it stays, and the answer lists it in
-`keptDatasets`. Deck locks apply as they do to any restore.
+everything inside them included, and changes nothing else. The ids and `#n`
+keys name blocks as that revision reads them (`get` with `revision`), not as the
+head does. A block still in the document stays where it is; a removed one goes
+back beside its old neighbours. A written `id` follows its block; a block
+without one is followed by its content, and when it cannot be told whether it
+was removed or rewritten the restore is refused (`DOC_REJECTED`) and nothing is
+written. A block that was added after `revision` is not in it and is refused. A
+missing dataset or asset the block uses comes back with it. A changed dataset
+comes back only when no other block reads it; otherwise it stays, and the answer
+lists it in `keptDatasets`. A changed asset always stays and is listed in
+`keptAssets`. Deck locks apply as they do to any restore.
 
 ### Diff
 

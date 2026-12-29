@@ -923,4 +923,39 @@ describe('targeted reads, nested changes and selective restore', () => {
     expect((await restore('head')).body.code).toBe('DOC_REJECTED');
     expect((await restore('main')).status).toBe(201);
   });
+
+  it('restores the id-less block that revision names by id or #n', async () => {
+    const h = setup();
+    const plain = (...values: string[]) => ({
+      title: 'Notes',
+      blocks: values.map((value) => ({ type: 'text', text: value })),
+    });
+    const texts = ['alpha one two three', 'beta four five six', 'gamma seven eight'];
+    const id = await create(h.env, plain(...texts));
+    const first = await mcp(h.env, { action: 'get', documentId: id, blocks: ['#1'] });
+    const edited = [
+      'brand new intro',
+      'alpha one two three EDIT',
+      'beta four five six EDIT',
+      'gamma seven eight',
+    ];
+    await call(h.env, 'POST', `/v1/documents/${id}/revisions`, {
+      baseRevision: 1,
+      spec: plain(...edited),
+    });
+    const restore = (key: string, baseRevision: number) =>
+      call(h.env, 'POST', `/v1/documents/${id}/restore`, {
+        baseRevision,
+        revision: 1,
+        blocks: [key],
+      });
+    expect((await restore('#1', 2)).status).toBe(201);
+    // The same block by its id: already restored, so nothing changes.
+    expect((await restore(first.value.blocks[0].id, 3)).body.unchanged).toBe(true);
+    const read = await call(h.env, 'GET', `/v1/documents/${id}?spec=1`);
+    expect(read.body.spec.blocks).toEqual(
+      plain(edited[0] as string, edited[1] as string, texts[1] as string, edited[3] as string)
+        .blocks,
+    );
+  });
 });

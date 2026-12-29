@@ -558,21 +558,28 @@ function badBlocks(blocks: unknown): DocRefusal | undefined {
     : refusal('DOC_BAD_REQUEST', `blocks is a list of 1 to ${max} block ids`);
 }
 
-/**
- * What a restore writes over `head`: the whole of `target`, or with `blocks`
- * only those of it.
- */
-function broughtBack(
+interface BroughtBack {
+  spec: JsonValue;
+  keptDatasets?: string[];
+  keptAssets?: string[];
+}
+
+/** `blocks` of `target` over `head`, both as their revisions were written. */
+function restoredOver(
   head: JsonValue,
   target: JsonValue,
   blocks: unknown,
   revision: number,
-): DocRefusal | { spec: JsonValue; keptDatasets?: string[] } {
-  if (blocks === undefined) return { spec: target };
+): DocRefusal | (BroughtBack & { unchanged: boolean }) {
   const made = restoreBlocks(head, target, blocks as string[]);
   if (made.ok) {
-    const { spec, keptDatasets } = made;
-    return { spec, ...(keptDatasets.length > 0 ? { keptDatasets } : {}) };
+    const { keptDatasets, keptAssets } = made;
+    return {
+      spec: made.named,
+      unchanged: canonicalStringify(made.spec) === canonicalStringify(head),
+      ...(keptDatasets.length > 0 ? { keptDatasets } : {}),
+      ...(keptAssets.length > 0 ? { keptAssets } : {}),
+    };
   }
   return 'missing' in made
     ? refusal(
@@ -604,17 +611,48 @@ export function createDocumentService(options: DocumentServiceOptions): Document
     return historyOf(options, reference);
   }
 
-  async function load(history: History, revision: number): Promise<JsonValue | DocRefusal> {
+  /** A revision as it was written, ids left out where it left them out. */
+  async function loadWritten(history: History, revision: number): Promise<JsonValue | DocRefusal> {
     const meta = history.metas.get(revision);
     if (meta === undefined) {
       return refusal('DOC_REJECTED', `revision ${revision} cannot be read`);
     }
     const loaded = await store.load(history.documentId, { revision: meta.id });
     if (!loaded.ok) return fromStore(loaded);
+    return readSpec(loaded.document.spec) as JsonValue;
+  }
+
+  async function load(history: History, revision: number): Promise<JsonValue | DocRefusal> {
+    const written = await loadWritten(history, revision);
+    if (isRefusal(written)) return written;
     // A file written by hand may leave ids out; address its blocks by the
     // derived ids, which the first patch writes into it.
-    const identified = withIds(loaded.document.spec);
+    const identified = withIds(written);
     return isRefusal(identified) ? identified : identified.spec;
+  }
+
+  /**
+   * What a restore writes over `head`: the whole of revision `target`, or with
+   * `blocks` only those of it.
+   */
+  async function broughtBack(
+    history: History,
+    head: JsonValue,
+    target: number,
+    blocks: unknown,
+  ): Promise<DocRefusal | BroughtBack> {
+    if (blocks === undefined) {
+      const spec = await load(history, target);
+      return isRefusal(spec) ? spec : { spec };
+    }
+    const now = await loadWritten(history, history.head);
+    if (isRefusal(now)) return now;
+    const then = await loadWritten(history, target);
+    if (isRefusal(then)) return then;
+    const made = restoredOver(now, then, blocks, target);
+    if (isRefusal(made)) return made;
+    const { unchanged, ...rest } = made;
+    return unchanged ? { ...rest, spec: head } : rest;
   }
 
   /** The revision named by `args[name]`, or the head when it is not given. */
@@ -1115,9 +1153,8 @@ export function createDocumentService(options: DocumentServiceOptions): Document
     const target = restoreTarget(history, args, action);
     if (target === undefined || target < 1) return [];
     const head = await load(history, history.head);
-    const wanted = await load(history, target);
-    if (isRefusal(head) || isRefusal(wanted)) return [];
-    const made = broughtBack(head, wanted, args.blocks, target);
+    if (isRefusal(head)) return [];
+    const made = await broughtBack(history, head, target, args.blocks);
     return isRefusal(made) ? [] : overriddenLocks(head, made.spec);
   }
 
@@ -1157,9 +1194,7 @@ export function createDocumentService(options: DocumentServiceOptions): Document
         return alreadyHeld(keyed, current, async (head, history) => {
           const wanted = numberOf(history, args.revision);
           if (wanted === undefined) return current;
-          const spec = await load(history, wanted);
-          if (isRefusal(spec)) return spec;
-          const made = broughtBack(head, spec, args.blocks, wanted);
+          const made = await broughtBack(history, head, wanted, args.blocks);
           return isRefusal(made) ? made : made.spec;
         });
       }
@@ -1176,11 +1211,9 @@ export function createDocumentService(options: DocumentServiceOptions): Document
             : `restore needs the revision to bring back, 1 to ${head}`,
         );
       }
-      const wanted = await load(current.history, target);
-      if (isRefusal(wanted)) return wanted;
-      const made = broughtBack(current.spec, wanted, args.blocks, target);
+      const made = await broughtBack(current.history, current.spec, target, args.blocks);
       if (isRefusal(made)) return { ...made, currentRevision: head };
-      const { spec, keptDatasets } = made;
+      const { spec, keptDatasets, keptAssets } = made;
       const summary =
         parsed.summary ??
         (action === 'undo'
@@ -1198,6 +1231,7 @@ export function createDocumentService(options: DocumentServiceOptions): Document
         ...answer,
         ...(overridden.length > 0 ? { overriddenLocks: overridden } : {}),
         ...(keptDatasets === undefined ? {} : { keptDatasets }),
+        ...(keptAssets === undefined ? {} : { keptAssets }),
       };
     });
   }

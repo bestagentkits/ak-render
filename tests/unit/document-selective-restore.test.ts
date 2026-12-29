@@ -85,16 +85,74 @@ describe('restoreBlocks', () => {
     expect(shared.keptDatasets).toEqual(['sales']);
   });
 
-  it('follows id-less blocks by their content and writes no ids into them', () => {
-    const plain = (...values: string[]) =>
-      page(...values.map((value) => ({ type: 'text', text: value })));
-    const target = plain('the plan for spring is ready');
-    const head = plain('a new opening paragraph', 'the plan for spring is now ready');
-    // The id a read of the head answers with, for its second block.
-    const [, read] = (withBlockIds(head as never) as Reply).blocks;
-    expect(restored(head, target, [read.id]).spec).toEqual(
-      plain('a new opening paragraph', 'the plan for spring is ready'),
+  const plain = (...values: string[]) =>
+    page(...values.map((value) => ({ type: 'text', text: value })));
+  const idsOf = (spec: object) =>
+    (withBlockIds(spec as never) as Reply).blocks.map((b: Reply) => b.id as string);
+
+  it('brings back exactly the id-less block the revision names', () => {
+    const texts = ['alpha one two three', 'beta four five six', 'gamma seven eight'];
+    const target = plain(...texts);
+    const edited = [
+      'brand new intro',
+      'alpha one two three EDIT',
+      'beta four five six EDIT',
+      'gamma seven eight',
+    ];
+    for (const [i, id] of idsOf(target).entries()) {
+      const want = [...edited];
+      want[i + 1] = texts[i] as string;
+      expect(restored(plain(...edited), target, [id]).spec).toEqual(plain(...want));
+    }
+  });
+
+  it('refuses an id-less block that may have been rewritten or moved', () => {
+    const target = plain('alpha one two', 'beta four five', 'gamma seven eight');
+    const [, beta] = idsOf(target);
+    const rewritten = plain('alpha one two', 'something else entirely', 'gamma seven eight');
+    const moved = page(
+      { type: 'text', text: 'alpha one two' },
+      { type: 'text', text: 'gamma seven eight' },
+      { type: 'section', title: 'S', blocks: [{ type: 'text', text: 'beta four five' }] },
     );
+    for (const head of [rewritten, moved]) {
+      expect(restoreBlocks(head as never, target as never, [beta as string])).toMatchObject({
+        ok: false,
+        message: expect.stringContaining('cannot be told'),
+      });
+    }
+  });
+
+  it('puts a removed id-less block back, and follows one whose written id was dropped', () => {
+    const target = plain('alpha one two', 'beta four five', 'gamma seven eight');
+    const head = plain('a new intro', 'alpha one two', 'gamma seven eight');
+    expect(restored(head, target, [idsOf(target)[1] as string]).spec).toEqual(
+      plain('a new intro', 'alpha one two', 'beta four five', 'gamma seven eight'),
+    );
+    const named = page(text('a', 'the plan for spring'));
+    expect(restored(plain('the plan for spring is ready'), named, ['a']).spec).toEqual(named);
+  });
+
+  it('keeps a changed asset and names it', () => {
+    const deck = (src: string, alt: string) => ({
+      kind: 'deck',
+      version: 1,
+      meta: { title: 'Talk' },
+      assets: { logo: { type: 'image', src } },
+      slides: [
+        {
+          id: 'one',
+          layout: 'title-content',
+          objects: [{ id: 'pic', type: 'image', slot: 'body', asset: 'logo', alt }],
+        },
+      ],
+    });
+    const made = restoreBlocks(deck('data:new', 'new') as never, deck('data:old', 'old') as never, [
+      'pic',
+    ]) as Reply;
+    expect(made.keptAssets).toEqual(['logo']);
+    expect(made.spec.assets).toEqual(deck('data:new', '').assets);
+    expect(made.spec.slides[0].objects[0].alt).toBe('old');
   });
 });
 
@@ -193,5 +251,39 @@ describe('restore with blocks, through the service', () => {
     await ok(service.restore({ ...call, blocks: ['main'], confirm: true }));
     const read = await ok(service.get({ documentId: 'talk', blocks: ['head', 'main'] }));
     expect(read.blocks.map((b: Reply) => b.text)).toEqual(['New title', 'Old body']);
+  });
+
+  it('reads ids as the named revision does in a stored spec without ids', async () => {
+    const service = setup();
+    const texts = ['alpha one two three', 'beta four five six', 'gamma seven eight'];
+    const plain = (...values: string[]) =>
+      page(...values.map((value) => ({ type: 'text', text: value })));
+    await ok(service.create({ spec: plain(...texts), documentId: 'doc' }));
+    const first = await ok(service.get({ documentId: 'doc', includeSpec: true }));
+    const edited = [
+      'brand new intro',
+      'alpha one two three EDIT',
+      'beta four five six EDIT',
+      'gamma seven eight',
+    ];
+    await ok(
+      service.patch({ documentId: 'doc', baseRevision: 1, confirm: true, spec: plain(...edited) }),
+    );
+    await ok(
+      service.restore({
+        documentId: 'doc',
+        revision: 1,
+        baseRevision: 2,
+        blocks: [first.spec.blocks[1].id],
+        confirm: true,
+      }),
+    );
+    const read = await ok(service.get({ documentId: 'doc', includeSpec: true }));
+    expect(read.spec.blocks.map((b: Reply) => b.text)).toEqual([
+      edited[0],
+      edited[1],
+      texts[1],
+      edited[3],
+    ]);
   });
 });

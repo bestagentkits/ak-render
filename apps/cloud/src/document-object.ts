@@ -481,7 +481,7 @@ export class DocumentObject {
 
     let prepared: PreparedSpec | DocRefusal;
     let restoredFrom: number | undefined;
-    let keptDatasets: string[] = [];
+    let kept: { keptDatasets?: string[]; keptAssets?: string[] } = {};
     if (op === 'restore') {
       restoredFrom = wholeNumber(body.revision);
       if (restoredFrom === undefined) return refuse(docRefusal('DOC_BAD_REQUEST', 'restore needs the revision to bring back'));
@@ -490,7 +490,7 @@ export class DocumentObject {
       if (body.blocks === undefined) {
         prepared = { spec: target.spec, ...(await hashSpec(target.spec)) };
       } else {
-        const ids = blockIdList(body.blocks, head.spec);
+        const ids = blockIdList(body.blocks, target.spec);
         if (isDocRefusal(ids)) return refuse(ids);
         if (isCanvas(head.spec)) return refuse(docRefusal('DOC_BAD_REQUEST', 'a design has no blocks'));
         const made = restoreBlocks(head.spec, target.spec, ids);
@@ -501,7 +501,10 @@ export class DocumentObject {
               : docRefusal('DOC_REJECTED', made.message),
           );
         }
-        keptDatasets = made.keptDatasets;
+        kept = {
+          ...(made.keptDatasets.length > 0 ? { keptDatasets: made.keptDatasets } : {}),
+          ...(made.keptAssets.length > 0 ? { keptAssets: made.keptAssets } : {}),
+        };
         prepared = await prepareSpec({ spec: made.spec });
       }
     } else {
@@ -544,7 +547,7 @@ export class DocumentObject {
       const answer = {
         ok: true,
         unchanged: true,
-        ...(keptDatasets.length > 0 ? { keptDatasets } : {}),
+        ...kept,
         document: viewOf(meta),
         revision: publicRevision(head.record),
       };
@@ -599,7 +602,7 @@ export class DocumentObject {
     };
     const answer = {
       ok: true,
-      ...(keptDatasets.length > 0 ? { keptDatasets } : {}),
+      ...kept,
       document: viewOf(next),
       revision: publicRevision(record),
     };
