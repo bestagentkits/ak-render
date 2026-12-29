@@ -7,6 +7,18 @@ import { createModelResolver } from '../../src/assets/model-assets.js';
 import { createPointCloudResolver } from '../../src/assets/point-cloud-assets.js';
 import { ExportError, exportPage, pickBrowser } from '../../src/export/page-export.js';
 import { compile, VERSION } from '../../src/index.js';
+import {
+  AGENT_REPORT,
+  type AgentReport,
+  type Artifact,
+  agentCost,
+  CONTEXT_LOSS_GAPS,
+  EXPORT_RUNS,
+  type FixtureRun,
+  FRAMES,
+  markdown,
+  type ViewportRun,
+} from './bench-3d-report.js';
 import { browserWorkspace } from './browser-workspace.js';
 
 // Frame time, render time, draw calls, context loss, disposal and export
@@ -31,57 +43,17 @@ const FIXTURES = [
   'morph-3d-shapes',
   'terrain-3d-alpine',
 ] as const;
-/**
- * Fixtures whose runtime does not yet react to WebGL context loss. The bench
- * asserts the gap as it stands, so a fix fails here and must remove the entry.
- */
-const CONTEXT_LOSS_GAPS: Record<string, string> = {};
 const VIEWPORTS = [
   { name: 'mobile', width: 375, height: 812, scale: 1, isMobile: true, hasTouch: true },
   { name: 'tablet', width: 768, height: 1024, scale: 1, isMobile: true, hasTouch: true },
   { name: 'desktop', width: 1440, height: 900, scale: 1, isMobile: false, hasTouch: false },
   { name: 'desktop-2x', width: 1440, height: 900, scale: 2, isMobile: false, hasTouch: false },
 ] as const;
-const FRAMES = 120;
-const EXPORT_RUNS = 5;
-/** Agent calls a 3D page task takes: render the spec, export the still. Assumed, not measured. */
-const ROUND_TRIPS = 2;
-
 const fixtureDir = fileURLToPath(new URL('../../fixtures/3d/', import.meta.url));
 const baselineDir = fileURLToPath(new URL('../../docs/artifacts/', import.meta.url));
 const workspace = browserWorkspace('bench-3d');
 
-interface ViewportRun {
-  viewport: string;
-  width: number;
-  dpr: number;
-  profile: string;
-  frameMs: { p50: number; p95: number };
-  renderMs: { p50: number; p95: number };
-  calls: number;
-  triangles: number;
-  contextLoss: { lostState: string; restoredState: string };
-  disposal: { cyclesLeak: boolean; emptyAfterUnmount: boolean; remountState: string };
-}
-
-interface FixtureRun {
-  fixture: string;
-  htmlBytes: number;
-  agent: { specBytes: number; specTokensEstimate: number; roundTrips: number; source: 'assumed' };
-  viewports: ViewportRun[];
-  export: {
-    format: 'png';
-    browser: string;
-    runs: number;
-    ok: number;
-    ms: { p50: number; max: number };
-    errors: { code: string; message: string }[];
-  };
-}
-
 const round1 = (n: number) => Math.round(n * 10) / 10;
-const thousands = (n: number) => n.toLocaleString('en-US');
-const ms = (n: number) => n.toFixed(1);
 
 function quantile(values: number[], q: number): number {
   const sorted = [...values].sort((a, b) => a - b);
@@ -187,70 +159,11 @@ async function gpuInfo(page: Page): Promise<string> {
   });
 }
 
-interface Artifact {
-  meta: Record<string, string | boolean>;
-  fixtures: FixtureRun[];
-}
-
-function markdown(artifact: Artifact): string {
-  const { meta } = artifact;
-  const lines = [
-    '# 3D benchmark',
-    '',
-    'Produced by `pnpm bench:3d:update` (`tests/browser/bench-3d.spec.ts`); `pnpm bench:3d` re-runs it',
-    'and fails when draw calls or triangles drift from this baseline.',
-    '',
-    `- **Frame ms** is the gap between ${FRAMES} animation frames. It is vsync-capped (16.7 ms at 60 Hz), so it shows dropped frames, not headroom.`,
-    '- **Render ms** is CPU submit time of `renderer.render` only; it excludes GPU work, which frame ms shows on a software GPU.',
-    '- **Draws** and **triangles** come from `renderer.info`; they are not a GPU memory measurement.',
-    '- **Profile** is the runtime quality tier and device pixel ratio: `low` (coarse pointer) has no shadows or antialiasing, so rows with different profiles are not comparable.',
-    meta.softwareGpu
-      ? '- **Software renderer.** This baseline ran on a software GPU (SwiftShader), headless; real hardware is faster. Compare runs on the same machine only.'
-      : '- Hardware GPU.',
-    '',
-    Object.entries(meta)
-      .map(([key, value]) => `- ${key}: ${value}`)
-      .join('\n'),
-    '',
-    '| Fixture | Viewport | Profile | Frame p50 / p95 ms | Render p50 / p95 ms | Draws | Triangles | Context loss | 10-cycle leak |',
-    '| --- | --- | --- | ---: | ---: | ---: | ---: | --- | --- |',
-  ];
-  for (const fixture of artifact.fixtures) {
-    for (const run of fixture.viewports) {
-      lines.push(
-        `| ${fixture.fixture} | ${run.viewport} ${run.width} | ${run.profile} | ${ms(run.frameMs.p50)} / ${ms(run.frameMs.p95)} | ${ms(run.renderMs.p50)} / ${ms(run.renderMs.p95)} | ${thousands(run.calls)} | ${thousands(run.triangles)} | ${run.contextLoss.lostState} → ${run.contextLoss.restoredState} | ${run.disposal.cyclesLeak ? 'yes' : 'no'} |`,
-      );
-    }
-  }
-  lines.push(
-    '',
-    `Agent cost is assumed, not measured: spec tokens are bytes / 4 and a page task is ${ROUND_TRIPS} calls (render, export). User tokens are not measured here; \`pnpm bench:agent\` measures live-model tokens.`,
-    '',
-    `| Fixture | Spec bytes | Spec tokens (assumed) | Round-trips (assumed) | HTML bytes | PNG export ok | Export p50 ms | Export max ms (n=${EXPORT_RUNS}) |`,
-    '| --- | ---: | ---: | ---: | ---: | --- | ---: | ---: |',
-  );
-  for (const f of artifact.fixtures) {
-    lines.push(
-      `| ${f.fixture} | ${thousands(f.agent.specBytes)} | ${thousands(f.agent.specTokensEstimate)} | ${f.agent.roundTrips} | ${thousands(f.htmlBytes)} | ${f.export.ok}/${f.export.runs} | ${ms(f.export.ms.p50)} | ${ms(f.export.ms.max)} |`,
-    );
-  }
-  lines.push('', 'Export time includes launching the browser.');
-  const gaps = Object.entries(CONTEXT_LOSS_GAPS);
-  if (gaps.length > 0) {
-    lines.push(
-      '',
-      'Known gaps: a context loss state of `ready → ready` means the runtime ignores WebGL context loss.',
-      '',
-      ...gaps.map(([fixture, issue]) => `- ${fixture}: ${issue}`),
-    );
-  }
-  return `${lines.join('\n')}\n`;
-}
-
 test('3D benchmark @bench', async ({ browser, browserName }, testInfo) => {
   test.setTimeout(1_200_000);
   const results: FixtureRun[] = [];
   let gpu = '';
+  const report = JSON.parse(readFileSync(join(baselineDir, AGENT_REPORT), 'utf8')) as AgentReport;
   const exportBrowser = (await pickBrowser()).path;
 
   for (const name of FIXTURES) {
@@ -323,12 +236,7 @@ test('3D benchmark @bench', async ({ browser, browserName }, testInfo) => {
     results.push({
       fixture: name,
       htmlBytes: Buffer.byteLength(html),
-      agent: {
-        specBytes,
-        specTokensEstimate: Math.round(specBytes / 4),
-        roundTrips: ROUND_TRIPS,
-        source: 'assumed',
-      },
+      agent: agentCost(name, specBytes, report),
       viewports,
       export: {
         format: 'png',

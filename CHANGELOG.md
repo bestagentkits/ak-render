@@ -11,6 +11,9 @@ Release mechanics and the compatibility contract live in
 
 ### Added
 
+- The 3D benchmark reports measured live-model tokens and round-trips for the
+  bars, network and globe tasks, naming their source; the other fixtures keep
+  the labelled estimate. (#183)
 - Editable pages reorder blocks by dragging a handle shown beside the hovered
   or selected block, by mouse or touch, with a drop line, Escape to cancel and
   one-step undo. Block ids are kept, and Move up/down and Alt+arrows work as
