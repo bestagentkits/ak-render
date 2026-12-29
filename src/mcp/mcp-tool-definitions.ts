@@ -67,7 +67,7 @@ import { repair } from '../spec/repair.js';
 import { validate } from '../spec/validate.js';
 import { presetDetail, presetSummary } from '../theme/preset-guide.js';
 import { builtinPresetEntries, DEFAULT_PRESET, type PresetEntry } from '../theme/presets.js';
-import type { ThemeCatalog } from '../theme/theme-catalog.js';
+import { builtinThemeCatalog, type ThemeCatalog } from '../theme/theme-catalog.js';
 import {
   boundedDiagnostics,
   failure,
@@ -460,7 +460,8 @@ export function validateToolResult(
     source: '<spec>',
     suggest: optionalBoolean(args, 'suggest'),
     ...(localAssetCheck === undefined ? {} : { localAssetCheck }),
-    ...(themeCatalog === undefined ? {} : { themeCatalog }),
+    // The hosted server renders the built-in presets only.
+    themeCatalog: themeCatalog ?? builtinThemeCatalog(),
   });
   const reply = { ...result, ...boundedDiagnostics(result.diagnostics) };
   return result.ok ? text(reply) : failure(reply);

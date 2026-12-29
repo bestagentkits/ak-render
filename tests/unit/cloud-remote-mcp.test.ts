@@ -406,6 +406,16 @@ describe('remote MCP: authorization', () => {
     expect(r2.objects.size).toBe(0);
   });
 
+  it('refuses a theme preset the hosted render does not have', async () => {
+    const { env } = harness();
+    const { reply, payload } = await tool(env, 'validate', {
+      spec: `${YAML_SPEC}\ntheme:\n  preset: editoral\n`,
+    });
+    expect(reply.isError).toBe(true);
+    expect(JSON.stringify(payload)).toContain('closest: editorial');
+    expect(JSON.stringify(payload)).toContain('$.theme.preset');
+  });
+
   it('reuses an accepted bearer across requests instead of asking upstream again', async () => {
     const { env, fetchMock } = harness();
     await tool(env, 'validate', { spec: SPEC });

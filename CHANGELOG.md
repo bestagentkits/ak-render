@@ -18,6 +18,7 @@ Release mechanics and the compatibility contract live in
 
 ### Fixed
 
+- The hosted `validate` also refuses a theme preset that is not built in.
 - `validate` (CLI and local MCP) reports a theme preset that `render` would not
   find, at `$.theme.preset` or `$.theme.extends`, naming the closest one. The
   local MCP `file` argument now says which file is a directory or empty, and what
