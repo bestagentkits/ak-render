@@ -16,6 +16,19 @@ Release mechanics and the compatibility contract live in
   panels, KPIs, tables and light and dark palette, through a new `skin` theme
   recipe (`skin: none` turns it off). Pages rendered with a built-in preset,
   including the default `editorial`, change their appearance. (#511)
+- `themes` (CLI and both MCP servers) lists each preset's mood, best use, fonts
+  and light colours, one line each, and `themes <name>` (MCP: `name`) gives one
+  preset in full. (#512)
+
+- MCP servers now serve a tool-based `ak-render` skill, with a section for the
+  local or the hosted server, plus reference files for themes, recipes, common
+  diagnostics and `patch`. `npx skills add` still installs the CLI skill, which
+  gains the same references. (#512, #295)
+
+- The local MCP `render` and `validate` tools take `file` instead of `spec`.
+  Errors name the next step: a path passed as `spec`, a missing argument, and
+  near names for an unknown theme, block type or motion recipe. A `patch` that
+  applies nothing no longer echoes the spec back. (#512)
 
 - The landing page clarifies OAuth inactivity expiry, the local MCP
   `publish` tool and the minimum Node.js version. (#504)
