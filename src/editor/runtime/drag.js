@@ -18,6 +18,8 @@ const SLOP = 5;
 const EDGE = 72;
 /** Room kept above a moved block, and between it and the toolbar. */
 const ROOM = 32;
+/** How long a pointer may be off the editor, on its way to the handle. */
+const LINGER = 300;
 
 function element(className, parent) {
   const made = document.createElement('div');
@@ -96,6 +98,8 @@ export function createDragHandle({ editor, host, strings, nameOf, bottomInset, o
   let press = null;
   let frame = 0;
   let scrollFrame = 0;
+  let leaving = 0;
+  const stay = () => clearTimeout(leaving);
 
   const domOf = (pos) => {
     const dom = view.nodeDOM(pos);
@@ -324,10 +328,17 @@ export function createDragHandle({ editor, host, strings, nameOf, bottomInset, o
     hovered = block.dataset.blockId;
     sync();
   });
+  // A handle in the margin is outside the editor's box: the pointer leaves it
+  // to get there, from any height of a tall block. Coming back, onto the handle
+  // included, keeps the block; staying away gives the named block the handle.
+  host.addEventListener('pointerenter', stay);
   host.addEventListener('pointerleave', () => {
-    if (press !== null) return;
-    hovered = null;
-    sync();
+    stay();
+    leaving = setTimeout(() => {
+      if (press !== null) return;
+      hovered = null;
+      sync();
+    }, LINGER);
   });
   // Keys go on in the named block, wherever the pointer was left resting.
   view.dom.addEventListener('keydown', () => {
@@ -367,6 +378,7 @@ export function createDragHandle({ editor, host, strings, nameOf, bottomInset, o
     reveal,
     destroy() {
       end();
+      stay();
       cancelAnimationFrame(frame);
       resized.disconnect();
     },

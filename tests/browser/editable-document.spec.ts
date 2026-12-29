@@ -339,7 +339,10 @@ test.describe('editable document', () => {
     await target.locator(`.ak-ed-doc [data-block-id="${id}"]`).hover();
     const handle = await handleOf(target).boundingBox();
     if (handle === null) throw new Error('no drag handle');
-    await target.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2);
+    // In steps, as a hand moves: a jump would skip the gap before the handle.
+    await target.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2, {
+      steps: 20,
+    });
     await target.mouse.down();
     const box = await target.locator(`.ak-ed-doc [data-block-id="${over}"]`).boundingBox();
     if (box === null) throw new Error(`no block ${over}`);
@@ -627,6 +630,117 @@ test.describe('editable document', () => {
           await expect.poll(clear, { message: `${key} ${press}` }).toBe(true);
         }
       }
+    });
+  }
+
+  const long = (what: string, times: number) =>
+    `${what}. ${'Each block wraps over several lines of the measure. '.repeat(times)}`;
+
+  for (const width of [1280, 1440]) {
+    test(`reaches the margin handle of an unselected block at ${width}px`, async ({
+      page: target,
+    }) => {
+      // Thirty-six paths of sixty steps each.
+      test.slow();
+      await target.setViewportSize({ width, height: 900 });
+      await target.goto(
+        page(`drag-margin-${width}`, {
+          version: 1,
+          meta: { title: 'Margin', locale: 'en' },
+          blocks: [
+            { type: 'text', id: 'other', text: 'The block that stays selected.' },
+            { type: 'text', id: 'short', text: 'One line.' },
+            { type: 'text', id: 'tall', text: long('Tall', 9) },
+            {
+              type: 'section',
+              id: 'part',
+              title: 'Part one',
+              blocks: [
+                { type: 'text', id: 'child', text: 'A child.' },
+                { type: 'text', id: 'child-tall', text: long('Tall child', 9) },
+              ],
+            },
+          ],
+        }),
+      );
+      await target.getByRole('button', { name: 'Edit' }).click();
+      const handle = handleOf(target);
+      const at = async (of: ReturnType<typeof handleOf>) => {
+        const box = await of.boundingBox();
+        if (box === null) throw new Error('not on the page');
+        return box;
+      };
+      const block = (id: string) => target.locator(`.ak-ed-doc [data-block-id="${id}"]`);
+      const frames = () =>
+        target.evaluate(
+          () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+        );
+      const flat = async () =>
+        JSON.stringify(await editorSpec(target)).match(/"id":"[a-z-]+"/g) ?? [];
+      const before = await flat();
+
+      for (const [id, sibling, where] of [
+        ['short', 'tall', 0.9],
+        ['tall', 'short', 0.1],
+        ['child', 'child-tall', 0.9],
+        ['child-tall', 'child', 0.1],
+      ] as const) {
+        await block('other').click();
+        await block(id).evaluate((element) =>
+          element.scrollIntoView({ block: 'center', behavior: 'instant' }),
+        );
+        const box = await at(block(id));
+        if (id.includes('tall')) expect(box.height).toBeGreaterThan(130);
+        // Where the block's own handle stands.
+        await target.mouse.move(box.x + 20, box.y + 5, { steps: 5 });
+        await frames();
+        await expect(handle).toHaveAttribute('data-side', 'gutter');
+        const own = await at(handle);
+        expect(Math.abs(own.y - box.y)).toBeLessThan(12);
+        const x = own.x + own.width / 2;
+        const y = own.y + own.height / 2;
+        for (const fx of [0.1, 0.5, 0.9]) {
+          for (const fy of [0.2, 0.5, 0.8]) {
+            await target.mouse.move(box.x + box.width * fx, box.y + box.height * fy);
+            await target.mouse.move(x, y, { steps: 60 });
+            await frames();
+            expect(await at(handle), `${id} from ${fx} x ${fy}`).toEqual(own);
+            await expect(handle).toHaveAccessibleName('Drag to move: Text');
+          }
+        }
+        // Resting in the gap, or on the handle, for longer than the linger.
+        await target.mouse.move(box.x + box.width / 2, y);
+        await target.mouse.move(own.x + own.width + 4, y, { steps: 60 });
+        await target.waitForTimeout(450);
+        expect(await at(handle)).toEqual(own);
+
+        await target.mouse.move(x, y, { steps: 4 });
+        await target.mouse.down();
+        const past = await at(block(sibling));
+        await target.mouse.move(past.x + past.width / 2, past.y + past.height * where, {
+          steps: 20,
+        });
+        await target.mouse.up();
+        const moved = await flat();
+        expect(moved, `dragging ${id}`).not.toEqual(before);
+        const pair = [`"id":"${id}"`, `"id":"${sibling}"`];
+        expect(moved.filter((entry) => pair.includes(entry))).toEqual(
+          before.filter((entry) => pair.includes(entry)).reverse(),
+        );
+        await target.getByRole('button', { name: 'Undo' }).click();
+        expect(await flat()).toEqual(before);
+      }
+
+      // Gone from the editor for good, the handle is back at the selected block.
+      await block('other').click();
+      await block('other').evaluate((element) =>
+        element.scrollIntoView({ block: 'center', behavior: 'instant' }),
+      );
+      await block('short').hover();
+      await frames();
+      await target.mouse.move(5, 5, { steps: 20 });
+      const selected = await at(block('other'));
+      await expect.poll(async () => Math.abs((await at(handle)).y - selected.y)).toBeLessThan(12);
     });
   }
 });

@@ -93,6 +93,8 @@ export const EDITOR_CSS = [
   // Drag to reorder: the handle, the block being dragged and where it would land.
   `.ak-ed-host{position:relative}`,
   `.ak-ed-drag{position:absolute;z-index:3;display:grid;place-items:center;width:28px;height:32px;padding:0;margin:0;border:0;background:none;color:var(--ak-color-text-muted);cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}`,
+  // Spans the gap to the block, so a pointer resting there is still on the handle.
+  `.ak-ed-drag[data-side="gutter"]::after{content:"";position:absolute;left:100%;top:0;bottom:0;width:8px}`,
   `.ak-ed-drag-pill{display:grid;place-items:center;width:22px;height:28px;border:var(--ak-border-width) solid var(--ak-color-border);border-radius:var(--ak-radius-small);background:var(--ak-color-surface-raised);box-shadow:var(--ak-elevation-card);transition:var(--ak-transition)}`,
   `.ak-ed-drag svg{width:10px;height:15px;fill:currentColor}`,
   `.ak-ed-drag:hover .ak-ed-drag-pill,.ak-ed-drag:focus-visible .ak-ed-drag-pill,.ak-ed-drag[data-dragging] .ak-ed-drag-pill{color:var(--ak-color-accent);border-color:color-mix(in srgb,var(--ak-color-accent) 55%,var(--ak-color-border))}`,
