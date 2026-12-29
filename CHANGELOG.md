@@ -29,6 +29,11 @@ Release mechanics and the compatibility contract live in
   Errors name the next step: a path passed as `spec`, a missing argument, and
   near names for an unknown theme, block type or motion recipe. A `patch` that
   applies nothing no longer echoes the spec back. (#512)
+- Pages read better without a pointer or a wide screen: uncrowded charts show
+  their values, a single line gets an area wash, sparse charts scale to phones,
+  `metric-breakdown` is a card, and long KPI figures such as "182 ms" no longer
+  wrap. Phone tables lose a stray header underline and a doubled card border.
+  (#513)
 
 - The landing page clarifies OAuth inactivity expiry, the local MCP
   `publish` tool and the minimum Node.js version. (#504)
