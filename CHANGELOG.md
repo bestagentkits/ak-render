@@ -27,6 +27,9 @@ Release mechanics and the compatibility contract live in
   the theme toggle, uses the light palette, so text stays readable on white
   paper. `export --format pdf --scheme dark` of a page now gives a light PDF;
   decks keep the chosen scheme. (#515)
+- With background graphics off, primary button labels and the recommended plan
+  badge keep their fill, the feature matrix's "not included" cross prints, and
+  wrapped metric breakdown shares stay right-aligned.
 - Gradient figures, call-to-action titles and outlined marquee words print in
   solid ink, so they no longer vanish when background graphics are off.
 - KPI figures in one grid share one size, a long hero title word shrinks the

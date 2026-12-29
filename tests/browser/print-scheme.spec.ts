@@ -56,6 +56,16 @@ blocks:
   - type: marquee
     label: Works with
     items: [One, Two, Three, Four]
+  - type: feature-matrix
+    title: Compare plans
+    plans: [Starter, Team]
+    rows:
+      - { feature: Feature A, values: [false, true] }
+      - { feature: Seats, values: ['1', Unlimited] }
+  - type: pricing
+    plans:
+      - { name: Starter, price: 0, currency: USD, features: [A limit], cta: { label: Start free, href: '#a' } }
+      - { name: Team, price: 24, currency: USD, highlight: true, features: [A feature], cta: { label: Start a trial, href: '#b' } }
   - type: cta
     eyebrow: Next
     title: Ship the change
@@ -143,6 +153,17 @@ for (const theme of themePresetNames()) {
       await page.emulateMedia({ media: 'print' });
       expect(await ground(), `${scheme} system: print palette`).not.toBe(onScreen);
       expect(await page.evaluate(faintText), `${scheme} system`).toEqual([]);
+      // A mark drawn as a background would print as nothing; a border always prints.
+      const marks = await page
+        .locator('td[data-value="no"] .ak-matrix-mark')
+        .evaluateAll((elements) =>
+          elements.map((element) => {
+            const stroke = getComputedStyle(element, '::before');
+            return parseFloat(stroke.borderTopWidth) > 0 && parseFloat(stroke.width) > 0;
+          }),
+        );
+      expect(marks.length).toBeGreaterThan(0);
+      expect(marks).not.toContain(false);
     }
   });
 }

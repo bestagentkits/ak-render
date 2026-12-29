@@ -70,7 +70,7 @@ ${steppedRules('.ak-breakdown-seg', 'data-ak-pct', 'width', 1)}
 .ak-breakdown-list li:last-child{border-bottom:0}
 .ak-breakdown-swatch{align-self:center;width:.75em;height:.75em;border-radius:3px;background-color:var(--ak-part);print-color-adjust:exact;-webkit-print-color-adjust:exact}
 .ak-breakdown-label{overflow-wrap:anywhere}
-@media print{.ak-breakdown-list li{display:flex;flex-wrap:wrap;column-gap:.6em}.ak-breakdown-label{flex:1 0 auto;max-width:calc(100% - 2em);overflow-wrap:break-word}.ak-breakdown-value{margin-left:auto}.ak-breakdown-share{min-width:3.4em}}
+@media print{.ak-breakdown-list li{display:flex;flex-wrap:wrap;column-gap:.6em}.ak-breakdown-label{flex:1 0 auto;max-width:calc(100% - 2em);overflow-wrap:break-word}.ak-breakdown-value{margin-left:auto}.ak-breakdown-share{min-width:3.4em;margin-left:auto}}
 .ak-breakdown-value{font-variant-numeric:tabular-nums;text-align:right;font-weight:600}
 .ak-breakdown-share{font-family:var(--ak-font-mono);font-size:.8rem;font-variant-numeric:tabular-nums;text-align:right;color:var(--ak-color-text-muted)}`;
 

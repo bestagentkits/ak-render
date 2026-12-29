@@ -39,8 +39,9 @@ export const FEATURE_MATRIX_CSS = `.ak-feature-matrix thead th:not(:first-child)
 .ak-feature-matrix td[data-value="yes"] .ak-matrix-mark{color:var(--ak-color-success);background:color-mix(in srgb,var(--ak-color-success) 15%,transparent)}
 .ak-feature-matrix td[data-value="yes"] .ak-matrix-mark::before{width:.62em;height:.32em;margin-top:-.14em;border-left:2px solid currentColor;border-bottom:2px solid currentColor;rotate:-45deg}
 .ak-feature-matrix td[data-value="no"] .ak-matrix-mark{color:var(--ak-color-text-muted)}
-.ak-feature-matrix td[data-value="no"] .ak-matrix-mark::before,.ak-feature-matrix td[data-value="no"] .ak-matrix-mark::after{width:.7em;height:1.5px;background:currentColor;rotate:45deg}
-.ak-feature-matrix td[data-value="no"] .ak-matrix-mark::after{rotate:-45deg}`;
+.ak-feature-matrix td[data-value="no"] .ak-matrix-mark::before,.ak-feature-matrix td[data-value="no"] .ak-matrix-mark::after{width:.7em;border-top:1.5px solid currentColor;rotate:45deg}
+.ak-feature-matrix td[data-value="no"] .ak-matrix-mark::after{rotate:-45deg}
+@media print{.ak-plan-badge{-webkit-print-color-adjust:exact;print-color-adjust:exact}}`;
 
 export const TESTIMONIAL_CSS = `${AVATAR_CSS}
 .ak-testimonial{position:relative;display:flex;flex-direction:column;gap:${UNIT(2)};min-width:0;margin:0}

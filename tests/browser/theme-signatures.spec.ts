@@ -375,6 +375,10 @@ blocks:
       }),
     );
     expect(broken, theme).toEqual([]);
+    const edges = await page
+      .locator('.ak-breakdown-share')
+      .evaluateAll((shares) => shares.map((share) => share.getBoundingClientRect().right));
+    expect(Math.max(...edges) - Math.min(...edges), `${theme} share edges`).toBeLessThanOrEqual(2);
     await page.emulateMedia({ media: 'screen' });
   }
 });
