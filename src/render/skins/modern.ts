@@ -25,6 +25,10 @@ const ON_ACCENT = 'var(--ak-color-accent-contrast)';
 /* Swiss: the International Style. Pure ground, enormous grotesque, thick black
    rules, a red square and no boxes at all. */
 const SWISS = skin('swiss', {
+  phone: {
+    size: 'max(calc(var(--ak-font-size-base) * 2.6),calc(var(--ak-font-size-base) + 7.2vw))',
+    letter: 0.52,
+  },
   tile: 'border-radius:0',
   ground: 'var(--ak-color-background)',
   panel: `background:transparent;border:0;border-top:4px solid ${TEXT};border-radius:0;box-shadow:none;padding-left:0;padding-right:0`,
@@ -70,6 +74,7 @@ const tile = (nth: number, token: string): [string, string] => [
   `background:${blend(token, 17)};border-color:transparent`,
 ];
 const SUNRISE = skin('sunrise', {
+  phone: { gutter: 82, letter: 0.56 },
   tile: 'border-radius:24px',
   ground: `linear-gradient(180deg,${wash('accent', 10)},transparent 900px),var(--ak-color-background)`,
   panel: `background:var(--ak-color-surface);border:0;border-radius:28px;box-shadow:0 18px 36px -24px ${wash('accent', 60)}`,
@@ -114,6 +119,7 @@ const SUNRISE = skin('sunrise', {
 /* Executive report: a board pack. Navy letterhead block, one ruled KPI ledger,
    numbered sections and solid table headers. */
 const BOARDROOM = skin('boardroom', {
+  phone: { gutter: 82, letter: 0.515 },
   ground: 'var(--ak-color-background)',
   panel: `background:var(--ak-color-surface);border:1px solid var(--ak-color-border);border-radius:0;box-shadow:none`,
   base: [
@@ -148,6 +154,7 @@ const BOARDROOM = skin('boardroom', {
 /* Product studio: soft glass over a colour mesh, big radius, floating panels. */
 const MESH = `radial-gradient(52rem 40rem at 4% 0%,${wash('accent', 38)},transparent 70%),radial-gradient(46rem 38rem at 100% 12%,${wash('danger', 24)},transparent 70%),radial-gradient(54rem 44rem at 70% 56rem,${wash('info', 30)},transparent 70%),radial-gradient(48rem 40rem at 0% 90rem,${wash('success', 20)},transparent 70%),var(--ak-color-background)`;
 const STUDIO = skin('studio', {
+  phone: { gutter: 42, letter: 0.56 },
   tile: 'border-radius:28px',
   ground: MESH,
   panel: `background:color-mix(in srgb,var(--ak-color-surface) 58%,transparent);border:1px solid color-mix(in srgb,var(--ak-color-surface) 40%,var(--ak-color-border));border-radius:32px;box-shadow:inset 0 1px 0 ${wash('surface', 90)},0 30px 60px -34px ${wash('accent', 55)};-webkit-backdrop-filter:blur(22px) saturate(1.5);backdrop-filter:blur(22px) saturate(1.5)`,

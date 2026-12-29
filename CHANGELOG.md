@@ -26,6 +26,11 @@ Release mechanics and the compatibility contract live in
   the theme toggle, uses the light palette, so text stays readable on white
   paper. `export --format pdf --scheme dark` of a page now gives a light PDF;
   decks keep the chosen scheme. (#515)
+- Gradient figures, call-to-action titles and outlined marquee words print in
+  solid ink, so they no longer vanish when background graphics are off.
+- KPI figures in one grid share one size, a long hero title word shrinks the
+  title only as far as it needs to on a phone, metric breakdown labels no longer
+  break inside a word in print, and `newspaper` pads its bordered comparison.
 
 ### Changed
 

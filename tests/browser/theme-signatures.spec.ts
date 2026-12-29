@@ -262,3 +262,119 @@ test('lays notes, deltas and highlighted cards out as their skin intends', async
     expect(image.match(/linear-gradient/gu)?.length ?? 0, theme).toBeGreaterThanOrEqual(8);
   }
 });
+
+const hero = (title: string): string => `version: 1
+meta:
+  title: Phone title
+blocks:
+  - { type: hero, eyebrow: Memo, title: '${title}', description: Text. }
+`;
+
+for (const theme of themePresetNames()) {
+  test(`${theme} keeps a large phone title when its longest word fits`, async ({ page }) => {
+    const size = async (spec: string, width: number) => {
+      const file = test.info().outputPath('hero.html');
+      writeFileSync(file, compile(spec, { theme }).html);
+      await page.setViewportSize({ width, height: 800 });
+      await page.goto(pathToFileURL(file).href);
+      return page.evaluate(() =>
+        parseFloat(getComputedStyle(document.querySelector('h1') as Element).fontSize),
+      );
+    };
+    const short = hero('Ship the new plan');
+    const atPhone = await size(short, 375);
+    expect(atPhone).toBeGreaterThanOrEqual(theme === 'swiss-clean' ? 40 : 34);
+    for (const spec of [short, hero('Recommendation on infrastructure')]) {
+      const before = await size(spec, 420);
+      expect(Math.abs((await size(spec, 421)) - before), '420 to 421').toBeLessThanOrEqual(2);
+    }
+  });
+}
+
+test('sizes every figure of a KPI grid alike', async ({ page }) => {
+  const spec = `version: 1
+meta:
+  title: Figures
+blocks:
+  - type: kpi
+    items:
+      - { label: Requests, value: 238k }
+      - { label: Error rate, value: '0.63%' }
+      - { label: p95 latency, value: 182 ms }
+`;
+  for (const theme of themePresetNames()) {
+    const file = test.info().outputPath(`${theme}.html`);
+    writeFileSync(file, compile(spec, { theme }).html);
+    await page.goto(pathToFileURL(file).href);
+    for (const [width, media] of [
+      [320, 'screen'],
+      [375, 'screen'],
+      [768, 'screen'],
+      [1440, 'screen'],
+      [794, 'print'],
+    ] as const) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.emulateMedia({ media });
+      const figures = await page.locator('.ak-kpi-value').evaluateAll((values) =>
+        values.map((value) => ({
+          size: parseFloat(getComputedStyle(value).fontSize),
+          over: value.scrollWidth - value.clientWidth,
+          lines:
+            value.getBoundingClientRect().height / parseFloat(getComputedStyle(value).fontSize),
+        })),
+      );
+      const sizes = figures.map((figure) => figure.size);
+      expect(Math.max(...sizes) - Math.min(...sizes), `${theme} ${width}`).toBeLessThanOrEqual(1);
+      for (const figure of figures) {
+        expect(figure.over, `${theme} ${width} fits`).toBeLessThanOrEqual(1);
+        expect(figure.lines, `${theme} ${width} one line`).toBeLessThan(1.6);
+      }
+    }
+  }
+});
+
+test('keeps a highlighted comparison card off its border and breakdown words whole', async ({
+  page,
+}) => {
+  await open(page, 'newspaper');
+  const side = await page
+    .locator('.ak-compare .ak-surface')
+    .first()
+    .evaluate((card) => {
+      const style = getComputedStyle(card);
+      return Math.min(parseFloat(style.paddingLeft), parseFloat(style.paddingRight));
+    });
+  expect(side).toBeGreaterThanOrEqual(12);
+
+  await page.setViewportSize({ width: 794, height: 1100 });
+  const spec = `version: 1
+meta:
+  title: Breakdown
+blocks:
+  - type: grid
+    columns: 3
+    blocks:
+      - { type: metric-breakdown, title: Traffic, total: { label: Total, value: 238000 }, format: compact, parts: [{ label: Web, value: 128400 }, { label: Mobile, value: 73500 }, { label: Partner API, value: 36100 }] }
+      - { type: callout, tone: info, title: Note, text: Beside. }
+      - { type: callout, tone: info, title: Note, text: Beside. }
+`;
+  for (const theme of themePresetNames()) {
+    const file = test.info().outputPath(`${theme}.html`);
+    writeFileSync(file, compile(spec, { theme }).html);
+    await page.goto(pathToFileURL(file).href);
+    await page.emulateMedia({ media: 'print' });
+    const broken = await page.locator('.ak-breakdown-label').evaluateAll((labels) =>
+      labels.flatMap((label) => {
+        const node = label.firstChild as Text;
+        return [...node.data.matchAll(/\S+/g)].flatMap((word) => {
+          const range = document.createRange();
+          range.setStart(node, word.index);
+          range.setEnd(node, word.index + word[0].length);
+          return range.getClientRects().length > 1 ? [word[0]] : [];
+        });
+      }),
+    );
+    expect(broken, theme).toEqual([]);
+    await page.emulateMedia({ media: 'screen' });
+  }
+});

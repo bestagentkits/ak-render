@@ -25,6 +25,7 @@ const ACCENT = 'var(--ak-color-accent)';
 /* Editorial: a magazine cover. Masthead band, a centred light serif with gold
    ornaments, gold-ruled unboxed cards and italic numerals. */
 const MAGAZINE = skin('magazine', {
+  phone: { size: 'calc(var(--ak-font-size-base) * 2.74)', letter: 0.525 },
   ground: `linear-gradient(${ACCENT},${ACCENT}) top/100% 12px no-repeat,linear-gradient(${ACCENT},${ACCENT}) 0 17px/100% 1px no-repeat,var(--ak-color-background)`,
   panel: `background:transparent;border:0;border-top:2px solid ${ACCENT};border-radius:0;box-shadow:none`,
   base: [
@@ -64,6 +65,7 @@ const MAGAZINE = skin('magazine', {
    offset shadows, hand-cut corners and marker highlights. */
 const CUT = '18px 6px 20px 8px/8px 20px 6px 18px';
 const RISO = skin('riso', {
+  phone: { letter: 0.56 },
   ground: `radial-gradient(${wash('text', 16)} 1px,transparent 1.4px) 0 0/7px 7px,radial-gradient(${wash('accent', 20)} 1px,transparent 1.6px) 3px 4px/13px 11px,var(--ak-color-background)`,
   panel: `background:var(--ak-color-surface);border:2px solid ${TEXT};border-radius:${CUT};box-shadow:7px 7px 0 ${TEXT}`,
   base: [
@@ -106,6 +108,7 @@ const RISO = skin('riso', {
 
 /* Research notebook: ruled paper with a margin line, taped index cards. */
 const NOTEBOOK = skin('notebook', {
+  phone: { gutter: 74, letter: 0.55 },
   ground: `linear-gradient(90deg,transparent 46px,${wash('accent', 55)} 46px 48px,transparent 48px),repeating-linear-gradient(180deg,transparent 0 31px,${wash('info', 10)} 31px 32px),var(--ak-color-background)`,
   panel: `background:var(--ak-color-surface);border:1px solid var(--ak-color-border);border-radius:2px;box-shadow:0 1px 2px ${wash('text', 12)},0 12px 22px -16px ${wash('text', 50)}`,
   base: [
@@ -156,6 +159,7 @@ const NOTEBOOK = skin('notebook', {
 /* Crimson press: a letterpress poster. Solid crimson masthead bar, huge black
    serif over a thick rule, ink-block KPIs and crimson section tags. */
 const PRESS = skin('press', {
+  phone: { size: 'calc(var(--ak-font-size-base) * 2.74)', letter: 0.69, spare: 0.9 },
   tile: 'border-radius:0',
   ground: `linear-gradient(${ACCENT},${ACCENT}) top/100% 28px no-repeat,linear-gradient(${TEXT},${TEXT}) 0 28px/100% 6px no-repeat,var(--ak-color-background)`,
   panel: `border:0;border-top:5px solid ${TEXT};border-radius:0;box-shadow:none`,
@@ -210,7 +214,10 @@ const PRESS = skin('press', {
 /* Newspaper: a front page. A centred masthead between thick and hairline rules,
    justified lede and ruled columns. The recipes carry the rest. */
 const BROADSHEET = skin('broadsheet', {
+  phone: { always: true, letter: 0.69, spare: 0.9 },
   base: [
+    // The unboxed card recipe strips side padding; a bordered comparison needs it back.
+    ['.ak-main .ak-compare .ak-surface', `padding-inline:${unit(2)}`],
     [
       // Outranks the compact hero recipe, which aligns everything left.
       '.ak-main .ak-hero',

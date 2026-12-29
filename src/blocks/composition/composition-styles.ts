@@ -81,4 +81,4 @@ export const BENTO_CSS = `.ak-bento{list-style:none;margin:0;padding:0;display:g
 @media (max-width:560px){.ak-bento{grid-template-columns:1fr;grid-auto-rows:auto}.ak-tile[data-size]{grid-column:auto;grid-row:auto;min-height:0}.ak-tile-value{font-size:calc(var(--ak-font-size-base) * pow(var(--ak-font-scale),4))}}
 @keyframes ak-settle{from{scale:1.12}to{scale:1}}
 @supports (animation-timeline:view()){@media (prefers-reduced-motion:no-preference){.ak-tile-media img{animation:ak-settle linear both;animation-timeline:view();animation-range:entry 0% cover 40%}}}
-@media print{.ak-tile-media img{animation:none!important}}`;
+@media print{.ak-tile-media img{animation:none!important}.ak-tile-value{background:none;color:var(--ak-color-text)}}`;

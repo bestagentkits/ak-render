@@ -37,6 +37,7 @@ const INK = 'var(--ak-color-accent)';
 /* Blueprint: a drafting sheet. Grid paper, square corners, registration marks
    and a dimensioned drawing frame around the title. */
 const DRAFTING = skin('drafting', {
+  phone: { gutter: 76, letter: 0.55 },
   tile: 'border-radius:0',
   ground: `${grid(16, 120)},${grid(7, 24)},var(--ak-color-background)`,
   panel: `background:${brackets(INK, 14, 2)},var(--ak-color-surface);border:1px solid ${wash('accent', 45)};border-radius:0;box-shadow:none`,
@@ -96,6 +97,7 @@ const DRAFTING = skin('drafting', {
 /* Terminal: green-bar printout by day, scanlined phosphor by night. */
 const SCANLINES = `repeating-linear-gradient(0deg,${wash('accent', 7)} 0 1px,transparent 1px 3px)`;
 const PHOSPHOR = skin('phosphor', {
+  phone: { letter: 0.57 },
   tile: 'border-radius:0',
   ground: `${SCANLINES},repeating-linear-gradient(180deg,${wash('accent', 7)} 0 36px,transparent 36px 72px),var(--ak-color-background)`,
   panel: `background:${brackets(INK, 18, 3)},${SCANLINES},var(--ak-color-surface);border:1px dashed ${wash('accent', 28)};border-radius:0;box-shadow:none`,
@@ -159,6 +161,7 @@ const READOUT: Rule[] = [
   ['.ak-kpi-grid', 'gap:4px'],
 ];
 const CONSOLE = skin('console', {
+  phone: { size: 'calc(var(--ak-font-size-base) * 2.125)', always: true, gutter: 75, letter: 0.55 },
   ground: `radial-gradient(${wash('accent', 22)} 1px,transparent 1.6px) 0 0/18px 18px,var(--ak-color-background)`,
   base: [
     [

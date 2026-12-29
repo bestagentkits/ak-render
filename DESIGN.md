@@ -110,6 +110,7 @@ Each built-in preset has a signature, the `skin` theme recipe (`src/render/skins
 - Text on a filled surface uses a pair the contrast test already guarantees (accent with `color-accent-contrast`, text with background), and keeps its colours in print.
 - Section heads are those of every titled top-level block, not only `section` blocks; a block that draws its own card keeps its title inside it. A `metric-breakdown` takes the chart's frame.
 - Paper is light: a page's dark rules apply on screen only (`src/render/print-scheme.ts`). A dark rule written as `:root[data-theme="dark"]` must be a flat rule of its own, not share a selector list with a rule print needs.
+- A skin states how large a phone title is (`phone`). Only a title whose longest word would not fit shrinks, with one rule up to 768px, so the size never jumps.
 - Table heads print in the page's ink on the page's ground, so a filled head stays readable with backgrounds off. Sort buttons take the head's ink.
 - Page grounds are dropped in print. Feature selectors go in that feature's sheet (`skin()` does this), so verification stays clean.
 - A new skin must be tellable from the others on an unlabelled contact sheet, in light and dark, and must read at 375px.

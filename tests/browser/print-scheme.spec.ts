@@ -1,4 +1,4 @@
-import { writeFileSync } from 'node:fs';
+import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { expect, test } from '@playwright/test';
 import { compile } from '../../src/render/render.js';
@@ -48,6 +48,20 @@ blocks:
       - { key: service, label: Service }
       - { key: p95, label: p95, type: number }
       - { key: status, label: Status, type: badge, tones: { healthy: success, down: danger } }
+  - type: bento
+    title: Highlights
+    items:
+      - { title: Speed, value: '42%', text: Faster builds., size: large }
+      - { title: Size, value: 3 MB }
+  - type: marquee
+    label: Works with
+    items: [One, Two, Three, Four]
+  - type: cta
+    eyebrow: Next
+    title: Ship the change
+    text: One line of support.
+    actions:
+      - { label: Read more, href: 'https://example.com' }
 `;
 
 /**
@@ -129,6 +143,59 @@ for (const theme of themePresetNames()) {
       await page.emulateMedia({ media: 'print' });
       expect(await ground(), `${scheme} system: print palette`).not.toBe(onScreen);
       expect(await page.evaluate(faintText), `${scheme} system`).toEqual([]);
+    }
+  });
+}
+
+const PAGES = ['src/recipes/page-recipes', 'fixtures/pages'].flatMap((dir) =>
+  readdirSync(dir)
+    .filter((name) => name.endsWith('.yaml'))
+    .map((name) => `${dir}/${name}`),
+);
+
+/**
+ * Text that paints no ink of its own: gradient-clipped or transparent glyphs
+ * vanish on paper with background graphics off.
+ */
+function inklessText(): string[] {
+  const clear = /^rgba\(.*, 0\)$|\/ 0\)$|^transparent$/u;
+  return [...document.querySelectorAll('body *')].flatMap((element) => {
+    if (element instanceof SVGElement) return [];
+    const words = [...element.childNodes]
+      .filter((node) => node.nodeType === Node.TEXT_NODE)
+      .map((node) => node.textContent?.trim() ?? '')
+      .join('');
+    const box = element.getBoundingClientRect();
+    if (words === '' || box.width < 2 || box.height < 2) return [];
+    const style = getComputedStyle(element);
+    if (style.visibility !== 'visible') return [];
+    let clipped = false;
+    for (let e: Element | null = element; e; e = e.parentElement) {
+      clipped ||= getComputedStyle(e).backgroundClip === 'text';
+    }
+    const fill = style.getPropertyValue('-webkit-text-fill-color');
+    const outlined = parseFloat(style.getPropertyValue('-webkit-text-stroke-width')) > 0;
+    return clipped || (!outlined && (clear.test(style.color) || clear.test(fill)))
+      ? [`${element.getAttribute('class')} "${words.slice(0, 24)}"`]
+      : [];
+  });
+}
+
+for (const theme of themePresetNames()) {
+  test(`${theme} prints every page's text in solid ink`, async ({ page }) => {
+    test.slow();
+    for (const [index, source] of [...PAGES, ''].entries()) {
+      const html = compile(source === '' ? SPEC : readFileSync(source, 'utf8'), {
+        theme,
+        source: source === '' ? 'print-fixture' : source,
+      }).html;
+      const file = test.info().outputPath(`${index}.html`);
+      writeFileSync(file, html);
+      for (const colorScheme of ['light', 'dark'] as const) {
+        await page.emulateMedia({ media: 'print', colorScheme, reducedMotion: 'reduce' });
+        await page.goto(pathToFileURL(file).href);
+        expect(await page.evaluate(inklessText), `${source} ${colorScheme}`).toEqual([]);
+      }
     }
   });
 }

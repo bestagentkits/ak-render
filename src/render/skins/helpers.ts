@@ -16,7 +16,22 @@ export { unit } from '../recipe-scope.js';
 /** A selector list and its declarations, without the skin scope. */
 export type Rule = readonly [selectors: string, body: string];
 
+/** How a skin sizes a hero title on a narrow screen. */
+export interface PhoneTitle {
+  /** The size a title takes when its longest word fits, as a CSS length. */
+  size?: string;
+  /** Page and hero padding beside the title, in px, at 320. */
+  gutter?: number;
+  /** Width of an average letter of the display face, in em. */
+  letter?: number;
+  /** Extra em for capitals, whose widths vary too much for an average on a short word. */
+  spare?: number;
+  /** Set the size on every title, for a skin whose own phone size is too small. */
+  always?: boolean;
+}
+
 export interface SkinParts {
+  phone?: PhoneTitle;
   /** `body` background; print drops it. */
   ground?: string;
   /** Rules for every page. */
@@ -75,10 +90,25 @@ const PRINT_HEAD: Rule = [
   `background:var(--ak-color-background);color:var(--ak-color-text);${EXACT}`,
 ];
 
-/** Narrowest screens: a long title word must fit, and break only as a last resort. */
-const PHONE_TITLE: readonly Rule[] = [
-  ['.ak-hero.ak-hero h1', 'font-size:min(calc(var(--ak-font-size-base) * 2.1),calc(12vw - 16px))'],
-];
+/**
+ * Up to 768px a title whose longest word would not fit the screen shrinks until
+ * it does; any other keeps the skin's size. One rule covers every phone width,
+ * so the size never jumps between two of them.
+ */
+function phoneTitle(phone: PhoneTitle = {}): Rule[] {
+  const size = phone.size ?? 'calc(var(--ak-font-size-base) * 2.2)';
+  const fit = `calc((100vw - ${phone.gutter ?? 34}px) / (var(--ak-word) * ${phone.letter ?? 0.58} + ${phone.spare ?? 0}))`;
+  const steps = Array.from({ length: 25 }, (_, index): Rule => {
+    const letters = index + 8;
+    return [`.ak-hero h1[data-ak-word="${letters}"]`, `--ak-word:${letters}`];
+  });
+  const every: Rule[] = phone.always === true ? [['.ak-hero.ak-hero h1', `font-size:${size}`]] : [];
+  return [
+    ...every,
+    ...steps,
+    ['.ak-hero.ak-hero h1[data-ak-word]', `font-size:min(${size},${fit})`],
+  ];
+}
 
 export function skin(value: string, parts: SkinParts): RecipeSheet[] {
   const scope = at('skin', value);
@@ -105,7 +135,7 @@ export function skin(value: string, parts: SkinParts): RecipeSheet[] {
   for (const body of frame) base.push(['.ak-breakdown', body]);
   const css = [write(base)];
   if (parts.narrow !== undefined) css.push(`@media (max-width:768px){${write(parts.narrow)}}`);
-  css.push(`@media screen and (max-width:420px){${write(PHONE_TITLE)}}`);
+  css.push(`@media screen and (max-width:768px){${write(phoneTitle(parts.phone))}}`);
   css.push(`@media print{${write(print)}}`);
   const sheets: RecipeSheet[] = [{ css: css.join('\n') }];
 
