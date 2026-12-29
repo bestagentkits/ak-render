@@ -4,7 +4,7 @@
   "contract": "draft",
   "subject": {
     "kind": "html-page",
-    "artifactDigest": "sha256:770d3c87a5da0d02fc26c0cf36d8e14fb9710f31a33ab7365ef8edb16122055a",
+    "artifactDigest": "sha256:615dbd3761a564c3f5b337ca7307b20a6ffca157488afc1847ac43c27f68a311",
     "specDigest": "sha256:926fdd416a46d1b4ebc39b48ac158db8105f4ac166dbdb02aebf235b9759d68e",
     "input": "spec",
     "compiler": {
@@ -13,7 +13,7 @@
     },
     "theme": {
       "id": "editorial",
-      "digest": "sha256:c9a053d5d3de482605e2ef07c47159f548e60d3b7e7a3b6b1069396d73ebba1c"
+      "digest": "sha256:ada4b8cfbaa5fdeb92eaa06a3f332be32f1d567f98325bb8f5e997e246b99373"
     }
   },
   "evaluator": {
@@ -77,7 +77,7 @@
     "suppressed": []
   },
   "dependencies": {
-    "global": "1dyl5hi1mjxqh1",
+    "global": "1ga1d87162v7l2",
     "blocks": {
       "page": "1t7dxjk192u7u9",
       "wide": "0mh0sbt0hwiqev"
@@ -85,5 +85,5 @@
   },
   "issuedAt": null,
   "ttlSeconds": null,
-  "digest": "sha256:7892a21236cdac89d61e624fda719ec9773f092fc5a801ad841f66cbae0a2e95"
+  "digest": "sha256:94dc6b15c5961fce7b6974b118813fdb0755ee65444f9ea2ed7f1d7345ae1993"
 }
