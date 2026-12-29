@@ -336,9 +336,21 @@ export function sparkPaths(series: number[]): {
   };
 }
 
+/** Must match the `data-ak-len` rules in the kpi sheet. */
+const KPI_FIT_MAX = 12;
+
 function verdict(trend: string, good: string): 'good' | 'bad' | 'neutral' {
   if (trend !== 'up' && trend !== 'down') return 'neutral';
   return trend === good ? 'good' : 'bad';
+}
+
+/**
+ * A figure longer than four characters is sized to its card so "182 ms" never
+ * breaks; past twelve it is a phrase and wraps like text.
+ */
+function fitAttribute(value: string): string {
+  const length = [...value].length;
+  return length > 4 && length <= KPI_FIT_MAX ? ` data-ak-len="${length}"` : '';
 }
 
 function kpi(node: IrNode): string {
@@ -373,7 +385,7 @@ function kpi(node: IrNode): string {
     return [
       `<li class="ak-kpi-card" data-verdict="${judged}">`,
       `<p class="ak-kpi-label">${escapeText(str(item.label))}</p>`,
-      `<p class="ak-kpi-value" data-ak-count>${escapeText(str(item.value))}</p>`,
+      `<p class="ak-kpi-value"${fitAttribute(str(item.value))} data-ak-count>${escapeText(str(item.value))}</p>`,
       deltaMarkup,
       spark,
       paragraph('ak-caption', str(item.caption)),

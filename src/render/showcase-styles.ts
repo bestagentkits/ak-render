@@ -29,6 +29,21 @@ const TERMINAL_STEPS = Array.from({ length: TERMINAL_STEP_COUNT }, (_, index) =>
 }).join('');
 
 /** Each KPI card's sparkline draws a beat after the previous one. */
+/**
+ * A long figure shrinks to its card: the card is the size container, and a
+ * character of the heading face takes about 0.68em.
+ */
+const KPI_FIT = [5, 6, 7, 8, 9, 10, 11, 12]
+  .map(
+    (length) =>
+      `html li.ak-kpi-card > .ak-kpi-value[data-ak-len="${length}"]{white-space:nowrap;font-size:min(var(--ak-kpi-size,calc(var(--ak-font-size-base) * pow(var(--ak-font-scale),4))),${(100 / (length * 0.68)).toFixed(2)}cqi)}`,
+  )
+  .join('')
+  // The headline figure dialect sets a larger size; the fit keeps it as the cap.
+  .concat(
+    'html[data-r-metrics="headline"] .ak-kpi-card{--ak-kpi-size:calc(var(--ak-font-size-base) * pow(var(--ak-font-scale),5.2))}',
+  );
+
 const KPI_STEPS = [2, 3, 4]
   .map((position) => {
     const nth = position === 4 ? 'n + 4' : String(position);
@@ -124,13 +139,15 @@ export const SHOWCASE_CSS: Readonly<Partial<Record<RuntimeFeature, string>>> = {
 @media (max-width:560px){.ak-ba-stage{grid-template-columns:1fr}}`,
 
   kpi: `.ak-kpi-grid{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:${UNIT(2)}}
-.ak-kpi-card{--ak-verdict:var(--ak-color-accent);position:relative;isolation:isolate;overflow:hidden;display:flex;flex-direction:column;gap:.5em;min-width:0;padding:${UNIT(2.75)} ${UNIT(2.75)} 0;border:var(--ak-border-width) solid var(--ak-color-border);border-radius:var(--ak-radius-large);background:var(--ak-fill);box-shadow:var(--ak-elevation-card);transition:translate ${MID} ${EASE_OUT},box-shadow ${MID} ${EASE_OUT}}
+.ak-kpi-card{container-type:inline-size;--ak-verdict:var(--ak-color-accent);position:relative;isolation:isolate;overflow:hidden;display:flex;flex-direction:column;gap:.5em;min-width:0;padding:${UNIT(2.75)} ${UNIT(2.75)} 0;border:var(--ak-border-width) solid var(--ak-color-border);border-radius:var(--ak-radius-large);background:var(--ak-fill);box-shadow:var(--ak-elevation-card);transition:translate ${MID} ${EASE_OUT},box-shadow ${MID} ${EASE_OUT}}
 .ak-kpi-card:hover{translate:0 -3px;box-shadow:var(--ak-elevation-popover)}
 .ak-kpi-card[data-verdict="good"]{--ak-verdict:var(--ak-color-success)}
 .ak-kpi-card[data-verdict="bad"]{--ak-verdict:var(--ak-color-danger)}
 .ak-kpi-card > p{margin:0}
 .ak-kpi-label{font-family:var(--ak-font-mono);font-size:.72rem;letter-spacing:.1em;text-transform:uppercase;color:var(--ak-color-text-muted)}
 .ak-kpi-value{font-family:var(--ak-font-heading);font-size:calc(var(--ak-font-size-base) * pow(var(--ak-font-scale),4));font-weight:700;line-height:1;letter-spacing:-.045em;font-variant-numeric:tabular-nums}
+${KPI_FIT}
+@media (max-width:480px){.ak-kpi-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.ak-kpi-card:last-child:nth-child(odd){grid-column:1/-1}}
 .ak-kpi-delta{align-self:flex-start;display:inline-flex;align-items:center;gap:.35em;padding:.2em .65em;border-radius:999px;font-family:var(--ak-font-mono);font-size:.76rem;font-weight:600;color:color-mix(in srgb,var(--ak-verdict) 80%,var(--ak-color-text));background:color-mix(in srgb,var(--ak-verdict) 13%,transparent)}
 .ak-kpi-card[data-verdict="neutral"] .ak-kpi-delta{color:var(--ak-color-text-muted);background:color-mix(in srgb,var(--ak-color-text) 7%,transparent)}
 .ak-kpi-card > .ak-caption{color:var(--ak-color-text-muted);font-size:.82rem}
