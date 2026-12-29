@@ -57,9 +57,9 @@ export const PRESETS: Readonly<Record<string, PresetDefinition>> = {
       },
       dark: {
         'color-background': '#0a2a5e',
-        'color-surface': '#0d3270',
+        'color-surface': '#0c2d68',
         'color-surface-raised': '#113a7e',
-        'color-border': '#4671b8',
+        'color-border': '#2b5596',
         'color-text': '#f2f7ff',
         'color-text-muted': '#c2d6f5',
         'color-accent': '#a9d4ff',

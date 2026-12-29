@@ -112,8 +112,8 @@ test.describe('fonts, night band, and theme reveal', () => {
         getComputedStyle(document.documentElement).getPropertyValue('--ak-color-text').trim(),
       ];
     });
-    expect(band).toBe('#dbe7f3');
-    expect(root).toBe('#0f1724');
+    expect(band).toBe('#f2f7ff');
+    expect(root).toBe('#0b1c3d');
   });
 
   test('shows the hero shot and a CTA with real links', async ({ page }) => {

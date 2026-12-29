@@ -82,7 +82,7 @@ ${disclosureSummary('.ak-details')}
 .ak-chart[data-ak-labels] .ak-chart-value{opacity:1;paint-order:stroke;stroke:var(--ak-color-surface);stroke-width:3px;stroke-linejoin:round}
 @media (max-width:768px){.ak-chart-canvas{--ak-fill:var(--ak-color-surface)}
 ${scrollEdges('.ak-chart-canvas')}}
-@media (max-width:560px){.ak-chart[data-ak-fit] .ak-chart-canvas{padding-top:10px}
+@media (max-width:560px){.ak-chart[data-ak-fit] .ak-chart-canvas{padding-top:10px;padding-bottom:8px}
 .ak-chart[data-ak-fit] .ak-chart-canvas svg{min-width:0}
 html .ak-chart[data-ak-fit][data-ak-kind] :is(.ak-chart-label,.ak-chart-value,.ak-chart-axis-title){font-size:${PHONE_CHART_FONT}px}
 .ak-chart[data-ak-fit] .ak-chart-label[text-anchor="middle"]{translate:0 6px}
