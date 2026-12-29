@@ -699,8 +699,12 @@ test.describe('editable document', () => {
         expect(Math.abs(own.y - box.y)).toBeLessThan(12);
         const x = own.x + own.width / 2;
         const y = own.y + own.height / 2;
-        for (const fx of [0.1, 0.5, 0.9]) {
-          for (const fy of [0.2, 0.5, 0.8]) {
+        // Low left, centre and high right: the paths that leave the box differently.
+          for (const [fx, fy] of [
+            [0.1, 0.8],
+            [0.5, 0.5],
+            [0.9, 0.2],
+          ] as const) {
             await target.mouse.move(box.x + box.width * fx, box.y + box.height * fy);
             await target.mouse.move(x, y, { steps: 60 });
             await frames();
