@@ -47,7 +47,13 @@ describe('live preview choreography in the compiler', () => {
   it('never reaches a page compiled without livePreview', () => {
     const plain = compile(SPEC);
     expect(compile(SPEC, {}).html).toBe(plain.html);
-    for (const marker of ['data-ak-live-block', 'ak-live-layer', 'wireLiveMotion', '--ak-live']) {
+    for (const marker of [
+      'data-ak-live-block',
+      'ak-live-layer',
+      'wireLiveMotion',
+      'wireLiveFonts',
+      '--ak-live',
+    ]) {
       expect(plain.html).not.toContain(marker);
     }
   });
@@ -57,6 +63,8 @@ describe('live preview choreography in the compiler', () => {
       livePreview: { enter: ['trend', '#2', 'missing'], change: ['body'] },
     });
     expect(blockMarks(html)).toEqual(['hold:header', 'enter:chart', 'enter:card', 'change:text']);
+    // The frame holds its paint until the faces are in, so nothing rewraps.
+    expect(html).toContain('wireLiveFonts();');
     expect(html).toContain('wireLiveMotion();');
     // Arrivals inside a live frame belong to the choreography.
     expect(html).toContain("if (!el.closest('[data-ak-live-block]')) observer.observe(el);");

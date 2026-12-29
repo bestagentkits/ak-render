@@ -215,7 +215,7 @@ export const RECIPE_CSS: Readonly<
           scoped(
             TABLES_MINIMAL,
             '.ak-table-wrap',
-            'background:transparent;border-color:transparent;border-radius:0;box-shadow:none',
+            '--ak-fill:transparent;border-color:transparent;border-radius:0;box-shadow:none',
           ),
           minimalTable(TABLES_MINIMAL, '.ak-table-wrap'),
         ].join('\n'),

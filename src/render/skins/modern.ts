@@ -47,7 +47,7 @@ const SWISS = skin('swiss', {
     [SECTION_TITLE, 'font-weight:800;letter-spacing:-.04em'],
     [
       '.ak-table-wrap',
-      `background:transparent;border:0;border-top:4px solid ${TEXT};border-radius:0;box-shadow:none`,
+      `--ak-fill:transparent;border:0;border-top:4px solid ${TEXT};border-radius:0;box-shadow:none`,
     ],
     ['thead th', `background:transparent;color:${TEXT};border-bottom:2px solid ${TEXT}`],
     ['.ak-code', `padding:0;border-bottom:1px solid ${TEXT}`],

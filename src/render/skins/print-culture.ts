@@ -46,7 +46,7 @@ const MAGAZINE = skin('magazine', {
     [SECTION_TITLE, 'font-weight:400;font-style:italic'],
     [
       '.ak-table-wrap',
-      `background:transparent;border:0;border-top:2px solid ${ACCENT};border-bottom:2px solid ${ACCENT};border-radius:0;box-shadow:none`,
+      `--ak-fill:transparent;border:0;border-top:2px solid ${ACCENT};border-bottom:2px solid ${ACCENT};border-radius:0;box-shadow:none`,
     ],
     ['thead th', 'background:transparent;color:var(--ak-color-accent)'],
     ['.ak-code', 'background:var(--ak-color-surface)'],
@@ -135,7 +135,7 @@ const NOTEBOOK = skin('notebook', {
     ],
     [SECTION_HEAD, 'border-top:0'],
     [SECTION_TAB, 'content:none'],
-    ['.ak-table-wrap', 'border-radius:2px;background:var(--ak-color-surface)'],
+    ['.ak-table-wrap', 'border-radius:2px;--ak-fill:var(--ak-color-surface)'],
     [
       'thead th',
       'background:transparent;font-family:var(--ak-font-heading);font-style:italic;font-size:.9rem;text-transform:none;letter-spacing:0',
@@ -189,7 +189,7 @@ const PRESS = skin('press', {
     [PANELS, 'background:var(--ak-color-surface)'],
     [
       '.ak-table-wrap',
-      `border:0;border-bottom:5px solid ${TEXT};border-radius:0;box-shadow:none;background:transparent`,
+      `border:0;border-bottom:5px solid ${TEXT};border-radius:0;box-shadow:none;--ak-fill:transparent`,
     ],
     ['thead th', `background:${TEXT};color:var(--ak-color-background);${EXACT}`],
     ['.ak-btn,.ak-badge,.ak-callout,.ak-toolbar', 'border-radius:0'],

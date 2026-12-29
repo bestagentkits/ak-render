@@ -30,6 +30,9 @@ Release mechanics and the compatibility contract live in
 - With background graphics off, primary button labels and the recommended plan
   badge keep their fill, the feature matrix's "not included" cross prints, and
   wrapped metric breakdown shares stay right-aligned.
+- Every preset keeps the edge shade that shows a table scrolls sideways.
+- A live preview frame paints once its embedded faces are ready, so a title no
+  longer wraps in a system font and then shifts the page.
 - Gradient figures, call-to-action titles and outlined marquee words print in
   solid ink, so they no longer vanish when background graphics are off.
 - KPI figures in one grid share one size, a long hero title word shrinks the

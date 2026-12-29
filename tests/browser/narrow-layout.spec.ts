@@ -1,5 +1,6 @@
-import { expect, type Page, test } from '@playwright/test';
+import { expect, type Locator, type Page, test } from '@playwright/test';
 import { compile } from '../../src/render/render.js';
+import { themePresetNames } from '../../src/theme/load-theme.js';
 import { browserWorkspace } from './browser-workspace.js';
 
 const workspace = browserWorkspace('narrow-layout');
@@ -60,6 +61,35 @@ blocks:
           - [ "src/render/very-long-module-name.ts", modified, platform-team, "10", "1", someone, "a fairly long note about this change", "2026-q4" ]
 `;
 
+/** The edge-shade gradients on each matching frame, one at each side. */
+const shadeLayers = (frames: Locator): Promise<number[]> =>
+  frames.evaluateAll((elements) =>
+    elements.map(
+      (element) =>
+        getComputedStyle(element).backgroundImage.match(/radial-gradient\(farthest-side/g)
+          ?.length ?? 0,
+    ),
+  );
+
+const SCROLLERS = `version: 1
+meta: { title: Scrollers }
+blocks:
+  - type: table
+    title: Changed files
+    columns: [Path, Status, Owner]
+    rows:
+      - [ "src/render/very-long-module-name.ts", modified, platform-team ]
+  - type: chart
+    kind: bar
+    title: Trend
+    labels: [${Array.from({ length: 30 }, (_, i) => `week-${i}`).join(', ')}]
+    series: [{ label: Count, values: [${Array.from({ length: 30 }, (_, i) => i).join(', ')}] }]
+  - type: roadmap
+    title: Plan
+    periods: [Q1, Q2, Q3, Q4]
+    items: [{ title: One, start: Q1, end: Q2 }]
+`;
+
 test.describe('a wide table scrolls inside its frame', () => {
   test('at 375px the page stays put and the frame shows it has more', async ({ page }) => {
     await open(page, 'wide-table', WIDE_TABLE, 375);
@@ -67,6 +97,7 @@ test.describe('a wide table scrolls inside its frame', () => {
     const frame = page.locator('.ak-table-wrap');
     const scrolls = await frame.evaluate((element) => element.scrollWidth > element.clientWidth);
     expect(scrolls).toBe(true);
+    expect(await shadeLayers(frame), 'shade layers').toEqual([2]);
     // The trailing edge is shaded while there is more to the right.
     const sizes = await frame.evaluate((element) =>
       getComputedStyle(element)
@@ -75,6 +106,27 @@ test.describe('a wide table scrolls inside its frame', () => {
         .map((size) => size.trim()),
     );
     expect(sizes).toEqual(['0px 100%', '14px 100%']);
+  });
+
+  test('keeps both edge shades on every sideways frame in every preset', async ({ page }) => {
+    for (const theme of themePresetNames())
+      for (const recipes of ['{}', '{ tables: minimal }', '{ tables: ledger }']) {
+        const spec = SCROLLERS.replace(
+          'blocks:\n',
+          `theme: { preset: ${theme}, recipes: ${recipes} }\nblocks:\n`,
+        );
+        await open(page, `scrollers-${theme}`, spec, 375);
+        for (const selector of [
+          '.ak-table-wrap',
+          // A fitted chart does not scroll on a phone and drops its shades.
+          '.ak-chart:not([data-ak-fit]) .ak-chart-canvas',
+          '.ak-roadmap',
+        ]) {
+          const layers = await shadeLayers(page.locator(selector));
+          expect(layers.length, `${theme} ${selector}`).toBeGreaterThan(0);
+          expect(new Set(layers), `${theme} ${recipes} ${selector}`).toEqual(new Set([2]));
+        }
+      }
   });
 
   test('at 1440px a table that fits shows no edge shade', async ({ page }) => {

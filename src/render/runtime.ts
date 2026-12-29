@@ -14,7 +14,7 @@
 
 import { CAROUSEL, TABS } from '../blocks/composition/composition-runtime.js';
 import { ENGLISH_MARKS, type NumberMarks } from '../data/number-marks.js';
-import { LIVE_MOTION_RUNTIME } from '../motion/live-motion-runtime.js';
+import { LIVE_FONT_HOLD_RUNTIME, LIVE_MOTION_RUNTIME } from '../motion/live-motion-runtime.js';
 import { MOTION_DIALOG, motionRuntime } from '../motion/motion-runtime.js';
 import type { FeatureModule } from '../registry/block-module.js';
 import type { RuntimeFeature } from '../registry/roster.js';
@@ -654,6 +654,7 @@ export function buildRuntime(options: RuntimeOptions): string {
   parts.push(...lifecycle.code);
   if (options.livePreview === true) {
     parts.push(
+      LIVE_FONT_HOLD_RUNTIME,
       LIVE_MOTION_RUNTIME,
       withFigureMarks(LIVE_RECONCILE_RUNTIME, marks),
       LIVE_MEDIA_RUNTIME,
@@ -677,7 +678,12 @@ export function buildRuntime(options: RuntimeOptions): string {
   // Motion wires after the blocks it watches, so their own setup never plays.
   wiring.push(...lifecycle.boot);
   if (options.livePreview === true)
-    wiring.push('wireLiveMotion();', 'wireLiveReconcile();', 'wireLiveMedia();');
+    wiring.push(
+      'wireLiveFonts();',
+      'wireLiveMotion();',
+      'wireLiveReconcile();',
+      'wireLiveMedia();',
+    );
   wiring.push('wireEffects();');
 
   return [
