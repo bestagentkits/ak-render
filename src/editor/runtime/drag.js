@@ -16,6 +16,8 @@ const SVG = 'http://www.w3.org/2000/svg';
 const SLOP = 5;
 /** Distance from an edge of the view at which a drag scrolls the page. */
 const EDGE = 72;
+/** Room kept above a moved block, and between it and the toolbar. */
+const ROOM = 32;
 
 function element(className, parent) {
   const made = document.createElement('div');
@@ -218,6 +220,8 @@ export function createDragHandle({ editor, host, strings, nameOf, bottomInset, o
     document.documentElement.classList.add('ak-ed-dragging');
     mark();
     scrollFrame = requestAnimationFrame(autoScroll);
+    // A wheel or trackpad scroll moves the blocks under a still pointer.
+    window.addEventListener('scroll', mark, { passive: true });
   }
 
   function end() {
@@ -227,6 +231,7 @@ export function createDragHandle({ editor, host, strings, nameOf, bottomInset, o
     delete handle.dataset.dragging;
     document.documentElement.classList.remove('ak-ed-dragging');
     window.removeEventListener('keydown', onEscape, true);
+    window.removeEventListener('scroll', mark);
   }
 
   function cancel() {
@@ -310,6 +315,12 @@ export function createDragHandle({ editor, host, strings, nameOf, bottomInset, o
     const block = event.target.closest?.('[data-block-id]');
     if (!block || !view.dom.contains(block)) return;
     if (block.dataset.blockId === hovered) return;
+    // On the way from a child to its handle the pointer crosses the parent's
+    // bare padding. The parent is offered from its own content, such as a
+    // section's title, or when no child of it has the handle.
+    const current = view.dom.querySelector(`[data-block-id="${shown}"]`);
+    if (event.target === block && !handle.hidden && block !== current && block.contains(current))
+      return;
     hovered = block.dataset.blockId;
     sync();
   });
@@ -332,8 +343,28 @@ export function createDragHandle({ editor, host, strings, nameOf, bottomInset, o
   resized.observe(host);
   resized.observe(view.dom);
 
+  /**
+   * Scroll a block the keys or buttons just moved, and its handle, clear of the
+   * toolbar. A block taller than the room keeps its top in view.
+   */
+  function reveal(id) {
+    if (view.isDestroyed) return;
+    const found = siblingsOf(editor.state, id);
+    const dom = found === null ? null : domOf(found.from);
+    if (dom === null) return;
+    const box = dom.getBoundingClientRect();
+    // A one-line block is shorter than the handle beside it.
+    const bottom = Math.max(box.bottom, box.top + handle.offsetHeight);
+    const limit = window.innerHeight - bottomInset() - ROOM;
+    let by = 0;
+    if (bottom > limit) by = Math.max(0, Math.min(bottom - limit, box.top - ROOM));
+    else if (box.top < ROOM) by = Math.max(box.top - ROOM, bottom - limit);
+    if (by !== 0) window.scrollBy({ top: by, behavior: 'instant' });
+  }
+
   return {
     sync,
+    reveal,
     destroy() {
       end();
       cancelAnimationFrame(frame);

@@ -597,7 +597,11 @@ function boot() {
             noticeFor = '';
           },
         }),
-        blockCommands.configure({ canRemove, aim: () => aim() }),
+        blockCommands.configure({
+          canRemove,
+          aim: () => aim(),
+          onMoved: (id) => drag?.reveal(id),
+        }),
         blockTargetExtension(),
         Extension.create({
           name: 'akRestoreLock',
