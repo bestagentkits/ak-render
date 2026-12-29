@@ -230,12 +230,13 @@ export function assembleDocument(input: DocumentInput): AssembledDocument {
     `<meta name="generator" content="@bestagentkits/render ${escapeAttribute(input.compilerVersion)}" />`,
     `<meta http-equiv="Content-Security-Policy" content="${escapeAttribute(csp)}" />`,
     `<title>${escapeText(meta.title)}</title>`,
+    description,
+    share,
+    // After the share tags: a link unfurler may read only the start of the file.
     ...(input.fontPreloads ?? []).map(
       (url) =>
         `<link rel="preload" as="font" type="font/woff2" crossorigin="anonymous" href="${url}" />`,
     ),
-    description,
-    share,
     `<style nonce="${escapeAttribute(styleNonce)}">${input.css}</style>`,
     '</head>',
     '<body>',

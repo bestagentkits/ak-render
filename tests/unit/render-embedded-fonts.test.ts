@@ -61,6 +61,11 @@ describe('embedded fonts', () => {
     expect(preloads).toHaveLength(2);
   });
 
+  it('writes the share tags before the preloaded bytes', () => {
+    const { html } = compile(page('An English page.', 'preset: data-console'));
+    expect(html.indexOf('property="og:title"')).toBeLessThan(html.indexOf('rel="preload"'));
+  });
+
   it('keeps fonts closed for a theme that names no bundled face', () => {
     const { html } = compile(
       page(
