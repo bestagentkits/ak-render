@@ -10,7 +10,7 @@ The product's interface is the HTML the compiler emits. Every rule below lives i
 - **Trustworthy.** Numbers use tabular figures, charts always carry a data table, and motion only decorates: every page reads completely with motion reduced, in print and in a screenshot.
 - **One period cue.** Mono uppercase eyebrows and labels act as the "catalog index card" voice. The hero eyebrow carries a short accent rule, which is the repeated brand motif. Every top-level section opens on a hairline that carries the same accent tab.
 - **One depth strategy per surface.** Surfaces use a hairline border plus the `elevation-card` shadow. In dark schemes `--ak-fill` adds a faint top-lit sheen, because the fixed shadows are invisible there. Status blocks use a tinted fill and a tone glyph, never a side stripe.
-- **Offline by contract.** Each preset embeds one SIL OFL display face as an inline `data:` WOFF2 (Latin, plus Vietnamese only when the text needs it) in front of a system stack. Nothing is fetched: no CDN, no remote font, no remote image in CSS. See `docs/themes.md#fonts`.
+- **Offline by contract.** Each preset embeds one SIL OFL display face as an inline `data:` WOFF2 (Latin, plus Vietnamese only when the text needs it) in front of a system stack. Nothing is fetched: no CDN, no remote font, no remote image in CSS. See `docs/themes.md#fonts`. The heading and body faces are also preloaded in the head, so they are decoded before the first layout and text never wraps in the fallback and then moves; the preload has to name the same `data:` URL, so the file carries those faces twice (`tests/browser/font-preload.spec.ts`).
 
 ## Tokens
 

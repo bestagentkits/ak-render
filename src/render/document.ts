@@ -25,6 +25,8 @@ export interface DocumentInput {
   ir: IrDocument;
   compilerVersion: string;
   css: string;
+  /** `data:` URLs of the faces to decode before the first paint. */
+  fontPreloads?: readonly string[];
   js: string;
   body: string;
   /** Extra origins a permitted capability needs in the policy, deduplicated. */
@@ -228,6 +230,10 @@ export function assembleDocument(input: DocumentInput): AssembledDocument {
     `<meta name="generator" content="@bestagentkits/render ${escapeAttribute(input.compilerVersion)}" />`,
     `<meta http-equiv="Content-Security-Policy" content="${escapeAttribute(csp)}" />`,
     `<title>${escapeText(meta.title)}</title>`,
+    ...(input.fontPreloads ?? []).map(
+      (url) =>
+        `<link rel="preload" as="font" type="font/woff2" crossorigin="anonymous" href="${url}" />`,
+    ),
     description,
     share,
     `<style nonce="${escapeAttribute(styleNonce)}">${input.css}</style>`,
