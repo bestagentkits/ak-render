@@ -700,17 +700,16 @@ test.describe('editable document', () => {
         const x = own.x + own.width / 2;
         const y = own.y + own.height / 2;
         // Low left, centre and high right: the paths that leave the box differently.
-          for (const [fx, fy] of [
-            [0.1, 0.8],
-            [0.5, 0.5],
-            [0.9, 0.2],
-          ] as const) {
-            await target.mouse.move(box.x + box.width * fx, box.y + box.height * fy);
-            await target.mouse.move(x, y, { steps: 60 });
-            await frames();
-            expect(await at(handle), `${id} from ${fx} x ${fy}`).toEqual(own);
-            await expect(handle).toHaveAccessibleName('Drag to move: Text');
-          }
+        for (const [fx, fy] of [
+          [0.1, 0.8],
+          [0.5, 0.5],
+          [0.9, 0.2],
+        ] as const) {
+          await target.mouse.move(box.x + box.width * fx, box.y + box.height * fy);
+          await target.mouse.move(x, y, { steps: 60 });
+          await frames();
+          expect(await at(handle), `${id} from ${fx} x ${fy}`).toEqual(own);
+          await expect(handle).toHaveAccessibleName('Drag to move: Text');
         }
         // Resting in the gap, or on the handle, for longer than the linger.
         await target.mouse.move(box.x + box.width / 2, y);
