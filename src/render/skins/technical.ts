@@ -2,8 +2,10 @@
 
 import {
   blend,
+  EXACT,
   EYEBROW,
   EYEBROW_DASH,
+  LEAD_COMPARE,
   LEDE,
   PANELS,
   type Rule,
@@ -61,6 +63,7 @@ const DRAFTING = skin('drafting', {
     ],
     ['.ak-btn,.ak-badge,.ak-table-wrap,.ak-callout,.ak-toolbar', 'border-radius:0'],
     ['.ak-table-wrap', `border-color:${wash('accent', 55)};box-shadow:none`],
+    [LEAD_COMPARE, `background:${brackets(INK, 14, 2)},${blend('accent', 8)}`],
     ['th,td', `border-right:1px solid ${wash('accent', 18)}`],
     [
       'thead th',
@@ -118,7 +121,11 @@ const PHOSPHOR = skin('phosphor', {
       '.ak-table-wrap',
       `border:1px solid var(--ak-color-accent);box-shadow:4px 4px 0 ${wash('accent', 25)}`,
     ],
-    ['thead th', 'background:var(--ak-color-accent);color:var(--ak-color-accent-contrast)'],
+    [
+      'thead th',
+      `background:var(--ak-color-accent);color:var(--ak-color-accent-contrast);${EXACT}`,
+    ],
+    [LEAD_COMPARE, `background:${brackets(INK, 18, 3)},${SCANLINES},${blend('accent', 8)}`],
     ['th,td', `border-bottom-style:dashed`],
   ],
   chart: [
@@ -159,13 +166,15 @@ const CONSOLE = skin('console', {
       `background-color:var(--ak-color-surface);border:1px solid ${blend('accent', 26, 'border')};border-radius:var(--ak-radius-small);box-shadow:inset 0 1px 0 ${wash('accent', 30)}`,
     ],
     [
-      '.ak-hero',
+      // Outranks the compact hero recipe, which drops the side padding.
+      '.ak-main .ak-hero',
       `margin-bottom:${unit(1.5)};padding:${unit(3)} ${unit(3)};background:linear-gradient(90deg,${blend('accent', 16)},var(--ak-color-surface) 70%);border:1px solid ${blend('accent', 35, 'border')};border-left:8px solid var(--ak-color-accent);border-radius:var(--ak-radius-small)`,
     ],
     [
       EYEBROW_DASH,
       `width:9px;height:9px;border-radius:50%;box-shadow:0 0 0 4px ${wash('accent', 25)}`,
     ],
+    [SECTION_HEAD, `border-top:2px solid ${blend('accent', 35, 'border')}`],
     [SECTION_TAB, 'width:100%;height:1px;opacity:.5'],
     [
       SECTION_TITLE,
@@ -188,7 +197,7 @@ const CONSOLE = skin('console', {
     ],
   ],
   kpi: READOUT,
-  narrow: [['.ak-hero', `padding:${unit(2.5)} ${unit(2)}`]],
+  narrow: [['.ak-main .ak-hero', `padding:${unit(2.5)} ${unit(2)}`]],
 });
 
 export const TECHNICAL_SKINS = { drafting: DRAFTING, phosphor: PHOSPHOR, console: CONSOLE };

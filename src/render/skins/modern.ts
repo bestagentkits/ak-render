@@ -86,6 +86,7 @@ const SUNRISE = skin('sunrise', {
     ],
     [TITLE, 'font-weight:800'],
     [SECTION_HEAD, 'border-top:0'],
+    [SECTION_TITLE, 'font-weight:800;letter-spacing:-.025em'],
     [
       SECTION_TAB,
       `top:0;width:56px;height:14px;border-radius:999px;background:${SUNRISE_FILL};${EXACT}`,
@@ -131,6 +132,7 @@ const BOARDROOM = skin('boardroom', {
       `counter-increment:ak-part;content:counter(ak-part,decimal-leading-zero);position:static;width:auto;height:auto;background:none;color:${ACCENT};font:700 1.6rem/1 var(--ak-font-heading)`,
     ],
     [SECTION_HEAD, `border-top:3px solid ${ACCENT}`],
+    [SECTION_TITLE, `font-weight:600;color:${ACCENT}`],
     ['.ak-table-wrap', `border-radius:0;box-shadow:none`],
     ['thead th', `background:${ACCENT};color:${ON_ACCENT};border-bottom:0;${EXACT}`],
   ],
@@ -162,6 +164,7 @@ const STUDIO = skin('studio', {
     [TITLE, 'font-weight:800;max-width:18ch'],
     [`${TITLE} .ak-word:nth-last-child(-n + 2)`, `color:${ACCENT}`],
     [SECTION_HEAD, 'align-items:center;text-align:center;border-top:0'],
+    [SECTION_TITLE, 'font-weight:800;letter-spacing:-.03em'],
     [
       SECTION_TAB,
       `position:static;width:44px;height:8px;border-radius:999px;background:linear-gradient(90deg,${ACCENT},var(--ak-color-danger));${EXACT}`,

@@ -53,7 +53,7 @@ function minimalTable(scope: string, root: string): string {
     scoped(
       scope,
       `${root} thead th`,
-      'background:transparent;border-bottom-color:color-mix(in srgb,var(--ak-color-text) 30%,var(--ak-color-border))',
+      'background:transparent;color:var(--ak-color-text-muted);border-bottom-color:color-mix(in srgb,var(--ak-color-text) 30%,var(--ak-color-border))',
     ),
   ].join('\n');
 }

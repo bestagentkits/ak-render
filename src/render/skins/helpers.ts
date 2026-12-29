@@ -35,9 +35,17 @@ export interface SkinParts {
 }
 
 export const PANELS = '.ak-card,.ak-surface,.ak-stats,.ak-code';
-export const SECTION_HEAD = '.ak-main > .ak-section > .ak-section-head';
+/**
+ * The heading of every titled top-level block, including those in the columns
+ * of a layout. Blocks that draw their own card keep their title inside it.
+ */
+export const SECTION_HEAD =
+  ':is(.ak-main,.ak-layout-main,.ak-layout-side) > .ak-block:not(.ak-card,.ak-breakdown,.ak-toolbar,.ak-feedback) > .ak-section-head';
 export const SECTION_TAB = `${SECTION_HEAD}::before`;
-export const SECTION_TITLE = `${SECTION_HEAD} h2`;
+/** Every block title, cards and checklists included; titles with a class style themselves. */
+export const SECTION_TITLE = '.ak-main h2:not([class])';
+/** The accented comparison card, whose base tint would paint over a panel's own ground. */
+export const LEAD_COMPARE = '.ak-compare .ak-surface:first-child';
 export const EYEBROW = '.ak-hero .ak-eyebrow';
 export const EYEBROW_DASH = '.ak-hero .ak-eyebrow::before';
 export const LEDE = '.ak-hero p:not(.ak-eyebrow)';
@@ -46,17 +54,58 @@ export const TITLE = '.ak-hero h1';
 /** Exact colours in print, for filled surfaces whose text would otherwise vanish. */
 export const EXACT = '-webkit-print-color-adjust:exact;print-color-adjust:exact';
 
+/** What a top-level section head needs before a skin restyles it. */
+const HEAD_FRAME: readonly Rule[] = [
+  [
+    SECTION_HEAD,
+    'position:relative;padding-top:calc(var(--ak-space-unit) * 2.5);margin-bottom:calc(var(--ak-space-unit) * 3);border-top:var(--ak-border-width) solid var(--ak-color-border)',
+  ],
+  [
+    SECTION_TAB,
+    'content:"";position:absolute;left:0;top:calc(var(--ak-border-width) * -1);width:2.5rem;height:2px;background:var(--ak-color-accent)',
+  ],
+];
+
+/**
+ * Table heads print on the page's own ground with its own ink, and keep both:
+ * with backgrounds off a filled head would leave light text on white paper.
+ */
+const PRINT_HEAD: Rule = [
+  ':is(.ak-main,.ak-layout-main,.ak-layout-side) table thead th',
+  `background:var(--ak-color-background);color:var(--ak-color-text);${EXACT}`,
+];
+
+/** Narrowest screens: a long title word must fit, and break only as a last resort. */
+const PHONE_TITLE: readonly Rule[] = [
+  ['.ak-hero.ak-hero h1', 'font-size:min(calc(var(--ak-font-size-base) * 2.1),calc(12vw - 16px))'],
+];
+
 export function skin(value: string, parts: SkinParts): RecipeSheet[] {
   const scope = at('skin', value);
   const write = (rules: readonly Rule[]): string =>
     rules.map(([selectors, body]) => scoped(scope, selectors, body)).join('\n');
 
-  const base: Rule[] = [['.ak-hero::before', 'display:none'], ...(parts.base ?? [])];
-  const print: Rule[] = [['body', 'background:none'], ...(parts.print ?? [])];
+  const base: Rule[] = [
+    ['.ak-hero::before', 'display:none'],
+    ['.ak-hero h1 .ak-word', 'max-width:100%;overflow-wrap:anywhere'],
+    ['.ak-main h2', 'overflow-wrap:anywhere'],
+    ...HEAD_FRAME,
+    ...(parts.base ?? []),
+  ];
+  const print: Rule[] = [['body', 'background:none'], ...(parts.print ?? []), PRINT_HEAD];
   if (parts.ground !== undefined) base.unshift(['body', `background:${parts.ground}`]);
   if (parts.panel !== undefined) base.push([PANELS, parts.panel]);
+  // A breakdown is a figure beside charts, so it takes the chart's frame.
+  const frame = [
+    ...(parts.panel === undefined ? [] : [parts.panel]),
+    ...(parts.chart ?? [])
+      .filter(([selectors]) => selectors === '.ak-chart')
+      .map(([, body]) => body),
+  ];
+  for (const body of frame) base.push(['.ak-breakdown', body]);
   const css = [write(base)];
   if (parts.narrow !== undefined) css.push(`@media (max-width:768px){${write(parts.narrow)}}`);
+  css.push(`@media screen and (max-width:420px){${write(PHONE_TITLE)}}`);
   css.push(`@media print{${write(print)}}`);
   const sheets: RecipeSheet[] = [{ css: css.join('\n') }];
 
@@ -68,16 +117,26 @@ export function skin(value: string, parts: SkinParts): RecipeSheet[] {
   feature('chart', '.ak-chart', parts.chart);
   feature('kpi', '.ak-kpi-card', parts.kpi);
   feature('filter-bar', '.ak-filter-bar', parts.filter);
-  // Narrow data tables turn their header cells into sort chips; a filled table
-  // head must not follow them there, or the chip text vanishes.
   if (base.some(([selectors]) => selectors === 'thead th')) {
+    // The sort button and its arrow take the head's own ink, so a filled head
+    // stays legible when sorted, hovered or focused.
+    const head = '.ak-data-table thead th';
+    const ink = write([
+      [`${head} :is(.ak-dt-sort,.ak-dt-sort:hover,.ak-dt-sort-icon)`, 'color:inherit;opacity:1'],
+      [`${head} .ak-dt-sort:focus-visible`, 'outline-color:currentColor'],
+    ]);
+    // Narrow data tables turn their header cells into sort chips; a filled
+    // table head must not follow them there, or the chip text vanishes.
     const chips = write([
       [
         '.ak-data-table[data-ak-table-ready] thead th',
         'background:none;border:0;color:var(--ak-color-text)',
       ],
     ]);
-    sheets.push({ feature: 'data-table', css: `@media screen and (max-width:560px){${chips}}` });
+    sheets.push({
+      feature: 'data-table',
+      css: `${ink}\n@media screen and (max-width:560px){${chips}}`,
+    });
   }
   feature('cta', '', parts.cta);
   if (parts.tile !== undefined) feature('bento', '', [['.ak-bento .ak-tile', parts.tile]]);

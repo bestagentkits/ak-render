@@ -56,6 +56,7 @@ const MAGAZINE = skin('magazine', {
       '.ak-kpi-card .ak-kpi-value',
       'font-weight:350;font-style:italic;color:var(--ak-color-accent)',
     ],
+    ['.ak-kpi-card .ak-kpi-delta', 'align-self:center'],
   ],
 });
 
@@ -79,6 +80,7 @@ const RISO = skin('riso', {
       `background:linear-gradient(transparent 64%,${wash('accent', 30)} 64% 92%,transparent 92%)`,
     ],
     [`${TITLE}:has(.ak-word)`, 'background:none'],
+    [SECTION_TITLE, 'font-weight:800;letter-spacing:-.03em'],
     [SECTION_HEAD, 'border-top:0'],
     [
       SECTION_TAB,
@@ -104,11 +106,13 @@ const RISO = skin('riso', {
 
 /* Research notebook: ruled paper with a margin line, taped index cards. */
 const NOTEBOOK = skin('notebook', {
-  ground: `linear-gradient(90deg,transparent 46px,${wash('accent', 55)} 46px 48px,transparent 48px),repeating-linear-gradient(180deg,transparent 0 31px,${wash('info', 24)} 31px 32px),var(--ak-color-background)`,
+  ground: `linear-gradient(90deg,transparent 46px,${wash('accent', 55)} 46px 48px,transparent 48px),repeating-linear-gradient(180deg,transparent 0 31px,${wash('info', 10)} 31px 32px),var(--ak-color-background)`,
   panel: `background:var(--ak-color-surface);border:1px solid var(--ak-color-border);border-radius:2px;box-shadow:0 1px 2px ${wash('text', 12)},0 12px 22px -16px ${wash('text', 50)}`,
   base: [
     ['.ak-shell', 'padding-left:72px'],
     ['.ak-card,.ak-stats', 'position:relative'],
+    // Opaque, so no ruled line crosses a note's words; outranks the outlined recipe.
+    ['.ak-main .ak-callout', 'background:var(--ak-color-surface)'],
     [
       '.ak-card::before,.ak-stats::before',
       `content:"";position:absolute;top:-11px;left:50%;width:84px;height:22px;translate:-50% 0;rotate:-2deg;background:${wash('warning', 24)};${EXACT}`,
@@ -208,16 +212,23 @@ const PRESS = skin('press', {
 const BROADSHEET = skin('broadsheet', {
   base: [
     [
-      '.ak-hero',
+      // Outranks the compact hero recipe, which aligns everything left.
+      '.ak-main .ak-hero',
       `${CENTRED};margin-bottom:${unit(2)};border-top:6px solid ${TEXT};border-bottom:4px double ${TEXT};padding:${unit(3)} 0`,
     ],
+    [SECTION_HEAD, `border-top:3px double ${TEXT};padding-top:${unit(1.5)}`],
+    [SECTION_TAB, 'content:none'],
+    [SECTION_TITLE, 'text-transform:uppercase;letter-spacing:.02em'],
     [
       EYEBROW,
       `align-self:stretch;justify-content:center;padding-bottom:.8em;border-bottom:1px solid ${TEXT};color:${TEXT};letter-spacing:.4em`,
     ],
     [EYEBROW_DASH, 'content:none'],
-    [TITLE, 'max-width:none;text-transform:uppercase;font-weight:900;letter-spacing:-.015em'],
-    [LEDE, `font-style:italic;color:${TEXT}`],
+    [
+      '.ak-main .ak-hero h1',
+      'max-width:100%;text-transform:uppercase;font-weight:900;letter-spacing:-.015em',
+    ],
+    ['.ak-main .ak-hero p:not(.ak-eyebrow)', `font-style:italic;color:${TEXT}`],
   ],
   kpi: [
     ['.ak-kpi-grid', 'gap:0'],
