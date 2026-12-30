@@ -179,6 +179,18 @@ interface ChromiumLike {
   launch(options: Record<string, unknown>): Promise<BrowserLike>;
 }
 
+/**
+ * Floating review controls sit at the bottom of the window, which in a full-page
+ * capture is the middle of the page, over a heading. They are hints for a reader,
+ * not part of the page, so the evidence is shot without them. Inline style,
+ * because the runtime sets `hidden` again as the viewport moves.
+ */
+function hideTransientHints(): void {
+  for (const hint of document.querySelectorAll<HTMLElement>('.ak-review-bar,.ak-review-float')) {
+    hint.style.setProperty('display', 'none', 'important');
+  }
+}
+
 export type BrowserLauncher = () => Promise<BrowserLike>;
 
 /** Launch Chromium from `playwright-core`, `playwright` or `@playwright/test`, whichever is installed. */
@@ -576,6 +588,7 @@ export async function runBrowserAudit(input: BrowserAuditInput): Promise<Browser
       mkdirSync(input.evidenceDir, { recursive: true });
       const path = join(input.evidenceDir, name);
       const still = await atRest(plan);
+      await still.evaluate(hideTransientHints, undefined);
       // Retry a capture that found no frame yet; the budget still bounds it.
       await captureWhenPainted(
         (timeout) => still.screenshot({ path, fullPage: true, timeout }),

@@ -165,6 +165,57 @@ blocks:
     expect(shots).toEqual(report.checks.map(() => ({ figure: '41', moving: 0 })));
   });
 
+  test('leaves the floating comment hint out of its evidence', async () => {
+    const info = test.info();
+    test.setTimeout(90_000);
+    const launch = launcher(info);
+    const hints: string[] = [];
+    const recording = async (): Promise<BrowserLike> => {
+      const browser = await launch();
+      return {
+        close: () => browser.close(),
+        newContext: async (options) => {
+          const context = await browser.newContext(options);
+          const newPage = context.newPage.bind(context);
+          context.newPage = async () => {
+            const page = await newPage();
+            const screenshot = page.screenshot.bind(page);
+            page.screenshot = async (shot) => {
+              hints.push(
+                await page.evaluate(() => {
+                  const bar = document.querySelector('.ak-review-bar');
+                  return bar === null ? 'absent' : getComputedStyle(bar).display;
+                }, undefined),
+              );
+              return screenshot(shot);
+            };
+            return page;
+          };
+          return context;
+        },
+      };
+    };
+    // Enough text above the panel that the floating hint shows at load.
+    const paragraphs = Array.from(
+      { length: 40 },
+      (_, index) => `  - { type: text, text: "Paragraph ${index + 1} of the plan under review." }`,
+    ).join('\n');
+    const source = `version: 1
+meta: { title: Review }
+blocks:
+${paragraphs}
+  - { type: feedback }
+`;
+    const report = await auditUi(source, {
+      preset: 'publication',
+      evidenceDir: info.outputPath('hint'),
+      launch: recording,
+    });
+    expect(hints).toHaveLength(report.checks.length);
+    expect([...new Set(hints.filter((display) => display !== 'absent'))]).toEqual(['none']);
+    expect(hints).toContain('none');
+  });
+
   test('stops at its budget and reports the audit incomplete', async () => {
     const info = test.info();
     test.setTimeout(30_000);
