@@ -58,6 +58,8 @@ Release mechanics and the compatibility contract live in
   **More**. In Docs Studio the bar stays on one row on a 1440 px screen. (#524)
 - Docs Studio's header takes two rows instead of three on a phone, and the
   "not opened yet" label is no longer coloured as a warning. (#524)
+- On a 320px screen Docs Studio puts the theme button beside the title, so it
+  no longer wraps to a third header row. (#524)
 - Funnel, waterfall, heatmap and gauge charts fit a phone and a narrow card:
   under 560px they switch to a narrow drawing with readable labels and every
   value on screen, instead of scrolling values out of sight or shrinking text.
