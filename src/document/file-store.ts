@@ -16,6 +16,7 @@
  * module is not part of the browser or Worker bundles.
  */
 
+import { isUtf8 } from 'node:buffer';
 import {
   accessSync,
   constants,
@@ -105,6 +106,9 @@ const MAX_DEPTH = 8;
 const MAX_ENTRIES = 20_000;
 const MAX_SPEC_BYTES = 32 * 1024 * 1024;
 const BOM = /^\uFEFF/u;
+/** Text editing would turn every other byte into U+FFFD, so it is not parsed. */
+const NOT_UTF8 =
+  'the file is not UTF-8 text, so it is left untouched; save it as UTF-8 and try again';
 const TEMPORARY = /^\.(?:.+\.(?:ya?ml|json)|r-[a-z0-9]+\.json|id)\.[0-9a-f]{12}\.tmp$/iu;
 
 const STALE_TEMPORARY_MS = 10 * 60_000;
@@ -377,7 +381,7 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
 
   /** A path as errors name it: relative to the root. */
   const shown = (path: string) => relative(root, path) || 'the documents folder';
-  const writeDurably = (path: string, data: string, check?: () => void) =>
+  const writeDurably = (path: string, data: string | Uint8Array, check?: () => void) =>
     atomicWrite(path, data, check, shown(path));
 
   /** Run under the writer lock; `writable` is false in a folder we cannot write. */
@@ -551,6 +555,10 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
   const unparsable = (path: string, bytes: Buffer) => tooLarge(bytes) && !large?.mayParse(path);
 
   function parsed(bytes: Buffer): PreparedSpec {
+    if (!isUtf8(bytes)) {
+      const diagnostic = { code: 'SPEC_PARSE_ERROR', severity: 'error', path: '$' } as const;
+      return { ok: false, applied: [], diagnostics: [{ ...diagnostic, message: NOT_UTF8 }] };
+    }
     return prepareDocumentSpec(unmarked(bytes), hook);
   }
 
@@ -1201,7 +1209,7 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
     ownedDirectory(folder);
     const extension = entry.path.slice(entry.path.lastIndexOf('.'));
     const target = join(folder, `${fileSha(bytes).slice(0, 16)}${extension}`);
-    writeDurably(target, bytes.toString('utf8'));
+    writeDurably(target, bytes);
     return relative(root, target).split(sep).join('/');
   }
 
@@ -1239,6 +1247,19 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
     writeDurably(join(entry.folder, 'revisions', name), `${JSON.stringify(record)}\n`);
     entry.names.push(name);
     entry.head = record;
+  }
+
+  /** `fileText` over the bytes there; ones that are not UTF-8 are written anew, never edited. */
+  function editedText(
+    path: string,
+    spec: JsonValue,
+    current: Buffer | undefined,
+    recorded?: JsonValue,
+  ) {
+    if (current !== undefined && !isUtf8(current)) {
+      return { ...fileText(path, spec, undefined), preserved: false };
+    }
+    return fileText(path, spec, current?.toString('utf8'), recorded);
   }
 
   /** Whether the file no longer holds what `head` does. */
@@ -1305,7 +1326,7 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
     const { text, preserved } =
       current === undefined && source !== undefined && holds(source, spec, hook)
         ? { text: source, preserved: true }
-        : fileText(entry.path, spec, current?.toString('utf8'), entry.head?.spec);
+        : editedText(entry.path, spec, current, entry.head?.spec);
     // Bytes the history cannot rebuild (another program's, or a layout this
     // save could not keep) are kept aside.
     let kept: string | undefined;
@@ -1371,7 +1392,7 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
         const current = readFile(entry.file);
         // Only when nobody else wrote the file since: then finish the save.
         if ((current === undefined ? null : fileSha(current)) === intent.before) {
-          writeDurably(entry.file, fileText(entry.path, head.spec, current?.toString('utf8')).text);
+          writeDurably(entry.file, editedText(entry.path, head.spec, current).text);
         }
       }
       return true;
@@ -1641,6 +1662,7 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
       }
     }
     const spec = value as JsonValue;
+    if (!isUtf8(bytes)) return { is: 'broken', reason: NOT_UTF8 };
     const records = parsed(bytes).ok;
     return { is: 'untracked', title: titleIn(spec), records, deck: isDeckSpec(value) };
   }
@@ -1872,7 +1894,7 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
       if (external === undefined) return done(head.meta, true);
       const current = readFile(entry.file);
       const saved = current === undefined ? undefined : backup(entry, current);
-      const rewritten = fileText(entry.path, head.spec, current?.toString('utf8'));
+      const rewritten = editedText(entry.path, head.spec, current);
       writeDurably(entry.file, rewritten.text);
       // Same revision, but the file was written: not an unchanged answer.
       return done(head.meta, false, {

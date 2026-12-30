@@ -10,6 +10,7 @@
 
 import { readFileSync } from 'node:fs';
 import { replaceFile } from '../internal/replace-file.js';
+import { readUtf8File } from '../internal/utf8-file.js';
 import { isPlainObject } from '../json.js';
 import { parseSpec } from './parse.js';
 import { isSpecText } from './patch-file.js';
@@ -27,7 +28,7 @@ function isRepairable(text: string, file: string): boolean {
 }
 
 export function repairSpecFile(file: string): RepairFileResult {
-  const before = readFileSync(file, 'utf8');
+  const before = readUtf8File(file);
   if (!isRepairable(before, file)) throw new TypeError(`${file} is not a Page Spec`);
   const format = /\.json$/iu.test(file) ? 'json' : 'yaml';
   const {

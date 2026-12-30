@@ -64,7 +64,7 @@ import {
 import { DESTINATION_USAGE, runDestinationCommand } from './cli-destination.js';
 import { DOCS_USAGE, runDocsCommand } from './cli-docs.js';
 import { DOCUMENT_SUMMARY, DOCUMENT_USAGE, runDocumentCommand } from './cli-document.js';
-import { inputOverwrite } from './cli-output-guard.js';
+import { inputOverwrite, overwritesInput } from './cli-output-guard.js';
 import { PRESENT_USAGE, runPresentCommand } from './cli-present.js';
 import { PUBLISH_USAGE, runPublishCommand } from './cli-publish.js';
 import { COMPOSE_INTENTS, compose, composeIntents } from './compose/compose.js';
@@ -98,6 +98,7 @@ import {
   suggestNames,
 } from './icons/icon-catalog.js';
 import { ICON_PACK_IDS, isIconPack } from './icons/icon-packs.js';
+import { readUtf8File } from './internal/utf8-file.js';
 import { createLocalLiveHost } from './mcp/mcp-live-local.js';
 import { profileSinkFor, writeProfile } from './mcp/mcp-profile.js';
 import { serveMcp } from './mcp-server.js';
@@ -260,13 +261,17 @@ interface Command {
   run: (args: string[], io: CliIo, flags: Flags) => number | Promise<number>;
 }
 
-function readSpecFile(path: string, io: CliIo): string | undefined {
+function readSpecFile(
+  path: string,
+  io: CliIo,
+  read: (path: string) => string = (file) => readFileSync(file, 'utf8'),
+): string | undefined {
   try {
     if (path === STDIN_PATH) {
       if (io.stdin === undefined) throw new Error('standard input is not available');
       return io.stdin();
     }
-    return readFileSync(path, 'utf8');
+    return read(path);
   } catch (error) {
     io.stderr(
       `ak-render: cannot read ${sourceLabel(path)}: ${error instanceof Error ? error.message : String(error)}\n`,
@@ -347,12 +352,17 @@ function repairCommand(args: string[], io: CliIo, flags: Flags): number {
     io.stderr('ak-render: repair requires a spec path\n');
     return 2;
   }
-  const input = staged(flags, 'read', () => readSpecFile(file, io));
+  // The repaired text is written or printed, so a file must decode losslessly.
+  const input = staged(flags, 'read', () =>
+    readSpecFile(file, io, file === STDIN_PATH ? undefined : readUtf8File),
+  );
   if (input === undefined) return 2;
   if (isDeckSource(input)) return refuseOutput(repairRefusal(file, input), flags, io);
 
+  // Over its own source, the spec is edited in place or not at all.
+  const inPlace = flags.out !== undefined && overwritesInput(flags.out, file);
   const result = staged(flags, 'repair', () =>
-    repair(input, { source: sourceLabel(file), mode: 'safe' }),
+    repair(input, { source: sourceLabel(file), mode: 'safe', inPlace }),
   );
   const repaired = result.text ?? input;
   const parsed = result.spec !== undefined;

@@ -13,6 +13,7 @@
 import { readFileSync } from 'node:fs';
 import { isDocumentShape } from '../document/document-kind.js';
 import { replaceFile } from '../internal/replace-file.js';
+import { readUtf8File } from '../internal/utf8-file.js';
 import { parseSpec } from './parse.js';
 import type { PatchOptions } from './patch.js';
 import { type PatchTextResult, patchSpecText } from './patch-text.js';
@@ -51,7 +52,7 @@ export function patchSpecFile(
   options: PatchFileOptions = {},
 ): PatchFileResult {
   if (!SPEC_FILE.test(file)) throw new TypeError('the spec file must end in .yaml, .yml or .json');
-  const before = readFileSync(file, 'utf8');
+  const before = readUtf8File(file);
   if (!isSpecText(before, file)) throw new TypeError(`${file} is not a Page Spec or a deck`);
   const { dryRun = false, expect, ...patchOptions } = options;
   const {
