@@ -9,6 +9,7 @@
 
 import type { IrDocument } from '../ir.js';
 import { sectionAnchor } from './blocks.js';
+import { chromeFor } from './chrome-strings.js';
 import { escapeAttribute, escapeInlineText } from './escape.js';
 
 /** Fewest titled top-level sections that justify an outline. */
@@ -51,5 +52,6 @@ export function renderOutline(ir: IrDocument): string {
         `<li><a href="#${escapeAttribute(entry.anchor)}" data-ak-outline-link>${escapeInlineText(entry.title)}</a></li>`,
     )
     .join('');
-  return `<nav class="ak-toc" aria-label="On this page"><p class="ak-toc-title">On this page</p><ol>${items}</ol></nav>`;
+  const title = chromeFor(ir.meta.locale)('On this page');
+  return `<nav class="ak-toc" aria-label="${title}"><p class="ak-toc-title">${title}</p><ol>${items}</ol></nav>`;
 }

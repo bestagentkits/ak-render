@@ -36,6 +36,7 @@ import {
 import { seriesLegend, seriesSummary } from './chart-text.js';
 import type { ChartInput, EncodedChart, KindRender } from './chart-types.js';
 import { barChart, type CartesianOptions, lineChart } from './charts.js';
+import { chromeFor } from './chrome-strings.js';
 import { escapeText } from './escape.js';
 
 /** Bar, line or area with the encoded value format, bounds and axis titles. */
@@ -136,7 +137,9 @@ export function stackedBarChart(
     )}${parts.join('')}${axisTitles(
       frame,
       encoded.x.label,
-      percent ? `${encoded.y.label ?? 'Share'} (%)` : encoded.y.label,
+      percent
+        ? `${encoded.y.label ?? chromeFor(input.marks?.language)('Share')} (%)`
+        : encoded.y.label,
     )}`,
     viewBox: frame,
     legend: seriesLegend(input),
@@ -174,10 +177,14 @@ export function scatterChart(input: ChartInput, encoded: EncodedChart): KindRend
   });
   const xs = points.map((point) => point.x);
   const ys = points.map((point) => point.y);
+  const chrome = chromeFor(input.marks?.language);
   const range = (values: number[], format: NumberFormatter) =>
     values.length === 0
-      ? 'no values'
-      : `${format(Math.min(...values))} to ${format(Math.max(...values))}`;
+      ? chrome('no values')
+      : chrome('{from} to {to}', {
+          from: format(Math.min(...values)),
+          to: format(Math.max(...values)),
+        });
   const groups =
     input.series.length < 2
       ? ''
@@ -195,9 +202,13 @@ export function scatterChart(input: ChartInput, encoded: EncodedChart): KindRend
     )}${marks.join('')}${axisTitles(frame, encoded.x.label, encoded.y.label)}`,
     viewBox: frame,
     legend: seriesLegend(input),
-    summary: `${points.length} points. ${encoded.x.label ?? 'x'} ranges ${range(xs, xFormat)}; ${
-      encoded.y.label ?? 'y'
-    } ranges ${range(ys, yFormat)}.${groups}`,
+    summary: `${chrome('{count} points. {x} ranges {xRange}; {y} ranges {yRange}.', {
+      count: points.length,
+      x: encoded.x.label ?? 'x',
+      xRange: range(xs, xFormat),
+      y: encoded.y.label ?? 'y',
+      yRange: range(ys, yFormat),
+    })}${groups}`,
     plot: plotFor(frame, yBounds, (x) =>
       typeof x === 'number' ? scaleX(clampTo(x, xBounds), xBounds, frame) : undefined,
     ),

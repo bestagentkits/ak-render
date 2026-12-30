@@ -17,6 +17,7 @@ import {
   urlProp,
 } from '../../registry/define-helpers.js';
 import { figureCaption, nodeAttributes, stringProp } from '../../render/block-helpers.js';
+import { chromeFor } from '../../render/chrome-strings.js';
 import { escapeText, escapeUrl, renderAttributes } from '../../render/escape.js';
 import {
   assetReferenceId,
@@ -96,10 +97,14 @@ function resolveFile(
   };
 }
 
-function render(node: IrNode, context: { ir: { assets?: Record<string, EmbeddedAsset> } }): string {
+function render(
+  node: IrNode,
+  context: { ir: { assets?: Record<string, EmbeddedAsset>; meta: { locale: string } } },
+): string {
+  const chrome = chromeFor(context.ir.meta.locale);
   const file = resolveFile(node, context.ir.assets);
   const downloadName = file.download ? lastSegment(file.fileName) || 'file' : '';
-  const action = file.download ? 'Download' : 'Open link';
+  const action = chrome(file.download ? 'Download' : 'Open link');
   const link = renderAttributes({
     class: 'ak-attachment-link',
     href: file.href,

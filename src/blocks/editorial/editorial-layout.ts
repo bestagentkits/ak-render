@@ -8,6 +8,7 @@
 import type { BlockModule } from '../../registry/block-module.js';
 import { anchorProps, blocks, define, enumStr, str } from '../../registry/define-helpers.js';
 import { element, nodeAttributes, stringProp } from '../../render/block-helpers.js';
+import { chromeFor } from '../../render/chrome-strings.js';
 import { escapeAttribute } from '../../render/escape.js';
 
 export const editorialLayoutBlock: BlockModule = {
@@ -33,7 +34,7 @@ export const editorialLayoutBlock: BlockModule = {
   render: (node, context) => {
     const secondary = context.renderSlot(node, 'secondary');
     const aside = context.renderSlot(node, 'aside');
-    const label = stringProp(node, 'label', 'Briefs');
+    const label = stringProp(node, 'label', chromeFor(context.ir.meta.locale)('Briefs'));
     return element(
       'div',
       nodeAttributes(node, {

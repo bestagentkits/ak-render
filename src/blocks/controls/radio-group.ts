@@ -3,6 +3,7 @@
 import type { BlockModule } from '../../registry/block-module.js';
 import { define, str } from '../../registry/define-helpers.js';
 import { element, stringProp } from '../../render/block-helpers.js';
+import { chromeFor } from '../../render/chrome-strings.js';
 import { escapeText, renderAttributes } from '../../render/escape.js';
 import {
   ANY_OPTION,
@@ -45,7 +46,10 @@ export const radioGroupBlock: BlockModule = {
   render: (node, context) => {
     const placement = placementOf(node, context.byId);
     const options = resolveOptions(node, placement);
-    if (placement.bar !== undefined) options.unshift(ANY_OPTION);
+    if (placement.bar !== undefined) {
+      const all = chromeFor(context.ir.meta.locale)('All');
+      options.unshift({ ...ANY_OPTION, label: all });
+    }
     const selected = selectedValue(options, initialValue(node, context.ir.state));
     const radios = options
       .map((option, index) => {

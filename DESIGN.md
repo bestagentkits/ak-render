@@ -57,7 +57,8 @@ Kinds that bind data, use an overlay, or arrived after the first seven (code in 
 - Funnel bars are centred, with the stage on the left and value · conversion on the right. Gauge is a 180° track with the value arc in the accent and the target tick in the text colour.
 - Markers are dashed muted rules with a mono label. Annotations are accent dots numbered in `accent-contrast`, also listed in `ol.ak-chart-notes` under the legend.
 - Labels drawn over filled marks carry `ak-chart-value--halo`, a surface-coloured paint-order stroke.
-- Wide-plot kinds keep the 560px canvas minimum and scroll sideways on a phone.
+- Funnel, waterfall, heatmap and gauge also carry a 360-unit drawing (`src/render/chart-compact.ts`, `ak-chart-compact`). A container query shows it instead of the wide one when the figure's plot area is under 560px, so a phone and a two-column card read every value without scrolling. A waterfall turns on its side there, one row per step.
+- The other wide-plot kinds keep the 560px canvas minimum and scroll sideways on a phone.
 
 ## Diagrams without an adapter
 

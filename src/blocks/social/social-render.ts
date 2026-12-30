@@ -14,6 +14,7 @@ import type { IrNode } from '../../ir.js';
 import { isPlainObject, type JsonValue } from '../../json.js';
 import type { CheckContext } from '../../registry/block-module.js';
 import { blockedReason, resolveMedia } from '../../render/block-helpers.js';
+import { type ChromeKey, chromeFor } from '../../render/chrome-strings.js';
 import { escapeAttribute, escapeInlineText, escapeText } from '../../render/escape.js';
 import type { RenderContext } from '../../render/render-context.js';
 import { imageReferenceAllowed, isRemote } from '../../spec/network-policy.js';
@@ -130,6 +131,7 @@ export function metricNoun(platform: Platform, metric: Metric, count: number): s
 
 function metricsMarkup(post: Post, platform: Platform, context: RenderContext): string {
   const metrics = record(post.metrics);
+  const chrome = chromeFor(context.ir.meta.locale);
   const items = METRICS.flatMap((metric) => {
     const value = metrics[metric];
     if (typeof value !== 'number') return [];
@@ -138,13 +140,15 @@ function metricsMarkup(post: Post, platform: Platform, context: RenderContext): 
       marks: numberMarks(context.ir.meta.locale),
     });
     return [
-      `<li><data value="${value}">${escapeText(shown)}</data> ${metricNoun(platform, metric, value)}</li>`,
+      `<li><data value="${value}">${escapeText(shown)}</data> ${chrome(metricNoun(platform, metric, value) as ChromeKey)}</li>`,
     ];
   });
   if (items.length === 0) return '';
   const asOf = text(metrics.asOf);
   return `<ul class="ak-social-metrics">${items.join('')}${
-    asOf === '' ? '' : `<li class="ak-social-asof">as of ${escapeText(asOf)}</li>`
+    asOf === ''
+      ? ''
+      : `<li class="ak-social-asof">${chrome('as of {date}', { date: escapeText(asOf) })}</li>`
   }</ul>`;
 }
 
@@ -162,6 +166,9 @@ function mediaItem(
   context: RenderContext,
 ): string {
   const policy = context.ir.policy.network;
+  const chrome = chromeFor(context.ir.meta.locale);
+  const reason = (capability: 'images' | 'media', reference: string) =>
+    chrome(blockedReason(policy, capability, reference) as ChromeKey);
   const alt = text(item.alt);
   const image = text(item.image);
   if (image !== '') {
@@ -169,8 +176,8 @@ function mediaItem(
     const body = resolved.allowed
       ? `<img src="${escapeAttribute(resolved.src)}" alt="${escapeAttribute(alt)}" loading="lazy" decoding="async" />`
       : mediaFallback(
-          alt === '' ? 'Image' : alt,
-          `Remote image not loaded: ${blockedReason(policy, 'images', image)}.`,
+          alt === '' ? chrome('Image') : alt,
+          chrome('Remote image not loaded: {reason}.', { reason: reason('images', image) }),
         );
     return `<figure class="ak-social-media-item" data-kind="image"${resolved.allowed ? '' : ' data-fallback="true"'}>${body}</figure>`;
   }
@@ -182,7 +189,7 @@ function mediaItem(
     requestedPoster !== '' && imageReferenceAllowed(policy, requestedPoster)
       ? resolveMedia(requestedPoster, policy, 'images').src
       : '';
-  const label = alt === '' ? 'Video' : alt;
+  const label = alt === '' ? chrome('Video') : alt;
   if (resolved.allowed) {
     return `<figure class="ak-social-media-item" data-kind="video"><video controls preload="metadata"${
       poster === '' ? '' : ` poster="${escapeAttribute(poster)}"`
@@ -196,12 +203,12 @@ function mediaItem(
       : `<img src="${escapeAttribute(poster)}" alt="" loading="lazy" decoding="async" />`;
   const link = authoredLink(
     postUrl,
-    `Watch on ${escapeText(PLATFORM_LABELS[platform])}`,
+    chrome('Watch on {label}', { label: escapeText(PLATFORM_LABELS[platform]) }),
     ' class="ak-social-watch"',
   );
   return `<figure class="ak-social-media-item" data-kind="video" data-fallback="true">${still}${mediaFallback(
     label,
-    `Video not loaded: ${blockedReason(policy, 'media', video)}.`,
+    chrome('Video not loaded: {reason}.', { reason: reason('media', video) }),
   )}${link}</figure>`;
 }
 
@@ -252,6 +259,7 @@ export interface PostRenderOptions {
 /** One post as an `<article>` named by its author and date. */
 export function renderPost(post: Post, context: RenderContext, options: PostRenderOptions): string {
   const platform = platformOf(post);
+  const chrome = chromeFor(context.ir.meta.locale);
   const author = record(post.author);
   const name = text(author.name);
   const handle = text(author.handle);
@@ -268,7 +276,7 @@ export function renderPost(post: Post, context: RenderContext, options: PostRend
       ? `<span class="ak-social-verified">${renderIcon(context, 'check', {
           size: 'xs',
           path: `${options.path}.author.verified`,
-        })}<span class="ak-sr">Verified</span></span>`
+        })}<span class="ak-sr">${chrome('Verified')}</span></span>`
       : '',
     handle === ''
       ? ''
@@ -285,7 +293,7 @@ export function renderPost(post: Post, context: RenderContext, options: PostRend
   const reply =
     replyHandle === ''
       ? ''
-      : `<p class="ak-social-reply">Replying to ${escapeText(displayHandle(replyHandle, platform))}</p>`;
+      : `<p class="ak-social-reply">${chrome('Replying to {handle}', { handle: escapeText(displayHandle(replyHandle, platform)) })}</p>`;
   const quote =
     title === '' && postText === ''
       ? ''
@@ -300,7 +308,9 @@ export function renderPost(post: Post, context: RenderContext, options: PostRend
       })
     : '';
   const linkLabel =
-    platform === 'other' ? 'Open the original post' : `Open on ${PLATFORM_LABELS[platform]}`;
+    platform === 'other'
+      ? chrome('Open the original post')
+      : chrome('Open on {label}', { label: PLATFORM_LABELS[platform] });
   const footer = `<footer class="ak-social-foot">${metricsMarkup(post, platform, context)}${authoredLink(
     url,
     escapeText(linkLabel),

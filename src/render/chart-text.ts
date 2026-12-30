@@ -7,6 +7,7 @@
 import { seriesClass } from './chart-scales.js';
 import type { NumberFormatter } from './chart-svg-parts.js';
 import type { ChartInput, ChartTable, LegendEntry } from './chart-types.js';
+import { chromeFor } from './chrome-strings.js';
 import { escapeText } from './escape.js';
 
 /** One entry per series, only when there are two or more (colour then carries meaning). */
@@ -41,7 +42,7 @@ export function seriesSummary(input: ChartInput, format: NumberFormatter): strin
 export function seriesTable(input: ChartInput, format: NumberFormatter): ChartTable {
   return {
     columns: [
-      { label: 'Series', numeric: false },
+      { label: chromeFor(input.marks?.language)('Series'), numeric: false },
       ...input.labels.map((label) => ({ label, numeric: true })),
     ],
     rows: input.series.map((series) => [

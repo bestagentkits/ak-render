@@ -13,6 +13,7 @@ import type { IrNode } from '../../ir.js';
 import type { BlockModule, CheckContext } from '../../registry/block-module.js';
 import { anchorProps, OPTIONAL_TITLE, semantic, txt } from '../../registry/define-helpers.js';
 import { element, heading, nodeAttributes, str } from '../../render/block-helpers.js';
+import { chromeFor } from '../../render/chrome-strings.js';
 import { inlineHtml, renderAttributes } from '../../render/escape.js';
 import type { RenderContext } from '../../render/render-context.js';
 import { FEEDBACK_TYPE, REVIEW_REQUIRES_JS_NOTE } from './review-shared.js';
@@ -35,6 +36,7 @@ function check(node: IrNode, { bag, byId }: CheckContext): void {
 
 function render(node: IrNode, context: RenderContext): string {
   const generalId = `${node.id}-general`;
+  const chrome = chromeFor(context.ir.meta.locale);
   return element(
     'section',
     nodeAttributes(node, {
@@ -43,17 +45,17 @@ function render(node: IrNode, context: RenderContext): string {
       'data-ak-review-key': stableHash(JSON.stringify(context.ir.nodes)),
     }),
     [
-      heading(2, str(node.props.title, DEFAULT_TITLE)),
-      `<p class="ak-feedback-intro">${inlineHtml(node.props.text, { fallback: DEFAULT_TEXT })}</p>`,
+      heading(2, str(node.props.title, chrome(DEFAULT_TITLE))),
+      `<p class="ak-feedback-intro">${inlineHtml(node.props.text, { fallback: chrome(DEFAULT_TEXT) })}</p>`,
       '<ol class="ak-feedback-list" data-ak-feedback-list></ol>',
-      `<div class="ak-feedback-general"><label for="${generalId}">General notes</label><textarea${renderAttributes(
+      `<div class="ak-feedback-general"><label for="${generalId}">${chrome('General notes')}</label><textarea${renderAttributes(
         { id: generalId, rows: 3, disabled: true, 'data-ak-feedback-general': '' },
       )}></textarea></div>`,
       '<div class="ak-feedback-actions">',
-      '<button type="button" class="ak-btn" data-variant="primary" data-ak-feedback-copy disabled>Copy feedback</button>',
-      '<button type="button" class="ak-btn" data-variant="ghost" data-ak-feedback-clear disabled>Clear</button>',
+      `<button type="button" class="ak-btn" data-variant="primary" data-ak-feedback-copy disabled>${chrome('Copy feedback')}</button>`,
+      `<button type="button" class="ak-btn" data-variant="ghost" data-ak-feedback-clear disabled>${chrome('Clear')}</button>`,
       '</div>',
-      `<p class="ak-review-nojs">${REVIEW_REQUIRES_JS_NOTE}</p>`,
+      `<p class="ak-review-nojs">${chrome(REVIEW_REQUIRES_JS_NOTE)}</p>`,
     ].join(''),
   );
 }

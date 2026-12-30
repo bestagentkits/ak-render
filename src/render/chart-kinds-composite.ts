@@ -5,6 +5,7 @@
  * of five quantized classes (`ak-chart-h0`…`ak-chart-h4`), never an inline fill.
  */
 
+import { type CompactStage, compactFunnel, compactHeatmap } from './chart-compact.js';
 import {
   type Frame,
   numberFormatter,
@@ -18,6 +19,7 @@ import { clipText, textValueLabel } from './chart-svg-parts.js';
 import { categoryLegend, seriesSummary } from './chart-text.js';
 import type { ChartInput, EncodedChart, KindRender } from './chart-types.js';
 import { progressChart, progressFrame, radialChart, sparkline } from './charts.js';
+import { chromeFor } from './chrome-strings.js';
 import { escapeText } from './escape.js';
 
 /** Heatmap intensity steps; the stylesheet maps each to an opacity of the accent. */
@@ -60,6 +62,7 @@ export function heatStep(value: number, low: number, high: number): number {
 }
 
 export function heatmapChart(input: ChartInput, encoded: EncodedChart): KindRender {
+  const chrome = chromeFor(input.marks?.language);
   const format = numberFormatter(encoded.value.format);
   const columns = Math.max(input.labels.length, 1);
   const rows = Math.max(encoded.rowLabels.length, 1);
@@ -133,16 +136,35 @@ export function heatmapChart(input: ChartInput, encoded: EncodedChart): KindRend
     cell === undefined
       ? ''
       : `${encoded.rowLabels[cell.row] ?? ''} × ${input.labels[cell.column] ?? ''} (${format(cell.value)})`;
+  const compact = compactHeatmap(
+    encoded.rowLabels,
+    input.labels,
+    encoded.cells.map((cell) => ({
+      row: cell.row,
+      column: cell.column,
+      step: heatStep(cell.value, low, high),
+      figure: format(cell.value),
+      title: `${encoded.rowLabels[cell.row] ?? ''} × ${input.labels[cell.column] ?? ''}: ${format(cell.value)}`,
+    })),
+  );
   return {
     body: `${parts.join('')}${rowText}${columnText}`,
     viewBox: frame,
+    compact,
     legend,
     summary:
       encoded.cells.length === 0
-        ? 'No cells.'
-        : `${encoded.cells.length} cells across ${encoded.rowLabels.length} rows and ${input.labels.length} columns. Highest: ${describe(
-            top,
-          )}. Lowest: ${describe(bottom)}.`,
+        ? chrome('No cells.')
+        : chrome(
+            '{cells} cells across {rows} rows and {columns} columns. Highest: {highest}. Lowest: {lowest}.',
+            {
+              cells: encoded.cells.length,
+              rows: encoded.rowLabels.length,
+              columns: input.labels.length,
+              highest: describe(top),
+              lowest: describe(bottom),
+            },
+          ),
   };
 }
 
@@ -156,21 +178,27 @@ export function funnelChart(input: ChartInput, encoded: EncodedChart): KindRende
   const right = WIDTH - 150;
   const centre = (left + right) / 2;
   const parts: string[] = [];
+  const stages: CompactStage[] = [];
   const conversion = (value: number) => (first > 0 ? share((value / first) * 100) : '');
+  const ofFirst = (value: number) =>
+    chromeFor(input.marks?.language)('{share} of {first}', {
+      share: conversion(value),
+      first: input.labels[0] ?? '',
+    });
   input.labels.forEach((label, index) => {
     const value = values[index] ?? 0;
     const width = max <= 0 ? 0 : Math.max(2, ((right - left) * Math.max(0, value)) / max);
     const y = index * FUNNEL_ROW + 6;
     const rate = index === 0 ? '' : ` · ${conversion(value)}`;
+    const title = `${label}: ${format(value)}${index === 0 ? '' : ` (${ofFirst(value)})`}`;
+    stages.push({ label, value, figure: `${format(value)}${rate}`, title });
     parts.push(
       `<text class="ak-chart-label ak-chart-label--row" x="0" y="${y + 21}" text-anchor="start">${escapeText(
         clipText(label, 22),
       )}</text>`,
       `<rect class="ak-chart-bar ${seriesClass(0)}" tabindex="0" x="${round(centre - width / 2)}" y="${y}" width="${round(
         width,
-      )}" height="${FUNNEL_ROW - 12}" rx="4"><title>${escapeText(
-        `${label}: ${format(value)}${index === 0 ? '' : ` (${conversion(value)} of ${input.labels[0] ?? ''})`}`,
-      )}</title></rect>`,
+      )}" height="${FUNNEL_ROW - 12}" rx="4"><title>${escapeText(title)}</title></rect>`,
       `<text class="ak-chart-label" x="${WIDTH}" y="${y + 21}" text-anchor="end">${escapeText(
         `${format(value)}${rate}`,
       )}</text>`,
@@ -179,13 +207,14 @@ export function funnelChart(input: ChartInput, encoded: EncodedChart): KindRende
   return {
     body: parts.join(''),
     viewBox: { width: WIDTH, height: Math.max(1, input.labels.length) * FUNNEL_ROW },
+    compact: compactFunnel(stages, max),
     legend: [],
     summary: input.labels
       .map((label, index) => {
         const value = values[index] ?? 0;
         return index === 0
           ? `${label} ${format(value)}`
-          : `${label} ${format(value)} (${conversion(value)} of ${input.labels[0] ?? ''})`;
+          : `${label} ${format(value)} (${ofFirst(value)})`;
       })
       .join(', '),
   };

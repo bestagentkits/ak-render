@@ -13,6 +13,7 @@ import type { IrNode } from '../../ir.js';
 import { isPlainObject, type JsonValue } from '../../json.js';
 import { obj, str as strProp } from '../../registry/define-helpers.js';
 import type { PropSchema } from '../../registry/prop-schema.js';
+import type { Chrome } from '../../render/chrome-strings.js';
 import { escapeText, renderAttributes } from '../../render/escape.js';
 import { codeLines } from '../../render/syntax-highlight.js';
 
@@ -151,21 +152,27 @@ export function partId(node: IrNode, part: string): string {
 }
 
 /** The core code block's Copy button, aimed at one element. */
-export function copyButton(target: string, label: string): string {
+export function copyButton(target: string, label: string, chrome: Chrome): string {
   return `<button type="button" class="ak-code-copy"${renderAttributes({
     'aria-label': label,
     'data-ak-on-click': JSON.stringify([{ action: 'copy', target }]),
-  })}>Copy</button>`;
+  })}>${chrome('Copy')}</button>`;
 }
 
 /** A code panel in the core code block's markup, with its own copy target. */
-export function codePanel(target: string, label: string, language: string, code: string): string {
+export function codePanel(
+  target: string,
+  label: string,
+  language: string,
+  code: string,
+  chrome: Chrome,
+): string {
   return [
     '<div class="ak-code">',
     '<div class="ak-code-head">',
     `<span class="ak-label">${escapeText(label)}</span>`,
     `<span class="ak-code-lang">${escapeText(language)}</span>`,
-    copyButton(target, `Copy ${label}`),
+    copyButton(target, chrome('Copy {title}', { title: label }), chrome),
     '</div>',
     `<pre${renderAttributes({ 'data-ak-id': target })}><code${renderAttributes({
       class: `language-${language}`,

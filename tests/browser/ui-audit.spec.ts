@@ -109,6 +109,62 @@ test.describe('audit-ui publication preset', () => {
     }
   });
 
+  test('shoots its evidence with every figure and entrance at rest', async () => {
+    const info = test.info();
+    test.setTimeout(90_000);
+    const launch = launcher(info);
+    const shots: { figure: string; moving: number }[] = [];
+    // Read the page at the moment each screenshot is taken.
+    const recording = async (): Promise<BrowserLike> => {
+      const browser = await launch();
+      return {
+        close: () => browser.close(),
+        newContext: async (options) => {
+          const context = await browser.newContext(options);
+          const newPage = context.newPage.bind(context);
+          context.newPage = async () => {
+            const page = await newPage();
+            const screenshot = page.screenshot.bind(page);
+            page.screenshot = async (shot) => {
+              shots.push(
+                await page.evaluate(
+                  () => ({
+                    figure: document.querySelector('.ak-kpi-value')?.textContent ?? '',
+                    moving: document.getAnimations().filter(
+                      (animation) =>
+                        animation.playState === 'running' &&
+                        // A scroll-linked reading rail moves with the reader, not in time.
+                        animation.timeline === document.timeline &&
+                        animation.effect?.getComputedTiming().iterations !== Infinity,
+                    ).length,
+                  }),
+                  undefined,
+                ),
+              );
+              return screenshot(shot);
+            };
+            return page;
+          };
+          return context;
+        },
+      };
+    };
+    const source = `version: 1
+meta: { title: At rest }
+blocks:
+  - { type: hero, title: Figures that count up, eyebrow: Audit }
+  - { type: kpi, items: [{ label: Shipped, value: "41" }] }
+`;
+    const report = await auditUi(source, {
+      preset: 'publication',
+      evidenceDir: info.outputPath('rest'),
+      launch: recording,
+    });
+    expect(report.complete, JSON.stringify(report.findings, null, 2)).toBe(true);
+    expect(shots).toHaveLength(report.checks.length);
+    expect(shots).toEqual(report.checks.map(() => ({ figure: '41', moving: 0 })));
+  });
+
   test('stops at its budget and reports the audit incomplete', async () => {
     const info = test.info();
     test.setTimeout(30_000);

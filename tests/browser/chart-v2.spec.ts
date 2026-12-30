@@ -71,3 +71,91 @@ test('a long legend wraps inside its figure', async ({ page }) => {
   );
   expect(overflow).toBe(0);
 });
+
+/** The kinds that swap to a narrow drawing instead of scrolling. */
+const NARROW = `version: 1
+meta: { title: Narrow charts }
+blocks:
+  - type: chart
+    kind: funnel
+    title: Funnel
+    labels: [Visit, Signup, Activated, Paid]
+    series: [{ label: Users, values: [12000, 2005, 760, 190] }]
+  - type: chart
+    kind: waterfall
+    title: Bridge
+    labels: [Start, New, Churn, End]
+    series: [{ label: MRR, values: [100, 30, -12, 118] }]
+  - type: chart
+    kind: heatmap
+    title: Activity
+    dataRef: load
+    x: { field: day }
+    y: { field: half }
+    value: { field: load }
+  - type: chart
+    kind: gauge
+    title: Activation
+    labels: [Activation]
+    series: [{ label: Activation, values: [38] }]
+    target: 45
+datasets:
+  load:
+    - { day: Mon, half: AM, load: 3 }
+    - { day: Tue, half: AM, load: 9 }
+    - { day: Mon, half: PM, load: 8 }
+    - { day: Tue, half: PM, load: 4 }
+`;
+
+function drawings(page: Page) {
+  return page.$$eval('figure.ak-chart', (figures) =>
+    figures.map((figure) => {
+      const canvas = figure.querySelector('.ak-chart-canvas') as HTMLElement;
+      const shown = [...canvas.querySelectorAll(':scope > svg')].filter(
+        (svg) => getComputedStyle(svg).display !== 'none',
+      );
+      const box = canvas.getBoundingClientRect();
+      const texts = shown
+        .flatMap((svg) => [...svg.querySelectorAll('text')])
+        .filter((text) => getComputedStyle(text).opacity !== '0');
+      return {
+        kind: figure.getAttribute('data-ak-kind'),
+        narrow: shown.map((svg) => svg.classList.contains('ak-chart-compact')),
+        overflow: canvas.scrollWidth - canvas.clientWidth,
+        smallest: Math.min(
+          ...texts.map(
+            (text) =>
+              Number.parseFloat(getComputedStyle(text).fontSize) *
+              ((text as SVGTextElement).getScreenCTM()?.a ?? 1),
+          ),
+        ),
+        cut: texts.filter((text) => {
+          const own = text.getBoundingClientRect();
+          return own.left < box.left - 1 || own.right > box.right + 1;
+        }).length,
+      };
+    }),
+  );
+}
+
+test('funnel, waterfall, heatmap and gauge fit a phone with legible labels', async ({ page }) => {
+  await open(page, 'narrow-phone', NARROW, 375);
+  const charts = await drawings(page);
+  expect(charts.map((chart) => chart.kind)).toEqual(['funnel', 'waterfall', 'heatmap', 'gauge']);
+  for (const chart of charts) {
+    expect(chart.narrow, `${chart.kind} drawing`).toEqual([true]);
+    expect(chart.overflow, `${chart.kind} overflow`).toBeLessThanOrEqual(0);
+    expect(chart.cut, `${chart.kind} cut labels`).toBe(0);
+    expect(chart.smallest, `${chart.kind} label size`).toBeGreaterThanOrEqual(10);
+  }
+  // The narrow drawing keeps the name the wide one carries.
+  await expect(page.getByRole('img', { name: /Visit 12,000/u })).toBeVisible();
+});
+
+test('a wide figure keeps the wide drawing', async ({ page }) => {
+  await open(page, 'narrow-desktop', NARROW, 1440);
+  for (const chart of await drawings(page)) {
+    expect(chart.narrow, `${chart.kind} drawing`).toEqual([false]);
+    expect(chart.overflow, `${chart.kind} overflow`).toBeLessThanOrEqual(0);
+  }
+});

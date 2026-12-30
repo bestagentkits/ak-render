@@ -14,6 +14,7 @@
 import { mkdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve } from 'node:path';
 import type { IrDocument } from '../ir.js';
+import { findBrowser } from './browser-discovery.js';
 import { captureWhenPainted } from './ui-audit-capture.js';
 import {
   asPrintLegibility,
@@ -222,6 +223,15 @@ export async function launchPlaywrightChromium(
   });
 }
 
+/** The audit drives the browser export drives, so a machine that can do one can do both. */
+async function launchLocalChromium(
+  executablePath: string | undefined,
+  timeoutMs: number,
+): Promise<BrowserLike> {
+  const path = executablePath ?? (await findBrowser())?.path;
+  return launchPlaywrightChromium(path, timeoutMs);
+}
+
 export interface BrowserAuditInput {
   html: string;
   ir?: IrDocument;
@@ -407,7 +417,7 @@ export async function runBrowserAudit(input: BrowserAuditInput): Promise<Browser
   let browser: BrowserLike;
   let launchTimer: ReturnType<typeof setTimeout> | undefined;
   const launching = (
-    input.launch ?? (() => launchPlaywrightChromium(input.executablePath, input.timeoutMs))
+    input.launch ?? (() => launchLocalChromium(input.executablePath, input.timeoutMs))
   )();
   try {
     browser = await Promise.race([
@@ -445,22 +455,61 @@ export async function runBrowserAudit(input: BrowserAuditInput): Promise<Browser
   // Once the budget closes the browser, pending answers reject; that is expected.
   const route = answer;
 
-  /** Open the page once for a group of checks that share scheme and scripting. */
-  const open = async (
+  const newContext = (
     scheme: UiColorScheme,
     scripts: boolean,
-  ): Promise<{ page: PageLike; context: ContextLike; errors: string[] }> => {
-    const context = await browser.newContext({
+    reducedMotion: 'reduce' | 'no-preference',
+  ): Promise<ContextLike> =>
+    browser.newContext({
       viewport: UI_AUDIT_VIEWPORTS[0],
       javaScriptEnabled: scripts,
       colorScheme: scheme,
-      reducedMotion: 'no-preference',
+      reducedMotion,
       serviceWorkers: 'block',
       acceptDownloads: false,
       deviceScaleFactor: 1,
       locale: 'en-US',
       timezoneId: 'UTC',
     });
+
+  const load = async (page: PageLike): Promise<void> => {
+    await page.goto(`${AUDIT_ORIGIN}/`, { waitUntil: 'load', timeout: remaining() });
+    await page.evaluate(() => document.fonts.ready.then(() => undefined), undefined);
+  };
+
+  /**
+   * Evidence is shot on a second page held at rest, as PNG export holds it: with
+   * reduced motion from the first frame, no entrance or count-up is caught half
+   * way. The measured page keeps its motion, and reports its own requests and
+   * errors, so this one reports none.
+   */
+  const resting = new Map<string, PageLike>();
+  const atRest = async (plan: CheckPlan): Promise<PageLike> => {
+    const scripts = input.scripts && plan.mode !== 'no-js';
+    const key = `${plan.scheme} ${scripts}`;
+    let page = resting.get(key);
+    if (page === undefined) {
+      const context = await newContext(plan.scheme, scripts, 'reduce');
+      await context.route('**/*', (handle) => serveVirtualPage(handle, input.html, input.baseDir));
+      page = await context.newPage();
+      await load(page);
+      resting.set(key, page);
+    }
+    await page.setViewportSize(plan.viewport);
+    await page.emulateMedia({
+      media: plan.mode === 'print' ? 'print' : 'screen',
+      colorScheme: plan.scheme,
+      reducedMotion: 'reduce',
+    });
+    return page;
+  };
+
+  /** Open the page once for a group of checks that share scheme and scripting. */
+  const open = async (
+    scheme: UiColorScheme,
+    scripts: boolean,
+  ): Promise<{ page: PageLike; context: ContextLike; errors: string[] }> => {
+    const context = await newContext(scheme, scripts, 'no-preference');
     await context.route('**/*', route);
     const page = await context.newPage();
     const errors: string[] = [];
@@ -475,8 +524,7 @@ export async function runBrowserAudit(input: BrowserAuditInput): Promise<Browser
       }
       errors.push(text.split('\n')[0] ?? 'error');
     });
-    await page.goto(`${AUDIT_ORIGIN}/`, { waitUntil: 'load', timeout: remaining() });
-    await page.evaluate(() => document.fonts.ready.then(() => undefined), undefined);
+    await load(page);
     return { page, context, errors };
   };
 
@@ -512,9 +560,10 @@ export async function runBrowserAudit(input: BrowserAuditInput): Promise<Browser
       const name = `audit-${viewport}-${plan.scheme}-${plan.mode}.png`;
       mkdirSync(input.evidenceDir, { recursive: true });
       const path = join(input.evidenceDir, name);
+      const still = await atRest(plan);
       // Retry a capture that found no frame yet; the budget still bounds it.
       await captureWhenPainted(
-        (timeout) => page.screenshot({ path, fullPage: true, timeout }),
+        (timeout) => still.screenshot({ path, fullPage: true, timeout }),
         remaining,
       );
       check.evidenceRef = name;

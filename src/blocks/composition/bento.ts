@@ -36,7 +36,7 @@ function renderBento(node: IrNode, context: RenderContext): string {
     const media =
       source === ''
         ? ''
-        : `<div class="ak-tile-media">${framedImage(source, str(item.alt), context.ir.policy.network)}</div>`;
+        : `<div class="ak-tile-media">${framedImage(source, str(item.alt), context.ir.policy.network, 'lazy', context.ir.meta.locale)}</div>`;
     const body = [
       paragraph('ak-eyebrow', str(item.eyebrow)),
       paragraph('ak-tile-value', str(item.value)),

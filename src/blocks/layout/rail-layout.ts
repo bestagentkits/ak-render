@@ -4,6 +4,7 @@ import type { IrNode } from '../../ir.js';
 import type { BlockModule } from '../../registry/block-module.js';
 import { anchorProps, blocks, define, str } from '../../registry/define-helpers.js';
 import { element, nodeAttributes, stringProp } from '../../render/block-helpers.js';
+import { chromeFor } from '../../render/chrome-strings.js';
 import type { RenderContext } from '../../render/render-context.js';
 import { SEMANTIC_LAYOUT_BASE } from './semantic-layout-parts.js';
 
@@ -32,7 +33,11 @@ export const railLayoutBlock: BlockModule = {
   }),
   render: (node, context) => {
     const navigation = railIsNavigation(node, context);
-    const label = stringProp(node, 'label', navigation ? 'Section links' : 'Side rail');
+    const label = stringProp(
+      node,
+      'label',
+      chromeFor(context.ir.meta.locale)(navigation ? 'Section links' : 'Side rail'),
+    );
     const rail = element(
       navigation ? 'nav' : 'div',
       { class: 'ak-rail', role: navigation ? undefined : 'region', 'aria-label': label },

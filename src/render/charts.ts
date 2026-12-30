@@ -49,6 +49,7 @@ import {
   textValueLabel,
 } from './chart-svg-parts.js';
 import type { ChartInput, ChartSeries } from './chart-types.js';
+import { chromeFor } from './chrome-strings.js';
 import { escapeAttribute, escapeText, renderAttributes } from './escape.js';
 
 export type { ChartInput, ChartSeries } from './chart-types.js';
@@ -368,8 +369,8 @@ function dataTable(input: ChartInput): string {
     })
     .join('');
   return `<table class="ak-chart-table"><caption>${escapeText(
-    input.title ?? 'Chart data',
-  )}</caption><thead><tr><th scope="col">Series</th>${head}</tr></thead><tbody>${rows}</tbody></table>`;
+    input.title ?? chromeFor(input.marks?.language)('Chart data'),
+  )}</caption><thead><tr><th scope="col">${chromeFor(input.marks?.language)('Series')}</th>${head}</tr></thead><tbody>${rows}</tbody></table>`;
 }
 
 function textSummary(input: ChartInput): string {
@@ -411,6 +412,7 @@ export function renderChart(input: ChartInput): string {
   if (input.encoded !== undefined) return renderEncodedChart(input, input.encoded);
   const { body, frame } = chartBody(input);
   const summary = textSummary(input);
+  const chrome = chromeFor(input.marks?.language);
   const ariaLabel = input.title === undefined ? summary : `${input.title}. ${summary}`;
   const caption =
     input.title === undefined ? '' : `<figcaption>${escapeText(input.title)}</figcaption>`;
@@ -426,10 +428,10 @@ export function renderChart(input: ChartInput): string {
         'aria-label': ariaLabel,
         'data-ak-chart': input.id,
       },
-    )}><title>${escapeText(input.title ?? 'Chart')}</title>${body}</svg></div>`,
+    )}><title>${escapeText(input.title ?? chrome('Chart'))}</title>${body}</svg></div>`,
     legend(input),
     `<p class="ak-sr">${escapeText(summary)}</p>`,
-    `<details class="ak-details"><summary>Chart data table</summary><div class="ak-chart-table-scroll">${dataTable(input)}</div></details>`,
+    `<details class="ak-details"><summary>${chrome('Chart data table')}</summary><div class="ak-chart-table-scroll">${dataTable(input)}</div></details>`,
     '</figure>',
   ]
     .filter((part) => part !== '')

@@ -18,6 +18,7 @@ import type { CheckContext } from '../../registry/block-module.js';
 import { anchorProps, enumStr, LABEL, onProp, str } from '../../registry/define-helpers.js';
 import type { PropSchema } from '../../registry/prop-schema.js';
 import { nodeAttributes, stringProp } from '../../render/block-helpers.js';
+import { chromeFor } from '../../render/chrome-strings.js';
 import type { AttributeValue } from '../../render/escape.js';
 import { escapeAttribute, escapeText } from '../../render/escape.js';
 import type { RenderContext } from '../../render/render-context.js';
@@ -275,12 +276,13 @@ export function controlFooter(node: IrNode, context: RenderContext): string {
     hint === ''
       ? ''
       : `<p class="ak-control-hint" id="${escapeAttribute(hintId(node))}">${escapeText(hint)}</p>`,
-    inBar ? '' : requiresJsNote(),
+    inBar ? '' : requiresJsNote(context),
   ].join('');
 }
 
-export function requiresJsNote(): string {
-  return `<p class="ak-control-note" data-ak-requires-js>${escapeText(REQUIRES_JS_NOTE)}</p>`;
+export function requiresJsNote(context: RenderContext): string {
+  const note = chromeFor(context.ir.meta.locale)(REQUIRES_JS_NOTE);
+  return `<p class="ak-control-note" data-ak-requires-js>${escapeText(note)}</p>`;
 }
 
 export function visibleLabel(node: IrNode): string {

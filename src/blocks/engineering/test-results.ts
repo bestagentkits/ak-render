@@ -31,6 +31,7 @@ import {
   str,
   titleHeader,
 } from '../../render/block-helpers.js';
+import { type Chrome, type ChromeKey, chromeFor } from '../../render/chrome-strings.js';
 import { escapeText, renderAttributes } from '../../render/escape.js';
 import type { RenderContext } from '../../render/render-context.js';
 
@@ -40,7 +41,9 @@ export const TEST_RESULTS_MAX_CASES = 200;
 const STATUS_ORDER = ['fail', 'flaky', 'skip', 'pass'] as const;
 type CaseStatus = (typeof STATUS_ORDER)[number];
 
-const STATUS_TEXT: Readonly<Record<CaseStatus, { label: string; tone: string; plural: string }>> = {
+const STATUS_TEXT: Readonly<
+  Record<CaseStatus, { label: ChromeKey; tone: string; plural: ChromeKey }>
+> = {
   fail: { label: 'Failed', tone: 'danger', plural: 'failed' },
   flaky: { label: 'Flaky', tone: 'warning', plural: 'flaky' },
   skip: { label: 'Skipped', tone: 'neutral', plural: 'skipped' },
@@ -100,15 +103,15 @@ function duration(ms: number, marks: NumberMarks): string {
   return formatValue(ms, { format: 'duration', marks });
 }
 
-function countPhrase(counts: Record<CaseStatus, number>): string {
+function countPhrase(counts: Record<CaseStatus, number>, chrome: Chrome): string {
   return STATUS_ORDER.filter((status) => counts[status] > 0)
-    .map((status) => `${counts[status]} ${STATUS_TEXT[status].plural}`)
+    .map((status) => `${counts[status]} ${chrome(STATUS_TEXT[status].plural)}`)
     .join(', ');
 }
 
-function statusBadge(status: CaseStatus): string {
+function statusBadge(status: CaseStatus, chrome: Chrome): string {
   const text = STATUS_TEXT[status];
-  return `<span class="ak-badge" data-tone="${text.tone}">${text.label}</span>`;
+  return `<span class="ak-badge" data-tone="${text.tone}">${chrome(text.label)}</span>`;
 }
 
 /**
@@ -129,7 +132,7 @@ function summaryBar(counts: Record<CaseStatus, number>, total: number): string {
   return `<svg class="ak-tests-bar" viewBox="0 0 100 1" preserveAspectRatio="none" aria-hidden="true" focusable="false">${rects}</svg>`;
 }
 
-function renderCase(item: TestCase, marks: NumberMarks): string {
+function renderCase(item: TestCase, marks: NumberMarks, chrome: Chrome): string {
   const time =
     item.duration === undefined
       ? ''
@@ -140,11 +143,13 @@ function renderCase(item: TestCase, marks: NumberMarks): string {
     item.message === '' ? '' : `<pre class="ak-tests-message">${escapeText(item.message)}</pre>`;
   return `<li${renderAttributes({ class: 'ak-tests-case', 'data-status': item.status })}><div class="ak-tests-case-head">${statusBadge(
     item.status,
+    chrome,
   )}<span class="ak-tests-name">${escapeText(item.name)}</span>${time}</div>${file}${message}</li>`;
 }
 
 function renderTestResults(node: IrNode, context: RenderContext): string {
   const marks = numberMarks(context.ir.meta.locale);
+  const chrome = chromeFor(context.ir.meta.locale);
   const all = suites(node);
   const totals = emptyCounts();
   for (const suite of all)
@@ -154,14 +159,23 @@ function renderTestResults(node: IrNode, context: RenderContext): string {
   const coverage = node.props.coverage;
   const failed = totals.fail > 0;
   const verdict = failed
-    ? `${totals.fail} of ${total} ${total === 1 ? 'test' : 'tests'} failed`
-    : `No failures in ${total} ${total === 1 ? 'test' : 'tests'}`;
+    ? chrome(total === 1 ? '{failed} of {total} test failed' : '{failed} of {total} tests failed', {
+        failed: totals.fail,
+        total,
+      })
+    : chrome(total === 1 ? 'No failures in {total} test' : 'No failures in {total} tests', {
+        total,
+      });
 
   const stats = [
-    ...STATUS_ORDER.map((status) => [STATUS_TEXT[status].label, String(totals[status]), status]),
-    ...(elapsed > 0 ? [['Duration', duration(elapsed, marks), '']] : []),
+    ...STATUS_ORDER.map((status) => [
+      chrome(STATUS_TEXT[status].label),
+      String(totals[status]),
+      status,
+    ]),
+    ...(elapsed > 0 ? [[chrome('Duration'), duration(elapsed, marks), '']] : []),
     ...(typeof coverage === 'number'
-      ? [['Coverage', formatValue(coverage, { format: 'percent', marks }), '']]
+      ? [[chrome('Coverage'), formatValue(coverage, { format: 'percent', marks }), '']]
       : []),
   ]
     .map(
@@ -186,8 +200,8 @@ function renderTestResults(node: IrNode, context: RenderContext): string {
       })}><summary><span class="ak-tests-suite-name">${escapeText(
         suite.name,
       )}</span><span class="ak-tests-suite-counts">${escapeText(
-        `${countPhrase(suite.counts)}${elapsedText}`,
-      )}</span></summary><ul class="ak-tests-cases">${suite.cases.map((item) => renderCase(item, marks)).join('')}</ul></details>`;
+        `${countPhrase(suite.counts, chrome)}${elapsedText}`,
+      )}</span></summary><ul class="ak-tests-cases">${suite.cases.map((item) => renderCase(item, marks, chrome)).join('')}</ul></details>`;
     })
     .join('');
 

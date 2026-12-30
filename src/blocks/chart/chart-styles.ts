@@ -51,6 +51,14 @@ ${disclosureSummary('.ak-details')}
 @media (max-width:768px){.ak-details summary{min-height:44px}}
 .ak-chart:is([data-ak-kind="scatter"],[data-ak-kind="histogram"],[data-ak-kind="stacked-bar"],[data-ak-kind="stacked-bar-100"],[data-ak-kind="waterfall"],[data-ak-kind="heatmap"],[data-ak-kind="funnel"],[data-ak-kind="treemap"]) .ak-chart-canvas svg{min-width:560px}
 .ak-chart[data-ak-kind="gauge"] svg{max-height:320px}
+.ak-chart[data-ak-compact] .ak-chart-canvas{container:ak-chart/inline-size}
+.ak-chart .ak-chart-canvas>.ak-chart-compact{display:none}
+html .ak-chart[data-ak-compact] .ak-chart-compact .ak-chart-label{font-size:13.5px}
+html .ak-chart[data-ak-compact] .ak-chart-compact .ak-chart-label--row{font-size:14px}
+html .ak-chart[data-ak-compact] .ak-chart-compact .ak-chart-value{font-size:13px}
+html .ak-chart[data-ak-compact] .ak-chart-compact .ak-chart-total{font-size:36px}
+@container ak-chart (max-width:559px){.ak-chart .ak-chart-canvas>svg:not(.ak-chart-compact){display:none}
+.ak-chart[data-ak-compact] .ak-chart-canvas>svg.ak-chart-compact{display:block;min-width:0;max-width:420px;margin-inline:auto}}
 .ak-chart .ak-chart-axis-title{fill:var(--ak-color-text-muted);font-family:var(--ak-font-mono);font-size:10.5px;letter-spacing:.06em;text-transform:uppercase}
 .ak-chart .ak-chart-value--halo{paint-order:stroke;stroke:var(--ak-color-surface);stroke-width:3px;stroke-linejoin:round}
 .ak-chart .ak-chart-up{--ak-series:var(--ak-color-success)}

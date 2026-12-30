@@ -32,6 +32,7 @@ import {
   stringProp,
   titleHeader,
 } from '../../render/block-helpers.js';
+import { type Chrome, chromeFor } from '../../render/chrome-strings.js';
 import { escapeAttribute, escapeText, inlineHtml } from '../../render/escape.js';
 
 interface Shown {
@@ -53,23 +54,27 @@ function image(entry: Shown, loading = 'lazy'): string {
 }
 
 /** The full-size figures, one per shown image, with wrap-around navigation. */
-function lightboxSet(shown: readonly Shown[], label: string): string {
+function lightboxSet(shown: readonly Shown[], label: string, chrome: Chrome): string {
   const figures = shown.map((entry, index) => {
     const previous = shown[(index - 1 + shown.length) % shown.length] ?? entry;
     const next = shown[(index + 1) % shown.length] ?? entry;
     const navigation =
       shown.length > 1
-        ? `<a class="ak-lightbox-step" data-ak-lightbox-step="-1" href="#${previous.anchor}">Previous<span class="ak-sr"> image</span></a><a class="ak-lightbox-step" data-ak-lightbox-step="1" href="#${next.anchor}">Next<span class="ak-sr"> image</span></a>`
+        ? `<a class="ak-lightbox-step" data-ak-lightbox-step="-1" href="#${previous.anchor}">${chrome('Previous')}<span class="ak-sr">${chrome(' image')}</span></a><a class="ak-lightbox-step" data-ak-lightbox-step="1" href="#${next.anchor}">${chrome('Next')}<span class="ak-sr">${chrome(' image')}</span></a>`
         : '';
-    return `<figure class="ak-lightbox-figure" id="${entry.anchor}" data-ak-lightbox-index="${index}" aria-label="Image ${
-      index + 1
-    } of ${shown.length}">${image(entry)}${caption(
+    return `<figure class="ak-lightbox-figure" id="${entry.anchor}" data-ak-lightbox-index="${index}" aria-label="${chrome(
+      'Image {number} of {total}',
+      {
+        number: index + 1,
+        total: shown.length,
+      },
+    )}">${image(entry)}${caption(
       entry.caption,
     )}<p class="ak-lightbox-bar"><span class="ak-lightbox-count">${index + 1} / ${
       shown.length
     }</span>${navigation}<a class="ak-lightbox-close" data-ak-lightbox-close="" href="#${
       entry.anchor
-    }-thumb">Close<span class="ak-sr"> image viewer</span></a></p></figure>`;
+    }-thumb">${chrome('Close')}<span class="ak-sr">${chrome(' image viewer')}</span></a></p></figure>`;
   });
   return `<div class="ak-lightbox" data-ak-lightbox-label="${escapeAttribute(label)}">${figures.join(
     '',
@@ -120,7 +125,7 @@ export const galleryBlock: BlockModule = {
       shown.push(entry);
       return `<li><figure><a class="ak-lightbox-thumb" id="${entry.anchor}-thumb" href="#${
         entry.anchor
-      }">${image(entry)}<span class="ak-sr"> (open full size)</span></a>${caption(
+      }">${image(entry)}<span class="ak-sr">${chromeFor(context.ir.meta.locale)(' (open full size)')}</span></a>${caption(
         captionText,
       )}</figure></li>`;
     });
@@ -134,7 +139,13 @@ export const galleryBlock: BlockModule = {
       [
         titleHeader(node),
         `<ul class="ak-gallery" data-ak-columns="${columns}">${cells.join('')}</ul>`,
-        shown.length > 0 ? lightboxSet(shown, title === '' ? 'Image viewer' : title) : '',
+        shown.length > 0
+          ? lightboxSet(
+              shown,
+              title === '' ? chromeFor(context.ir.meta.locale)('Image viewer') : title,
+              chromeFor(context.ir.meta.locale),
+            )
+          : '',
       ].join(''),
     );
   },

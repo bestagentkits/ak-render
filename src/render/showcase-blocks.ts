@@ -29,11 +29,12 @@ import {
   stringProp,
   titleHeader,
 } from './block-helpers.js';
+import { type Chrome, type ChromeKey, chromeFor } from './chrome-strings.js';
 import { escapeAttribute, escapeText, escapeUrl, inlineHtml, renderAttributes } from './escape.js';
 
 /** Minimal render context the showcase renderers need. */
 export interface ShowcaseContext {
-  ir: { policy: { network: NetworkPolicy } };
+  ir: { policy: { network: NetworkPolicy }; meta: { locale: string } };
 }
 
 type ShowcaseRenderer = (node: IrNode, context: ShowcaseContext) => string;
@@ -44,14 +45,17 @@ export function framedImage(
   alt: string,
   policy: NetworkPolicy,
   loading: 'lazy' | 'eager' = 'lazy',
+  locale?: string,
 ): string {
   const resolved = resolveMedia(source, policy, 'images');
   if (!resolved.allowed) {
     // The alt text still describes the picture, so it leads the note.
     const subject = alt === '' ? '' : `<strong>${escapeText(alt)}</strong>. `;
-    return `<p class="ak-caption">${subject}Remote image not loaded: ${blockedReason(policy, 'images')}. <a href="${escapeAttribute(
+    const chrome = chromeFor(locale);
+    const reason = chrome(blockedReason(policy, 'images') as ChromeKey);
+    return `<p class="ak-caption">${subject}${chrome('Remote image not loaded: {reason}.', { reason })} <a href="${escapeAttribute(
       resolved.src,
-    )}" rel="noreferrer noopener">Open image</a></p>`;
+    )}" rel="noreferrer noopener">${chrome('Open image')}</a></p>`;
   }
   return `<img src="${escapeAttribute(resolved.src)}" alt="${escapeAttribute(alt)}" loading="${loading}" decoding="async" />`;
 }
@@ -63,11 +67,12 @@ export function browserShot(
   address: string,
   policy: NetworkPolicy,
   loading: 'lazy' | 'eager' = 'lazy',
+  locale?: string,
 ): string {
   const bar = `<div class="ak-frame-bar" aria-hidden="true"><span class="ak-window-dots"><span></span><span></span><span></span></span>${
     address === '' ? '' : `<span class="ak-frame-address">${escapeText(address)}</span>`
   }</div>`;
-  return `${bar}<div class="ak-frame-view">${framedImage(source, alt, policy, loading)}</div>`;
+  return `${bar}<div class="ak-frame-view">${framedImage(source, alt, policy, loading, locale)}</div>`;
 }
 
 export function paragraph(className: string, text: string): string {
@@ -79,9 +84,17 @@ export function prose(className: string, value: JsonValue | undefined): string {
   return str(value) === '' ? '' : `<p class="${className}">${inlineHtml(value)}</p>`;
 }
 
+/**
+ * A label the schema fills in when the author leaves it out is the compiler's
+ * word, so it follows the page language; any other text is the author's.
+ */
+function ownWord(label: string, filled: ChromeKey, chrome: Chrome): string {
+  return label === '' || label === filled ? chrome(filled) : label;
+}
+
 // --- marquee ----------------------------------------------------------------
 
-function marquee(node: IrNode): string {
+function marquee(node: IrNode, context: ShowcaseContext): string {
   const items = listProp(node, 'items').filter((item): item is string => typeof item === 'string');
   const entries = items.map((item) => `<li>${escapeText(item)}</li>`).join('');
   const speed = stringProp(node, 'speed', 'normal');
@@ -92,7 +105,11 @@ function marquee(node: IrNode): string {
     nodeAttributes(node, {
       class: 'ak-block ak-marquee',
       'data-speed': ['slow', 'normal', 'fast'].includes(speed) ? speed : 'normal',
-      'aria-label': stringProp(node, 'label', 'Highlights'),
+      'aria-label': ownWord(
+        stringProp(node, 'label'),
+        'Highlights',
+        chromeFor(context.ir.meta.locale),
+      ),
     }),
     `<div class="ak-marquee-viewport"><ul class="ak-marquee-track">${entries}</ul><ul class="ak-marquee-track" aria-hidden="true">${entries}</ul></div>`,
   );
@@ -102,7 +119,8 @@ function marquee(node: IrNode): string {
 
 const LINE_KINDS = new Set(['command', 'output', 'comment', 'success', 'error']);
 
-function terminal(node: IrNode): string {
+function terminal(node: IrNode, context: ShowcaseContext): string {
+  const chrome = chromeFor(context.ir.meta.locale);
   const title = stringProp(node, 'title', 'Terminal');
   const lines = objectListProp(node, 'lines').map((line) => {
     const kind = LINE_KINDS.has(str(line.kind)) ? str(line.kind) : 'output';
@@ -110,7 +128,7 @@ function terminal(node: IrNode): string {
   });
   const copy = renderAttributes({
     'data-ak-on-click': JSON.stringify([{ action: 'copy', target: node.id }]),
-    'aria-label': `Copy ${title}`,
+    'aria-label': chrome('Copy {title}', { title }),
   });
   // The whole bar is the figure's caption, so the caption is a direct child of
   // the figure. The figure is named by the title alone, not the copy control.
@@ -119,7 +137,7 @@ function terminal(node: IrNode): string {
     '<figcaption class="ak-terminal-bar">',
     '<span class="ak-window-dots" aria-hidden="true"><span></span><span></span><span></span></span>',
     `<span class="ak-terminal-title">${escapeText(title)}</span>`,
-    `<button type="button" class="ak-code-copy"${copy}>Copy</button>`,
+    `<button type="button" class="ak-code-copy"${copy}>${chrome('Copy')}</button>`,
     '</figcaption>',
     `<pre${renderAttributes({ 'data-ak-id': node.id, class: 'ak-terminal-body' })}>${lines.join('\n')}</pre>`,
     '</figure>',
@@ -216,7 +234,7 @@ const treeName = (name: string, slash = ''): string => {
   return isRightToLeft(name) ? `<bdi>${text}</bdi>` : text;
 };
 
-function treeEntries(dir: TreeDir): string {
+function treeEntries(dir: TreeDir, chrome: Chrome): string {
   const dirs = [...dir.dirs.values()].map(compact).sort(byName);
   const files = [...dir.files].sort(byName);
   return [
@@ -225,20 +243,21 @@ function treeEntries(dir: TreeDir): string {
         `<li><details open><summary><span class="ak-tree-name" data-kind="folder">${treeName(
           child.name,
           '/',
-        )}</span></summary><ul>${treeEntries(child)}</ul></details></li>`,
+        )}</span></summary><ul>${treeEntries(child, chrome)}</ul></details></li>`,
     ),
     ...files.map(
       (file) =>
         `<li data-status="${file.status}"><span class="ak-tree-name" data-kind="file">${treeName(
           file.name,
-        )}</span>${file.status === 'unchanged' ? '' : `<span class="ak-tree-status">${file.status}</span>`}${
+        )}</span>${file.status === 'unchanged' ? '' : `<span class="ak-tree-status">${chrome(file.status as ChromeKey)}</span>`}${
           file.note === '' ? '' : `<span class="ak-tree-note">${escapeText(file.note)}</span>`
         }</li>`,
     ),
   ].join('');
 }
 
-function fileTree(node: IrNode): string {
+function fileTree(node: IrNode, context: ShowcaseContext): string {
+  const chrome = chromeFor(context.ir.meta.locale);
   const items = objectListProp(node, 'items');
   const counts = new Map<string, number>();
   for (const item of items) {
@@ -251,7 +270,7 @@ function fileTree(node: IrNode): string {
     .filter((status) => counts.has(status))
     .map(
       (status) =>
-        `<li data-status="${status}"><strong>${counts.get(status)}</strong> ${status}</li>`,
+        `<li data-status="${status}"><strong>${counts.get(status)}</strong> ${chrome(status as ChromeKey)}</li>`,
     )
     .join('');
   return element(
@@ -261,7 +280,7 @@ function fileTree(node: IrNode): string {
       titleHeader(node),
       '<div class="ak-tree-panel">',
       summary === '' ? '' : `<ul class="ak-tree-summary">${summary}</ul>`,
-      `<ul class="ak-tree">${treeEntries(buildFileTree(items))}</ul>`,
+      `<ul class="ak-tree">${treeEntries(buildFileTree(items), chrome)}</ul>`,
       '</div>',
     ].join(''),
   );
@@ -270,12 +289,19 @@ function fileTree(node: IrNode): string {
 // --- before / after ---------------------------------------------------------
 
 function beforeAfter(node: IrNode, context: ShowcaseContext): string {
-  const side = (key: 'before' | 'after', fallbackLabel: string) => {
+  const chrome = chromeFor(context.ir.meta.locale);
+  const side = (key: 'before' | 'after', fallbackLabel: 'Before' | 'After') => {
     const value = node.props[key];
     const item = isPlainObject(value) ? value : {};
     return {
-      image: framedImage(str(item.src), str(item.alt), context.ir.policy.network),
-      label: str(item.label, fallbackLabel),
+      image: framedImage(
+        str(item.src),
+        str(item.alt),
+        context.ir.policy.network,
+        'lazy',
+        context.ir.meta.locale,
+      ),
+      label: ownWord(str(item.label), fallbackLabel, chrome),
     };
   };
   const before = side('before', 'Before');
@@ -292,7 +318,10 @@ function beforeAfter(node: IrNode, context: ShowcaseContext): string {
     `<div class="ak-ba-pane" data-side="after">${after.image}<span class="ak-ba-label">${escapeText(after.label)}</span></div>`,
     '<span class="ak-ba-handle" aria-hidden="true"></span>',
     `<input type="range" class="ak-ba-range" min="0" max="100" step="1" value="${start}" aria-label="${escapeAttribute(
-      `Reveal ${before.label} or ${after.label}${title === '' ? '' : ` of ${title}`}`,
+      chrome(
+        title === '' ? 'Reveal {before} or {after}' : 'Reveal {before} or {after} of {title}',
+        { before: before.label, after: after.label, title },
+      ),
     )}" />`,
     '</div>',
     figureCaption(node.props.caption),
@@ -356,7 +385,8 @@ function fitLength(value: string): number {
   return glyphs.length + Math.ceil(wide * 0.75);
 }
 
-function kpi(node: IrNode): string {
+function kpi(node: IrNode, context: ShowcaseContext): string {
+  const chrome = chromeFor(context.ir.meta.locale);
   const items = objectListProp(node, 'items');
   // One size per grid, set by its longest figure: metrics sized one by one
   // would read as ranked by the length of their text.
@@ -375,7 +405,7 @@ function kpi(node: IrNode): string {
         : `<p class="ak-kpi-delta"><span aria-hidden="true">${arrow}</span>${escapeText(delta)}${
             judged === 'neutral'
               ? ''
-              : `<span class="ak-sr"> (${judged === 'good' ? 'improving' : 'worsening'})</span>`
+              : `<span class="ak-sr"> (${chrome(judged === 'good' ? 'improving' : 'worsening')})</span>`
           }</p>`;
     let spark = '';
     if (series.length >= 2) {
@@ -436,11 +466,15 @@ function showcase(node: IrNode, context: ShowcaseContext): string {
               stringProp(node, 'alt'),
               address,
               context.ir.policy.network,
+              'lazy',
+              context.ir.meta.locale,
             )
           : `<div class="ak-frame-view">${framedImage(
               stringProp(node, 'src'),
               stringProp(node, 'alt'),
               context.ir.policy.network,
+              'lazy',
+              context.ir.meta.locale,
             )}</div>`
       }</figure>`,
     ].join(''),
@@ -449,7 +483,8 @@ function showcase(node: IrNode, context: ShowcaseContext): string {
 
 // --- checklist --------------------------------------------------------------
 
-function checklist(node: IrNode): string {
+function checklist(node: IrNode, context: ShowcaseContext): string {
+  const chrome = chromeFor(context.ir.meta.locale);
   const items = objectListProp(node, 'items');
   const done = items.filter((item) => item.done === true).length;
   const title = stringProp(node, 'title');
@@ -458,14 +493,14 @@ function checklist(node: IrNode): string {
     'section',
     nodeAttributes(node, { class: 'ak-block ak-checklist' }),
     [
-      `<header class="ak-checklist-head">${title === '' ? '' : `<h2>${escapeText(title)}</h2>`}<p class="ak-checklist-count"><strong>${done}</strong> of ${items.length} done</p></header>`,
+      `<header class="ak-checklist-head">${title === '' ? '' : `<h2>${escapeText(title)}</h2>`}<p class="ak-checklist-count">${chrome('{done} of {total} done', { done: `<strong>${done}</strong>`, total: items.length })}</p></header>`,
       `<progress class="ak-checklist-meter" max="100" value="${progress}" aria-hidden="true">${progress}%</progress>`,
       `<ul>${items
         .map((item) => {
           const state = item.done === true ? 'done' : 'open';
           return `<li data-state="${state}"><span class="ak-check" aria-hidden="true"></span><span class="ak-check-text">${escapeText(
             str(item.text),
-          )}</span><span class="ak-sr"> (${state})</span></li>`;
+          )}</span><span class="ak-sr"> (${chrome(state)})</span></li>`;
         })
         .join('')}</ul>`,
     ].join(''),

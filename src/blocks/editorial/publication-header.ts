@@ -18,6 +18,7 @@ import {
   urlProp,
 } from '../../registry/define-helpers.js';
 import { element, nodeAttributes, stringProp } from '../../render/block-helpers.js';
+import { chromeFor } from '../../render/chrome-strings.js';
 import { escapeText, inlineHtml } from '../../render/escape.js';
 import { anchor, timeElement } from './editorial-helpers.js';
 
@@ -72,7 +73,7 @@ export const publicationHeaderBlock: BlockModule = {
     runtimeFeatures: ['masthead'],
     a11y: 'The name is the page <h1>; the date is a <time>; sections are a labelled <nav> list of real links.',
   }),
-  render: (node) => {
+  render: (node, context) => {
     const date = stringProp(node, 'date');
     const issue = stringProp(node, 'issue');
     const edition = stringProp(node, 'edition');
@@ -96,7 +97,7 @@ export const publicationHeaderBlock: BlockModule = {
           : `<p class="ak-masthead-blurb">${inlineHtml(node.props.description)}</p>`,
         sections.length === 0
           ? ''
-          : `<nav class="ak-masthead-nav" aria-label="Sections"><ul>${sections.map(sectionItem).join('')}</ul></nav>`,
+          : `<nav class="ak-masthead-nav" aria-label="${chromeFor(context.ir.meta.locale)('Sections')}"><ul>${sections.map(sectionItem).join('')}</ul></nav>`,
       ].join(''),
     );
   },

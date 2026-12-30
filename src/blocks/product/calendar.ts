@@ -29,6 +29,7 @@ import {
   stringProp,
   titleHeader,
 } from '../../render/block-helpers.js';
+import { chromeFor } from '../../render/chrome-strings.js';
 import { escapeAttribute, escapeText } from '../../render/escape.js';
 import {
   type CalendarMonth,
@@ -40,9 +41,9 @@ import {
   parseDateParts,
   parseMonth,
   WEEK_STARTS,
-  WEEKDAY_NAMES,
   type WeekStart,
   weekdayHeaders,
+  weekdayNames,
 } from './calendar-dates.js';
 import { reportAt } from './product-helpers.js';
 
@@ -89,7 +90,12 @@ function eventItem(event: CalendarEvent): string {
   }<span class="ak-calendar-title">${escapeText(event.title)}</span></li>`;
 }
 
-function renderMonth(month: CalendarMonth, weekStart: WeekStart, events: CalendarEvent[]): string {
+function renderMonth(
+  month: CalendarMonth,
+  weekStart: WeekStart,
+  events: CalendarEvent[],
+  lang: string,
+): string {
   const layout = layoutMonth(month, weekStart);
   const byDate = new Map<string, CalendarEvent[]>();
   for (const event of events) byDate.set(event.date, [...(byDate.get(event.date) ?? []), event]);
@@ -99,15 +105,15 @@ function renderMonth(month: CalendarMonth, weekStart: WeekStart, events: Calenda
     return `<li class="ak-calendar-day"${
       dayEvents.length > 0 ? ' data-events="true"' : ''
     }${day.weekday >= 5 ? ' data-weekend="true"' : ''}><time datetime="${day.iso}"><span class="ak-calendar-dow">${
-      WEEKDAY_NAMES[day.weekday]
+      weekdayNames(lang)[day.weekday]
     }</span> <span class="ak-calendar-num">${day.day}</span></time>${
       dayEvents.length === 0
         ? ''
         : `<ul class="ak-calendar-events">${dayEvents.map(eventItem).join('')}</ul>`
     }</li>`;
   });
-  const label = monthLabel(month);
-  return `<ol class="ak-calendar-weekdays" aria-hidden="true">${weekdayHeaders(weekStart)
+  const label = monthLabel(month, lang);
+  return `<ol class="ak-calendar-weekdays" aria-hidden="true">${weekdayHeaders(weekStart, lang)
     .map((name) => `<li>${name}</li>`)
     .join('')}</ol><ol class="ak-calendar-days" aria-label="${escapeAttribute(label)}">${pad.repeat(
     layout.leading,
@@ -147,7 +153,9 @@ export const calendarBlock: BlockModule = {
     runtimeFeatures: ['calendar'],
     a11y: 'Days are an ordered list of <time> elements with weekday names; the tone dot is decorative and the event title carries the meaning.',
   }),
-  render: (node) => {
+  render: (node, context) => {
+    const lang = context.ir.meta.locale;
+    const chrome = chromeFor(lang);
     const month = parseMonth(stringProp(node, 'month'));
     const weekStart: WeekStart = stringProp(node, 'weekStart') === 'sunday' ? 'sunday' : 'monday';
     const events = readEvents(objectListProp(node, 'events'));
@@ -155,8 +163,9 @@ export const calendarBlock: BlockModule = {
     if (month === undefined) {
       return element('section', nodeAttributes(node, { class: 'ak-block' }), titleHeader(node));
     }
-    const label = monthLabel(month);
-    const count = `${events.length} event${events.length === 1 ? '' : 's'}`;
+    const label = monthLabel(month, lang);
+    const count =
+      events.length === 1 ? chrome('1 event') : chrome('{count} events', { count: events.length });
     return element(
       'section',
       nodeAttributes(node, {
@@ -170,7 +179,8 @@ export const calendarBlock: BlockModule = {
         month,
         weekStart,
         events,
-      )}${events.length === 0 ? `<p class="ak-calendar-empty">No events in ${label}.</p>` : ''}`,
+        lang,
+      )}${events.length === 0 ? `<p class="ak-calendar-empty">${chrome('No events in {month}.', { month: label })}</p>` : ''}`,
     );
   },
   check: (node, context) => {
