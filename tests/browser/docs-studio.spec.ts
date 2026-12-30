@@ -2680,7 +2680,8 @@ test('a new file is a note, the phone header two rows and the editor bar one', a
       // The narrowest phone keeps two rows in both languages, nothing overlapping.
       for (const language of ['en', 'vi']) {
         await page.setViewportSize({ width: 320, height: 640 });
-        if (language === 'vi') await page.evaluate(() => document.getElementById('language')?.click());
+        if (language === 'vi')
+          await page.evaluate(() => document.getElementById('language')?.click());
         const narrow = await page.evaluate(() => {
           const rect = (node: Element) => node.getBoundingClientRect();
           const shown = [...document.querySelectorAll('.toolbar .btn')]

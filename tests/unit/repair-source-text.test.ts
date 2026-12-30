@@ -40,7 +40,7 @@ describe('repair keeps the source of what it does not change', () => {
       'meta: Plain title',
       'blocks:',
       '  - type: card',
-      "    title: Kept",
+      '    title: Kept',
       "    description: 'Quoted'",
       '  - type: grid',
       '    blocks:',

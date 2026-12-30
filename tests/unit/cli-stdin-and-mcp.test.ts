@@ -201,7 +201,9 @@ describe('MCP server', () => {
       { jsonrpc: '2.0', id: 2, method: 'tools/list' },
       context,
     );
-    const served = (response?.result as { tools: { name: string }[] }).tools.map((t) => t.name);
+    const served = (
+      (response?.result as { tools: { name: string }[] } | undefined)?.tools ?? []
+    ).map((tool) => tool.name);
     const llms = readFileSync(new URL('../../llms.txt', import.meta.url), 'utf8');
     const list = /as MCP tools over stdio \(([^)]*)\)/u.exec(llms)?.[1] ?? '';
     expect([...list.matchAll(/`([a-z-]+)`/gu)].map((m) => m[1])).toEqual(served);
