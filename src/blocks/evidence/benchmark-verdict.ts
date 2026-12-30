@@ -4,6 +4,8 @@
  * rules are tested without compiling a page.
  */
 
+import { type Chrome, chromeFor } from '../../render/chrome-strings.js';
+
 /** A change smaller than this many percent of the baseline reads as unchanged. */
 export const UNCHANGED_PERCENT = 1;
 
@@ -39,10 +41,13 @@ export function compareMetric(
 }
 
 /** "3 improved, 1 regressed": the non-zero counts in a fixed order. */
-export function verdictSummary(verdicts: readonly Verdict[]): string {
+export function verdictSummary(
+  verdicts: readonly Verdict[],
+  chrome: Chrome = chromeFor('en'),
+): string {
   return (['improved', 'regressed', 'unchanged'] as const)
     .map((verdict) => ({ verdict, count: verdicts.filter((item) => item === verdict).length }))
     .filter(({ count }) => count > 0)
-    .map(({ verdict, count }) => `${count} ${verdict}`)
+    .map(({ verdict, count }) => `${count} ${chrome(verdict)}`)
     .join(', ');
 }

@@ -92,11 +92,17 @@ export function weekColumn(weekday: number, weekStart: WeekStart): number {
   return weekStart === 'monday' ? weekday : (weekday + 1) % 7;
 }
 
+const VIETNAMESE_WEEKDAYS = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'] as const;
+
+/** Monday-first weekday names in the page's language. */
+export function weekdayNames(lang?: string): readonly string[] {
+  return /^vi(?:[-_]|$)/iu.test(lang ?? '') ? VIETNAMESE_WEEKDAYS : WEEKDAY_NAMES;
+}
+
 /** Weekday header labels in column order. */
-export function weekdayHeaders(weekStart: WeekStart): string[] {
-  return weekStart === 'monday'
-    ? [...WEEKDAY_NAMES]
-    : [WEEKDAY_NAMES[6], ...WEEKDAY_NAMES.slice(0, 6)];
+export function weekdayHeaders(weekStart: WeekStart, lang?: string): string[] {
+  const names = weekdayNames(lang);
+  return (weekStart === 'monday' ? [...names] : [names[6], ...names.slice(0, 6)]) as string[];
 }
 
 export interface CalendarDay {
@@ -117,7 +123,8 @@ export interface MonthLayout {
 
 const pad2 = (value: number): string => String(value).padStart(2, '0');
 
-export function monthLabel({ year, month }: CalendarMonth): string {
+export function monthLabel({ year, month }: CalendarMonth, lang?: string): string {
+  if (/^vi(?:[-_]|$)/iu.test(lang ?? '')) return `Tháng ${month} năm ${year}`;
   return `${MONTH_NAMES[month - 1]} ${year}`;
 }
 

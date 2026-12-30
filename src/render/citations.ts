@@ -11,6 +11,7 @@ import { type DiagnosticBag, pathIndex, pathKey } from '../diagnostics.js';
 import type { IrDocument, IrNode } from '../ir.js';
 import { list, str } from '../registry/define-helpers.js';
 import type { PropSchema } from '../registry/prop-schema.js';
+import { chromeFor } from './chrome-strings.js';
 import { escapeAttribute, escapeText } from './escape.js';
 import type { RenderContext } from './render-context.js';
 
@@ -79,10 +80,11 @@ export function citeIds(value: unknown): string[] {
 /** Each id as a numbered link to its source entry, space separated. */
 export function citationLinks(ids: readonly string[], context: RenderContext): string {
   const numbers = numbersOf(context);
+  const chrome = chromeFor(context.ir.meta.locale);
   return ids
     .map((id) => {
       const number = String(numbers.get(id) ?? id);
-      return `<a ${CITE_MARKUP} href="#ref-${escapeAttribute(id)}" aria-label="Source ${escapeAttribute(number)}">${escapeText(number)}</a>`;
+      return `<a ${CITE_MARKUP} href="#ref-${escapeAttribute(id)}" aria-label="${chrome('Source {number}', { number: escapeAttribute(number) })}">${escapeText(number)}</a>`;
     })
     .join(' ');
 }

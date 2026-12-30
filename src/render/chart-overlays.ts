@@ -9,6 +9,7 @@
 import { round } from './chart-scales.js';
 import type { NumberFormatter } from './chart-svg-parts.js';
 import type { ChartAnnotation, ChartMarker, KindRender } from './chart-types.js';
+import type { Chrome } from './chrome-strings.js';
 import { escapeText } from './escape.js';
 
 type Plot = NonNullable<KindRender['plot']>;
@@ -66,27 +67,27 @@ export function overlaySummary(
   annotations: readonly ChartAnnotation[],
   xFormat: NumberFormatter,
   yFormat: NumberFormatter,
+  chrome: Chrome,
 ): string {
   const parts: string[] = [];
   if (markers.length > 0) {
-    parts.push(
-      `Markers: ${markers
-        .map(
-          (marker) =>
-            `${marker.label} at ${typeof marker.x === 'number' ? xFormat(marker.x) : marker.x}`,
-        )
-        .join('; ')}.`,
-    );
+    const list = markers
+      .map((marker) =>
+        chrome('{label} at {x}', {
+          label: marker.label,
+          x: typeof marker.x === 'number' ? xFormat(marker.x) : marker.x,
+        }),
+      )
+      .join('; ');
+    parts.push(chrome('Markers: {list}.', { list }));
   }
   if (annotations.length > 0) {
-    parts.push(
-      `Notes: ${annotations
-        .map(
-          (note, index) =>
-            `${index + 1}. ${note.text} (${where(note.x, note.y, xFormat, yFormat)})`,
-        )
-        .join('; ')}.`,
-    );
+    const list = annotations
+      .map(
+        (note, index) => `${index + 1}. ${note.text} (${where(note.x, note.y, xFormat, yFormat)})`,
+      )
+      .join('; ');
+    parts.push(chrome('Notes: {list}.', { list }));
   }
   return parts.join(' ');
 }

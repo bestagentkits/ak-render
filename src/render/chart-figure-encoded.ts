@@ -16,6 +16,7 @@ import { annotationLayer, annotationList, markerLayer, overlaySummary } from './
 import { numberFormatter, safeId } from './chart-scales.js';
 import { renderLegend, renderTable, seriesTable } from './chart-text.js';
 import type { ChartInput, EncodedChart, KindRender } from './chart-types.js';
+import { chromeFor } from './chrome-strings.js';
 import { escapeText, renderAttributes } from './escape.js';
 
 function drawKind(input: ChartInput, encoded: EncodedChart): KindRender {
@@ -51,6 +52,7 @@ function drawKind(input: ChartInput, encoded: EncodedChart): KindRender {
 const VALUE_KINDS: readonly string[] = ['pie', 'donut', 'progress', 'funnel', 'gauge', 'treemap'];
 
 export function renderEncodedChart(input: ChartInput, encoded: EncodedChart): string {
+  const chrome = chromeFor(input.marks?.language);
   const drawn = drawKind(input, encoded);
   const xFormat = numberFormatter(encoded.x.format);
   const yFormat = numberFormatter(
@@ -64,7 +66,7 @@ export function renderEncodedChart(input: ChartInput, encoded: EncodedChart): st
   const authored = input.description !== undefined && input.description !== '';
   const summary = [
     authored ? input.description : drawn.summary,
-    overlaySummary(markers, annotations, xFormat, yFormat),
+    overlaySummary(markers, annotations, xFormat, yFormat, chrome),
   ]
     .filter((part) => part !== undefined && part !== '')
     .join(' ');
@@ -101,15 +103,15 @@ export function renderEncodedChart(input: ChartInput, encoded: EncodedChart): st
         'data-ak-chart': input.id,
       },
     )}><title${renderAttributes({ id: `${base}-title` })}>${escapeText(
-      input.title ?? 'Chart',
+      input.title ?? chrome('Chart'),
     )}</title><desc${renderAttributes({ id: `${base}-desc` })}>${escapeText(summary)}</desc>${
       drawn.body
     }${overlays}</svg>${compact}</div>`,
     renderLegend(drawn.legend),
     annotationList(annotations, xFormat, yFormat),
     `<p class="ak-sr">${escapeText(summary)}</p>`,
-    `<details class="ak-details"><summary>Chart data table</summary><div class="ak-chart-table-scroll">${renderTable(
-      input.title ?? 'Chart data',
+    `<details class="ak-details"><summary>${chrome('Chart data table')}</summary><div class="ak-chart-table-scroll">${renderTable(
+      input.title ?? chrome('Chart data'),
       table,
     )}</div></details>`,
     '</figure>',

@@ -19,6 +19,7 @@ import {
   stringProp,
   titleHeader,
 } from '../../render/block-helpers.js';
+import { chromeFor } from '../../render/chrome-strings.js';
 import { escapeAttribute, escapeText } from '../../render/escape.js';
 import { checkItemContent, nestedBlocks, renderItemBody } from './nestable-blocks.js';
 
@@ -78,7 +79,7 @@ export const tabsBlock: BlockModule = {
       nodeAttributes(node, { class: 'ak-block ak-tabs', 'data-ak-tabs': 'true' }),
       [
         titleHeader(node),
-        `<div role="tablist" aria-label="${escapeAttribute(stringProp(node, 'title', 'Tabs'))}">${tabs}</div>${panels}`,
+        `<div role="tablist" aria-label="${escapeAttribute(stringProp(node, 'title', chromeFor(context.ir.meta.locale)('Tabs')))}">${tabs}</div>${panels}`,
       ].join(''),
     );
   },

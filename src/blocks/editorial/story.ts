@@ -22,6 +22,7 @@ import {
   resolveMedia,
   stringProp,
 } from '../../render/block-helpers.js';
+import { type ChromeKey, chromeFor } from '../../render/chrome-strings.js';
 import { citationLinks, citeIds, citesProp } from '../../render/citations.js';
 import { escapeAttribute, escapeText, inlineHtml, inlineParagraphs } from '../../render/escape.js';
 import type { RenderContext } from '../../render/render-context.js';
@@ -30,7 +31,8 @@ import { anchor, keepTokensWhole } from './editorial-helpers.js';
 function citations(node: IrNode, context: RenderContext): string {
   const cites = citeIds(node.props.cites);
   if (cites.length === 0) return '';
-  return `<p class="ak-story-cites"><span class="ak-story-cites-label">Sources</span> ${citationLinks(cites, context)}</p>`;
+  const sources = chromeFor(context.ir.meta.locale)('Sources');
+  return `<p class="ak-story-cites"><span class="ak-story-cites-label">${sources}</span> ${citationLinks(cites, context)}</p>`;
 }
 
 function photo(node: IrNode, context: RenderContext): string {
@@ -40,9 +42,10 @@ function photo(node: IrNode, context: RenderContext): string {
   const caption = stringProp(node, 'caption');
   const credit = stringProp(node, 'credit');
   const resolved = resolveMedia(source, context.ir.policy.network, 'images');
+  const chrome = chromeFor(context.ir.meta.locale);
   const picture = resolved.allowed
     ? `<img src="${escapeAttribute(resolved.src)}" alt="${escapeAttribute(alt)}" loading="lazy" decoding="async" />`
-    : `<p class="ak-story-photo-fallback"><strong>${escapeText(alt)}</strong> <span>Remote image not loaded: ${blockedReason(context.ir.policy.network, 'images')}.</span></p>`;
+    : `<p class="ak-story-photo-fallback"><strong>${escapeText(alt)}</strong> <span>${chrome('Remote image not loaded: {reason}.', { reason: chrome(blockedReason(context.ir.policy.network, 'images') as ChromeKey) })}</span></p>`;
   const text = [
     caption === '' ? '' : inlineHtml(node.props.caption),
     credit === '' ? '' : `<span class="ak-story-credit">${escapeText(credit)}</span>`,

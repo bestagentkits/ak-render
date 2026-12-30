@@ -30,6 +30,7 @@ import {
   stringProp,
   titleHeader,
 } from './block-helpers.js';
+import { type ChromeKey, chromeFor } from './chrome-strings.js';
 import { citationLinks, citeIds } from './citations.js';
 import { renderDiagramFallback } from './diagram-fallback.js';
 import { DIAGRAM_VIEWER_DETAILS, diagramViewerBar } from './diagram-viewer.js';
@@ -269,12 +270,13 @@ const RENDERERS: Record<string, Renderer> = {
     );
   },
 
-  code: (node) => {
+  code: (node, context) => {
+    const chrome = chromeFor(context.ir.meta.locale);
     const title = stringProp(node, 'title');
     const language = stringProp(node, 'language', 'text');
     const copy = renderAttributes({
       'data-ak-on-click': JSON.stringify([{ action: 'copy', target: node.id }]),
-      'aria-label': title === '' ? 'Copy code' : `Copy ${title}`,
+      'aria-label': title === '' ? chrome('Copy code') : chrome('Copy {title}', { title }),
     });
     return [
       `<div class="ak-block ak-code">`,
@@ -283,7 +285,7 @@ const RENDERERS: Record<string, Renderer> = {
       title === '' || language === ''
         ? ''
         : `<span class="ak-code-lang">${escapeText(language)}</span>`,
-      `<button type="button" class="ak-code-copy"${copy}>Copy</button>`,
+      `<button type="button" class="ak-code-copy"${copy}>${chrome('Copy')}</button>`,
       '</div>',
       `<pre${renderAttributes({ 'data-ak-id': node.id })}><code${renderAttributes({
         class: `language-${language}`,
@@ -369,7 +371,7 @@ const RENDERERS: Record<string, Renderer> = {
             : 'Note';
     return [
       `<aside${renderAttributes(nodeAttributes(node, { class: 'ak-block ak-callout', ...toneAttribute(node) }))}>`,
-      `<p class="ak-label">${icon}${escapeText(word)}</p>`,
+      `<p class="ak-label">${icon}${escapeText(chromeFor(context.ir.meta.locale)(word))}</p>`,
       `<p><strong>${inlineHtml(node.props.title)}</strong></p>`,
       `<p>${inlineHtml(node.props.text)}</p>`,
       '</aside>',
@@ -402,6 +404,7 @@ const RENDERERS: Record<string, Renderer> = {
             stringProp(node, 'address'),
             context.ir.policy.network,
             'eager',
+            context.ir.meta.locale,
           )}</div></figure>`,
       '</div>',
     ].join('');
@@ -573,26 +576,29 @@ const RENDERERS: Record<string, Renderer> = {
     );
   },
 
-  'risk-matrix': (node) => {
+  'risk-matrix': (node, context) => {
+    const chrome = chromeFor(context.ir.meta.locale);
+    const rating = (value: string) => toneBadge(value, chrome(value as ChromeKey));
     const items = objectListProp(node, 'items');
     return element(
       'section',
       nodeAttributes(node, { class: 'ak-block' }),
       [
         titleHeader(node),
-        `<div class="ak-table-wrap"><table><caption>Risk by impact and likelihood</caption><thead><tr><th scope="col">Area</th><th scope="col">Impact</th><th scope="col">Likelihood</th><th scope="col">Note</th></tr></thead><tbody>${items
+        `<div class="ak-table-wrap"><table><caption>${chrome('Risk by impact and likelihood')}</caption><thead><tr><th scope="col">${chrome('Area')}</th><th scope="col">${chrome('Impact')}</th><th scope="col">${chrome('Likelihood')}</th><th scope="col">${chrome('Note')}</th></tr></thead><tbody>${items
           .map(
             (item) =>
-              `<tr><th scope="row">${inlineHtml(item.area)}</th><td>${toneBadge(
+              `<tr><th scope="row">${inlineHtml(item.area)}</th><td>${rating(
                 str(item.impact),
-              )}</td><td>${toneBadge(str(item.likelihood))}</td><td>${inlineHtml(item.note)}</td></tr>`,
+              )}</td><td>${rating(str(item.likelihood))}</td><td>${inlineHtml(item.note)}</td></tr>`,
           )
           .join('')}</tbody></table></div>`,
       ].join(''),
     );
   },
 
-  'diff-summary': (node) => {
+  'diff-summary': (node, context) => {
+    const chrome = chromeFor(context.ir.meta.locale);
     const items = objectListProp(node, 'items');
     const header = titleHeader(node);
     // A visible block title already names the table; the caption then stays for screen readers only.
@@ -602,11 +608,12 @@ const RENDERERS: Record<string, Renderer> = {
       nodeAttributes(node, { class: 'ak-block' }),
       [
         header,
-        `<div class="ak-table-wrap"><table>${caption}Changed files</caption><thead><tr><th scope="col">Path</th><th scope="col">Status</th><th scope="col" class="ak-num">Additions</th><th scope="col" class="ak-num">Deletions</th></tr></thead><tbody>${items
+        `<div class="ak-table-wrap"><table>${caption}${chrome('Changed files')}</caption><thead><tr><th scope="col">${chrome('Path')}</th><th scope="col">${chrome('Status')}</th><th scope="col" class="ak-num">${chrome('Additions')}</th><th scope="col" class="ak-num">${chrome('Deletions')}</th></tr></thead><tbody>${items
           .map(
             (item) =>
               `<tr><th scope="row"><code>${escapeText(str(item.path))}</code></th><td>${toneBadge(
                 str(item.status),
+                chrome(str(item.status) as ChromeKey),
               )}</td>${lineCountCell(numProp(item.additions, 0), 'add')}${lineCountCell(
                 numProp(item.deletions, 0),
                 'del',
@@ -753,8 +760,8 @@ const RENDERERS: Record<string, Renderer> = {
             adapterResult.contract === 2 && (adapterResult.capabilities ?? []).length > 0
               ? DIAGRAM_VIEWER_DETAILS
               : ''
-          }<details class="ak-diagram-details" data-ak-diagram-fallback><summary>Text description</summary><div class="ak-diagram-fallback">${description}</div></details>`
-        : `<div class="ak-diagram-fallback" data-ak-diagram-fallback>${description}<p class="ak-caption">Rendered as a structured fallback because no diagram adapter is configured.</p></div>`,
+          }<details class="ak-diagram-details" data-ak-diagram-fallback><summary>${chromeFor(context.ir.meta.locale)('Text description')}</summary><div class="ak-diagram-fallback">${description}</div></details>`
+        : `<div class="ak-diagram-fallback" data-ak-diagram-fallback>${description}<p class="ak-caption">${chromeFor(context.ir.meta.locale)('Rendered as a structured fallback because no diagram adapter is configured.')}</p></div>`,
       figureCaption(node.props.caption),
       '</figure>',
     ]
@@ -763,14 +770,15 @@ const RENDERERS: Record<string, Renderer> = {
   },
 
   image: (node, context) => {
+    const chrome = chromeFor(context.ir.meta.locale);
     const resolved = resolveMedia(stringProp(node, 'src'), context.ir.policy.network, 'images');
     const alt = stringProp(node, 'alt');
     if (!resolved.allowed) {
       return [
         `<figure${renderAttributes(nodeAttributes(node, { class: 'ak-block ak-media' }))}>`,
-        `<div class="ak-media-fallback"><p><strong>${escapeText(alt)}</strong></p><p class="ak-caption">Remote image not loaded: ${blockedReason(context.ir.policy.network, 'images')}.</p><a href="${escapeAttribute(
+        `<div class="ak-media-fallback"><p><strong>${escapeText(alt)}</strong></p><p class="ak-caption">${chrome('Remote image not loaded: {reason}.', { reason: chrome(blockedReason(context.ir.policy.network, 'images') as ChromeKey) })}</p><a href="${escapeAttribute(
           resolved.src,
-        )}" rel="noreferrer noopener">Open image</a></div>`,
+        )}" rel="noreferrer noopener">${chrome('Open image')}</a></div>`,
         figureCaption(node.props.caption),
         '</figure>',
       ].join('');
@@ -784,6 +792,7 @@ const RENDERERS: Record<string, Renderer> = {
   },
 
   video: (node, context) => {
+    const chrome = chromeFor(context.ir.meta.locale);
     const source = stringProp(node, 'src');
     const provider = stringProp(node, 'provider');
     const resolved = resolveMedia(source, context.ir.policy.network, 'media', provider);
@@ -804,13 +813,21 @@ const RENDERERS: Record<string, Renderer> = {
         `<figure${renderAttributes(nodeAttributes(node, { class: 'ak-block ak-media' }))}>`,
         `<div class="ak-media-fallback">${mediaFallbackBody(
           stringProp(node, 'title'),
-          inlineHtml(fallback.description, { fallback: `${label} content` }),
+          inlineHtml(fallback.description, { fallback: chrome('{label} content', { label }) }),
           source,
           poster,
-          str(fallback.linkText, `Open on ${label}`),
+          str(fallback.linkText, chrome('Open on {label}', { label })),
           resolved.allowed
-            ? `Embedded players are not emitted; this page links to ${label} instead.`
-            : `Embedded players are not emitted and ${blockedReason(context.ir.policy.network, 'media')}; this page links to ${label} instead.`,
+            ? chrome('Embedded players are not emitted; this page links to {label} instead.', {
+                label,
+              })
+            : chrome(
+                'Embedded players are not emitted and {reason}; this page links to {label} instead.',
+                {
+                  reason: chrome(blockedReason(context.ir.policy.network, 'media') as ChromeKey),
+                  label,
+                },
+              ),
         )}</div>`,
         figureCaption(node.props.caption),
         '</figure>',
@@ -822,12 +839,14 @@ const RENDERERS: Record<string, Renderer> = {
         `<div class="ak-media-fallback">${mediaFallbackBody(
           stringProp(node, 'title'),
           inlineHtml(fallback.description, {
-            fallback: 'Remote video is not available on this page.',
+            fallback: chrome('Remote video is not available on this page.'),
           }),
           str(fallback.url, source),
           poster,
-          str(fallback.linkText, 'Open video'),
-          `Remote media is not embedded because ${blockedReason(context.ir.policy.network, 'media')}.`,
+          str(fallback.linkText, chrome('Open video')),
+          chrome('Remote media is not embedded because {reason}.', {
+            reason: chrome(blockedReason(context.ir.policy.network, 'media') as ChromeKey),
+          }),
         )}</div>`,
         figureCaption(node.props.caption),
         '</figure>',
@@ -837,13 +856,14 @@ const RENDERERS: Record<string, Renderer> = {
       `<figure${renderAttributes(nodeAttributes(node, { class: 'ak-block ak-media' }))}>`,
       `<video controls preload="metadata"${mediaSizeAttributes(node)}${poster === '' ? '' : ` poster="${escapeAttribute(escapeUrl(poster))}"`}><source src="${escapeAttribute(
         resolved.src,
-      )}" />${inlineHtml(fallback.description, { fallback: 'Video content' })}</video>`,
+      )}" />${inlineHtml(fallback.description, { fallback: chrome('Video content') })}</video>`,
       figureCaption(node.props.caption),
       '</figure>',
     ].join('');
   },
 
   audio: (node, context) => {
+    const chrome = chromeFor(context.ir.meta.locale);
     const source = stringProp(node, 'src');
     const provider = stringProp(node, 'provider');
     const resolved = resolveMedia(source, context.ir.policy.network, 'media', provider);
@@ -856,13 +876,21 @@ const RENDERERS: Record<string, Renderer> = {
         `<figure${renderAttributes(nodeAttributes(node, { class: 'ak-block ak-media' }))}>`,
         `<div class="ak-media-fallback">${mediaFallbackBody(
           stringProp(node, 'title'),
-          inlineHtml(fallback.description, { fallback: `${label} audio` }),
+          inlineHtml(fallback.description, { fallback: chrome('{label} audio', { label }) }),
           source,
           '',
-          str(fallback.linkText, `Open on ${label}`),
+          str(fallback.linkText, chrome('Open on {label}', { label })),
           resolved.allowed
-            ? `Embedded players are not emitted; this page links to ${label} instead.`
-            : `Embedded players are not emitted and ${blockedReason(context.ir.policy.network, 'media')}; this page links to ${label} instead.`,
+            ? chrome('Embedded players are not emitted; this page links to {label} instead.', {
+                label,
+              })
+            : chrome(
+                'Embedded players are not emitted and {reason}; this page links to {label} instead.',
+                {
+                  reason: chrome(blockedReason(context.ir.policy.network, 'media') as ChromeKey),
+                  label,
+                },
+              ),
         )}</div>`,
         figureCaption(node.props.caption),
         '</figure>',
@@ -874,12 +902,14 @@ const RENDERERS: Record<string, Renderer> = {
         `<div class="ak-media-fallback">${mediaFallbackBody(
           stringProp(node, 'title'),
           inlineHtml(fallback.description, {
-            fallback: 'Remote audio is not available on this page.',
+            fallback: chrome('Remote audio is not available on this page.'),
           }),
           str(fallback.url, source),
           '',
-          str(fallback.linkText, 'Open audio'),
-          `Remote media is not embedded because ${blockedReason(context.ir.policy.network, 'media')}.`,
+          str(fallback.linkText, chrome('Open audio')),
+          chrome('Remote media is not embedded because {reason}.', {
+            reason: chrome(blockedReason(context.ir.policy.network, 'media') as ChromeKey),
+          }),
         )}</div>`,
         figureCaption(node.props.caption),
         '</figure>',
@@ -887,7 +917,7 @@ const RENDERERS: Record<string, Renderer> = {
     }
     return [
       `<figure${renderAttributes(nodeAttributes(node, { class: 'ak-block ak-media' }))}>`,
-      `<audio controls preload="metadata" src="${escapeAttribute(resolved.src)}">${inlineHtml(fallback.description, { fallback: 'Audio content' })}</audio>`,
+      `<audio controls preload="metadata" src="${escapeAttribute(resolved.src)}">${inlineHtml(fallback.description, { fallback: chrome('Audio content') })}</audio>`,
       figureCaption(node.props.caption),
       '</figure>',
     ].join('');
@@ -945,7 +975,7 @@ const RENDERERS: Record<string, Renderer> = {
     ].join('');
   },
 
-  dialog: (node) => {
+  dialog: (node, context) => {
     const actions = objectListProp(node, 'actions');
     const text = stringProp(node, 'text');
     return [
@@ -964,7 +994,9 @@ const RENDERERS: Record<string, Renderer> = {
             clickAttribute(on),
           )}>${escapeText(str(action.label))}</button>`;
         })
-        .join('')}<button type="button" class="ak-btn" data-ak-dialog-close>Close</button></div>`,
+        .join(
+          '',
+        )}<button type="button" class="ak-btn" data-ak-dialog-close>${chromeFor(context.ir.meta.locale)('Close')}</button></div>`,
       '</dialog>',
     ].join('');
   },

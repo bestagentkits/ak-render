@@ -9,6 +9,8 @@
 export interface NumberMarks {
   group: string;
   decimal: string;
+  /** Set for a language that also writes dates, dong and yes/no its own way. */
+  language?: 'vi';
 }
 
 export const ENGLISH_MARKS: NumberMarks = { group: ',', decimal: '.' };
@@ -18,11 +20,14 @@ const POINT_COMMA: NumberMarks = { group: '.', decimal: ',' };
 const SPACE_COMMA: NumberMarks = { group: '\u00a0', decimal: ',' };
 const APOSTROPHE_POINT: NumberMarks = { group: '\u2019', decimal: '.' };
 
+const VIETNAMESE: NumberMarks = { ...POINT_COMMA, language: 'vi' };
+
 const byLanguage = (marks: NumberMarks, languages: string): [string, NumberMarks][] =>
   languages.split(' ').map((language) => [language, marks]);
 
 const LANGUAGES: ReadonlyMap<string, NumberMarks> = new Map([
-  ...byLanguage(POINT_COMMA, 'az bs ca da de el es eu gl hr id is it mk nl pt ro sl sr tr vi'),
+  ...byLanguage(POINT_COMMA, 'az bs ca da de el es eu gl hr id is it mk nl pt ro sl sr tr'),
+  ...byLanguage(VIETNAMESE, 'vi'),
   ...byLanguage(SPACE_COMMA, 'be bg cs et fi fr hu kk lt lv nb nn no pl ru sk sv uk'),
 ]);
 

@@ -8,6 +8,7 @@ import { numberFormatter, round, seriesClass, WIDTH } from './chart-scales.js';
 import { clipText, rectPath } from './chart-svg-parts.js';
 import { squarify } from './chart-treemap-layout.js';
 import type { ChartInput, EncodedChart, KindRender } from './chart-types.js';
+import { chromeFor } from './chrome-strings.js';
 import { escapeText } from './escape.js';
 
 const TREEMAP_HEIGHT = 360;
@@ -104,18 +105,22 @@ export function gaugeChart(input: ChartInput, encoded: EncodedChart): KindRender
     max > min ? Math.min(1, Math.max(0, (amount - min) / (max - min))) : 0;
   const label = input.labels[0] ?? input.series[0]?.label ?? '';
   const target = encoded.target;
+  const chrome = chromeFor(input.marks?.language);
   const reading: GaugeReading = {
     label,
     ratio: share(value),
     value: format(value),
     min: format(min),
     max: format(max),
-    title: `${label}: ${format(value)} of ${format(max)}`,
+    title: chrome('{label}: {value} of {max}', { label, value: format(value), max: format(max) }),
   };
   let targetText = '';
   if (target !== undefined && max > min) {
-    reading.target = { ratio: share(target), text: `Target ${format(target)}` };
-    targetText = `; target ${format(target)}`;
+    reading.target = {
+      ratio: share(target),
+      text: chrome('Target {value}', { value: format(target) }),
+    };
+    targetText = `; ${chrome('target {value}', { value: format(target) })}`;
   }
   return {
     body: gaugeBody({ cx: WIDTH / 2, cy: 200, outer: 160, inner: 118 }, reading, false),
@@ -130,14 +135,19 @@ export function gaugeChart(input: ChartInput, encoded: EncodedChart): KindRender
       viewBox: { width: COMPACT_WIDTH, height: reading.target === undefined ? 190 : 214 },
     },
     legend: [],
-    summary: `${label}: ${format(value)} on a scale of ${format(min)} to ${format(max)}${targetText}.`,
+    summary: `${chrome('{label}: {value} on a scale of {min} to {max}', {
+      label,
+      value: format(value),
+      min: format(min),
+      max: format(max),
+    })}${targetText}.`,
     table: {
       columns: [
-        { label: 'Measure', numeric: false },
-        { label: 'Value', numeric: true },
-        { label: 'Minimum', numeric: true },
-        { label: 'Maximum', numeric: true },
-        ...(target === undefined ? [] : [{ label: 'Target', numeric: true }]),
+        { label: chrome('Measure'), numeric: false },
+        { label: chrome('Value'), numeric: true },
+        { label: chrome('Minimum'), numeric: true },
+        { label: chrome('Maximum'), numeric: true },
+        ...(target === undefined ? [] : [{ label: chrome('Target'), numeric: true }]),
       ],
       rows: [
         [

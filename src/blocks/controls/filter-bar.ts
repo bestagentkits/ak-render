@@ -11,6 +11,7 @@ import type { BlockModule, CheckContext } from '../../registry/block-module.js';
 import { anchorProps, define, OPTIONAL_TITLE } from '../../registry/define-helpers.js';
 import type { PropSchema } from '../../registry/prop-schema.js';
 import { element, nodeAttributes, stringProp, titleHeader } from '../../render/block-helpers.js';
+import { chromeFor } from '../../render/chrome-strings.js';
 import { escapeText } from '../../render/escape.js';
 import { FILTER_BAR_TYPE, requiresJsNote } from './control-shared.js';
 
@@ -34,7 +35,7 @@ const TARGET: PropSchema = {
 };
 
 /** How the count names the target's rows. */
-function rowNoun(target: IrNode | undefined): string {
+function rowNoun(target: IrNode | undefined): 'rows' | 'items' {
   return target?.type === 'data-table' ? 'rows' : 'items';
 }
 
@@ -72,12 +73,13 @@ export const filterBarBlock: BlockModule = {
     const targetId = stringProp(node, 'target');
     const target = context.byId(targetId);
     const total = target?.data?.rows.length;
-    const noun = rowNoun(target);
+    const chrome = chromeFor(context.ir.meta.locale);
+    const noun = chrome(rowNoun(target));
     return element(
       'section',
       nodeAttributes(node, {
         class: 'ak-block ak-filter-bar',
-        'aria-label': stringProp(node, 'title', 'Filters'),
+        'aria-label': stringProp(node, 'title', chrome('Filters')),
         'data-ak-filter-bar': true,
         'data-ak-filter-target': targetId,
         'data-ak-filter-noun': noun,
@@ -89,9 +91,9 @@ export const filterBarBlock: BlockModule = {
         `<p class="ak-filter-count" data-ak-filter-count>${
           total === undefined ? '' : escapeText(`${total} ${noun}`)
         }</p>`,
-        '<button type="button" class="ak-btn ak-filter-reset" data-ak-filter-reset>Reset</button>',
+        `<button type="button" class="ak-btn ak-filter-reset" data-ak-filter-reset>${chrome('Reset')}</button>`,
         '</div>',
-        requiresJsNote(),
+        requiresJsNote(context),
       ].join(''),
     );
   },

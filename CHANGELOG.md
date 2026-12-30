@@ -32,6 +32,12 @@ Release mechanics and the compatibility contract live in
 - A KPI card with a signed `delta` and no `trend` shows the arrow and verdict
   its sign states, not a neutral arrow. A written `trend` is kept as it is.
   (#526)
+- A page with a Vietnamese `meta.locale` no longer mixes English into its own
+  chrome: badges, chart and table labels, buttons, the calendar, the words the
+  page script writes after load and screen-reader text are in Vietnamese, VND
+  prints as `1.234.568 ₫`, and dates and yes/no follow. Words you write are
+  never translated, and English pages are unchanged. The 3D runtime, the
+  diagram viewer, decks and the editor stay English. (#526)
 - The hosted `validate` also refuses a theme preset that is not built in.
 - `validate` (CLI and local MCP) reports a theme preset that `render` would not
   find, at `$.theme.preset` or `$.theme.extends`, naming the closest one. The

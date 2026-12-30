@@ -11,6 +11,7 @@ import type { IrNode } from '../../ir.js';
 import type { JsonValue } from '../../json.js';
 import { stringProp } from '../../render/block-helpers.js';
 import type { ChartPoint, ChartSeries, ChartTable, HeatCell } from '../../render/chart-types.js';
+import { chromeFor } from '../../render/chrome-strings.js';
 import { type EncodingProp, encodingProp, formatSpec, seriesField } from './chart-encodings.js';
 import { NUMERIC_X_KINDS, SINGLE_SERIES_KINDS } from './chart-kinds.js';
 
@@ -108,14 +109,15 @@ export function deriveFromRows(node: IrNode, magnitudeKey: string, marks?: Numbe
   };
   const read = (row: (typeof rows)[number], field: string | undefined): JsonValue =>
     field === undefined ? null : fieldValue(row, field);
-  const fallbackName = magnitude?.label ?? magnitude?.field ?? y?.label ?? 'Value';
+  const chrome = chromeFor(marks?.language);
+  const fallbackName = magnitude?.label ?? magnitude?.field ?? y?.label ?? chrome('Value');
 
   if (kind === 'histogram') {
     for (const row of rows) {
       const value = numeric(read(row, x?.field));
       if (value !== undefined) derived.samples.push(value);
     }
-    derived.series = [{ label: x?.label ?? x?.field ?? 'Values', values: [] }];
+    derived.series = [{ label: x?.label ?? x?.field ?? chrome('Values'), values: [] }];
     return derived;
   }
   if (kind === 'scatter') {
@@ -126,9 +128,9 @@ export function deriveFromRows(node: IrNode, magnitudeKey: string, marks?: Numbe
       const series = groupField === undefined ? 0 : groups.add(read(row, groupField));
       derived.points.push({ x: px, y: py, series });
     }
-    derived.series = (groupField === undefined ? [y?.label ?? 'Points'] : groups.labels).map(
-      (label) => ({ label, values: [] }),
-    );
+    derived.series = (
+      groupField === undefined ? [y?.label ?? chrome('Points')] : groups.labels
+    ).map((label) => ({ label, values: [] }));
     return derived;
   }
   if (kind === 'heatmap') {
@@ -152,7 +154,7 @@ export function deriveFromRows(node: IrNode, magnitudeKey: string, marks?: Numbe
   if (kind === 'gauge') {
     const first = rows[0];
     const value = first === undefined ? undefined : numeric(read(first, magnitude?.field));
-    const name = magnitude?.label ?? magnitude?.field ?? 'Value';
+    const name = magnitude?.label ?? magnitude?.field ?? chrome('Value');
     derived.labels.push(name);
     derived.series = [{ label: name, values: value === undefined ? [] : [value] }];
     return derived;

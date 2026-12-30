@@ -15,7 +15,9 @@ import {
   propItemPath,
   str,
 } from '../../render/block-helpers.js';
+import { chromeFor } from '../../render/chrome-strings.js';
 import { escapeText, inlineHtml, renderAttributes } from '../../render/escape.js';
+import type { RenderContext } from '../../render/render-context.js';
 import { FEEDBACK_TYPE, REVIEW_REQUIRES_JS_NOTE } from './review-shared.js';
 
 const MAX_OPTIONS = 6;
@@ -52,7 +54,8 @@ function check(node: IrNode, { bag, byId }: CheckContext): void {
   }
 }
 
-function render(node: IrNode): string {
+function render(node: IrNode, renderContext: RenderContext): string {
+  const chrome = chromeFor(renderContext.ir.meta.locale);
   const options = objectListProp(node, 'options')
     .map((option, index) => {
       const id = `${node.id}-option-${index}`;
@@ -70,7 +73,9 @@ function render(node: IrNode): string {
           'data-ak-recommended': recommended,
         })} />`,
         `<label for="${id}"><span class="ak-decision-label">${escapeText(str(option.label))}${
-          recommended ? ' <span class="ak-badge" data-tone="info">Recommended</span>' : ''
+          recommended
+            ? ` <span class="ak-badge" data-tone="info">${chrome('Recommended')}</span>`
+            : ''
         }</span>${text === '' ? '' : `<span class="ak-decision-text">${inlineHtml(option.text)}</span>`}</label>`,
         '</div>',
       ].join('');
@@ -85,10 +90,10 @@ function render(node: IrNode): string {
       `<legend>${escapeText(str(node.props.question))}</legend>`,
       context === '' ? '' : `<p class="ak-decision-context">${inlineHtml(node.props.text)}</p>`,
       `<div class="ak-decision-options">${options}</div>`,
-      `<div class="ak-decision-note"><label for="${noteId}">Note</label><textarea${renderAttributes(
+      `<div class="ak-decision-note"><label for="${noteId}">${chrome('Note')}</label><textarea${renderAttributes(
         { id: noteId, rows: 2, disabled: true, 'data-ak-decision-note': '' },
       )}></textarea></div>`,
-      `<p class="ak-review-nojs">${REVIEW_REQUIRES_JS_NOTE}</p>`,
+      `<p class="ak-review-nojs">${chrome(REVIEW_REQUIRES_JS_NOTE)}</p>`,
     ].join(''),
   );
 }

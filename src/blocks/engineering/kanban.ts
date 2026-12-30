@@ -33,7 +33,9 @@ import {
   stringProp,
   titleHeader,
 } from '../../render/block-helpers.js';
+import { chromeFor } from '../../render/chrome-strings.js';
 import { escapeText, inlineHtml, renderAttributes } from '../../render/escape.js';
+import type { RenderContext } from '../../render/render-context.js';
 import { toneBadge } from '../../render/tone.js';
 import {
   checkItemSource,
@@ -96,19 +98,20 @@ function renderCard(card: KanbanCard): string {
   }</li>`;
 }
 
-function renderKanban(node: IrNode): string {
+function renderKanban(node: IrNode, context: RenderContext): string {
+  const chrome = chromeFor(context.ir.meta.locale);
   const cards = kanbanCards(node);
   const title = stringProp(node, 'title');
   const columns = objectListProp(node, 'columns').map((column) => {
     const id = str(column.id);
     const name = str(column.title);
     const inColumn = cards.filter((card) => card.column === id);
-    const count = `<span class="ak-kanban-count">${inColumn.length}<span class="ak-sr"> ${
-      inColumn.length === 1 ? 'card' : 'cards'
-    }</span></span>`;
+    const count = `<span class="ak-kanban-count">${inColumn.length}<span class="ak-sr"> ${chrome(
+      inColumn.length === 1 ? 'card' : 'cards',
+    )}</span></span>`;
     const body =
       inColumn.length === 0
-        ? '<p class="ak-kanban-empty">No cards</p>'
+        ? `<p class="ak-kanban-empty">${chrome('No cards')}</p>`
         : `<ul class="ak-kanban-cards"${renderAttributes({ 'aria-label': name })}>${inColumn
             .map(renderCard)
             .join('')}</ul>`;
@@ -123,7 +126,7 @@ function renderKanban(node: IrNode): string {
       class: 'ak-kanban',
       role: 'region',
       tabindex: 0,
-      'aria-label': title === '' ? 'Board' : title,
+      'aria-label': title === '' ? chrome('Board') : title,
     })}><ul class="ak-kanban-cols">${columns.join('')}</ul></div>`,
   );
 }

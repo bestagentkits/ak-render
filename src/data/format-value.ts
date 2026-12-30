@@ -5,8 +5,8 @@
  * function, so a value reads the same in a table cell, a chart label and a
  * metric. Nothing here consults `Intl`, the host locale, or the clock: the
  * group and decimal marks come from the document language through a fixed table,
- * months use fixed English names, and rounding uses `toFixed`, which is
- * specified exactly by ECMAScript.
+ * months use fixed English names (Vietnamese writes them as numbers), and
+ * rounding uses `toFixed`, which is specified exactly by ECMAScript.
  */
 
 import type { PropSchema } from '../registry/prop-schema.js';
@@ -187,7 +187,7 @@ const DURATION_LADDER = [
   { factor: 3.6e6, suffix: ' h' },
 ] as const;
 
-function formatDate(value: string): string {
+function formatDate(value: string, marks: NumberMarks | undefined): string {
   const match = ISO_DATE.exec(value);
   if (match === null) return value;
   const year = Number(match[1]);
@@ -197,7 +197,7 @@ function formatDate(value: string): string {
   const lengths = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
   const name = MONTHS[month - 1];
   if (name === undefined || day < 1 || day > (lengths[month - 1] ?? 0)) return value;
-  return `${name} ${day}, ${year}`;
+  return marks?.language === 'vi' ? `${day} thg ${month}, ${year}` : `${name} ${day}, ${year}`;
 }
 
 /** A positive value that does not round to zero gets a leading `+`. */
@@ -227,7 +227,10 @@ function formatMagnitude(value: number, spec: FormatSpec, format: ValueFormat): 
       const { symbol, decimals: places } = CURRENCY_SYMBOLS[code];
       const text = groupedNumber(Math.abs(value), places, decimals ?? places, marks);
       const negative = value < 0 && /[1-9]/u.test(text);
-      return `${negative ? '-' : ''}${symbol}${text}`;
+      const sign = negative ? '-' : '';
+      // Vietnamese writes the dong after the figure: `1.234.568 ₫`.
+      if (code === 'VND' && marks?.language === 'vi') return `${sign}${text}\u00a0${symbol}`;
+      return `${sign}${symbol}${text}`;
     }
     case 'duration': {
       const result = scaled(value, DURATION_LADDER, decimals, 1, marks);
@@ -250,8 +253,13 @@ function formatMagnitude(value: number, spec: FormatSpec, format: ValueFormat): 
 export function formatValue(value: DataScalar, spec: FormatSpec = {}): string {
   const format = spec.format ?? 'text';
   if (value === null) return EMPTY_VALUE;
-  if (typeof value === 'boolean') return value ? 'Yes' : 'No';
-  if (format === 'date') return typeof value === 'string' ? formatDate(value) : String(value);
+  if (typeof value === 'boolean') {
+    if (spec.marks?.language === 'vi') return value ? 'Có' : 'Không';
+    return value ? 'Yes' : 'No';
+  }
+  if (format === 'date') {
+    return typeof value === 'string' ? formatDate(value, spec.marks) : String(value);
+  }
   if (format === 'text') {
     return typeof value === 'number'
       ? withSign(withUnit(withMarks(String(value), spec.marks), spec.unit), value, spec)

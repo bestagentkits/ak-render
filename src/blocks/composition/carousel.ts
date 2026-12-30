@@ -17,6 +17,7 @@ import {
   str,
   stringProp,
 } from '../../render/block-helpers.js';
+import { chromeFor } from '../../render/chrome-strings.js';
 import { escapeText } from '../../render/escape.js';
 import { checkItemContent, nestedBlocks, renderItemBody } from './nestable-blocks.js';
 
@@ -47,7 +48,8 @@ export const carouselBlock: BlockModule = {
   }),
   render: (node, context) => {
     const items = objectListProp(node, 'items');
-    const label = stringProp(node, 'ariaLabel', 'Carousel');
+    const chrome = chromeFor(context.ir.meta.locale);
+    const label = stringProp(node, 'ariaLabel', chrome('Carousel'));
     const slides = items
       .map(
         (item, index) =>
@@ -68,8 +70,8 @@ export const carouselBlock: BlockModule = {
       [
         `<div class="ak-carousel-slides">${slides}</div>`,
         `<div class="ak-carousel-controls">
-<button type="button" class="ak-btn" data-ak-carousel="prev" aria-label="Previous slide">Previous</button>
-<button type="button" class="ak-btn" data-ak-carousel="next" aria-label="Next slide">Next</button>
+<button type="button" class="ak-btn" data-ak-carousel="prev" aria-label="${chrome('Previous slide')}">${chrome('Previous')}</button>
+<button type="button" class="ak-btn" data-ak-carousel="next" aria-label="${chrome('Next slide')}">${chrome('Next')}</button>
 <span class="ak-carousel-status" data-ak-carousel-status aria-live="polite">1 / ${Math.max(items.length, 1)}</span>
 </div>`,
       ].join(''),
