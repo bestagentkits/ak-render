@@ -109,6 +109,31 @@ Release mechanics and the compatibility contract live in
   kinds and slide decks, and a mistyped command suggests the command. (#527)
 - The `initialize` instructions of the local and hosted servers no longer
   point older MCP clients at a skill they cannot read. (#527)
+- Bar, line, area, donut, progress, scatter, histogram, stacked and treemap
+  charts fit a phone and a narrow card: under 560px they switch to a narrow
+  drawing, so values are read without scrolling. A treemap cell too small for
+  its name is listed under the drawing. A chart with `labels: auto` that shows
+  only some of its values keeps the wide drawing, scaled, on a phone. The wide
+  drawing is unchanged, and pages with these charts change emitted bytes.
+  (#530)
+- A negative value that reaches the floor of a bar chart sits inside its bar
+  instead of over the category label. (#530)
+- One very long KPI figure shrinks on its own; the other figures of its grid
+  keep their size. (#530)
+- Tilted KPI cards (the `paper-ink` preset) no longer make the printed page a
+  pixel too wide. (#530)
+- MCP and CLI `repair` with `file` keeps comments, layout and large integers
+  when a fixed value is a block scalar or carries a tag. A file it cannot fix
+  in place is left untouched and reported as not repaired instead of being
+  written out again. (#530)
+- `export` falls back to Playwright's browser when the installed one will not
+  start, as `audit-ui` does. (#530)
+- A page with an underscore locale tag such as `vi_VN` shows the editor in
+  Vietnamese. (#530)
+- `audit-ui` evidence screenshots leave out the floating "Select text to
+  comment" hint. (#530)
+- The `kpi` `good` description says that an inferred delta without `good` shows
+  only an arrow. (#530)
 
 ## [0.9.0] - 2026-12-30
 
