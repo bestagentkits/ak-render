@@ -11,6 +11,13 @@ Release mechanics and the compatibility contract live in
 
 ### Added
 
+- Each theme preset now has its own deck design: cover, section, title, panel
+  and table treatments follow the preset's `skin` recipe in the web deck, PDF,
+  PNG and video. `theme.recipes.skin: none` keeps the plain layouts, and
+  PowerPoint export is unchanged. (#523)
+- `describe deck` says what each slot takes and what one object of a
+  `kpi.metrics`, `process.steps` or `roadmap.phases` row stands for, and deck
+  audit findings carry the JSON `paths` of the objects they name. (#523)
 - The 3D benchmark reports measured live-model tokens and round-trips for the
   bars, network and globe tasks, naming their source; the other fixtures keep
   the labelled estimate. (#183)
@@ -25,6 +32,13 @@ Release mechanics and the compatibility contract live in
 
 ### Fixed
 
+- On a phone the presented deck keeps its toolbar on one row, with less used
+  controls under "More controls", and shows each slide as a full-height card on
+  a themed backdrop. (#523)
+- Bullets on a centred slide stay beside their words, and a short table no
+  longer stretches its rows over the whole frame. (#523)
+- Deck validation reports unknown layouts, slots and theme presets in the same
+  pass as shape errors, and names the accepted values. (#523)
 - The hosted `validate` also refuses a theme preset that is not built in.
 - `validate` (CLI and local MCP) reports a theme preset that `render` would not
   find, at `$.theme.preset` or `$.theme.extends`, naming the closest one. The
