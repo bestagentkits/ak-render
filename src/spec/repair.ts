@@ -9,13 +9,14 @@
  * and raises no new error outside the value it edited.
  */
 
-import { type Document, isMap, isNode, isScalar, parseDocument, stringify, YAMLSeq } from 'yaml';
+import { stringify } from 'yaml';
 import type { Diagnostic, DiagnosticFix, PatchOperation } from '../diagnostics.js';
 import { isRenderError } from '../errors.js';
 import { isJsonValue, type JsonValue } from '../json.js';
 import { jsonEqual, patchInPlace } from './json-patch.js';
 import { type ParseOptions, parseSpec } from './parse.js';
-import { numberSources, yamlKeys } from './source-nodes.js';
+import { spliceRepair } from './repair-text.js';
+import { numberSources } from './source-nodes.js';
 import { type ValidateResult, type ValidateSummary, validate } from './validate.js';
 
 /** The only mode: semantics-preserving edits. Named so a wider mode stays additive. */
@@ -47,8 +48,9 @@ export interface RepairResult {
   spec?: JsonValue;
   /**
    * The repaired spec as text in the input's format, present when the input
-   * was text and something changed. YAML keeps its comments and layout when
-   * every edit replays in place; otherwise the spec is re-emitted without them.
+   * was text and something changed. Only the fixed values are written anew;
+   * an edit that cannot be made in place (through a YAML alias, say) re-emits
+   * YAML without comments.
    */
   text?: string;
 }
@@ -149,7 +151,8 @@ export function repair(input: unknown, options: RepairOptions = {}): RepairResul
     spec,
   };
   if (typeof input === 'string' && changes.length > 0) {
-    result.text = repairedText(input, spec, changes, options);
+    const text = repairedText(input, spec, changes, options);
+    if (text !== undefined) result.text = text;
   }
   return result;
 }
@@ -251,89 +254,31 @@ function renamedTo(fix: DiagnosticFix): string[] {
 }
 
 /**
- * Serialize the repaired spec in the input's format. YAML edits are replayed
- * on the parsed document so comments and layout survive; if the replay does
- * not reproduce the repaired spec exactly, the spec is re-emitted instead.
+ * Serialize the repaired spec in the input's format. The fixes are spliced into
+ * the source, so only the values they change are written anew. Should that not
+ * reproduce the repaired spec (an edit through a YAML alias, for one), YAML is
+ * re-emitted; JSON with integers too large to keep is left alone.
  */
 function repairedText(
   input: string,
   spec: JsonValue,
   changes: readonly RepairChange[],
   options: ParseOptions,
-): string {
+): string | undefined {
   const format = options.format ?? (/^\s*[[{]/u.test(input) ? 'json' : 'yaml');
-  if (format === 'json') return `${JSON.stringify(spec, null, 2)}\n`;
-  const document = parseDocument(input, { uniqueKeys: true });
-  for (const change of changes) {
-    for (const operation of change.patch) {
-      if (operation.op === 'test') continue;
-      if (operation.op === 'move') {
-        if (!renameKey(document, operation.from, operation.path)) return yamlFallback(spec);
-        continue;
-      }
-      if (operation.op !== 'replace') return yamlFallback(spec);
-      const keys = yamlKeys(document.contents, operation.path);
-      if (keys === undefined) return yamlFallback(spec);
-      replaceNode(document, keys, operation.value);
-    }
-  }
-  const text = document.toString();
+  const text = spliceRepair(
+    input,
+    changes.flatMap((change) => change.patch),
+    format,
+  );
   try {
-    return jsonEqual(parseSpec(text, { format: 'yaml' }), spec) ? text : yamlFallback(spec);
+    if (text !== undefined && jsonEqual(parseSpec(text, { format }), spec)) return text;
   } catch {
-    return yamlFallback(spec);
+    // Not readable as spliced; re-emit below.
   }
-}
-
-/**
- * Replace a value in place, reusing the node the author wrote where the edit
- * allows: a scalar keeps its quoting and comment, and a value wrapped in a
- * one-item list keeps its own layout and comments as that item.
- */
-function replaceNode(document: Document, keys: unknown[], value: JsonValue): void {
-  const node = document.getIn(keys, true);
-  if (isScalar(node) && (value === null || typeof value !== 'object')) {
-    // A number that becomes text is quoted, so it reads back as text.
-    if (typeof node.value === 'number' && typeof value === 'string') node.type = 'QUOTE_DOUBLE';
-    node.value = value;
-    return;
-  }
-  if (
-    isNode(node) &&
-    Array.isArray(value) &&
-    value.length === 1 &&
-    jsonEqual(node.toJSON(), value[0])
-  ) {
-    const list = new YAMLSeq(document.schema);
-    list.items.push(node);
-    document.setIn(keys, list);
-    return;
-  }
-  document.setIn(keys, document.createNode(value));
-}
-
-/**
- * Rename one key in place, keeping its position, value and comments. False when
- * the move is not a rename within one map.
- */
-function renameKey(document: Document, from: string, to: string): boolean {
-  const parent = from.slice(0, from.lastIndexOf('/'));
-  if (to.slice(0, to.lastIndexOf('/')) !== parent) return false;
-  const name = (pointer: string) =>
-    pointer
-      .slice(pointer.lastIndexOf('/') + 1)
-      .replace(/~1/gu, '/')
-      .replace(/~0/gu, '~');
-  const keys = parent === '' ? [] : yamlKeys(document.contents, parent);
-  if (keys === undefined) return false;
-  const map = keys.length === 0 ? document.contents : document.getIn(keys, true);
-  if (!isMap(map)) return false;
-  const pair = map.items.find((item) => isScalar(item.key) && item.key.value === name(from));
-  if (pair === undefined || !isScalar(pair.key)) return false;
-  pair.key.value = name(to);
-  return true;
-}
-
-function yamlFallback(spec: JsonValue): string {
-  return stringify(spec);
+  if (format === 'yaml') return stringify(spec, { lineWidth: 0 });
+  const large = [...input.matchAll(/(?<![\w."])-?\d{16,}(?![\w."])/gu)];
+  return large.some(([digits]) => !Number.isSafeInteger(Number(digits)))
+    ? undefined
+    : `${JSON.stringify(spec, null, 2)}\n`;
 }

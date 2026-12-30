@@ -94,6 +94,9 @@ Release mechanics and the compatibility contract live in
   `children` for `blocks` and others), a number where text is wanted and a lone
   string in an object list. A YAML `{ text: Yes, two months }` comma gets a
   quoting hint, and a YAML repair renames keys in place, keeping comments. (#527)
+- `repair` writes only the values it fixes: long lines, numbers such as `007`,
+  flow maps, spacing and integers too large for a JavaScript number keep their
+  source text, in YAML and JSON.
 - `describe --compact` names the `blocks` slot and shows chart `series` fields;
   one unknown type no longer fails a `describe` batch and names close types or
   where a deck or compose intent is described. `search-catalog` finds chart
