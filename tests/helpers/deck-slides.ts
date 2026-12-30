@@ -4,7 +4,7 @@ import { compileDeck } from '../../src/deck/html/compile.js';
 export const slideDeck = (
   layout: string,
   objects: Record<string, unknown>[],
-  theme = 'editorial',
+  theme: string | Record<string, unknown> = 'editorial',
 ) => ({
   kind: 'deck',
   version: 1,

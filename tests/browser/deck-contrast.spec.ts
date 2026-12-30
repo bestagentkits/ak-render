@@ -44,6 +44,42 @@ const slides = [
   slide('quote', { quote: WORDS, attribution: 'Trưởng nhóm' }),
   slide('agenda', { title: 'Nội dung', body: ['Một', 'Hai', 'Ba'] }),
   slide('comparison', { title: 'So sánh', left: ['Trước', WORDS], right: ['Sau', WORDS] }),
+  slide('process', { title: 'Quy trình', body: WORDS }),
+  {
+    id: 'process-steps',
+    layout: 'process',
+    objects: ['Một', 'Hai', 'Ba'].map((name) => ({
+      type: 'text',
+      slot: 'steps',
+      text: `${name}\nLàm từng bước`,
+    })),
+  },
+  {
+    id: 'roadmap-phases',
+    layout: 'roadmap',
+    objects: ['Xuân', 'Hạ', 'Thu'].map((name) => ({
+      type: 'text',
+      slot: 'phases',
+      text: `${name}\nPhát hành một phần`,
+    })),
+  },
+  {
+    id: 'table',
+    layout: 'chart',
+    objects: [
+      { type: 'text', slot: 'title', text: 'Bảng' },
+      {
+        type: 'table',
+        slot: 'chart',
+        columns: ['Vùng', 'Đội', 'Giờ'],
+        rows: [
+          ['Bắc', '12', '30'],
+          ['Nam', '18', '24'],
+        ],
+      },
+      { type: 'text', slot: 'caption', text: WORDS },
+    ],
+  },
   ...['accent', 'muted', 'text'].map((background) =>
     slide('kpi', { title: 'Số liệu', metrics: '81%' }, background),
   ),
@@ -65,7 +101,11 @@ async function failures(page: Page, index: number): Promise<string[]> {
       return [...canvas.getImageData(0, 0, 1, 1).data];
     };
     const origin = root.getBoundingClientRect();
-    return [...root.querySelectorAll<HTMLElement>('.ak-stage p, .ak-stage li, .ak-stage h2')]
+    return [
+      ...root.querySelectorAll<HTMLElement>(
+        '.ak-stage p, .ak-stage li, .ak-stage h2, .ak-stage th, .ak-stage td',
+      ),
+    ]
       .filter((element) => element.getClientRects().length > 0 && !element.closest('.ak-sr'))
       .map((element) => {
         const style = getComputedStyle(element);
