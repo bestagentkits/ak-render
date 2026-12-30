@@ -63,9 +63,13 @@ Kinds that bind data, use an overlay, or arrived after the first seven (code in 
 
 - When the connections form one simple chain, the fallback draws a flow. Nodes become cards joined by arrows, and each connector carries its label in a pill.
   - The first node has an accent border, and the last is filled with the accent.
-  - At ≤640px the flow turns vertical.
-- Any other graph (branches, cycles, unknown ids) shows its nodes as cards plus an explicit `from → to` list. Arrows are never drawn between nodes the spec does not connect.
-- The code lives in `src/render/diagram-fallback.ts`.
+  - The flow turns vertical when its panel is 45rem or narrower, and always for a chain of more than four nodes.
+- A sequence is a numbered list of messages in declared order.
+- Any other graph (branches, cycles, unknown ids) gathers the connections under the node they leave, with a rail to each target. On a narrow panel the targets stack under their source. Arrows are never drawn between nodes the spec does not connect.
+- Nodes are named by their label. An id shows only when two nodes share a label or a connection names an undeclared node.
+- A drawing title that repeats the block heading is dropped.
+- On slides the list stays a compact row per connection, which the fit estimate is measured against.
+- There is no layout engine (ADR 0003). The code lives in `src/render/diagram-fallback.ts`.
 
 ## Diagrams with an adapter
 
@@ -104,7 +108,8 @@ The signature layer is `src/render/signature-styles.ts`, which ships on every pa
 
 Each built-in preset has a signature, the `skin` theme recipe (`src/render/skins/`). Tokens alone left the presets looking alike: the same aurora, white cards and layout with a different accent.
 
-- A skin covers atmosphere, hero, section heads, panels, KPIs, tables and chart strokes. It replaces the hero aurora.
+- A skin covers atmosphere, hero, section heads, panels, KPIs, tables, chart strokes, callouts, code panels and diagram fallbacks. It replaces the hero aurora. Callouts, code and diagrams differ by shape and structure from skin to skin, not only by colour.
+- Section heads share the left edge of the content below them.
 - It is token-driven like any recipe: no colour literal, no `url()`, no animation. Both schemes, token overrides, reduced motion and the night band keep working.
 - It applies before every other recipe, so an explicit recipe wins.
 - Text on a filled surface uses a pair the contrast test already guarantees (accent with `color-accent-contrast`, text with background), and keeps its colours in print.

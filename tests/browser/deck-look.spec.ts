@@ -202,7 +202,9 @@ test('a diagram without a drawing names its connections and counts them', async 
   const result = compileDeck(input, { allowOverflow: true });
   expect(result.html).not.toContain('no diagram adapter');
   expect(result.html).not.toContain('<code>c1</code>');
-  expect(result.html).toContain('<span class="ak-flow-name">Ledger</span></li>');
+  expect(result.html).toContain(
+    '<span class="ak-flow-to"><span class="ak-flow-name">Ledger</span></span></li>',
+  );
   const rules = result.diagnostics.map((d) => d.details?.rule);
   const drawn = await drawnFit(context, result.html);
   if (rules.length === 0) expect(drawn.problem).toBeUndefined();

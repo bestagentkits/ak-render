@@ -719,7 +719,12 @@ const RENDERERS: Record<string, Renderer> = {
       });
     }
 
-    const description = `<p class="ak-diagram-title">${escapeText(diagramTitle)}</p>${fallbackBody}`;
+    // The drawing's own title only earns its line when the heading above does not already say it.
+    const plain = (value: string): string => value.trim().replace(/\s+/gu, ' ').toLowerCase();
+    const repeated = plain(diagramTitle) === plain(stringProp(node, 'title'));
+    const description = `${
+      repeated ? '' : `<p class="ak-diagram-title">${escapeText(diagramTitle)}</p>`
+    }${fallbackBody}`;
 
     return [
       `<figure${renderAttributes(nodeAttributes(node, { class: 'ak-block ak-diagram' }))}>`,

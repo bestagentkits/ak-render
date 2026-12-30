@@ -3,9 +3,21 @@
 import type { RecipeSheet } from '../recipe-scope.js';
 import {
   blend,
+  CALLOUT,
+  CALLOUT_GLYPH,
+  CALLOUT_LABEL,
+  CODE,
+  CODE_HEAD,
+  CODE_LABEL,
+  CODE_MARK,
+  DIAGRAM,
+  DIAGRAM_NODE,
+  DIAGRAM_PILL,
+  DIAGRAM_WIRES,
   EXACT,
   EYEBROW,
   EYEBROW_DASH,
+  filledHead,
   filledKpi,
   LEDE,
   PANELS,
@@ -14,6 +26,8 @@ import {
   SECTION_TITLE,
   skin,
   TITLE,
+  TONE_INK,
+  tint,
   unit,
   wash,
 } from './helpers.js';
@@ -50,8 +64,28 @@ const SWISS = skin('swiss', {
       `--ak-fill:transparent;border:0;border-top:4px solid ${TEXT};border-radius:0;box-shadow:none`,
     ],
     ['thead th', `background:transparent;color:${TEXT};border-bottom:2px solid ${TEXT}`],
-    ['.ak-code', `padding:0;border-bottom:1px solid ${TEXT}`],
-    ['.ak-btn,.ak-badge,.ak-callout,.ak-toolbar', 'border-radius:0'],
+    ['.ak-btn,.ak-badge,.ak-toolbar', 'border-radius:0'],
+    [
+      CALLOUT,
+      `border:0;border-top:8px solid var(--ak-tone);border-radius:0;background:${blend('text', 5)};padding-left:${unit(9)}`,
+    ],
+    [CALLOUT_GLYPH, 'border-radius:0;width:36px;height:36px;font-size:1.15rem;box-shadow:none'],
+    [CALLOUT_LABEL, `color:${TONE_INK};font-weight:800`],
+    [
+      CODE,
+      `border:0;border-top:4px solid ${TEXT};border-radius:0;background:${blend('text', 5)};padding:0`,
+    ],
+    [CODE_HEAD, `background:transparent;border-bottom:1px solid ${TEXT}`],
+    [CODE_LABEL, `color:${TEXT};font-weight:800`],
+  ],
+  diagram: [
+    [
+      DIAGRAM,
+      `background:none;border:0;border-top:4px solid ${TEXT};border-bottom:1px solid ${TEXT};border-radius:0;box-shadow:none;padding-left:0;padding-right:0`,
+    ],
+    [DIAGRAM_NODE, `border:2px solid ${TEXT};border-radius:0;box-shadow:none`],
+    [DIAGRAM_PILL, `border-color:${TEXT};border-radius:0;color:${TEXT}`],
+    [DIAGRAM_WIRES, `--ak-wire:${TEXT}`],
   ],
   chart: [
     ['.ak-chart .ak-chart-grid', 'display:none'],
@@ -99,7 +133,34 @@ const SUNRISE = skin('sunrise', {
     ['.ak-table-wrap', 'border:0;border-radius:28px'],
     ['thead th', `background:${blend('accent', 16)};color:${TEXT};border-bottom:0`],
     ['.ak-btn,.ak-toolbar', 'border-radius:999px'],
-    ['.ak-callout,.ak-code', 'border-radius:24px'],
+    [
+      CALLOUT,
+      `border:0;border-radius:999px;background:${tint(15)};padding:${unit(3)} ${unit(5)} ${unit(3)} ${unit(11)}`,
+    ],
+    [
+      CALLOUT_GLYPH,
+      `left:${unit(3.5)};top:50%;translate:0 -50%;width:40px;height:40px;font-size:1.15rem;box-shadow:0 0 0 6px ${tint(30)}`,
+    ],
+    [CALLOUT_LABEL, `color:${TONE_INK}`],
+    [CODE, 'border:0;border-radius:24px'],
+    [
+      CODE_HEAD,
+      `background:${SUNRISE_FILL} top/100% 7px no-repeat,var(--ak-color-surface);padding-top:calc(.65em + 7px);border-bottom:0;${EXACT}`,
+    ],
+  ],
+  diagram: [
+    [
+      DIAGRAM,
+      `border:0;border-radius:32px;background:linear-gradient(150deg,${blend('accent', 16)},${blend('warning', 6)} 60%,var(--ak-color-surface))`,
+    ],
+    [DIAGRAM_NODE, `border:0;border-radius:999px;padding-inline:${unit(3)}`],
+    [
+      `${DIAGRAM} .ak-flow > li:nth-child(4n + 2) .ak-flow-node`,
+      `background:${blend('success', 17)}`,
+    ],
+    [`${DIAGRAM} .ak-flow > li:nth-child(4n + 3) .ak-flow-node`, `background:${blend('info', 17)}`],
+    [`${DIAGRAM} .ak-flow-map .ak-flow-from`, `background:${blend('accent', 20)}`],
+    [DIAGRAM_PILL, 'border:0'],
   ],
   chart: [
     ['.ak-chart .ak-chart-line', 'stroke-width:5'],
@@ -113,7 +174,11 @@ const SUNRISE = skin('sunrise', {
     tile(3, 'info'),
     tile(0, 'warning'),
   ],
-  narrow: [['.ak-hero', `padding:${unit(4)} ${unit(3)};border-radius:28px`]],
+  narrow: [
+    ['.ak-hero', `padding:${unit(4)} ${unit(3)};border-radius:28px`],
+    [CALLOUT, 'border-radius:28px'],
+    [CALLOUT_GLYPH, `top:${unit(3)};translate:none`],
+  ],
 });
 
 /* Executive report: a board pack. Navy letterhead block, one ruled KPI ledger,
@@ -141,6 +206,28 @@ const BOARDROOM = skin('boardroom', {
     [SECTION_TITLE, `font-weight:600;color:${ACCENT}`],
     ['.ak-table-wrap', `border-radius:0;box-shadow:none`],
     ['thead th', `background:${ACCENT};color:${ON_ACCENT};border-bottom:0;${EXACT}`],
+    [
+      CALLOUT,
+      `border:1px solid var(--ak-color-border);border-top:5px solid var(--ak-tone);border-radius:0;background:var(--ak-color-surface);padding-left:${unit(3)}`,
+    ],
+    [CALLOUT_GLYPH, 'content:none'],
+    [
+      CALLOUT_LABEL,
+      `align-self:flex-start;padding:.2em .75em;margin-bottom:.35em;background:var(--ak-tone);color:var(--ak-color-surface);${EXACT}`,
+    ],
+    [CODE, `border-radius:0;border:1px solid ${ACCENT}`],
+    ...filledHead(ACCENT, ON_ACCENT),
+  ],
+  diagram: [
+    [
+      DIAGRAM,
+      `background:var(--ak-color-surface);border:1px solid var(--ak-color-border);border-bottom:6px solid ${ACCENT};border-radius:0;box-shadow:none`,
+    ],
+    [
+      DIAGRAM_NODE,
+      `border-radius:0;border:1px solid var(--ak-color-border);border-top:4px solid ${ACCENT};box-shadow:none`,
+    ],
+    [DIAGRAM_PILL, 'border-radius:0'],
   ],
   kpi: [
     ['.ak-kpi-grid', `gap:0;border-top:6px solid ${ACCENT};border-bottom:1px solid ${ACCENT}`],
@@ -170,7 +257,7 @@ const STUDIO = skin('studio', {
     [EYEBROW_DASH, 'width:8px;height:8px;border-radius:50%'],
     [TITLE, 'font-weight:800;max-width:18ch'],
     [`${TITLE} .ak-word:nth-last-child(-n + 2)`, `color:${ACCENT}`],
-    [SECTION_HEAD, 'align-items:center;text-align:center;border-top:0'],
+    [SECTION_HEAD, 'border-top:0'],
     [SECTION_TITLE, 'font-weight:800;letter-spacing:-.03em'],
     [
       SECTION_TAB,
@@ -182,7 +269,32 @@ const STUDIO = skin('studio', {
     ],
     ['thead th', 'background:transparent'],
     ['.ak-btn,.ak-toolbar', 'border-radius:999px'],
-    ['.ak-callout,.ak-code', 'border-radius:28px'],
+    [
+      CALLOUT,
+      `border:1px solid color-mix(in srgb,var(--ak-tone) 30%,transparent);border-radius:28px;background:linear-gradient(115deg,${tint(20)},${tint(4)} 70%);box-shadow:0 24px 40px -28px var(--ak-tone);padding-left:${unit(10)}`,
+    ],
+    [
+      CALLOUT_GLYPH,
+      `left:${unit(3)};width:36px;height:36px;border-radius:12px;font-size:1.05rem;box-shadow:0 8px 16px -6px var(--ak-tone)`,
+    ],
+    [CALLOUT_LABEL, `color:${TONE_INK}`],
+    [CODE, 'border-radius:24px'],
+    [CODE_HEAD, 'background:transparent'],
+    // Window chrome: three lights before the file name.
+    [
+      CODE_MARK,
+      'width:.65rem;height:.65rem;border-radius:50%;margin-right:2.3rem;background:var(--ak-color-danger);box-shadow:1.1rem 0 0 var(--ak-color-warning),2.2rem 0 0 var(--ak-color-success)',
+    ],
+  ],
+  diagram: [
+    [
+      DIAGRAM,
+      `border-radius:32px;border:1px solid ${wash('accent', 22)};background:radial-gradient(28rem 18rem at 0% 0%,${wash('accent', 18)},transparent 70%),radial-gradient(26rem 18rem at 100% 100%,${wash('danger', 13)},transparent 70%),var(--ak-color-surface);box-shadow:0 30px 60px -34px ${wash('accent', 55)}`,
+    ],
+    [
+      DIAGRAM_NODE,
+      `border:1px solid ${wash('accent', 18)};border-radius:18px;box-shadow:0 14px 24px -16px ${wash('accent', 80)}`,
+    ],
   ],
   kpi: [['.ak-kpi-card', 'border-radius:32px']],
   chart: [['.ak-chart .ak-chart-line', 'stroke-width:4']],
