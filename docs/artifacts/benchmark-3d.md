@@ -76,23 +76,36 @@ and fails when draw calls or triangles drift from this baseline.
 | terrain-3d-alpine | desktop 1440 | high@1 | 166.7 / 250.0 | 0.2 / 0.4 | 6 | 132,092 | lost → ready | no |
 | terrain-3d-alpine | desktop-2x 1440 | high@2 | 349.9 / 433.3 | 0.2 / 0.3 | 6 | 132,092 | lost → ready | no |
 
-Agent cost is assumed, not measured: spec tokens are bytes / 4 and a page task is 2 calls (render, export). User tokens are not measured here; `pnpm bench:agent` measures live-model tokens.
+Where the Source column says `assumed`, agent cost is not measured: spec tokens are bytes / 4 and a page task is 2 calls (render, export). Spec tokens are that estimate on every row. `measured` rows are detailed under Measured agent cost.
 
-| Fixture | Spec bytes | Spec tokens (assumed) | Round-trips (assumed) | HTML bytes | PNG export ok | Export p50 ms | Export max ms (n=5) |
-| --- | ---: | ---: | ---: | ---: | --- | ---: | ---: |
-| scene-3d-basic | 1,276 | 319 | 2 | 1,041,780 | 5/5 | 1223.9 | 2062.4 |
-| network-3d-basic | 4,416 | 1,104 | 2 | 1,076,551 | 5/5 | 1304.6 | 1420.5 |
-| scatter-3d-20k | 618,309 | 154,577 | 2 | 5,600,124 | 5/5 | 9557.2 | 10476.2 |
-| bars-3d-dense | 6,080 | 1,520 | 2 | 1,312,630 | 5/5 | 1909.7 | 2035.9 |
-| model-3d-crate | 923 | 231 | 2 | 1,046,787 | 5/5 | 1863.4 | 3317.4 |
-| globe-3d-routes | 8,570 | 2,143 | 2 | 1,142,163 | 5/5 | 1625.3 | 1735.3 |
-| product-3d-speaker | 4,997 | 1,249 | 2 | 1,053,602 | 5/5 | 2097.6 | 2519.2 |
-| particles-3d-galaxy | 257 | 64 | 2 | 1,167,333 | 5/5 | 1121.7 | 1156.3 |
-| shader-3d-controls | 717 | 179 | 2 | 1,672,325 | 5/5 | 1465.3 | 1736.3 |
-| text-3d-hero | 223 | 56 | 2 | 1,039,422 | 5/5 | 1337.5 | 1428.2 |
-| point-cloud-3d-basic | 21,880 | 5,470 | 2 | 1,107,285 | 5/5 | 1126.8 | 1193.7 |
-| timeline-3d-space | 2,321 | 580 | 2 | 1,055,511 | 5/5 | 1288.6 | 1359.1 |
-| morph-3d-shapes | 843 | 211 | 2 | 1,106,230 | 5/5 | 1416.4 | 1446.8 |
-| terrain-3d-alpine | 1,644 | 411 | 2 | 1,573,506 | 5/5 | 1292.5 | 1408.1 |
+| Fixture | Spec bytes | Spec tokens (estimate) | Round-trips | Source | HTML bytes | PNG export ok | Export p50 ms | Export max ms (n=5) |
+| --- | ---: | ---: | ---: | --- | ---: | --- | ---: | ---: |
+| scene-3d-basic | 1,276 | 319 | 2 | assumed | 1,041,780 | 5/5 | 1223.9 | 2062.4 |
+| network-3d-basic | 4,416 | 1,104 | 7 / 7 | measured | 1,076,551 | 5/5 | 1304.6 | 1420.5 |
+| scatter-3d-20k | 618,309 | 154,577 | 2 | assumed | 5,600,124 | 5/5 | 9557.2 | 10476.2 |
+| bars-3d-dense | 6,080 | 1,520 | 7 / 6 | measured | 1,312,630 | 5/5 | 1909.7 | 2035.9 |
+| model-3d-crate | 923 | 231 | 2 | assumed | 1,046,787 | 5/5 | 1863.4 | 3317.4 |
+| globe-3d-routes | 8,570 | 2,143 | 6 / 6 | measured | 1,142,163 | 5/5 | 1625.3 | 1735.3 |
+| product-3d-speaker | 4,997 | 1,249 | 2 | assumed | 1,053,602 | 5/5 | 2097.6 | 2519.2 |
+| particles-3d-galaxy | 257 | 64 | 2 | assumed | 1,167,333 | 5/5 | 1121.7 | 1156.3 |
+| shader-3d-controls | 717 | 179 | 2 | assumed | 1,672,325 | 5/5 | 1465.3 | 1736.3 |
+| text-3d-hero | 223 | 56 | 2 | assumed | 1,039,422 | 5/5 | 1337.5 | 1428.2 |
+| point-cloud-3d-basic | 21,880 | 5,470 | 2 | assumed | 1,107,285 | 5/5 | 1126.8 | 1193.7 |
+| timeline-3d-space | 2,321 | 580 | 2 | assumed | 1,055,511 | 5/5 | 1288.6 | 1359.1 |
+| morph-3d-shapes | 843 | 211 | 2 | assumed | 1,106,230 | 5/5 | 1416.4 | 1446.8 |
+| terrain-3d-alpine | 1,644 | 411 | 2 | assumed | 1,573,506 | 5/5 | 1292.5 | 1408.1 |
+
+## Measured agent cost
+
+Provider-reported figures from live model runs ([agent-ab-3d.json](./agent-ab-3d.json): anthropic claude-haiku-5-5, compiler 0.4.0, 2026-12-16). Each task asks for a page built around the same widget with its own small dataset, so the figures are the cost of authoring such a page, not of writing this fixture's spec. Round-trips are model turns. The Round-trips column above lists the medians in the order of the arms here. The two arms are not a measured saving.
+
+| Fixture | Task | Arm | Runs (errored) | Total tokens median / p95 | Round-trips median / p95 | Orchestration calls median / p95 | Repairs median / p95 |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: |
+| network-3d-basic | network-3d | existing | 5 (0) | 62,300 / 77,912 | 7 / 8 | 2 / 3.8 | 0 / 0 |
+| network-3d-basic | network-3d | compose-repair | 5 (0) | 71,063 / 79,734.8 | 7 / 7 | 2 / 2 | 0 / 0 |
+| bars-3d-dense | bars-3d | existing | 5 (0) | 65,192 / 94,041.2 | 7 / 9.8 | 2 / 3 | 0 / 0.8 |
+| bars-3d-dense | bars-3d | compose-repair | 5 (0) | 56,571 / 65,939.6 | 6 / 7 | 2 / 2.8 | 0 / 0 |
+| globe-3d-routes | globe-3d-routes | existing | 5 (0) | 56,533 / 56,784.2 | 6 / 6 | 2 / 2 | 0 / 0 |
+| globe-3d-routes | globe-3d-routes | compose-repair | 5 (0) | 62,281 / 69,874.2 | 6 / 6 | 2 / 2 | 0 / 0 |
 
 Export time includes launching the browser.

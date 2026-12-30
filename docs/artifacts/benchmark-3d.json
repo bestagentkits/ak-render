@@ -145,8 +145,54 @@
       "agent": {
         "specBytes": 4416,
         "specTokensEstimate": 1104,
-        "roundTrips": 2,
-        "source": "assumed"
+        "source": "measured",
+        "report": "docs/artifacts/agent-ab-3d.json",
+        "task": "network-3d",
+        "model": "anthropic claude-haiku-5-5",
+        "compiler": "0.4.0",
+        "date": "2026-12-16",
+        "arms": {
+          "existing": {
+            "runs": 5,
+            "errors": 0,
+            "totalTokens": {
+              "median": 62300,
+              "p95": 77912
+            },
+            "roundTrips": {
+              "median": 7,
+              "p95": 8
+            },
+            "orchestrationCalls": {
+              "median": 2,
+              "p95": 3.8
+            },
+            "repairs": {
+              "median": 0,
+              "p95": 0
+            }
+          },
+          "compose-repair": {
+            "runs": 5,
+            "errors": 0,
+            "totalTokens": {
+              "median": 71063,
+              "p95": 79734.8
+            },
+            "roundTrips": {
+              "median": 7,
+              "p95": 7
+            },
+            "orchestrationCalls": {
+              "median": 2,
+              "p95": 2
+            },
+            "repairs": {
+              "median": 0,
+              "p95": 0
+            }
+          }
+        }
       },
       "viewports": [
         {
@@ -391,8 +437,54 @@
       "agent": {
         "specBytes": 6080,
         "specTokensEstimate": 1520,
-        "roundTrips": 2,
-        "source": "assumed"
+        "source": "measured",
+        "report": "docs/artifacts/agent-ab-3d.json",
+        "task": "bars-3d",
+        "model": "anthropic claude-haiku-5-5",
+        "compiler": "0.4.0",
+        "date": "2026-12-16",
+        "arms": {
+          "existing": {
+            "runs": 5,
+            "errors": 0,
+            "totalTokens": {
+              "median": 65192,
+              "p95": 94041.2
+            },
+            "roundTrips": {
+              "median": 7,
+              "p95": 9.8
+            },
+            "orchestrationCalls": {
+              "median": 2,
+              "p95": 3
+            },
+            "repairs": {
+              "median": 0,
+              "p95": 0.8
+            }
+          },
+          "compose-repair": {
+            "runs": 5,
+            "errors": 0,
+            "totalTokens": {
+              "median": 56571,
+              "p95": 65939.6
+            },
+            "roundTrips": {
+              "median": 6,
+              "p95": 7
+            },
+            "orchestrationCalls": {
+              "median": 2,
+              "p95": 2.8
+            },
+            "repairs": {
+              "median": 0,
+              "p95": 0
+            }
+          }
+        }
       },
       "viewports": [
         {
@@ -637,8 +729,54 @@
       "agent": {
         "specBytes": 8570,
         "specTokensEstimate": 2143,
-        "roundTrips": 2,
-        "source": "assumed"
+        "source": "measured",
+        "report": "docs/artifacts/agent-ab-3d.json",
+        "task": "globe-3d-routes",
+        "model": "anthropic claude-haiku-5-5",
+        "compiler": "0.4.0",
+        "date": "2026-12-16",
+        "arms": {
+          "existing": {
+            "runs": 5,
+            "errors": 0,
+            "totalTokens": {
+              "median": 56533,
+              "p95": 56784.2
+            },
+            "roundTrips": {
+              "median": 6,
+              "p95": 6
+            },
+            "orchestrationCalls": {
+              "median": 2,
+              "p95": 2
+            },
+            "repairs": {
+              "median": 0,
+              "p95": 0
+            }
+          },
+          "compose-repair": {
+            "runs": 5,
+            "errors": 0,
+            "totalTokens": {
+              "median": 62281,
+              "p95": 69874.2
+            },
+            "roundTrips": {
+              "median": 6,
+              "p95": 6
+            },
+            "orchestrationCalls": {
+              "median": 2,
+              "p95": 2
+            },
+            "repairs": {
+              "median": 0,
+              "p95": 0
+            }
+          }
+        }
       },
       "viewports": [
         {
