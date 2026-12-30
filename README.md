@@ -404,9 +404,11 @@ that cannot install Node or need a URL to hand someone.
 **Local CLI.** The loop above, with `ak-render` on the path or through `npx`.
 
 **Local MCP over stdio.** `ak-render mcp` serves `catalog`, `search-catalog`,
-`describe`, `search-icons`, `describe-icon`, `icon-packs`, `motions`, `recipes`, `recipe`, `validate`, `repair`, `patch`, `audit-motion`, `audit-ui`, `compose`, `publish`, `render` and `themes` as MCP
+`describe`, `search-icons`, `describe-icon`, `icon-packs`, `motions`, `recipes`, `recipe`, `validate`, `repair`, `patch`, `audit-motion`, `audit-ui`, `compose`, `publish`, `render`, `export` and `themes` as MCP
 tools. `render`, `compose` and `publish` write the HTML to disk
 and returns only a summary, so the page never enters the agent's context.
+`export` writes PNG, PDF or (deck) PPTX with a local browser, and `show: true`
+returns the picture, so the agent can look at its page.
 
 ```json
 {

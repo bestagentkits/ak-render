@@ -11,6 +11,12 @@ Release mechanics and the compatibility contract live in
 
 ### Added
 
+- Local MCP `export` writes a spec or deck to PNG, PDF or (deck) PPTX, and
+  `show: true` returns the PNG as image content so an agent can look at its
+  page. `repair` (in place), `audit-ui`, `audit-motion` and `publish` take
+  `file` like `validate` and `render`. (#527)
+- Skills over MCP serve chart and slide-deck references, and the MCP skill
+  covers decks and the `document` tool. (#527)
 - The 3D benchmark reports measured live-model tokens and round-trips for the
   bars, network and globe tasks, naming their source; the other fixtures keep
   the labelled estimate. (#183)
@@ -25,6 +31,17 @@ Release mechanics and the compatibility contract live in
 
 ### Fixed
 
+- `validate` suggests and `repair` applies safe fixes for common wrong names
+  (`time` for `when`, `description` for `text`, `checked` for `done`,
+  `children` for `blocks` and others), a number where text is wanted and a lone
+  string in an object list. A YAML `{ text: Yes, two months }` comma gets a
+  quoting hint, and a YAML repair renames keys in place, keeping comments. (#527)
+- `describe --compact` names the `blocks` slot and shows chart `series` fields;
+  one unknown type no longer fails a `describe` batch and names close types or
+  where a deck or compose intent is described. `search-catalog` finds chart
+  kinds and slide decks, and a mistyped command suggests the command. (#527)
+- The local server's `initialize` instructions no longer point older MCP
+  clients at a skill they cannot read. (#527)
 - The hosted `validate` also refuses a theme preset that is not built in.
 - `validate` (CLI and local MCP) reports a theme preset that `render` would not
   find, at `$.theme.preset` or `$.theme.extends`, naming the closest one. The
@@ -51,6 +68,8 @@ Release mechanics and the compatibility contract live in
 
 ### Changed
 
+- MCP `catalog` answers with the compact text the CLI prints (about a third of
+  the size); `format: "json"` returns the previous listing. (#527)
 - The 12 built-in theme presets now look clearly different, not only in accent
   and display face. Each has its own page atmosphere, hero, section heads,
   panels, KPIs, tables and light and dark palette, through a new `skin` theme

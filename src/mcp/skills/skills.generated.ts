@@ -8,8 +8,8 @@ import type { BundledSkill } from './skill-types.js';
 const file0 = {
   path: 'SKILL.md',
   mimeType: 'text/markdown',
-  digest: 'sha256:224ab37dbf2631500abd9bf218f6cf9d1510e81aebb681c2f27de9eeb4a393e7',
-  size: 3825,
+  digest: 'sha256:a81162ca9d40e744b354ddba270fcf5859de1c3309b457aae541c343474d89d3',
+  size: 4792,
   text: `---
 name: ak-render
 description: Show a plan, report, recap, diff review, dashboard, explainer, or comparison as one polished offline HTML page, using the AK Render MCP tools. Write a short YAML Page Spec instead of hand-writing HTML, CSS, or JavaScript. Use when the user asks for an HTML report, a visual or shareable page, a status update, a code-review summary, a KPI dashboard, a timeline or a risk review, or when a long result reads better as a page than as chat text.
@@ -37,7 +37,16 @@ security. Use the tools of this server; you don't need a shell.
 6. **Edit with \`patch\`**, not by rewriting ([patch](references/patch.md)).
 
 For an investment report or a news digest, \`compose\` builds the page from typed
-content in one call; get its schema with \`describe\` and \`intent\`.
+content in one call; get its schema with \`describe\` and \`intent\`. For numbers,
+read [charts](references/charts.md) before choosing a \`kind\`.
+
+## Slide decks
+
+A talk is a deck (\`kind: deck\`, slides instead of blocks), not a page, and only
+a local server takes one. Start with \`describe\` and \`type: deck\`; \`compose\` with
+\`intent: deck-outline\` drafts one from a report. Read
+[decks](references/decks.md) first: deck charts and layouts differ from the page
+blocks.
 
 ## Minimal spec
 
@@ -86,7 +95,15 @@ Files are read and written on the user's machine, under the directory the
 server runs in. Nothing is uploaded.
 
 - \`render\` takes \`out\` (an \`.html\` path) and either \`spec\` or \`file\` (a spec
-  file). \`validate\` takes \`spec\` or \`file\`.
+  file). \`validate\`, \`audit-ui\`, \`audit-motion\` and \`publish\` take \`spec\` or
+  \`file\` too.
+- \`repair\` with \`file\` applies the safe fixes to the file in place.
+- \`export\` writes PNG, PDF or (deck) PPTX to \`out\`; PNG and PDF need a browser
+  on this machine. To check how a page looks, export a \`png\` with \`show: true\`:
+  the picture comes back in the reply (\`width: 390\` shows a phone).
+- The \`document\` tool (saved revisions, undo) is listed only when the server
+  was started with \`AK_RENDER_DOCUMENTS_DIR\`. \`get\` before you \`patch\`, pass
+  \`baseRevision\`, and let the person approve anything that asks \`confirm\`.
 - For anything you will edit, keep the spec in a \`.yaml\` file: \`patch\` with
   \`file\` and \`ops\`, then \`render\` with the same \`file\`. The spec is never sent
   again. \`patch\` also reads \`spec\` text and returns the patched spec.
@@ -101,6 +118,194 @@ server runs in. Nothing is uploaded.
 };
 
 const file1 = {
+  path: 'references/charts.md',
+  mimeType: 'text/markdown',
+  digest: 'sha256:4a22ac3f9275f845dd842e82a6784b3c8334759a7e566e4ad58d0ec369f95909',
+  size: 2733,
+  text: `# Charts
+
+One \`chart\` block, chosen by \`kind\`. \`describe\` with \`type: chart\` lists every
+prop.
+
+## Inline numbers
+
+\`labels\` names the categories and \`series\` is a list of \`{label, values}\`, one
+value per label. It is \`label\`, not \`name\`, and \`values\` holds numbers, not
+quoted text.
+
+\`\`\`yaml
+version: 1
+meta: { title: Pipeline }
+blocks:
+  - type: chart
+    kind: funnel
+    title: Trial funnel
+    labels: [Visit, Trial, Paid]
+    series: [{ label: Users, values: [1000, 240, 60] }]
+  - type: chart
+    kind: waterfall
+    title: Revenue bridge
+    labels: [Start, Churn, Upsell]
+    series: [{ label: USD thousands, values: [100, -12, 20] }]
+\`\`\`
+
+## Which kind
+
+| The question | \`kind\` | Note |
+| --- | --- | --- |
+| Compare categories | \`bar\` | |
+| Change over time | \`line\`, \`area\`, \`sparkline\` | |
+| Parts of each category | \`stacked-bar\`, \`stacked-bar-100\` | several series |
+| Parts of one whole | \`pie\`, \`donut\`, \`treemap\` | treemap: at most 40 cells, none negative |
+| Steps up and down to a total | \`waterfall\` | values are changes; a Total bar is added |
+| Drop-off between stages | \`funnel\` | list stages in order |
+| One value on a scale | \`gauge\` | exactly one value, 0 to 100 unless \`value.min\`/\`value.max\`; takes \`target\` |
+| Completion per item | \`progress\` | |
+| Two measures against each other | \`scatter\` | bound rows only |
+| Intensity over two categories | \`heatmap\` | bound rows only |
+| Spread of one measure | \`histogram\` | takes \`bins\` |
+
+\`pie\`, \`donut\`, \`progress\`, \`waterfall\`, \`funnel\`, \`gauge\`, \`treemap\` and
+\`histogram\` draw one series; extra ones are ignored with a warning.
+
+## Bound rows
+
+Put rows in \`datasets\`, name them with \`dataRef\`, and say which field goes
+where. Don't write \`labels\` or inline \`series\` then.
+
+\`\`\`yaml
+version: 1
+meta: { title: Deals }
+datasets:
+  deals:
+    - { month: Jan, team: North, size: 3, won: 2 }
+    - { month: Jan, team: South, size: 5, won: 3 }
+    - { month: Feb, team: North, size: 4, won: 1 }
+    - { month: Feb, team: South, size: 8, won: 5 }
+blocks:
+  - type: chart
+    kind: bar
+    dataRef: deals
+    x: { field: month }
+    y: { field: won, label: Deals won }
+    series: { field: team }
+  - type: chart
+    kind: scatter
+    dataRef: deals
+    x: { field: size }
+    y: { field: won }
+  - type: chart
+    kind: heatmap
+    dataRef: deals
+    x: { field: month }
+    y: { field: team }
+    value: { field: won }
+\`\`\`
+
+\`pie\`, \`donut\`, \`progress\`, \`funnel\`, \`gauge\` and \`treemap\` take their size
+from \`value.field\`. \`x\`, \`y\` and \`value\` also take \`format\` (\`percent\` reads 87
+as 87%), \`unit\`, \`currency\` and \`decimals\`.
+
+## In a slide deck
+
+A deck does not take the page \`chart\` block. It has its own chart object with
+different names: see [decks](decks.md).
+`,
+};
+
+const file2 = {
+  path: 'references/decks.md',
+  mimeType: 'text/markdown',
+  digest: 'sha256:060369618149d81687f8c54780250fc20b5bee6d81876eb339366218108b0d44',
+  size: 3103,
+  text: `# Slide decks
+
+A deck is a separate document, not a page: \`kind: deck\`, \`version: 1\`, and
+\`slides\` in place of \`blocks\`. Each slide names a \`layout\`, and each of its
+\`objects\` names a \`type\` and the \`slot\` it fills. The CLI and a local server
+take decks; the hosted server doesn't.
+
+\`\`\`yaml
+kind: deck
+version: 1
+meta: { title: Q3 review, lang: en }
+theme: executive-report
+slides:
+  - id: open
+    layout: cover
+    objects:
+      - { type: text, slot: title, text: Q3 review }
+  - id: revenue
+    layout: chart
+    notes: Pause on the third quarter.
+    sources: [{ ref: finance export, label: Finance }]
+    objects:
+      - { type: text, slot: title, text: Revenue grew }
+      - id: revenue-chart
+        type: chart
+        slot: chart
+        chart: column
+        alt: Revenue rose from 12 to 18
+        categories: [Q2, Q3]
+        series: [{ name: Revenue, values: [12, 18] }]
+      - { type: text, slot: caption, text: USD thousands }
+\`\`\`
+
+## Layouts and objects
+
+| \`layout\` | Slots |
+| --- | --- |
+| \`cover\` | kicker, title, subtitle, footer |
+| \`section\` | kicker, title, subtitle |
+| \`agenda\` | title, body |
+| \`title-content\` | title, body |
+| \`comparison\` | title, left, right |
+| \`quote\` | quote, attribution |
+| \`image-story\` | title, body, media |
+| \`kpi\` | title, metrics, body |
+| \`chart\` | title, chart, caption |
+| \`architecture\` | title, diagram |
+| \`process\` | title, steps, body |
+| \`roadmap\` | title, phases |
+| \`closing\` | title, subtitle, body |
+| \`blank\` | none: place objects with \`frame\` |
+
+Objects are \`text\` (\`text\` or \`items\`), \`image\`, \`shape\`, \`table\` (\`columns\`,
+\`rows\`), \`chart\` and \`block\`. \`describe\` with \`type: deck\` gives every field.
+
+- A deck chart is \`chart: column|bar|line|area|pie|doughnut\` with \`categories\`
+  and \`series: [{name, values}]\`. It is not the page block: no \`kind\`, \`labels\`
+  or \`series[].label\`.
+- \`type: block\` puts a page block on a slide, for example
+  \`{ type: block, slot: body, block: { type: kpi, items: [...] } }\`. Page
+  \`chart\`, \`image\`, \`calendar\` and \`dialog\` blocks are refused.
+
+## Draft from a report
+
+\`compose\` with \`intent: deck-outline\` and
+\`content: { report: "<markdown>", durationMinutes: 10 }\` returns a deck with timings, speaker notes and sources. It excerpts and never
+rewrites, and a warning counts what was left out. Over MCP pass
+\`dryRun: true\` to get the spec without writing a file.
+
+## Check, edit, deliver
+
+1. \`validate\` takes the deck. \`audit-ui\` adds a static review: missing
+   alternative text, figures with no source, text fit. \`repair\` and
+   \`audit-motion\` don't take decks.
+2. Edit by id with \`patch\`:
+   \`/slides/@revenue/objects/@revenue-chart/series/0/values/1\`.
+3. \`render\` compiles the player. \`export\` writes \`pptx\`, \`pdf\` or \`png\` (a
+   tool on a local server where it is listed, else the CLI command); \`pdf\` and
+   \`png\` need a local browser.
+
+Content that would be cut off is refused, not shrunk: shorten it or split the
+slide. In PowerPoint, text, table, shape, chart and image objects stay
+editable, and a \`block\` object with no PowerPoint form (a \`kpi\`, for example)
+stops the export.
+`,
+};
+
+const file3 = {
   path: 'references/errors.md',
   mimeType: 'text/markdown',
   digest: 'sha256:ce0a81bf41b0e8699a8f5edc655d7aff59d1ebe1c86661ccc76a770bd39c3ba6',
@@ -129,7 +334,7 @@ suggestions on, \`validate\` also returns the ambiguous ones for you to choose.
 `,
 };
 
-const file2 = {
+const file4 = {
   path: 'references/patch.md',
   mimeType: 'text/markdown',
   digest: 'sha256:0d7abd0dbd6dd4ff0d52365f561235c514369fd56c209e0619f8a03f72343cc2',
@@ -157,7 +362,7 @@ you address by position.
 `,
 };
 
-const file3 = {
+const file5 = {
   path: 'references/recipes.md',
   mimeType: 'text/markdown',
   digest: 'sha256:76f7b1c55aa61e8708682a6194d8b51592168940a12433937c05118fc178cf03',
@@ -191,7 +396,7 @@ No recipe fits? Choose blocks with \`search-catalog\` and \`describe\` only thos
 `,
 };
 
-const file4 = {
+const file6 = {
   path: 'references/themes.md',
   mimeType: 'text/markdown',
   digest: 'sha256:8261e3f53bfc80f1d0f567b037462217a1b82f7a25ff61efc3862195f8f7b438',
@@ -228,11 +433,11 @@ option. \`themes\` lists what this compiler has; use only a name it lists.
 `,
 };
 
-const file5 = {
+const file7 = {
   path: 'SKILL.md',
   mimeType: 'text/markdown',
-  digest: 'sha256:abe978a46e529a724a951e298ef28fda367a57631d51f78d5f59c5818d710146',
-  size: 4480,
+  digest: 'sha256:af0c55a04761ce5ce5df7021de4e03cf9a7cdd937a2d7bebde64dde1f6c200af',
+  size: 4876,
   text: `---
 name: ak-render
 description: Show a plan, report, recap, diff review, dashboard, explainer, or comparison as one polished offline HTML page, using the AK Render MCP tools. Write a short YAML Page Spec instead of hand-writing HTML, CSS, or JavaScript. Use when the user asks for an HTML report, a visual or shareable page, a status update, a code-review summary, a KPI dashboard, a timeline or a risk review, or when a long result reads better as a page than as chat text.
@@ -260,7 +465,16 @@ security. Use the tools of this server; you don't need a shell.
 6. **Edit with \`patch\`**, not by rewriting ([patch](references/patch.md)).
 
 For an investment report or a news digest, \`compose\` builds the page from typed
-content in one call; get its schema with \`describe\` and \`intent\`.
+content in one call; get its schema with \`describe\` and \`intent\`. For numbers,
+read [charts](references/charts.md) before choosing a \`kind\`.
+
+## Slide decks
+
+A talk is a deck (\`kind: deck\`, slides instead of blocks), not a page, and only
+a local server takes one. Start with \`describe\` and \`type: deck\`; \`compose\` with
+\`intent: deck-outline\` drafts one from a report. Read
+[decks](references/decks.md) first: deck charts and layouts differ from the page
+blocks.
 
 ## Minimal spec
 
@@ -341,7 +555,7 @@ export const BUNDLED_SKILLS: readonly BundledSkill[] = [
       description:
         'Show a plan, report, recap, diff review, dashboard, explainer, or comparison as one polished offline HTML page, using the AK Render MCP tools. Write a short YAML Page Spec instead of hand-writing HTML, CSS, or JavaScript. Use when the user asks for an HTML report, a visual or shareable page, a status update, a code-review summary, a KPI dashboard, a timeline or a risk review, or when a long result reads better as a page than as chat text.',
     },
-    files: [file0, file1, file2, file3, file4],
+    files: [file0, file1, file2, file3, file4, file5, file6],
   },
 ];
 
@@ -354,6 +568,6 @@ export const BUNDLED_REMOTE_SKILLS: readonly BundledSkill[] = [
       description:
         'Show a plan, report, recap, diff review, dashboard, explainer, or comparison as one polished offline HTML page, using the AK Render MCP tools. Write a short YAML Page Spec instead of hand-writing HTML, CSS, or JavaScript. Use when the user asks for an HTML report, a visual or shareable page, a status update, a code-review summary, a KPI dashboard, a timeline or a risk review, or when a long result reads better as a page than as chat text.',
     },
-    files: [file5, file1, file2, file3, file4],
+    files: [file7, file1, file2, file3, file4, file5, file6],
   },
 ];
