@@ -1,0 +1,317 @@
+/**
+ * Narrow drawings of what has to stay a plot: lines and areas, scatter and
+ * treemap. Text is set for 360 units and only what has room is left on screen;
+ * the rest answers to hover, focus and the data table.
+ */
+
+import { COMPACT_WIDTH, type CompactDrawing, rowHeading } from './chart-compact.js';
+import { annotationLayer, markerLayer } from './chart-overlays.js';
+import {
+  clampTo,
+  type Frame,
+  pointX,
+  round,
+  scaleX,
+  scaleY,
+  seriesClass,
+  type TickBounds,
+  tickValues,
+} from './chart-scales.js';
+import {
+  axisTitles,
+  boundedGridAndTicks,
+  clipText,
+  type NumberFormatter,
+  numericXTicks,
+  rectPath,
+} from './chart-svg-parts.js';
+import { squarify } from './chart-treemap-layout.js';
+import type { ChartAnnotation, ChartMarker, ChartSeries } from './chart-types.js';
+import { escapeText } from './escape.js';
+
+// Overestimates of one character at the narrow sizes.
+const CHAR = 8.4;
+const VALUE_CHAR = 8.4;
+const LINE_HEIGHT = 230;
+const SCATTER_HEIGHT = 300;
+const CATEGORY_CHARS = 10;
+
+export interface PlotOptions {
+  bounds: TickBounds;
+  tick: NumberFormatter;
+  x?: string | undefined;
+  y?: string | undefined;
+  markers?: readonly ChartMarker[];
+  annotations?: readonly ChartAnnotation[];
+}
+
+interface Box {
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+}
+
+const meets = (a: Box, b: Box): boolean =>
+  a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+
+function frameFor(options: PlotOptions, height: number, right: number): Frame {
+  const ticks = tickValues(options.bounds).map((value) => options.tick(value).length);
+  return {
+    width: COMPACT_WIDTH,
+    height,
+    top: options.y ? 34 : 20,
+    right,
+    bottom: options.x ? 48 : 30,
+    left: Math.ceil(Math.max(1, ...ticks) * CHAR) + 10,
+  };
+}
+
+/** A label centred on `x`, moved in from the edges of the drawing. */
+const within = (x: number, width: number, from = 0): number =>
+  round(Math.min(Math.max(x, from + width / 2), COMPACT_WIDTH - width / 2));
+
+/** Category labels from the first to the last, skipping those with no room. */
+function categories(labels: readonly string[], frame: Frame): string {
+  const placed = labels.map((label, index) => {
+    const text = clipText(label, CATEGORY_CHARS);
+    const width = text.length * CHAR;
+    const x = within(pointX(index, labels.length, frame), width);
+    return { text, x, left: x - width / 2, right: x + width / 2 };
+  });
+  const kept: typeof placed = [];
+  for (const item of placed) {
+    if (kept.length === 0 || item.left >= (kept.at(-1)?.right ?? 0) + 6) kept.push(item);
+  }
+  const last = placed.at(-1);
+  if (last !== undefined && kept.at(-1) !== last) {
+    while (kept.length > 1 && (kept.at(-1)?.right ?? 0) + 6 > last.left) kept.pop();
+    kept.push(last);
+  }
+  return kept
+    .map(
+      (item) =>
+        `<text class="ak-chart-label" x="${item.x}" y="${frame.height - frame.bottom + 20}" text-anchor="middle">${escapeText(item.text)}</text>`,
+    )
+    .join('');
+}
+
+interface Mark {
+  cx: number;
+  cy: number;
+  text: string;
+  title: string;
+  tone: string;
+}
+
+/**
+ * Points with their figures. A figure is left on screen when it fits above or
+ * below its point clear of every point and figure already there; `first` names
+ * the marks that get the room before the others.
+ */
+function points(marks: readonly Mark[], first: readonly number[], frame: Frame): string {
+  const taken: Box[] = marks.map((mark) => ({
+    left: mark.cx - 5,
+    right: mark.cx + 5,
+    top: mark.cy - 5,
+    bottom: mark.cy + 5,
+  }));
+  const labels: ({ x: number; y: number } | undefined)[] = [];
+  const order = [...new Set([...first, ...marks.map((_, index) => index)])];
+  for (const index of order) {
+    const mark = marks[index];
+    if (mark === undefined) continue;
+    const width = mark.text.length * VALUE_CHAR;
+    const x = within(mark.cx, width, frame.left);
+    for (const y of [mark.cy - 10, mark.cy + 20]) {
+      const box = { left: x - width / 2, right: x + width / 2, top: y - 11, bottom: y + 3 };
+      const inside = box.top >= 0 && box.bottom <= frame.height - frame.bottom + 4;
+      if (!inside || taken.some((other) => meets(box, other))) continue;
+      taken.push(box);
+      labels[index] = { x, y: round(y) };
+      break;
+    }
+  }
+  return marks
+    .map((mark, index) => {
+      const shown = labels[index];
+      const x = shown?.x ?? within(mark.cx, mark.text.length * VALUE_CHAR, frame.left);
+      const y = shown?.y ?? round(mark.cy - 10);
+      return `<circle class="ak-chart-point ${mark.tone}" tabindex="0" cx="${mark.cx}" cy="${mark.cy}" r="4"><title>${escapeText(
+        mark.title,
+      )}</title></circle><text class="ak-chart-value${shown === undefined ? '' : ' ak-chart-value--shown'} ak-chart-value--halo" x="${x}" y="${y}" text-anchor="middle" aria-hidden="true">${escapeText(mark.text)}</text>`;
+    })
+    .join('');
+}
+
+function overlays(
+  options: PlotOptions,
+  frame: Frame,
+  xAt: (x: string | number) => number | undefined,
+): string {
+  const plot = {
+    top: frame.top,
+    bottom: frame.height - frame.bottom,
+    right: frame.width - frame.right,
+    xAt,
+    yAt: (y: number) => scaleY(clampTo(y, options.bounds), options.bounds, frame),
+  };
+  return `${markerLayer(options.markers ?? [], plot)}${annotationLayer(options.annotations ?? [], plot)}`;
+}
+
+export function compactLines(
+  labels: readonly string[],
+  series: readonly ChartSeries[],
+  area: boolean,
+  options: PlotOptions & {
+    format: NumberFormatter;
+    title: (label: string, series: ChartSeries, index: number) => string;
+  },
+): CompactDrawing {
+  const frame = frameFor(options, LINE_HEIGHT, 8);
+  const count = Math.max(labels.length, ...series.map((entry) => entry.values.length), 1);
+  const base = scaleY(clampTo(0, options.bounds), options.bounds, frame);
+  const paths: string[] = [];
+  const marks: Mark[] = [];
+  const first: number[] = [];
+  series.forEach((entry, position) => {
+    const tone = seriesClass(position);
+    const start = marks.length;
+    entry.values.forEach((value, index) => {
+      marks.push({
+        cx: pointX(index, entry.values.length, frame),
+        cy: scaleY(clampTo(value, options.bounds), options.bounds, frame),
+        text: options.format(value),
+        title: options.title(labels[Math.min(index, labels.length - 1)] ?? '', entry, index),
+        tone,
+      });
+    });
+    const own = marks.slice(start);
+    if (own.length === 0) return;
+    const path = own.map((mark, index) => `${index ? 'L' : 'M'}${mark.cx},${mark.cy}`).join(' ');
+    if (area) {
+      paths.push(
+        `<path class="ak-chart-area ${tone}" d="${path} L${own.at(-1)?.cx},${base} L${own[0]?.cx},${base} Z"/>`,
+      );
+    }
+    paths.push(`<path class="ak-chart-line ${tone}" d="${path}"/>`);
+    // The ends, then the extremes: what a reader looks for first.
+    const high = entry.values.indexOf(Math.max(...entry.values));
+    const low = entry.values.indexOf(Math.min(...entry.values));
+    first.push(...[own.length - 1, 0, high, low].map((index) => start + index));
+  });
+  return {
+    body: `${boundedGridAndTicks(options.bounds, frame, options.tick)}${categories(labels, frame)}${paths.join(
+      '',
+    )}${points(marks, first, frame)}${axisTitles(frame, options.x, options.y)}${overlays(
+      options,
+      frame,
+      (x) => {
+        const index = labels.indexOf(String(x));
+        return index < 0 ? undefined : pointX(index, count, frame);
+      },
+    )}`,
+    viewBox: { width: frame.width, height: frame.height },
+  };
+}
+
+export interface CompactDot {
+  x: number;
+  y: number;
+  series: number;
+  figure: string;
+  title: string;
+}
+
+export function compactScatter(
+  dots: readonly CompactDot[],
+  xBounds: TickBounds,
+  xTick: NumberFormatter,
+  options: PlotOptions,
+): CompactDrawing {
+  const all = tickValues(xBounds);
+  const widest = Math.max(1, ...all.map((value) => xTick(value).length)) * CHAR;
+  const frame = frameFor(options, SCATTER_HEIGHT, Math.ceil(widest / 2));
+  // Every `every`th tick, so their labels never touch.
+  const room = (frame.width - frame.left - frame.right) / Math.max(1, all.length - 1);
+  const every = Math.max(1, Math.ceil((widest + 8) / room));
+  const marks = dots.map((dot) => ({
+    cx: scaleX(clampTo(dot.x, xBounds), xBounds, frame),
+    cy: scaleY(clampTo(dot.y, options.bounds), options.bounds, frame),
+    text: dot.figure,
+    title: dot.title,
+    tone: seriesClass(dot.series),
+  }));
+  return {
+    body: `${boundedGridAndTicks(options.bounds, frame, options.tick)}${numericXTicks(
+      xBounds,
+      frame,
+      xTick,
+      all.filter((_, index) => index % every === 0),
+    )}${points(marks, [], frame)}${axisTitles(frame, options.x, options.y)}${overlays(
+      options,
+      frame,
+      (x) => (typeof x === 'number' ? scaleX(clampTo(x, xBounds), xBounds, frame) : undefined),
+    )}`,
+    viewBox: { width: frame.width, height: frame.height },
+  };
+}
+
+export interface CompactSlice {
+  label: string;
+  value: number;
+  figure: string;
+  title: string;
+}
+
+const TREE_HEIGHT = 300;
+const KEY_ROW = 22;
+
+/** A squarer treemap; a cell too small for its text is named in a key below. */
+export function compactTreemap(slices: readonly CompactSlice[]): CompactDrawing {
+  const rects = squarify(
+    slices.map((slice) => slice.value),
+    { x: 0, y: 0, width: COMPACT_WIDTH, height: TREE_HEIGHT },
+  );
+  const cells: string[] = [];
+  const keys: string[] = [];
+  rects.forEach((rect, index) => {
+    const slice = slices[index] as CompactSlice;
+    const tone = seriesClass(index);
+    const fits =
+      rect.height >= 46 &&
+      rect.width - 14 >= Math.max(slice.label.length * CHAR, slice.figure.length * CHAR);
+    if (slice.value > 0) {
+      cells.push(
+        `<path class="ak-chart-cell ${tone}" tabindex="0" d="${rectPath(
+          rect.x + 1.5,
+          rect.y + 1.5,
+          Math.max(0, rect.width - 3),
+          Math.max(0, rect.height - 3),
+        )}"><title>${escapeText(slice.title)}</title></path>`,
+      );
+    }
+    if (fits) {
+      cells.push(
+        `<text class="ak-chart-cell-label" x="${round(rect.x + 8)}" y="${round(rect.y + 21)}">${escapeText(slice.label)}</text><text class="ak-chart-cell-value" x="${round(rect.x + 8)}" y="${round(rect.y + 39)}">${escapeText(slice.figure)}</text>`,
+      );
+      return;
+    }
+    const y = TREE_HEIGHT + 8 + keys.length * KEY_ROW;
+    keys.push(
+      `<rect class="ak-chart-dot ${tone}" x="0" y="${y + 5}" width="9" height="9" rx="2"/><g transform="translate(16 0)">${rowHeading(
+        slice.label,
+        slice.figure,
+        y,
+        COMPACT_WIDTH - 16,
+      )}</g>`,
+    );
+  });
+  return {
+    body: `${cells.join('')}${keys.join('')}`,
+    viewBox: {
+      width: COMPACT_WIDTH,
+      height: TREE_HEIGHT + (keys.length === 0 ? 0 : 8 + keys.length * KEY_ROW),
+    },
+  };
+}

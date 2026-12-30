@@ -159,3 +159,75 @@ test('a wide figure keeps the wide drawing', async ({ page }) => {
     expect(chart.overflow, `${chart.kind} overflow`).toBeLessThanOrEqual(0);
   }
 });
+
+/** Bars, plots and treemaps, two to a row so a desktop card is about 470px. */
+const PLOTS = `version: 1
+meta: { title: Narrow plots }
+blocks:
+  - type: grid
+    columns: 2
+    blocks:
+      - { type: chart, kind: bar, title: Bar, labels: [Legacy renderer, AK Render, Manual HTML], series: [{ label: Tokens, values: [22000, 6500, 41000] }, { label: Repairs, values: [3000, 500, 9000] }] }
+      - { type: chart, kind: line, title: Line, labels: [January, February, March, April, May, June, July, August], series: [{ label: Revenue, values: [12400, 13800, 15100, 14100, 17950, 19000, 22500, 24100] }] }
+      - { type: chart, kind: area, title: Area, labels: [W1, W2, W3, W4, W5], series: [{ label: Tests, values: [12, 64, 148, 210, 230] }, { label: Bugs, values: [30, 24, 20, 9, 4] }] }
+      - { type: chart, kind: stacked-bar, title: Stacked, labels: [North, South], series: [{ label: Cloud, values: [1200000, 800000] }, { label: Support, values: [300000, 260000] }, { label: Other, values: [80000, 0] }] }
+      - { type: chart, kind: stacked-bar-100, title: Share, labels: [North, South], series: [{ label: Cloud, values: [1200, 800] }, { label: Support, values: [300, 260] }] }
+      - { type: chart, kind: histogram, title: Latency, dataRef: lat, x: { field: ms, label: Latency ms } }
+      - { type: chart, kind: scatter, title: Scatter, dataRef: spend, x: { field: a, label: Spend }, y: { field: b, label: Signups } }
+      - { type: chart, kind: treemap, title: Treemap, labels: [Infrastructure, Salaries, Marketing and growth, Tools, Travel, Legal, Misc], series: [{ label: Cost, values: [42000, 88000, 23000, 9000, 4000, 2000, 800] }] }
+      - { type: chart, kind: donut, title: Donut, labels: [Direct, Search, Social], series: [{ label: Sessions, values: [1240000, 830000, 410000] }] }
+      - { type: chart, kind: progress, title: Progress, labels: [Documentation, Tests, Migration], series: [{ label: Done, values: [80, 55, 20] }] }
+datasets:
+  lat: [{ms: 12}, {ms: 18}, {ms: 22}, {ms: 25}, {ms: 31}, {ms: 33}, {ms: 34}, {ms: 41}, {ms: 48}, {ms: 90}]
+  spend: [{a: 10, b: 120}, {a: 20, b: 180}, {a: 22, b: 185}, {a: 35, b: 300}, {a: 60, b: 470}, {a: 75, b: 520}]
+`;
+
+/** Pairs of texts a reader sees on top of each other in the drawings shown. */
+function collisions(page: Page) {
+  return page.$$eval('figure.ak-chart .ak-chart-canvas > svg', (drawn) =>
+    drawn
+      .filter((svg) => getComputedStyle(svg).display !== 'none')
+      .flatMap((svg) => {
+        const texts = [...svg.querySelectorAll('text')]
+          .filter((text) => getComputedStyle(text).opacity !== '0')
+          .map((text) => ({ name: text.textContent, box: text.getBoundingClientRect() }));
+        return texts.flatMap((a, index) =>
+          texts
+            .slice(index + 1)
+            .filter(
+              (b) =>
+                a.box.left < b.box.right - 1 &&
+                b.box.left < a.box.right - 1 &&
+                a.box.top < b.box.bottom - 2 &&
+                b.box.top < a.box.bottom - 2,
+            )
+            .map((b) => `${a.name} × ${b.name}`),
+        );
+      }),
+  );
+}
+
+for (const width of [320, 375, 1024]) {
+  test(`bars, plots and treemaps read without scrolling at ${width}px`, async ({ page }) => {
+    await open(page, `plots-${width}`, PLOTS, width);
+    for (const chart of await drawings(page)) {
+      expect(chart.narrow, `${chart.kind} drawing`).toEqual([true]);
+      expect(chart.overflow, `${chart.kind} overflow`).toBeLessThanOrEqual(0);
+      expect(chart.cut, `${chart.kind} cut labels`).toBe(0);
+      expect(chart.smallest, `${chart.kind} label size`).toBeGreaterThanOrEqual(9);
+    }
+    expect(await collisions(page)).toEqual([]);
+  });
+}
+
+test('a donut keeps its total large in a phone card', async ({ page }) => {
+  await open(page, 'donut-phone', PLOTS, 320);
+  const size = await page
+    .locator('[data-ak-kind="donut"] .ak-chart-compact .ak-chart-total')
+    .evaluate(
+      (text) =>
+        Number.parseFloat(getComputedStyle(text).fontSize) *
+        ((text as SVGTextElement).getScreenCTM()?.a ?? 1),
+    );
+  expect(size).toBeGreaterThanOrEqual(20);
+});

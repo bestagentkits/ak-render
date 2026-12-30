@@ -4,6 +4,7 @@
  */
 
 import { type CompactStep, compactWaterfall } from './chart-compact.js';
+import { COMPACT_MAX_BARS, compactRows } from './chart-compact-rows.js';
 import {
   axisBounds,
   bandCentre,
@@ -122,7 +123,38 @@ export function histogramChart(input: ChartInput, encoded: EncodedChart): KindRe
   const busiest = counts.indexOf(Math.max(...counts, 0));
   const chrome = chromeFor(input.marks?.language);
   const label = encoded.x.label ?? input.series[0]?.label ?? chrome('Values');
+  // A marker or note at a sample value belongs to the row of the bin holding it.
+  const binOf = (x: string | number): string =>
+    String(
+      typeof x === 'number'
+        ? Math.min(counts.length - 1, Math.max(0, Math.floor((x - first) / step)))
+        : -1,
+    );
+  const narrow =
+    counts.length === 0 || counts.length > COMPACT_MAX_BARS
+      ? undefined
+      : compactRows(
+          counts.map((value, index) => ({
+            label: ranges[index] ?? '',
+            marks: [
+              {
+                from: 0,
+                to: value,
+                tone: seriesClass(0),
+                figure: count(value),
+                title: `${ranges[index]}: ${count(value)}`,
+              },
+            ],
+          })),
+          yBounds,
+          {
+            markers: encoded.markers.map((marker) => ({ ...marker, x: binOf(marker.x) })),
+            annotations: encoded.annotations.map((note) => ({ ...note, x: binOf(note.x) })),
+            categories: counts.map((_, index) => String(index)),
+          },
+        );
   return {
+    ...(narrow === undefined ? {} : { compact: narrow }),
     body: `${boundedGridAndTicks(yBounds, frame, count)}${numericXTicks(xBounds, frame, tickFormatter(encoded.x.format, { ...xBounds, step: tickStep }), xTicks)}${bars.join(
       '',
     )}${axisTitles(frame, encoded.x.label, encoded.y.label ?? chrome('Count'))}`,

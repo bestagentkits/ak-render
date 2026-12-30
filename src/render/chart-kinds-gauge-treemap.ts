@@ -4,6 +4,7 @@
  */
 
 import { COMPACT_WIDTH } from './chart-compact.js';
+import { compactTreemap } from './chart-compact-plot.js';
 import { numberFormatter, round, seriesClass, WIDTH } from './chart-scales.js';
 import { clipText, rectPath } from './chart-svg-parts.js';
 import { squarify } from './chart-treemap-layout.js';
@@ -200,6 +201,18 @@ export function treemapChart(input: ChartInput, encoded: EncodedChart): KindRend
   return {
     body: parts.join(''),
     viewBox: { width: WIDTH, height: TREEMAP_HEIGHT },
+    compact: compactTreemap(
+      input.labels.map((label, index) => {
+        const value = values[index] ?? 0;
+        const percent = total > 0 ? share((Math.max(0, value) / total) * 100) : '';
+        return {
+          label,
+          value,
+          figure: `${format(value)} · ${percent}`,
+          title: `${label}: ${format(value)} (${percent})`,
+        };
+      }),
+    ),
     legend: [],
     summary: `${input.series[0]?.label ?? 'Total'} ${format(total)}: ${input.labels
       .map((label, index) => {

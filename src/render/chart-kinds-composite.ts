@@ -18,7 +18,14 @@ import {
 import { clipText, textValueLabel } from './chart-svg-parts.js';
 import { categoryLegend, seriesSummary } from './chart-text.js';
 import type { ChartInput, EncodedChart, KindRender } from './chart-types.js';
-import { progressChart, progressFrame, radialChart, sparkline } from './charts.js';
+import {
+  barRows,
+  narrowDonut,
+  progressChart,
+  progressFrame,
+  radialChart,
+  sparkline,
+} from './charts.js';
 import { chromeFor } from './chrome-strings.js';
 import { escapeText } from './escape.js';
 
@@ -42,14 +49,25 @@ export function encodedOriginalKind(input: ChartInput, encoded: EncodedChart): K
         viewBox: RADIAL,
         legend: categoryLegend(input),
         summary,
+        ...(input.kind === 'donut' && input.series.length > 0
+          ? { compact: narrowDonut(input) }
+          : {}),
       };
-    case 'progress':
+    case 'progress': {
+      const rows = barRows(
+        { ...input, series: input.series.slice(0, 1) },
+        { min: 0, max: Math.max(1, ...(input.series[0]?.values ?? [])), step: 1 },
+        format,
+        (label, series, index) => `${label}: ${format(series.values[index] ?? 0)}`,
+      );
       return {
         body: progressChart(input, format),
         viewBox: progressFrame(input.labels.length),
         legend: [],
         summary,
+        ...(rows === undefined ? {} : { compact: rows }),
       };
+    }
     default:
       return { body: sparkline(input), viewBox: SPARK, legend: [], summary };
   }

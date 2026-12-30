@@ -1,9 +1,11 @@
 /**
- * Narrow drawings of the kinds whose wide drawing cannot shrink: funnel,
- * waterfall and heatmap. Scaled into a phone or a two-column card, the
- * 800-unit drawing either scrolls its values out of sight or prints them too
- * small to read, so these lay the same figures out 360 units wide. The
- * stylesheet shows one of the two by the width of the figure.
+ * Narrow drawings. Scaled into a phone or a two-column card, the 800-unit
+ * drawing either scrolls its values out of sight or prints them too small to
+ * read, so these lay the same figures out 360 units wide. The stylesheet shows
+ * one of the two by the width of the figure. This module holds funnel,
+ * waterfall and heatmap; bars and rows are in `chart-compact-rows.ts`, plots
+ * and treemaps in `chart-compact-plot.ts`. None of them may define an `id`: a
+ * reference into a hidden drawing paints nothing.
  */
 
 import { clampTo, round, seriesClass, type TickBounds } from './chart-scales.js';
@@ -18,18 +20,23 @@ export const COMPACT_WIDTH = 360;
 const ROW_CHAR = 7.4;
 const TICK_CHAR = 8;
 /** Label line plus bar, for the kinds that stack the two. */
-const STACK_ROW = 46;
+export const STACK_ROW = 46;
 
 function charsIn(width: number, advance: number): number {
   return Math.max(3, Math.floor(width / advance));
 }
 
 /** One line per row: the label at the left, its figure at the right. */
-function rowHeading(label: string, figure: string, y: number): string {
-  const room = COMPACT_WIDTH - figure.length * TICK_CHAR - 12;
+export function rowHeading(
+  label: string,
+  figure: string,
+  y: number,
+  width = COMPACT_WIDTH,
+): string {
+  const room = width - figure.length * TICK_CHAR - 12;
   return `<text class="ak-chart-label ak-chart-label--row" x="0" y="${y + 14}" text-anchor="start">${escapeText(
     clipText(label, charsIn(room, ROW_CHAR)),
-  )}</text><text class="ak-chart-label" x="${COMPACT_WIDTH}" y="${y + 14}" text-anchor="end">${escapeText(figure)}</text>`;
+  )}</text><text class="ak-chart-label" x="${width}" y="${y + 14}" text-anchor="end">${escapeText(figure)}</text>`;
 }
 
 export interface CompactStage {

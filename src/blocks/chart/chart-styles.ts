@@ -17,7 +17,7 @@ const PHONE_ROOM = (['start', 'end'] as const)
   .flatMap((side) =>
     Array.from({ length: ROOM_STEPS }, (_, index) => {
       const units = (index + 1) * ROOM_STEP;
-      return `.ak-chart[data-ak-fit][data-ak-room-${side}="${index + 1}"] .ak-chart-canvas>svg{padding-${side === 'start' ? 'left' : 'right'}:${((100 * units) / (800 + units)).toFixed(2)}%}`;
+      return `.ak-chart[data-ak-fit][data-ak-room-${side}="${index + 1}"] .ak-chart-canvas>svg:not(.ak-chart-compact){padding-${side === 'start' ? 'left' : 'right'}:${((100 * units) / (800 + units)).toFixed(2)}%}`;
     }),
   )
   .join('\n');
@@ -75,8 +75,18 @@ html .ak-chart[data-ak-compact] .ak-chart-compact .ak-chart-label{font-size:13.5
 html .ak-chart[data-ak-compact] .ak-chart-compact .ak-chart-label--row{font-size:14px}
 html .ak-chart[data-ak-compact] .ak-chart-compact .ak-chart-value{font-size:13px}
 html .ak-chart[data-ak-compact] .ak-chart-compact .ak-chart-total{font-size:36px}
+html .ak-chart[data-ak-compact] .ak-chart-compact .ak-chart-total--long{font-size:30px}
+html .ak-chart[data-ak-compact] .ak-chart-compact .ak-chart-total--longest{font-size:20px}
+html .ak-chart[data-ak-compact] .ak-chart-compact :is(.ak-chart-axis-title,.ak-chart-marker-label,.ak-chart-value--shown,.ak-chart-cell-value){font-size:13.5px}
+html .ak-chart[data-ak-compact] .ak-chart-compact .ak-chart-cell-label{font-size:14px}
+.ak-chart .ak-chart-compact .ak-chart-value--shown{opacity:1}
+.ak-chart .ak-chart-compact .ak-chart-area{fill:var(--ak-series,var(--ak-c0));fill-opacity:.16}
+.ak-chart .ak-chart-dot{fill:var(--ak-series,var(--ak-c0))}
+@media screen and (max-width:360px){.ak-chart[data-ak-compact]{padding-inline:calc(var(--ak-space-unit) * 2)}}
 @container ak-chart (max-width:559px){.ak-chart .ak-chart-canvas>svg:not(.ak-chart-compact){display:none}
 .ak-chart[data-ak-compact] .ak-chart-canvas>svg.ak-chart-compact{display:block;min-width:0;max-width:420px;margin-inline:auto}}
+@media screen and (max-width:560px){@container ak-chart (max-width:559px){.ak-chart[data-ak-fit="labels"] .ak-chart-canvas>svg:not(.ak-chart-compact){display:block}
+.ak-chart[data-ak-fit="labels"] .ak-chart-canvas>svg.ak-chart-compact{display:none}}}
 .ak-chart .ak-chart-axis-title{fill:var(--ak-color-text-muted);font-family:var(--ak-font-mono);font-size:10.5px;letter-spacing:.06em;text-transform:uppercase}
 .ak-chart .ak-chart-value--halo{paint-order:stroke;stroke:var(--ak-color-surface);stroke-width:3px;stroke-linejoin:round}
 .ak-chart .ak-chart-up{--ak-series:var(--ak-color-success)}
@@ -105,18 +115,18 @@ html .ak-chart[data-ak-compact] .ak-chart-compact .ak-chart-total{font-size:36px
 .ak-chart-notes li::marker{font-family:var(--ak-font-mono);font-weight:700;color:var(--ak-color-accent)}
 .ak-chart-note-at{color:var(--ak-color-text-muted);font-family:var(--ak-font-mono);font-size:.8em;font-variant-numeric:tabular-nums}
 .ak-chart .ak-chart-area--wash{opacity:.55}
-.ak-chart[data-ak-labels] .ak-chart-value{opacity:1;paint-order:stroke;stroke:var(--ak-color-surface);stroke-width:3px;stroke-linejoin:round}
+.ak-chart[data-ak-labels] .ak-chart-canvas>svg:not(.ak-chart-compact) .ak-chart-value{opacity:1;paint-order:stroke;stroke:var(--ak-color-surface);stroke-width:3px;stroke-linejoin:round}
 @media (max-width:768px){.ak-chart-canvas{--ak-fill:transparent}
 ${scrollEdges('.ak-chart-canvas')}}
 @media (max-width:560px){.ak-chart[data-ak-fit] .ak-chart-canvas{padding-top:18px;padding-bottom:14px;background:none;animation:none}
 .ak-chart[data-ak-fit] .ak-chart-canvas svg{min-width:0}
-html .ak-chart[data-ak-fit][data-ak-kind] :is(.ak-chart-label,.ak-chart-value,.ak-chart-axis-title){font-size:${PHONE_CHART_FONT}px}
-.ak-chart[data-ak-fit] .ak-chart-label[text-anchor="middle"]{translate:0 10px}
-.ak-chart[data-ak-fit] .ak-chart-label[text-anchor="end"]{translate:0 -${PHONE_TICK_LIFT}px}
-.ak-chart[data-ak-fit] .ak-chart-axis-title[text-anchor="start"]{translate:0 -32px}
-.ak-chart[data-ak-fit] .ak-chart-axis-title[text-anchor="middle"]{translate:0 22px}
-.ak-chart[data-ak-fit="axis"] .ak-chart-value{opacity:0}
+html .ak-chart[data-ak-fit][data-ak-kind] .ak-chart-canvas>svg:not(.ak-chart-compact) :is(.ak-chart-label,.ak-chart-value,.ak-chart-axis-title){font-size:${PHONE_CHART_FONT}px}
+.ak-chart[data-ak-fit] .ak-chart-canvas>svg:not(.ak-chart-compact) .ak-chart-label[text-anchor="middle"]{translate:0 10px}
+.ak-chart[data-ak-fit] .ak-chart-canvas>svg:not(.ak-chart-compact) .ak-chart-label[text-anchor="end"]{translate:0 -${PHONE_TICK_LIFT}px}
+.ak-chart[data-ak-fit] .ak-chart-canvas>svg:not(.ak-chart-compact) .ak-chart-axis-title[text-anchor="start"]{translate:0 -32px}
+.ak-chart[data-ak-fit] .ak-chart-canvas>svg:not(.ak-chart-compact) .ak-chart-axis-title[text-anchor="middle"]{translate:0 22px}
+.ak-chart[data-ak-fit="axis"] .ak-chart-canvas>svg:not(.ak-chart-compact) .ak-chart-value{opacity:0}
 .ak-chart[data-ak-fit] :is(.ak-chart-bar,.ak-chart-point):is(:hover,:focus-visible) + .ak-chart-value{opacity:1}
-.ak-chart[data-ak-fit]:is([data-ak-room-start],[data-ak-room-end]) .ak-chart-canvas>svg{box-sizing:border-box;overflow:visible}
+.ak-chart[data-ak-fit]:is([data-ak-room-start],[data-ak-room-end]) .ak-chart-canvas>svg:not(.ak-chart-compact){box-sizing:border-box;overflow:visible}
 ${PHONE_ROOM}}
 @media print{html .ak-chart[data-ak-kind] .ak-chart-canvas svg{min-width:0}}`;

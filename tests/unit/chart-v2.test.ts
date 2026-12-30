@@ -132,14 +132,16 @@ describe('chart v2 kinds', () => {
 });
 
 describe('narrow drawings', () => {
-  const NARROW_KINDS = ['funnel', 'gauge', 'heatmap', 'waterfall'];
+  // A pie and a sparkline hold no text of their own, so they only scale.
+  const NARROW_KINDS = CHART_KINDS.filter((kind) => kind !== 'pie' && kind !== 'sparkline');
   const narrow = (html: string) => html.match(/<svg class="ak-chart-compact"[\s\S]*?<\/svg>/u)?.[0];
 
-  it('adds one only for the kinds whose wide drawing cannot shrink', () => {
+  it('adds one for every kind that holds text', () => {
+    const narrowed: readonly string[] = NARROW_KINDS;
     for (const kind of CHART_KINDS) {
       const html = figure({ kind, ...SPECS[kind] });
-      expect(narrow(html) !== undefined, kind).toBe(NARROW_KINDS.includes(kind));
-      expect(html.includes(' data-ak-compact="on"'), kind).toBe(NARROW_KINDS.includes(kind));
+      expect(narrow(html) !== undefined, kind).toBe(narrowed.includes(kind));
+      expect(html.includes(' data-ak-compact="on"'), kind).toBe(narrowed.includes(kind));
     }
   });
 
@@ -484,6 +486,9 @@ describe('chart v2 kind rules', () => {
 });
 
 describe('chart v2 geometry', () => {
+  // The pins read the wide drawing; the narrow one has its own tests.
+  const wide = (html: string) => html.replace(/<svg class="ak-chart-compact"[\s\S]*?<\/svg>/u, '');
+
   it('places histogram bin edges on clean steps deterministically', () => {
     const samples = [290, 310, 380, 420, 780, 920, 1140, 1310, 1620, 1840, 2210, 2480];
     const edges = histogramEdges(samples, 8);
@@ -494,7 +499,7 @@ describe('chart v2 geometry', () => {
   });
 
   it('pins the stacked-bar segment geometry', () => {
-    const html = figure({ kind: 'stacked-bar', ...SPECS['stacked-bar'] });
+    const html = wide(figure({ kind: 'stacked-bar', ...SPECS['stacked-bar'] }));
     const paths = [
       ...html.matchAll(/<path class="ak-chart-bar (ak-chart-s\d)"[^>]* d="([^"]+)"/gu),
     ].map((match) => `${match[1]} ${match[2]}`);
@@ -512,11 +517,13 @@ describe('chart v2 geometry', () => {
     const rects = squarify([6, 6, 4, 3, 2, 2, 1], { x: 0, y: 0, width: 600, height: 400 });
     const total = rects.reduce((sum, rect) => sum + rect.width * rect.height, 0);
     expect(Math.round(total)).toBe(240000);
-    const html = figure({
-      kind: 'treemap',
-      labels: ['a', 'b', 'c', 'd', 'e', 'f', 'g'],
-      series: [{ label: 'Bytes', values: [6, 6, 4, 3, 2, 2, 1] }],
-    });
+    const html = wide(
+      figure({
+        kind: 'treemap',
+        labels: ['a', 'b', 'c', 'd', 'e', 'f', 'g'],
+        series: [{ label: 'Bytes', values: [6, 6, 4, 3, 2, 2, 1] }],
+      }),
+    );
     const paths = [...html.matchAll(/<path class="ak-chart-cell[^"]*"[^>]* d="([^"]+)"/gu)].map(
       (match) => match[1],
     );

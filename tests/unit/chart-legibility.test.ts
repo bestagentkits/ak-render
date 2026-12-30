@@ -50,6 +50,36 @@ describe('chart legibility hints', () => {
   });
 });
 
+describe('a bar that reaches the floor of the plot', () => {
+  const figures = (values: number[]) => {
+    const { html } = compile(
+      `version: 1\nmeta: { title: Floor }\nblocks:\n  - { type: chart, kind: bar, labels: [A, B], series: [{ label: Net, values: [${values.join(', ')}] }] }\n`,
+    );
+    const wide = /<svg viewBox="[^"]*"[\s\S]*?<\/svg>/u.exec(html)?.[0] ?? '';
+    const [, category] =
+      /<text class="ak-chart-label" x="[\d.]+" y="([\d.]+)" text-anchor="middle">A</u.exec(wide) ??
+      [];
+    const [, value] =
+      /<text class="ak-chart-value[^"]*" x="[\d.]+" y="([\d.]+)"[^>]*>-/u.exec(wide) ?? [];
+    return { category: Number(category), value: Number(value) };
+  };
+
+  it('keeps its figure clear of the category label', () => {
+    for (const values of [
+      [-6000, 1800],
+      [-5900, 1800],
+    ]) {
+      const { category, value } = figures(values);
+      // A line of chart text is about twelve units.
+      expect(category - value, String(values)).toBeGreaterThanOrEqual(12);
+    }
+  });
+
+  it('writes the figure under a bar that stops short of it', () => {
+    expect(figures([-4200, 1800]).value).toBeCloseTo(264 - (1800 / 6000) * 60 + 14, -2);
+  });
+});
+
 describe('KPI figure fitting', () => {
   const value = (text: string): string => {
     const { html } = compile(`version: 1
