@@ -309,7 +309,9 @@ export function presenterRuntime(phone = ''): string {
       lost = '';
       status.textContent = 'Audience window connected. Move it to the projector and press F in it for fullscreen.';
       send({ type: 'go', slideId: slides[at].id, step: step });
-      send({ type: 'black', on: dark });
+      /* Only ever lent: a window just connected has none to take back, and one
+         set in it since it answered must not be undone by this on its way. */
+      if (dark) send({ type: 'black', on: true });
       drawInk();
       paintTime();
     } else if (message.type === 'moved') {

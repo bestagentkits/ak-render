@@ -1914,6 +1914,38 @@ test('a file that waited does not clear what was said meanwhile', async ({ page,
   await expect(page.locator('[data-about=message]')).toContainText('bad.png was not added');
 });
 
+/** Hold back the reading of every file called `name`. */
+const readSlowly = (page: Page, name: string) =>
+  page.evaluate((name) => {
+    const read = File.prototype.arrayBuffer;
+    File.prototype.arrayBuffer = async function () {
+      if (this.name === name) await new Promise((resolve) => setTimeout(resolve, 1000));
+      return read.call(this);
+    };
+  }, name);
+
+test('a file still being read when the design failed to arrive does not clear what was said', async ({
+  page,
+  studio,
+}) => {
+  await withPicture(page);
+  const release = await holdFailingReload(page, studio);
+  await pictures(page).click();
+  const chooser = page.waitForEvent('filechooser');
+  await page.getByRole('button', { name: 'Replace picture…' }).click();
+  await (await chooser).setFiles({
+    name: 'bad.png',
+    mimeType: 'image/png',
+    buffer: Buffer.from('x'),
+  });
+  await readSlowly(page, 'dot.png');
+  await HANDED.drop(page);
+  release();
+  await expect(page.locator('[data-about=message]')).toContainText('bad.png was not added');
+  await expect(dot(page)).toHaveCount(1);
+  await expect(page.locator('[data-about=message]')).toContainText('bad.png was not added');
+});
+
 test('two files that waited both leave the reason up, and the last is selected', async ({
   page,
   studio,
