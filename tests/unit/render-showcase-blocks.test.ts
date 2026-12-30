@@ -15,6 +15,29 @@ ${blocks}`;
 }
 
 describe('showcase blocks', () => {
+  it('reads a KPI direction from the sign of its delta unless trend is written', () => {
+    const { html } = compile(
+      page(`  - type: kpi
+    items:
+      - { label: Rise, value: '1', delta: '+31%' }
+      - { label: Fall, value: '1', delta: '−4%' }
+      - { label: Cost, value: '1', delta: '-12ms', good: down }
+      - { label: Held, value: '1', delta: '+31%', trend: flat }
+      - { label: Zero, value: '1', delta: '+0.0%' }
+      - { label: Plain, value: '1', delta: '31%' }
+`),
+    );
+    const deltas = [...html.matchAll(/<p class="ak-kpi-delta">(.*?)<\/p>/gu)].map((m) => m[1]);
+    expect(deltas).toEqual([
+      '<span aria-hidden="true">↗</span>+31%<span class="ak-sr"> (improving)</span>',
+      '<span aria-hidden="true">↘</span>−4%<span class="ak-sr"> (worsening)</span>',
+      '<span aria-hidden="true">↘</span>-12ms<span class="ak-sr"> (improving)</span>',
+      '<span aria-hidden="true">→</span>+31%',
+      '<span aria-hidden="true">→</span>+0.0%',
+      '<span aria-hidden="true">→</span>31%',
+    ]);
+  });
+
   it('splits the hero title into word wrappers without changing its text', () => {
     const { html } = compile(page(''));
     expect(html).toContain(

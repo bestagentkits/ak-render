@@ -11,6 +11,7 @@
 import { checkSeriesLengths } from '../blocks/chart/chart.js';
 import type { DataRow } from '../data/dataset-types.js';
 import { resolveKpiCites } from '../data/kpi-cite.js';
+import { inferKpiTrends } from '../data/kpi-trend.js';
 import { type NumberMarks, numberMarks } from '../data/number-marks.js';
 import { type BlockDataInput, resolveBlockData } from '../data/resolve-block-data.js';
 import { validateDatasets } from '../data/validate-datasets.js';
@@ -815,6 +816,7 @@ function buildNode(
   }
   if (definition.type === 'kpi') {
     resolveKpiCites(node, rawProps.items, context.datasets, context.bag, context.marks);
+    inferKpiTrends(node, rawProps.items);
   }
   if (definition.data !== undefined) {
     const data = resolveBlockData(dataInput, context.datasets, path, context.bag, {
