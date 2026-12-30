@@ -51,6 +51,7 @@ import { loadTheme, type ResolvedTheme, resolveTheme } from '../theme/load-theme
 import type { PresetEntry } from '../theme/presets.js';
 import { builtinThemeCatalog, type ThemeCatalog } from '../theme/theme-catalog.js';
 import { type RenderContext, renderNode } from './blocks.js';
+import { localizeChromeRuntime } from './chrome-runtime.js';
 import { CITE_MARKUP } from './citations.js';
 import { DIAGRAM_VIEWER_MARKUP } from './diagram-viewer.js';
 import { assembleDocument } from './document.js';
@@ -841,16 +842,19 @@ export function compile(spec: unknown, options: RenderOptions = {}): CompileResu
   const runtimeNeeded = features.size > 0 || bodyNeedsRuntime(body) || live;
   const pageJs = stage('compile.runtime', () =>
     runtimeNeeded
-      ? buildRuntime({
-          features,
-          state: ir.state,
-          hasBindings: bodyNeedsRuntime(body),
-          moduleFeatures,
-          motion: motionUsed,
-          themeAction: usesThemeAction(ir),
-          livePreview: live,
-          marks: numberMarks(ir.meta.locale),
-        })
+      ? localizeChromeRuntime(
+          buildRuntime({
+            features,
+            state: ir.state,
+            hasBindings: bodyNeedsRuntime(body),
+            moduleFeatures,
+            motion: motionUsed,
+            themeAction: usesThemeAction(ir),
+            livePreview: live,
+            marks: numberMarks(ir.meta.locale),
+          }),
+          ir.meta.locale,
+        )
       : '',
   );
   const js = editable

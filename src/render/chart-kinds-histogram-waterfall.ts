@@ -3,6 +3,8 @@
  * waterfall. Bins snap to clean steps; a waterfall closes with a computed total.
  */
 
+import { type CompactStep, compactWaterfall } from './chart-compact.js';
+import { COMPACT_MAX_BARS, compactRows } from './chart-compact-rows.js';
 import {
   axisBounds,
   bandCentre,
@@ -30,6 +32,7 @@ import {
   textValueLabel,
 } from './chart-svg-parts.js';
 import type { ChartInput, EncodedChart, KindRender } from './chart-types.js';
+import { chromeFor } from './chrome-strings.js';
 import { escapeText } from './escape.js';
 
 /**
@@ -118,23 +121,64 @@ export function histogramChart(input: ChartInput, encoded: EncodedChart): KindRe
     )}</title></path>${textValueLabel(x1 + 1 + width / 2, y - 7, count(value))}`;
   });
   const busiest = counts.indexOf(Math.max(...counts, 0));
-  const label = encoded.x.label ?? input.series[0]?.label ?? 'Values';
+  const chrome = chromeFor(input.marks?.language);
+  const label = encoded.x.label ?? input.series[0]?.label ?? chrome('Values');
+  // A marker or note at a sample value belongs to the row of the bin holding it.
+  const binOf = (x: string | number): string =>
+    String(
+      typeof x === 'number'
+        ? Math.min(counts.length - 1, Math.max(0, Math.floor((x - first) / step)))
+        : -1,
+    );
+  const narrow =
+    counts.length === 0 || counts.length > COMPACT_MAX_BARS
+      ? undefined
+      : compactRows(
+          counts.map((value, index) => ({
+            label: ranges[index] ?? '',
+            marks: [
+              {
+                from: 0,
+                to: value,
+                tone: seriesClass(0),
+                figure: count(value),
+                title: `${ranges[index]}: ${count(value)}`,
+              },
+            ],
+          })),
+          yBounds,
+          {
+            markers: encoded.markers.map((marker) => ({ ...marker, x: binOf(marker.x) })),
+            annotations: encoded.annotations.map((note) => ({ ...note, x: binOf(note.x) })),
+            categories: counts.map((_, index) => String(index)),
+          },
+        );
   return {
+    ...(narrow === undefined ? {} : { compact: narrow }),
     body: `${boundedGridAndTicks(yBounds, frame, count)}${numericXTicks(xBounds, frame, tickFormatter(encoded.x.format, { ...xBounds, step: tickStep }), xTicks)}${bars.join(
       '',
-    )}${axisTitles(frame, encoded.x.label, encoded.y.label ?? 'Count')}`,
+    )}${axisTitles(frame, encoded.x.label, encoded.y.label ?? chrome('Count'))}`,
     viewBox: frame,
     legend: [],
     summary:
       counts.length === 0
-        ? `${label}: no values.`
-        : `${label}: ${encoded.samples.length} values in ${counts.length} bins from ${xFormat(first)} to ${xFormat(
-            last,
-          )}; the most common range is ${ranges[busiest]} (${count(counts[busiest] ?? 0)}).`,
+        ? chrome('{label}: no values.', { label })
+        : chrome(
+            '{label}: {samples} values in {bins} bins from {first} to {last}; the most common range is {range} ({count}).',
+            {
+              label,
+              samples: encoded.samples.length,
+              bins: counts.length,
+              first: xFormat(first),
+              last: xFormat(last),
+              range: ranges[busiest] ?? '',
+              count: count(counts[busiest] ?? 0),
+            },
+          ),
     table: {
       columns: [
         { label: label, numeric: false },
-        { label: 'Count', numeric: true },
+        { label: chrome('Count'), numeric: true },
       ],
       rows: counts.map((value, index) => [ranges[index] ?? '', count(value)]),
     },
@@ -150,6 +194,7 @@ export function waterfallChart(input: ChartInput, encoded: EncodedChart): KindRe
   const format = numberFormatter(encoded.y.format);
   const signed = (value: number) => (value > 0 ? `+${format(value)}` : format(value));
   const series = input.series[0] ?? { label: '', values: [] };
+  const chrome = chromeFor(input.marks?.language);
   const steps = input.labels.map((label, index) => ({ label, value: series.values[index] ?? 0 }));
   const running: number[] = [];
   let total = 0;
@@ -157,13 +202,16 @@ export function waterfallChart(input: ChartInput, encoded: EncodedChart): KindRe
     total += step.value;
     running.push(total);
   }
+  // Markers and annotations address the closing bar as "Total" in any language.
   const labels = [...input.labels, 'Total'];
+  const shown = [...input.labels, chrome('Total')];
   const groups = labels.length;
   const bounds = axisBounds([0, ...running], encoded.y, true);
   const band = plotWidth(frame) / groups;
   const width = round(Math.max(4, Math.min(MAX_BAR_WIDTH, band * 0.62)));
   const parts: string[] = [];
   let previous = 0;
+  const rows: CompactStep[] = [];
   const bar = (
     index: number,
     from: number,
@@ -176,6 +224,7 @@ export function waterfallChart(input: ChartInput, encoded: EncodedChart): KindRe
     const y1 = scaleY(clampTo(from, bounds), bounds, frame);
     const y2 = scaleY(clampTo(to, bounds), bounds, frame);
     const top = Math.min(y1, y2);
+    rows.push({ label: shown[index] ?? '', from, to, tone, figure: text, title });
     parts.push(
       `<path class="ak-chart-bar ${tone}" tabindex="0" d="${rectPath(x, top, width, Math.max(1, Math.abs(y1 - y2)))}"><title>${escapeText(
         title,
@@ -192,7 +241,11 @@ export function waterfallChart(input: ChartInput, encoded: EncodedChart): KindRe
       next,
       step.value >= 0 ? 'ak-chart-up' : 'ak-chart-down',
       signed(step.value),
-      `${step.label}: ${signed(step.value)}, running total ${format(next)}`,
+      chrome('{label}: {change}, running total {total}', {
+        label: step.label,
+        change: signed(step.value),
+        total: format(next),
+      }),
     );
     const nextX = round(bandCentre(index + 1, groups, frame) - width / 2);
     parts.push(
@@ -200,27 +253,37 @@ export function waterfallChart(input: ChartInput, encoded: EncodedChart): KindRe
     );
     previous = next;
   });
-  bar(steps.length, 0, total, 'ak-chart-net', format(total), `Total: ${format(total)}`);
+  bar(
+    steps.length,
+    0,
+    total,
+    'ak-chart-net',
+    format(total),
+    `${chrome('Total')}: ${format(total)}`,
+  );
   return {
     body: `${boundedGridAndTicks(bounds, frame, tickFormatter(encoded.y.format, bounds))}${categoryLabels(
-      labels,
+      shown,
       (index) => bandCentre(index, groups, frame),
       frame,
     )}${parts.join('')}${axisTitles(frame, encoded.x.label, encoded.y.label)}`,
     viewBox: frame,
+    compact: compactWaterfall(rows, bounds, encoded.markers, encoded.annotations, labels),
     legend: [
-      { label: 'Increase', swatch: 'ak-chart-up' },
-      { label: 'Decrease', swatch: 'ak-chart-down' },
-      { label: 'Total', swatch: 'ak-chart-net' },
+      { label: chrome('Increase'), swatch: 'ak-chart-up' },
+      { label: chrome('Decrease'), swatch: 'ak-chart-down' },
+      { label: chrome('Total'), swatch: 'ak-chart-net' },
     ],
-    summary: `${series.label}: ${steps
-      .map((step) => `${step.label} ${signed(step.value)}`)
-      .join(', ')}; total ${format(total)}.`,
+    summary: chrome('{label}: {steps}; total {total}.', {
+      label: series.label,
+      steps: steps.map((step) => `${step.label} ${signed(step.value)}`).join(', '),
+      total: format(total),
+    }),
     table: {
       columns: [
-        { label: encoded.x.label ?? 'Step', numeric: false },
-        { label: 'Change', numeric: true },
-        { label: 'Running total', numeric: true },
+        { label: encoded.x.label ?? chrome('Step'), numeric: false },
+        { label: chrome('Change'), numeric: true },
+        { label: chrome('Running total'), numeric: true },
       ],
       rows: [
         ...steps.map((step, index) => [
@@ -228,7 +291,7 @@ export function waterfallChart(input: ChartInput, encoded: EncodedChart): KindRe
           signed(step.value),
           format(running[index] ?? 0),
         ]),
-        ['Total', '', format(total)],
+        [chrome('Total'), '', format(total)],
       ],
     },
     plot: plotFor(frame, bounds, (x) => {

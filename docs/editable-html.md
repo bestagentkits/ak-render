@@ -15,13 +15,17 @@ A page compiled without `--editable` carries no editor code.
 ## Using the page
 
 1. Open the file. It starts in **Read** mode.
-2. **Edit** changes text and blocks in place. **Insert** (or `/` on an empty
-   line) adds a block, image, video, audio or file; media is embedded in the
-   file and nothing is uploaded. **Review** marks what changed.
+2. **Edit** changes text and blocks in place, in the page's own theme. A
+   hero's eyebrow, actions and picture, a callout's tone word and a list or
+   table title are shown where the page shows them, but are not typed into.
+   **Insert** (or `/` on an empty line) adds a block, image, video, audio or
+   file; media is embedded in the file and nothing is uploaded. **Review**
+   marks what changed.
 3. **Save** (`Ctrl+S` or `⌘S`) writes the page to a file you choose, or
    downloads an updated copy where the browser cannot write files.
 4. **History** keeps named snapshots in this browser; compare and restore them.
-5. **More options** has Save As, Export editable and Export published.
+5. **More options** (the arrow joined to **Save**) has Save As, Export
+   editable and Export published.
 
 Send the **published** export to readers. It holds the current content only: no
 editor, source, drafts, history, document id or local paths. An editable copy

@@ -23,6 +23,11 @@ const WIDE_SIZE = 12;
 export const PHONE_CHART_FONT = 26;
 /** How far CHART_CSS raises the value ticks on a phone, off the first category. */
 export const PHONE_TICK_LIFT = 10;
+/** The type size of ticks and category labels on a wide drawing. */
+const LABEL_SIZE = 10.5;
+/** One step of the room a phone drawing adds beside itself, in viewBox units. */
+export const ROOM_STEP = 16;
+export const ROOM_STEPS = 12;
 
 interface Text {
   x: number;
@@ -58,6 +63,46 @@ function collide(items: readonly Text[], size: number): boolean {
 export interface ChartHints {
   'data-ak-labels'?: 'shown';
   'data-ak-fit'?: 'labels' | 'axis';
+  /** Phone-only room, in `ROOM_STEP`s, for text the larger type pushes past an edge. */
+  'data-ak-room-start'?: number;
+  'data-ak-room-end'?: number;
+}
+
+/**
+ * How far value ticks, category labels and value labels reach past the left and
+ * right edges of a drawing, given the advance of one character of each.
+ */
+function overhang(
+  body: string,
+  width: number,
+  label: number,
+  value: number,
+): { start: number; end: number } {
+  let start = 0;
+  let end = 0;
+  for (const tick of texts(body, 'ak-chart-label', 'end')) {
+    start = Math.max(start, tick.chars * label - tick.x);
+  }
+  for (const [className, advance] of [
+    ['ak-chart-label', label],
+    ['ak-chart-value', value],
+  ] as const) {
+    for (const text of texts(body, className, 'middle')) {
+      const half = (text.chars * advance) / 2;
+      start = Math.max(start, half - text.x);
+      end = Math.max(end, text.x + half - width);
+    }
+  }
+  return { start: Math.ceil(start), end: Math.ceil(end) };
+}
+
+/**
+ * The view box of a drawing: widened when a long figure on the value axis, or a
+ * label at an edge, would otherwise be cut off.
+ */
+export function chartViewBox(body: string, width: number, height: number): string {
+  const { start, end } = overhang(body, width, LABEL_SIZE * ADVANCE, WIDE_SIZE * ADVANCE);
+  return `${start === 0 ? 0 : -start} 0 ${width + start + end} ${height}`;
 }
 
 export function chartHints(
@@ -100,6 +145,14 @@ export function chartHints(
       clear(PHONE_CHART_FONT, PHONE_TICK_LIFT, PHONE_CHART_FONT * 1.35)
         ? 'labels'
         : 'axis';
+    const drawn = overhang(body, width, LABEL_SIZE * ADVANCE, WIDE_SIZE * ADVANCE);
+    const phone = overhang(body, width, PHONE_CHART_FONT * ADVANCE, PHONE_CHART_FONT * ADVANCE);
+    const steps = (units: number) =>
+      Math.min(ROOM_STEPS, Math.ceil(Math.max(0, units) / ROOM_STEP));
+    const start = steps(phone.start - drawn.start);
+    const end = steps(phone.end - drawn.end);
+    if (start > 0) hints['data-ak-room-start'] = start;
+    if (end > 0) hints['data-ak-room-end'] = end;
   }
   return hints;
 }

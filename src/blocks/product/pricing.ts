@@ -27,6 +27,7 @@ import {
   str,
   titleHeader,
 } from '../../render/block-helpers.js';
+import { type Chrome, type ChromeKey, chromeFor } from '../../render/chrome-strings.js';
 import { escapeText, inlineHtml } from '../../render/escape.js';
 import { authoredLink, reportAt } from './product-helpers.js';
 
@@ -45,11 +46,11 @@ function priceText(price: unknown, currency: unknown, marks: NumberMarks): strin
   });
 }
 
-function periodText(period: string): string {
-  if (period === 'once') return '<span class="ak-plan-period">one-time</span>';
+function periodText(period: string, chrome: Chrome): string {
+  if (period === 'once') return `<span class="ak-plan-period">${chrome('one-time')}</span>`;
   // The slash is visual shorthand; a screen reader hears "per month".
-  return `<span class="ak-plan-period"><span aria-hidden="true">/</span><span class="ak-sr">per </span>${escapeText(
-    period,
+  return `<span class="ak-plan-period"><span aria-hidden="true">/</span><span class="ak-sr">${chrome('per ')}</span>${escapeText(
+    chrome(period as ChromeKey),
   )}</span>`;
 }
 
@@ -86,6 +87,7 @@ export const pricingBlock: BlockModule = {
   }),
   render: (node, context) => {
     const marks = numberMarks(context.ir.meta.locale);
+    const chrome = chromeFor(context.ir.meta.locale);
     const plans = objectListProp(node, 'plans');
     const cards = plans.map((plan) => {
       const highlighted = plan.highlight === true;
@@ -99,10 +101,10 @@ export const pricingBlock: BlockModule = {
           ? plan.cta
           : undefined;
       return `<li class="ak-plan"${highlighted ? ' data-highlight="true"' : ''}>${
-        highlighted ? '<p class="ak-plan-badge">Recommended</p>' : ''
+        highlighted ? `<p class="ak-plan-badge">${chrome('Recommended')}</p>` : ''
       }<h3 class="ak-plan-name">${escapeText(str(plan.name))}</h3><p class="ak-plan-price"><span class="ak-plan-amount">${escapeText(
         priceText(plan.price, plan.currency, marks),
-      )}</span>${period === '' ? '' : periodText(period)}</p>${
+      )}</span>${period === '' ? '' : periodText(period, chrome)}</p>${
         summary === '' ? '' : `<p class="ak-plan-summary">${inlineHtml(plan.summary)}</p>`
       }${
         features.length === 0

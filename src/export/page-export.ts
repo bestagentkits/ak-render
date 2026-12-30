@@ -13,6 +13,12 @@ import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
+  type BrowserCandidate,
+  browserCandidates,
+  findBrowser,
+} from '../audit/browser-discovery.js';
+import { launchDiscovered } from '../audit/browser-launch.js';
+import {
   AUDIT_ORIGIN,
   launchPlaywrightChromium,
   type RouteLike,
@@ -42,6 +48,7 @@ export {
   type ExportErrorCode,
   type ExportFormat,
 } from './export-errors.js';
+export { type BrowserCandidate, browserCandidates };
 
 export const DEFAULT_EXPORT_TIMEOUT_MS = 60_000;
 /** Printing all slides as one tagged document can involve hundreds of decoded pictures. */
@@ -57,90 +64,14 @@ export const MAX_EXPORT_TIMEOUT_MS = 300_000;
  */
 export const MAX_CAPTURE_PIXELS = 2880 * 8192;
 
-export interface BrowserCandidate {
-  source: 'flag' | 'env' | 'installed' | 'playwright';
-  path: string;
-  exists: boolean;
-}
-
-function installedPaths(): string[] {
-  const env = process.env;
-  if (process.platform === 'win32') {
-    const roots = [env.PROGRAMFILES, env['PROGRAMFILES(X86)'], env.LOCALAPPDATA].filter(
-      (root): root is string => typeof root === 'string' && root !== '',
-    );
-    return roots.flatMap((root) => [
-      join(root, 'Google', 'Chrome', 'Application', 'chrome.exe'),
-      join(root, 'Microsoft', 'Edge', 'Application', 'msedge.exe'),
-    ]);
-  }
-  if (process.platform === 'darwin') {
-    return [
-      '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-      '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge',
-      '/Applications/Chromium.app/Contents/MacOS/Chromium',
-    ];
-  }
-  return [
-    '/usr/bin/google-chrome',
-    '/usr/bin/google-chrome-stable',
-    '/usr/bin/chromium',
-    '/usr/bin/chromium-browser',
-    '/usr/bin/microsoft-edge',
-  ];
-}
-
-async function playwrightPath(): Promise<string | undefined> {
-  for (const specifier of ['playwright-core', 'playwright', '@playwright/test']) {
-    try {
-      const loaded = (await import(specifier)) as { chromium?: { executablePath(): string } };
-      const path = loaded.chromium?.executablePath();
-      if (typeof path === 'string' && path !== '') return path;
-    } catch {
-      // Not installed; try the next package.
-    }
-  }
-  return undefined;
-}
-
-const isFile = (path: string): boolean => {
-  try {
-    return statSync(path).isFile();
-  } catch {
-    return false;
-  }
-};
-
-/** Every browser the exporter would consider, in preference order. */
-export async function browserCandidates(explicit?: string): Promise<BrowserCandidate[]> {
-  const candidates: BrowserCandidate[] = [];
-  if (explicit !== undefined)
-    candidates.push({ source: 'flag', path: explicit, exists: isFile(explicit) });
-  const fromEnv = process.env.AK_RENDER_CHROMIUM;
-  if (fromEnv !== undefined && fromEnv !== '') {
-    candidates.push({ source: 'env', path: fromEnv, exists: isFile(fromEnv) });
-  }
-  for (const path of installedPaths())
-    candidates.push({ source: 'installed', path, exists: isFile(path) });
-  const managed = await playwrightPath();
-  if (managed !== undefined)
-    candidates.push({ source: 'playwright', path: managed, exists: isFile(managed) });
-  return candidates;
-}
-
 /** The browser an export launches; an explicit path that is missing is an error, not a fallback. */
 export async function pickBrowser(explicit?: string): Promise<BrowserCandidate> {
-  const candidates = await browserCandidates(explicit);
-  const first = candidates[0];
-  if (
-    first !== undefined &&
-    first.source !== 'installed' &&
-    first.source !== 'playwright' &&
-    !first.exists
-  ) {
-    throw new ExportError('browser-unavailable', `no browser at ${first.path} (${first.source})`);
+  let found: BrowserCandidate | undefined;
+  try {
+    found = await findBrowser(explicit);
+  } catch (error) {
+    throw new ExportError('browser-unavailable', firstLine(error));
   }
-  const found = candidates.find((candidate) => candidate.exists);
   if (found === undefined) {
     throw new ExportError(
       'browser-unavailable',
@@ -249,17 +180,21 @@ export async function launchExportBrowser(
   executablePath: string | undefined,
   timeoutMs: number,
 ): Promise<{ browser: ExportBrowser & { version(): string }; choice: BrowserCandidate }> {
-  const choice = await pickBrowser(executablePath);
+  const picked = await pickBrowser(executablePath);
   if (!(await driverAvailable())) throw new ExportError('driver-unavailable', DRIVER_MISSING);
   try {
-    const browser = (await launchPlaywrightChromium(choice.path, timeoutMs, [...EXPORT_ARGS], {
-      handleSignals: false,
-    })) as unknown as ExportBrowser & { version(): string };
-    return { browser, choice };
+    const { browser, choice } = await launchDiscovered(
+      picked,
+      async (path) =>
+        (await launchPlaywrightChromium(path, timeoutMs, [...EXPORT_ARGS], {
+          handleSignals: false,
+        })) as unknown as ExportBrowser & { version(): string },
+    );
+    return { browser, choice: choice ?? picked };
   } catch (error) {
     throw new ExportError(
       'browser-unavailable',
-      `${choice.path} did not start: ${firstLine(error)}`,
+      `${picked.path} did not start: ${firstLine(error)}`,
     );
   }
 }
@@ -305,7 +240,7 @@ async function exportToFile(options: ExportOptions, signals: SignalGuard): Promi
   const remaining = (): number => Math.max(1, deadline - Date.now());
   const late = (step: string) =>
     new ExportError('timeout', `${step} did not finish within the ${timeoutMs}ms budget`);
-  const choice = await pickBrowser(options.executablePath);
+  let choice = await pickBrowser(options.executablePath);
   if (!(await driverAvailable())) throw new ExportError('driver-unavailable', DRIVER_MISSING);
   // Bytes land through a sibling .partial, so a failed export leaves --out as it was.
   let outIsDir = false;
@@ -317,12 +252,19 @@ async function exportToFile(options: ExportOptions, signals: SignalGuard): Promi
   if (outIsDir) throw new ExportError('write-failed', `${options.out} is a directory, not a file`);
   let browser: ExportBrowser & { version(): string };
   try {
-    browser = (await launchPlaywrightChromium(
-      choice.path,
-      remaining(),
-      [...EXPORT_ARGS, ...(options.launchArgs ?? [])],
-      { handleSignals: false },
-    )) as unknown as ExportBrowser & { version(): string };
+    const started = await launchDiscovered(
+      choice,
+      async (path) =>
+        (await launchPlaywrightChromium(
+          path,
+          remaining(),
+          [...EXPORT_ARGS, ...(options.launchArgs ?? [])],
+          { handleSignals: false },
+        )) as unknown as ExportBrowser & { version(): string },
+      () => Date.now() < deadline,
+    );
+    browser = started.browser;
+    choice = started.choice ?? choice;
   } catch (error) {
     if (Date.now() >= deadline || isTimeout(error)) throw late('launching the browser');
     throw new ExportError(
@@ -785,13 +727,19 @@ export async function exportDoctor(
     return { candidates, driver, chosen, webgl2: false, renderer: '', problem: DRIVER_MISSING };
   }
   try {
-    const browser = (await launchPlaywrightChromium(
-      chosen.path,
-      timeoutMs,
-      EXPORT_ARGS,
-    )) as unknown as ExportBrowser & {
-      version(): string;
-    };
+    const launched = await launchDiscovered(
+      chosen,
+      async (path) =>
+        (await launchPlaywrightChromium(
+          path,
+          timeoutMs,
+          EXPORT_ARGS,
+        )) as unknown as ExportBrowser & {
+          version(): string;
+        },
+    );
+    const { browser } = launched;
+    chosen = launched.choice ?? chosen;
     try {
       const page = await browser.newPage({});
       const probe = await page.evaluate(probeScenes);

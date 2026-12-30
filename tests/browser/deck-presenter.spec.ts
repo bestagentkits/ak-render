@@ -536,6 +536,32 @@ test.describe('deck presenter', () => {
     expect(problems).toEqual([]);
   });
 
+  test('keeps a black screen set in the audience window before the presenter has caught up', async ({
+    page,
+    context,
+  }) => {
+    // A busy window takes a key before a message already on its way to it.
+    await context.addInitScript(() => {
+      const add = window.addEventListener.bind(window);
+      window.addEventListener = ((type: string, listener: (event: unknown) => void) =>
+        add(type, (event: Event) => {
+          const { data, source } = event as MessageEvent;
+          if (type === 'message' && data?.ak === 'presenter' && data.type === 'black') {
+            setTimeout(() => listener({ data, source }), 1_000);
+          } else listener(event);
+        })) as typeof window.addEventListener;
+    });
+    const problems = await open(page, context);
+    const audience = await audienceOf(page);
+    await audience.keyboard.press('b');
+    await expect(page.locator('[data-apv="blackout"]')).toHaveAttribute('aria-pressed', 'true');
+    // Longer than the message was held.
+    await audience.waitForTimeout(1_500);
+    await expect(audience.locator('.ak-veil')).toBeVisible();
+    await expect(page.locator('[data-apv="blackout"]')).toHaveAttribute('aria-pressed', 'true');
+    expect(problems).toEqual([]);
+  });
+
   test('takes its ink away but keeps the black screen when the presenter is reloaded', async ({
     page,
     context,

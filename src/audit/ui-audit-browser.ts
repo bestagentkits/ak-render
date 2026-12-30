@@ -14,6 +14,8 @@
 import { mkdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve } from 'node:path';
 import type { IrDocument } from '../ir.js';
+import { findBrowser } from './browser-discovery.js';
+import { launchDiscovered } from './browser-launch.js';
 import { captureWhenPainted } from './ui-audit-capture.js';
 import {
   asPrintLegibility,
@@ -177,6 +179,18 @@ interface ChromiumLike {
   launch(options: Record<string, unknown>): Promise<BrowserLike>;
 }
 
+/**
+ * Floating review controls sit at the bottom of the window, which in a full-page
+ * capture is the middle of the page, over a heading. They are hints for a reader,
+ * not part of the page, so the evidence is shot without them. Inline style,
+ * because the runtime sets `hidden` again as the viewport moves.
+ */
+function hideTransientHints(): void {
+  for (const hint of document.querySelectorAll<HTMLElement>('.ak-review-bar,.ak-review-float')) {
+    hint.style.setProperty('display', 'none', 'important');
+  }
+}
+
 export type BrowserLauncher = () => Promise<BrowserLike>;
 
 /** Launch Chromium from `playwright-core`, `playwright` or `@playwright/test`, whichever is installed. */
@@ -220,6 +234,27 @@ export async function launchPlaywrightChromium(
     ...(executablePath === undefined ? {} : { executablePath }),
     ...(handleSignals ? {} : { handleSIGINT: false, handleSIGTERM: false, handleSIGHUP: false }),
   });
+}
+
+/** The audit drives the browser export drives, with the same fallback. */
+async function launchLocalChromium(
+  executablePath: string | undefined,
+  timeoutMs: number,
+): Promise<BrowserLike> {
+  if (executablePath !== undefined) return launchPlaywrightChromium(executablePath, timeoutMs);
+  const { browser } = await launchDiscovered(await findBrowser(), (path) =>
+    launchPlaywrightChromium(path, timeoutMs),
+  );
+  return browser;
+}
+
+/** What to do when the browser the caller named is the one that failed. */
+function namedBrowserFix(executablePath: string | undefined): string | undefined {
+  if (executablePath !== undefined)
+    return 'Correct the browser path you gave: it must be a Chrome or Chromium that starts.';
+  if (process.env.AK_RENDER_CHROMIUM)
+    return 'Correct AK_RENDER_CHROMIUM to a Chrome or Chromium that starts, or unset it to use an installed one.';
+  return undefined;
 }
 
 export interface BrowserAuditInput {
@@ -407,7 +442,7 @@ export async function runBrowserAudit(input: BrowserAuditInput): Promise<Browser
   let browser: BrowserLike;
   let launchTimer: ReturnType<typeof setTimeout> | undefined;
   const launching = (
-    input.launch ?? (() => launchPlaywrightChromium(input.executablePath, input.timeoutMs))
+    input.launch ?? (() => launchLocalChromium(input.executablePath, input.timeoutMs))
   )();
   try {
     browser = await Promise.race([
@@ -422,11 +457,13 @@ export async function runBrowserAudit(input: BrowserAuditInput): Promise<Browser
   } catch (error) {
     // A browser that starts after the budget ran out is closed, not leaked.
     void launching.then((late) => late.close()).catch(() => undefined);
+    const named = input.launch === undefined ? namedBrowserFix(input.executablePath) : undefined;
     findings.push(
       uiFinding('audit/browser-unavailable', {
         message: `no browser could be launched: ${error instanceof Error ? error.message.split('\n')[0] : String(error)}`,
         path: '$',
         evidence: 'launch failed',
+        ...(named === undefined ? {} : { fix: named }),
       }),
     );
     return { complete: false, checks: [], blockedRequests, findings };
@@ -445,22 +482,61 @@ export async function runBrowserAudit(input: BrowserAuditInput): Promise<Browser
   // Once the budget closes the browser, pending answers reject; that is expected.
   const route = answer;
 
-  /** Open the page once for a group of checks that share scheme and scripting. */
-  const open = async (
+  const newContext = (
     scheme: UiColorScheme,
     scripts: boolean,
-  ): Promise<{ page: PageLike; context: ContextLike; errors: string[] }> => {
-    const context = await browser.newContext({
+    reducedMotion: 'reduce' | 'no-preference',
+  ): Promise<ContextLike> =>
+    browser.newContext({
       viewport: UI_AUDIT_VIEWPORTS[0],
       javaScriptEnabled: scripts,
       colorScheme: scheme,
-      reducedMotion: 'no-preference',
+      reducedMotion,
       serviceWorkers: 'block',
       acceptDownloads: false,
       deviceScaleFactor: 1,
       locale: 'en-US',
       timezoneId: 'UTC',
     });
+
+  const load = async (page: PageLike): Promise<void> => {
+    await page.goto(`${AUDIT_ORIGIN}/`, { waitUntil: 'load', timeout: remaining() });
+    await page.evaluate(() => document.fonts.ready.then(() => undefined), undefined);
+  };
+
+  /**
+   * Evidence is shot on a second page held at rest, as PNG export holds it: with
+   * reduced motion from the first frame, no entrance or count-up is caught half
+   * way. The measured page keeps its motion, and reports its own requests and
+   * errors, so this one reports none.
+   */
+  const resting = new Map<string, PageLike>();
+  const atRest = async (plan: CheckPlan): Promise<PageLike> => {
+    const scripts = input.scripts && plan.mode !== 'no-js';
+    const key = `${plan.scheme} ${scripts}`;
+    let page = resting.get(key);
+    if (page === undefined) {
+      const context = await newContext(plan.scheme, scripts, 'reduce');
+      await context.route('**/*', (handle) => serveVirtualPage(handle, input.html, input.baseDir));
+      page = await context.newPage();
+      await load(page);
+      resting.set(key, page);
+    }
+    await page.setViewportSize(plan.viewport);
+    await page.emulateMedia({
+      media: plan.mode === 'print' ? 'print' : 'screen',
+      colorScheme: plan.scheme,
+      reducedMotion: 'reduce',
+    });
+    return page;
+  };
+
+  /** Open the page once for a group of checks that share scheme and scripting. */
+  const open = async (
+    scheme: UiColorScheme,
+    scripts: boolean,
+  ): Promise<{ page: PageLike; context: ContextLike; errors: string[] }> => {
+    const context = await newContext(scheme, scripts, 'no-preference');
     await context.route('**/*', route);
     const page = await context.newPage();
     const errors: string[] = [];
@@ -475,8 +551,7 @@ export async function runBrowserAudit(input: BrowserAuditInput): Promise<Browser
       }
       errors.push(text.split('\n')[0] ?? 'error');
     });
-    await page.goto(`${AUDIT_ORIGIN}/`, { waitUntil: 'load', timeout: remaining() });
-    await page.evaluate(() => document.fonts.ready.then(() => undefined), undefined);
+    await load(page);
     return { page, context, errors };
   };
 
@@ -512,9 +587,11 @@ export async function runBrowserAudit(input: BrowserAuditInput): Promise<Browser
       const name = `audit-${viewport}-${plan.scheme}-${plan.mode}.png`;
       mkdirSync(input.evidenceDir, { recursive: true });
       const path = join(input.evidenceDir, name);
+      const still = await atRest(plan);
+      await still.evaluate(hideTransientHints, undefined);
       // Retry a capture that found no frame yet; the budget still bounds it.
       await captureWhenPainted(
-        (timeout) => page.screenshot({ path, fullPage: true, timeout }),
+        (timeout) => still.screenshot({ path, fullPage: true, timeout }),
         remaining,
       );
       check.evidenceRef = name;

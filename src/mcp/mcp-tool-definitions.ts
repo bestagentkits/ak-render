@@ -57,7 +57,8 @@ import { checkQgpLayer, QgpPolicyError } from '../quality/qgp-policy.js';
 import { recipe, recipes } from '../recipes/index.js';
 import { BLOCK_CATEGORIES } from '../registry/block-module.js';
 import { CATALOG_SEARCH_LIMITS, searchCatalog } from '../registry/catalog-search.js';
-import { DESCRIBE_MANY_LIMIT, describeMany } from '../registry/describe-many.js';
+import { catalogText } from '../registry/catalog-text.js';
+import { DESCRIBE_MANY_LIMIT, describeBatch, describeMany } from '../registry/describe-many.js';
 import { catalog, formatCatalogJson } from '../registry/registry.js';
 import type { CompileResult } from '../render/render.js';
 import type { LocalAssetCheck } from '../spec/local-asset-references.js';
@@ -201,7 +202,7 @@ export const CATALOG_TOOL: McpTool<unknown> = {
   name: 'catalog',
   annotations: READ_ONLY,
   description:
-    'List block types (category, tags, one-line summary) and actions. Pass category for one group. Call once per task, then describe only the types you use.',
+    'List block types (one line each, by category) and actions. Pass category for one group. Call once per task, then describe only the types you use.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -210,12 +211,22 @@ export const CATALOG_TOOL: McpTool<unknown> = {
         enum: [...BLOCK_CATEGORIES],
         description: 'Optional: list only this category.',
       },
+      format: {
+        type: 'string',
+        enum: ['text', 'json'],
+        description: 'Default text. json adds kind, version and tags per block, at twice the size.',
+      },
     },
     additionalProperties: false,
   },
   run: (args) => {
     const category = optionalString(args, 'category');
-    return text(formatCatalogJson(catalog(category === undefined ? {} : { category })));
+    const format = optionalString(args, 'format') ?? 'text';
+    if (format !== 'text' && format !== 'json') {
+      throw new ToolArgumentError('"format" must be "text" or "json"');
+    }
+    const listing = catalog(category === undefined ? {} : { category });
+    return text(format === 'json' ? formatCatalogJson(listing) : catalogText(listing));
   },
 };
 
@@ -223,7 +234,7 @@ export const SEARCH_CATALOG_TOOL: McpTool<unknown> = {
   name: 'search-catalog',
   annotations: READ_ONLY,
   description:
-    'Find block types by intent words, in English or Vietnamese, e.g. "sortable table", "pricing" or "bieu do". Returns up to 8 ranked hits with type, category, summary and score.',
+    'Find block types by intent words (English or Vietnamese), e.g. "sortable table" or "bieu do". Up to 8 ranked hits: type, category, summary, score; use names a chart kind or the deck document.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -385,7 +396,7 @@ export const DESCRIBE_TOOL: McpTool<unknown> = {
       if (args.type !== undefined) {
         throw new ToolArgumentError('pass either "type" or "types", not both');
       }
-      return text(describeMany(requireTypes(args), { compact }));
+      return text(describeBatch(requireTypes(args), { compact }));
     }
     if (args.type === undefined) {
       throw new ToolArgumentError(

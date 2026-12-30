@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
+import { findBrowser } from '../../src/audit/browser-discovery.js';
 import { auditUi, auditUiQuick, isHtmlInput } from '../../src/audit/ui-audit.js';
 import { uiAuditPlan } from '../../src/audit/ui-audit-browser.js';
 import { quickUiFindings } from '../../src/audit/ui-audit-quick.js';
@@ -191,6 +192,25 @@ describe('audit-ui publication preset without a browser', () => {
     // Quick findings still come with it.
     expect(report.findings.some((item) => item.rule === 'ui/wide-table')).toBe(true);
     expect(uiAuditFails(report, 'error')).toBe(true);
+  });
+
+  it('names a browser set in AK_RENDER_CHROMIUM that is not there, as export does', async () => {
+    const before = process.env.AK_RENDER_CHROMIUM;
+    process.env.AK_RENDER_CHROMIUM = join(tmpdir(), 'ak-render-no-such-browser');
+    try {
+      const report = await auditUi(CLEAN, { preset: 'publication' });
+      const unavailable = report.findings.find((item) => item.rule === 'audit/browser-unavailable');
+      expect(unavailable?.message).toBe(
+        `no browser could be launched: no browser at ${process.env.AK_RENDER_CHROMIUM} (env)`,
+      );
+      await expect(findBrowser()).rejects.toThrow('(env)');
+      // The way out is the variable, not another browser install.
+      expect(unavailable?.fix).toContain('Correct AK_RENDER_CHROMIUM');
+      expect(unavailable?.fix).not.toContain('playwright');
+    } finally {
+      if (before === undefined) delete process.env.AK_RENDER_CHROMIUM;
+      else process.env.AK_RENDER_CHROMIUM = before;
+    }
   });
 
   it('runs compiled HTML from elsewhere with scripts off and says so', async () => {

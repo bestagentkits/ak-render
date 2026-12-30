@@ -80,6 +80,14 @@ export function checkKindRules(node: IrNode, kind: string, report: Report): void
       });
     }
   }
+  const negatives = values.filter((value) => value < 0).length;
+  if ((kind === 'pie' || kind === 'donut') && negatives > 0) {
+    report({
+      path: valuesPath,
+      severity: 'warning',
+      message: `a ${kind} chart cannot draw a share below zero; ${negatives} negative value(s) are left out of the slices${kind === 'donut' ? ' and the total' : ''}`,
+    });
+  }
   if (kind === 'funnel') {
     const rises = values.findIndex((value, index) => index > 0 && value > (values[index - 1] ?? 0));
     if (rises > 0) {

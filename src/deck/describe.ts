@@ -36,6 +36,8 @@ export interface DeckDescription {
   object: string[];
   objects: Record<string, string[]>;
   layouts: Record<string, string>;
+  /** What the slots take and how several objects share one. */
+  slots: string[];
   stage: string;
   /** How `patch` addresses a slide and an object. */
   pointers: string;
@@ -45,6 +47,33 @@ export interface DeckDescription {
   support: string;
   limits: typeof DECK_LIMITS;
   example: string;
+}
+
+/** What one object of a side-by-side slot stands for. */
+const ROW_SLOTS: Readonly<Record<string, string>> = {
+  'kpi.metrics': 'one text object per figure; paragraph 1 is the figure, the next its caption',
+  'process.steps': 'one text object per step, numbered; paragraph 1 names it',
+  'roadmap.phases':
+    'one text object per phase; paragraph 1 names it, the next lines say what it brings',
+};
+
+function slotRules(): string[] {
+  const takes = new Map<string, string[]>();
+  for (const layout of LAYOUTS) {
+    for (const slot of layout.slots) {
+      if (slot.accepts.join() === 'text') continue;
+      const types =
+        slot.accepts.length === OBJECT_TYPES.length ? 'any type' : slot.accepts.join('|');
+      takes.set(types, [...(takes.get(types) ?? []), `${layout.name}.${slot.name}`]);
+    }
+  }
+  return [
+    'A slot takes text unless listed here. An object without "slot" takes the first empty one for its type.',
+    ...[...takes].map(([types, slots]) => `${types}: ${slots.join(', ')}`),
+    'agenda.body: one text object with items, one item per topic',
+    'Objects sharing a slot stack top to bottom, but sit side by side in:',
+    ...Object.entries(ROW_SLOTS).map(([slot, meaning]) => `${slot}: ${meaning}`),
+  ];
 }
 
 export function describeDeck(): DeckDescription {
@@ -63,6 +92,7 @@ export function describeDeck(): DeckDescription {
     layouts: Object.fromEntries(
       LAYOUTS.map((layout) => [layout.name, layout.slots.map((slot) => slot.name).join(', ')]),
     ),
+    slots: slotRules(),
     stage: `${STAGE.width} x ${STAGE.height} units, origin top left`,
     pointers: DECK_POINTERS,
     advanced: ADVANCED,
@@ -109,6 +139,7 @@ export function formatDeckDescription(described: DeckDescription): string {
   for (const [name, slots] of Object.entries(described.layouts)) {
     lines.push(`  ${name}: ${slots || '(free frames only)'}`);
   }
+  lines.push('slot rules', ...described.slots.map((l) => `  ${l}`));
   lines.push(`advanced (shapes in schema/deck.v1.json): ${described.advanced.join(', ')}`);
   lines.push(described.support);
   lines.push(`patch paths: ${described.pointers}`);

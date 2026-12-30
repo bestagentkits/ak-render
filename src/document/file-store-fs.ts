@@ -295,7 +295,7 @@ function syncDirectory(folder: string): void {
  */
 export function atomicWrite(
   path: string,
-  data: string,
+  data: string | Uint8Array,
   check?: () => void,
   label = basename(path),
 ): void {

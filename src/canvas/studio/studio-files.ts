@@ -4,6 +4,7 @@
  * leaves the folder is refused after it is resolved. A new file is created
  * exclusively, so saving under a name never replaces what is already there.
  */
+import { isUtf8 } from 'node:buffer';
 import {
   accessSync,
   closeSync,
@@ -101,7 +102,15 @@ export function confine(root: string, name: unknown): string {
 }
 
 export function readDesignFile(path: string): string {
-  return readDesignBytes(path).toString('utf8');
+  return designText(readDesignBytes(path));
+}
+
+/** A design's bytes as text; one that is not UTF-8 is refused, never saved over. */
+export function designText(bytes: Buffer): string {
+  if (!isUtf8(bytes)) {
+    throw new StudioFileError('IO', 'the file is not UTF-8 text; save it as UTF-8 and try again');
+  }
+  return bytes.toString('utf8');
 }
 
 export function readDesignBytes(path: string): Buffer {

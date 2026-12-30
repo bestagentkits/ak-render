@@ -68,6 +68,7 @@ import {
 } from './objects.js';
 import { fitRows } from './rows.js';
 import { DECK_RUNTIME, deckRuntime } from './runtime.js';
+import { skinDresses } from './skins.js';
 import { deckCss } from './styles.js';
 import { LABEL_FLOOR } from './type-floor.js';
 
@@ -112,38 +113,78 @@ const CLIPPED = new Set([
 
 const icon = (path: string): string =>
   `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${path}"/></svg>`;
-const button = (name: string, label: string, inner: string, toggle = false): string =>
-  `<button type="button" data-ak-do="${name}" aria-label="${label}" title="${label}"${toggle ? ' aria-pressed="false"' : ''}>${inner}</button>`;
+const button = (
+  name: string,
+  label: string,
+  inner: string,
+  toggle = false,
+  attributes = '',
+): string =>
+  `<button type="button" data-ak-do="${name}" aria-label="${label}" title="${label}"${toggle ? ' aria-pressed="false"' : ''}${attributes}>${inner}</button>`;
+/** What the phone's "More" panel shows, in the languages besides English. */
+const MENU_WORDS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+  vi: {
+    'More controls': 'Điều khiển khác',
+    Autoplay: 'Tự động phát',
+    Loop: 'Lặp lại',
+    'Black screen': 'Màn hình đen',
+    'Light or dark': 'Sáng hoặc tối',
+    Fullscreen: 'Toàn màn hình',
+    'Keyboard shortcuts': 'Phím tắt',
+  },
+};
 
-const CONTROLS = [
-  '<nav class="ak-bar" aria-label="Presentation controls" hidden>',
-  button('prev', 'Previous (Left arrow)', icon('M15 5l-7 7 7 7')),
-  button('jump', 'Jump to a slide', ''),
-  button('next', 'Next (Right arrow or Space)', icon('M9 5l7 7-7 7')),
-  '<i></i>',
-  button(
-    'overview',
-    'Overview (O)',
-    icon('M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z'),
-    true,
-  ),
-  button('autoplay', 'Autoplay (A)', icon('M7 5l12 7-12 7z'), true),
-  button(
-    'loop',
-    'Loop (L)',
-    icon('M17 3l3 3-3 3M4 11V9a3 3 0 013-3h13M7 21l-3-3 3-3M20 13v2a3 3 0 01-3 3H4'),
-    true,
-  ),
-  button('blackout', 'Black screen (B)', icon('M3 5h18v12H3zM8 21h8M4 6l16 10'), true),
-  button(
-    'theme',
-    'Light or dark (T)',
-    icon('M12 3a9 9 0 100 18 9 9 0 000-18zM12 3v18M12 8l6-3M12 13l8-4M12 18l7-4'),
-  ),
-  button('fullscreen', 'Fullscreen (F)', icon('M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5'), true),
-  button('help', 'Keyboard shortcuts (?)', '?'),
-  '</nav>',
-].join('');
+/** The presenting bar, its "More" panel named in the deck's language. */
+function controls(lang: string | undefined): string {
+  const words = MENU_WORDS[(lang ?? '').toLowerCase().split(/[-_]/u)[0] ?? ''];
+  const say = (name: string): string => words?.[name] ?? name;
+  /** A control a phone moves into the "More" panel, where it shows its name. */
+  const extra = (name: string, label: string, inner: string, toggle = false): string => {
+    const [, title = label, key = ''] = /^(.*?)( \(.*\))?$/u.exec(label) ?? [];
+    return button(name, `${say(title)}${key}`, inner, toggle, ` data-ak-name="${say(title)}"`);
+  };
+  return [
+    '<nav class="ak-bar" aria-label="Presentation controls" hidden>',
+    button('prev', 'Previous (Left arrow)', icon('M15 5l-7 7 7 7')),
+    button('jump', 'Jump to a slide', ''),
+    button('next', 'Next (Right arrow or Space)', icon('M9 5l7 7-7 7')),
+    '<i></i>',
+    button(
+      'overview',
+      'Overview (O)',
+      icon('M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z'),
+      true,
+    ),
+    // Ahead of the controls it opens, so Tab goes from it into them.
+    button(
+      'more',
+      say('More controls'),
+      icon('M5 12h.01M12 12h.01M19 12h.01'),
+      false,
+      ' aria-expanded="false" aria-controls="ak-more-controls"',
+    ),
+    '<span class="ak-extra" id="ak-more-controls" role="group" aria-label="' +
+      say('More controls') +
+      '">',
+    extra('autoplay', 'Autoplay (A)', icon('M7 5l12 7-12 7z'), true),
+    extra(
+      'loop',
+      'Loop (L)',
+      icon('M17 3l3 3-3 3M4 11V9a3 3 0 013-3h13M7 21l-3-3 3-3M20 13v2a3 3 0 01-3 3H4'),
+      true,
+    ),
+    extra('blackout', 'Black screen (B)', icon('M3 5h18v12H3zM8 21h8M4 6l16 10'), true),
+    extra(
+      'theme',
+      'Light or dark (T)',
+      icon('M12 3a9 9 0 100 18 9 9 0 000-18zM12 3v18M12 8l6-3M12 13l8-4M12 18l7-4'),
+    ),
+    extra('fullscreen', 'Fullscreen (F)', icon('M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5'), true),
+    extra('help', 'Keyboard shortcuts (?)', '<span aria-hidden="true">?</span>'),
+    '</span>',
+    '</nav>',
+  ].join('');
+}
 
 const SHORTCUTS: readonly (readonly [string, string])[] = [
   ['Right, Space, Page Down', 'Next step or slide'],
@@ -179,11 +220,17 @@ function slideName(slide: AudienceSlide): string {
   return plain(named?.text?.paragraphs[0]?.text).slice(0, 80);
 }
 
-function decor(slide: AudienceSlide, number: number, section: number, deckTitle: string): string {
+function decor(
+  slide: AudienceSlide,
+  number: number,
+  section: number,
+  deckTitle: string,
+  ring: boolean,
+): string {
   const parts: string[] = [];
   const two = (n: number): string => String(n).padStart(2, '0');
   const bare = ['cover', 'section', 'quote', 'closing', 'blank'].includes(slide.layout);
-  if (slide.layout === 'cover' || slide.layout === 'closing')
+  if (ring && (slide.layout === 'cover' || slide.layout === 'closing'))
     parts.push('<span class="ak-orb"></span>');
   if (['cover', 'section', 'closing', 'image-story'].includes(slide.layout))
     parts.push('<span class="ak-rule"></span>');
@@ -644,7 +691,13 @@ export function compileDeck(input: unknown, options: CompileDeckOptions = {}): C
     return [
       `<section class="ak-slide ak-l-${slide.layout}" id="s-${slide.id}" data-ak-slide="${slide.id}" data-ak-step="${steps}" aria-roledescription="slide" aria-label="${escapeAttribute(label)}" data-steps="${steps}">`,
       `<div class="ak-frame ak-bg-${slide.background}"><div class="ak-stage">`,
-      decor(slide, i + 1, section, deck.meta.title),
+      decor(
+        slide,
+        i + 1,
+        section,
+        deck.meta.title,
+        !skinDresses(theme.recipes.skin, slide.background),
+      ),
       ...objects.map((object) => objectMarkup(object, context)),
       logo === undefined || logoBox(slide.layout) === undefined
         ? ''
@@ -685,6 +738,7 @@ export function compileDeck(input: unknown, options: CompileDeckOptions = {}): C
         shapeInks.css +
         `\n.ak-obj-block{--ak-measure:${proseMeasure()}}`,
       framed.length > 0,
+      theme.recipes.skin,
     ) + (played === undefined ? '' : `\n${MOTION_PLAYER_CSS}`),
     policy,
   );
@@ -756,7 +810,7 @@ export function compileDeck(input: unknown, options: CompileDeckOptions = {}): C
     '<body>',
     `<main class="ak-doc">${markup}</main>`,
     rendered.sprite,
-    ...(editor === undefined ? [CONTROLS, OVERLAYS] : [editor.data]),
+    ...(editor === undefined ? [controls(deck.meta.lang), OVERLAYS] : [editor.data]),
     `<script nonce="${scriptNonce}">${script}</script>`,
     '</body>',
     '</html>',

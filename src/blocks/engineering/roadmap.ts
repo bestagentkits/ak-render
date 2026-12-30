@@ -32,11 +32,13 @@ import {
   stringProp,
   titleHeader,
 } from '../../render/block-helpers.js';
+import { type Chrome, type ChromeKey, chromeFor } from '../../render/chrome-strings.js';
 import { escapeText, renderAttributes } from '../../render/escape.js';
+import type { RenderContext } from '../../render/render-context.js';
 
 export const ROADMAP_MAX_PERIODS = 24;
 
-const STATUS_LABELS: Readonly<Record<string, string>> = {
+const STATUS_LABELS: Readonly<Record<string, ChromeKey>> = {
   planned: 'Planned',
   active: 'In progress',
   done: 'Done',
@@ -77,11 +79,12 @@ function range(item: RoadmapItem, periods: readonly string[]): string {
   return item.end === item.start ? first : `${first} – ${periods[item.end] ?? ''}`;
 }
 
-function statusText(status: string): string {
-  return `<span class="ak-roadmap-status">${escapeText(STATUS_LABELS[status] ?? status)}</span>`;
+function statusText(status: string, chrome: Chrome): string {
+  const label = STATUS_LABELS[status];
+  return `<span class="ak-roadmap-status">${escapeText(label === undefined ? status : chrome(label))}</span>`;
 }
 
-function gridItem(item: RoadmapItem, periods: readonly string[]): string {
+function gridItem(item: RoadmapItem, periods: readonly string[], chrome: Chrome): string {
   return `<li${renderAttributes({
     class: 'ak-roadmap-item',
     'data-status': item.status,
@@ -89,10 +92,11 @@ function gridItem(item: RoadmapItem, periods: readonly string[]): string {
     'data-ak-end': item.end + 1,
   })}><span class="ak-roadmap-item-title">${escapeText(item.title)}</span><span class="ak-roadmap-meta"><span class="ak-roadmap-when">${escapeText(
     range(item, periods),
-  )}</span>${statusText(item.status)}</span></li>`;
+  )}</span>${statusText(item.status, chrome)}</span></li>`;
 }
 
-function renderRoadmap(node: IrNode): string {
+function renderRoadmap(node: IrNode, context: RenderContext): string {
+  const chrome = chromeFor(context.ir.meta.locale);
   const periods = listProp(node, 'periods').map((period) => str(period));
   const lanes = objectListProp(node, 'lanes').map((lane) => ({
     id: str(lane.id),
@@ -109,8 +113,8 @@ function renderRoadmap(node: IrNode): string {
         lane.title === '' ? '' : `<h3 class="ak-roadmap-lane-title">${escapeText(lane.title)}</h3>`;
       const body =
         inLane.length === 0
-          ? '<p class="ak-roadmap-empty">Nothing scheduled</p>'
-          : `<ol class="ak-roadmap-items">${inLane.map((item) => gridItem(item, periods)).join('')}</ol>`;
+          ? `<p class="ak-roadmap-empty">${chrome('Nothing scheduled')}</p>`
+          : `<ol class="ak-roadmap-items">${inLane.map((item) => gridItem(item, periods, chrome)).join('')}</ol>`;
       return `<div class="ak-roadmap-lane">${head}${body}</div>`;
     })
     .join('');
@@ -122,13 +126,16 @@ function renderRoadmap(node: IrNode): string {
       const entries = starting
         .map((item) => {
           const lane = laneTitles.get(item.lane) ?? '';
-          const until = item.end === item.start ? '' : `until ${periods[item.end] ?? ''}`;
+          const until =
+            item.end === item.start
+              ? ''
+              : chrome('until {period}', { period: periods[item.end] ?? '' });
           const meta = [lane, until].filter((part) => part !== '').join(' · ');
           return `<li${renderAttributes({ class: 'ak-roadmap-entry', 'data-status': item.status })}><span class="ak-roadmap-item-title">${escapeText(
             item.title,
           )}</span><span class="ak-roadmap-meta">${
             meta === '' ? '' : `<span class="ak-roadmap-when">${escapeText(meta)}</span>`
-          }${statusText(item.status)}</span></li>`;
+          }${statusText(item.status, chrome)}</span></li>`;
         })
         .join('');
       return `<li><h3 class="ak-roadmap-period">${escapeText(period)}</h3><ul>${entries}</ul></li>`;
@@ -144,7 +151,7 @@ function renderRoadmap(node: IrNode): string {
       class: 'ak-roadmap',
       role: 'region',
       tabindex: 0,
-      'aria-label': title === '' ? 'Roadmap' : title,
+      'aria-label': title === '' ? chrome('Roadmap') : title,
     })}><div class="ak-roadmap-grid" data-ak-cols="${periods.length}"><ol class="ak-roadmap-periods">${head}</ol>${lanesMarkup}</div></div><ol class="ak-roadmap-agenda">${agenda}</ol>`,
   );
 }

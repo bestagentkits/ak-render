@@ -169,6 +169,8 @@ export interface DocumentServiceOptions {
         blocked?: string;
         /** With `damaged`: what also stops a recovery. */
         file?: 'missing' | 'invalid';
+        /** With `invalid`: why, when "does not validate" would not say it. */
+        reason?: string;
         /** The file cannot be written where it is. */
         unwritable?: true;
         /** A slide deck, the only kind with locks. */
@@ -1018,13 +1020,14 @@ export function createDocumentService(options: DocumentServiceOptions): Document
     if (info === undefined) return undefined;
     const { status, path, note } = info;
     const { blocked, unwritable: kept } = info;
+    const because = info.reason === undefined ? '' : ` (${info.reason})`;
     // A damaged history needs its file back too.
     const then = status === 'damaged' ? `, then recreate ${path} and recover the history` : '';
     const why =
       blocked !== undefined
         ? `${path} is ${blocked}, not a file; ${kept ? 'make the folder writable, then ' : ''}remove or move it${then}`
         : status === 'invalid'
-          ? `${path} was edited by hand and does not validate`
+          ? `${path} was edited by hand and does not validate${because}`
           : status === 'missing'
             ? `${path} was deleted outside AK Render`
             : undefined;

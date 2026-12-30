@@ -102,6 +102,8 @@ export interface KindRender {
   legend: LegendEntry[];
   /** Generated summary sentence(s); the author's description replaces it. */
   summary: string;
+  /** The narrow drawing shown where the wide one cannot shrink legibly. */
+  compact?: { body: string; viewBox: { width: number; height: number } };
   /** A kind-specific table (bins, running totals); otherwise the rows or the series table. */
   table?: ChartTable;
   /** Plot coordinates for overlays; set only on kinds drawn on x/y axes. */

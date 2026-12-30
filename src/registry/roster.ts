@@ -785,7 +785,8 @@ export const CORE_BLOCK_DEFINITIONS: readonly BlockDefinition[] = [
           trend: enumStr(['up', 'down', 'flat'], { default: 'flat' }),
           good: enumStr(['up', 'down'], {
             default: 'up',
-            description: 'Which direction counts as an improvement for this metric.',
+            description:
+              "Which direction counts as an improvement for this metric. It defaults to up beside an authored trend. When trend is read from the delta's sign, write good too: without it the delta shows only an arrow, neither improving nor worsening.",
           }),
           series: list(num({ required: true, min: -1e12, max: 1e12 }), { maxItems: 60 }),
           caption: str({ maxLength: 120 }),

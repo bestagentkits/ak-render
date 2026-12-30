@@ -26,6 +26,8 @@ export function deckRuntime(motion?: string): string {
   var helpPanel = document.querySelector('[data-ak-panel="help"]');
   var toast = document.querySelector('.ak-toast');
   var count = bar.querySelector('[data-ak-do="jump"]');
+  var more = bar.querySelector('[data-ak-do="more"]');
+  var extras = bar.querySelector('.ak-extra');
   var KEY = 'ak-deck:' + root.getAttribute('data-deck-id');
   var AUTOPLAY_MS = 8000;
   var index = 0, step = 0, loop = false, timer = 0, idleTimer = 0, toastTimer = 0, typed = '', typedTimer = 0, room = 88, returnFocus = null;
@@ -49,7 +51,9 @@ export function deckRuntime(motion?: string): string {
      Set here because engines do not re-run container-unit maths for a frame
      that was not displayed. */
   function fit() {
-    /* The toolbar may wrap; a scrolling slide keeps clear of its real height. */
+    /* A wider window shows every control, so there is no panel left to close. */
+    if (menuOpen() && !more.offsetWidth) menu(false);
+    /* A scrolling slide keeps clear of the toolbar's real height. */
     var tools = bar.getBoundingClientRect();
     if (tools.height) {
       room = Math.max(88, Math.ceil(window.innerHeight - tools.top) + 12);
@@ -127,6 +131,7 @@ export function deckRuntime(motion?: string): string {
     autoplay(false);
     overview(false);
     blackout(false);
+    menu(false);
     jumpPanel.hidden = helpPanel.hidden = toast.hidden = true;
     hold(null);
     frozen = true;
@@ -197,6 +202,14 @@ export function deckRuntime(motion?: string): string {
   function uncovered() {
     if (timer && !covered()) autoplay(true);
   }
+  /* On a narrow screen the less used controls sit behind "More". */
+  function menuOpen() { return bar.classList.contains('ak-more'); }
+  function menu(on) {
+    if (on === menuOpen()) return;
+    bar.classList.toggle('ak-more', on);
+    more.setAttribute('aria-expanded', String(on));
+    wake();
+  }
   function focusSlide() {
     slides.forEach(function (slide) { slide.removeAttribute('tabindex'); });
     slides[index].setAttribute('tabindex', '-1');
@@ -219,6 +232,7 @@ export function deckRuntime(motion?: string): string {
     if (on === root.classList.contains('ak-overview')) return;
     root.classList.toggle('ak-overview', on);
     pressed('overview', on);
+    menu(false);
     slides.forEach(function (slide) { slide.removeAttribute('tabindex'); });
     fit();
     wake();
@@ -297,7 +311,8 @@ export function deckRuntime(motion?: string): string {
     blackout: function () { blackout(veil.hidden); },
     theme: theme,
     fullscreen: fullscreen,
-    help: function () { panel(helpPanel, helpPanel.hidden); }
+    help: function () { panel(helpPanel, helpPanel.hidden); },
+    more: function () { menu(!menuOpen()); }
   };
 
   /* The toolbar leaves after a quiet moment; focus or the pointer on it keeps it. */
@@ -306,7 +321,7 @@ export function deckRuntime(motion?: string): string {
     root.classList.remove('ak-idle');
     clearTimeout(idleTimer);
     idleTimer = setTimeout(function () {
-      if (root.classList.contains('ak-overview') || !jumpPanel.hidden || !helpPanel.hidden) return;
+      if (root.classList.contains('ak-overview') || !jumpPanel.hidden || !helpPanel.hidden || menuOpen()) return;
       if (bar.matches(':hover') || bar.contains(document.activeElement)) return;
       root.classList.add('ak-idle');
     }, root.classList.contains('ak-immersive') ? 1200 : 3000);
@@ -329,6 +344,7 @@ export function deckRuntime(motion?: string): string {
     if (frozen || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
     if (key === 'Escape') {
       if (!veil.hidden) blackout(false);
+      else if (menuOpen()) { menu(false); more.focus({ preventScroll: true }); }
       else if (!jumpPanel.hidden) panel(jumpPanel, false);
       else if (!helpPanel.hidden) panel(helpPanel, false);
       else if (root.classList.contains('ak-overview')) overview(false, true);
@@ -382,7 +398,18 @@ export function deckRuntime(motion?: string): string {
     var button = target.closest('[data-ak-do]');
     if (button) {
       if (bar.contains(button)) pointed = event.detail > 0 ? button : null;
-      actions[button.getAttribute('data-ak-do')]();
+      var name = button.getAttribute('data-ak-do');
+      /* What covers the slide closes the panel first, so focus returns to "More". */
+      if (menuOpen() && extras.contains(button) && /^(blackout|fullscreen|help)$/.test(name)) {
+        more.focus({ preventScroll: true });
+        menu(false);
+      }
+      actions[name]();
+      return;
+    }
+    /* A tap beside the open panel only closes it; the deck stays where it was. */
+    if (menuOpen()) {
+      if (!bar.contains(target)) menu(false);
       return;
     }
     if (target === veil) { blackout(false); return; }
@@ -427,6 +454,7 @@ export function deckRuntime(motion?: string): string {
     touch = null;
     if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy) * 1.5) {
       event.preventDefault();
+      menu(false);
       /* A swipe on a black screen only lifts it; the deck stays where it was. */
       if (!veil.hidden) blackout(false);
       else if (dx < 0) next(); else back();
@@ -442,6 +470,9 @@ export function deckRuntime(motion?: string): string {
   });
   document.addEventListener('mousemove', wake);
   document.addEventListener('focusin', wake);
+  document.addEventListener('focusin', function (event) {
+    if (menuOpen() && event.target !== more && !extras.contains(event.target)) menu(false);
+  });
   document.addEventListener('fullscreenchange', function () { immersive(Boolean(document.fullscreenElement)); });
   window.addEventListener('resize', fit);
   window.addEventListener('hashchange', function () {

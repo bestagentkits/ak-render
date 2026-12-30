@@ -11,6 +11,8 @@ const EN = {
   more: 'More',
   reviewChanged: 'Changed',
   reviewNew: 'New',
+  // The words the compiler writes above a callout (`render/chrome-strings.ts`).
+  tones: { info: 'Note', success: 'Done', warning: 'Warning', danger: 'Danger' },
   read: 'Read',
   readTip: 'Read the page as people will see it',
   edit: 'Edit',
@@ -204,6 +206,7 @@ const VI = {
   more: 'Thêm',
   reviewChanged: 'Đã đổi',
   reviewNew: 'Mới',
+  tones: { info: 'Ghi chú', success: 'Hoàn thành', warning: 'Cảnh báo', danger: 'Nguy hiểm' },
   read: 'Đọc',
   readTip: 'Xem trang như người đọc sẽ thấy',
   edit: 'Sửa',
@@ -376,5 +379,5 @@ const VI = {
 VI.glyphs = EN.glyphs;
 
 export function stringsFor(lang) {
-  return /^vi\b/iu.test(lang ?? '') ? VI : EN;
+  return /^vi(?![a-z])/iu.test(lang ?? '') ? VI : EN;
 }

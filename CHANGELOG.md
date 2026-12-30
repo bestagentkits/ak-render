@@ -9,6 +9,153 @@ Release mechanics and the compatibility contract live in
 
 ## [Unreleased]
 
+### Added
+
+- Each theme preset now has its own deck design: cover, section, title, panel
+  and table treatments follow the preset's `skin` recipe in the web deck, PDF,
+  PNG and video. `theme.recipes.skin: none` keeps the plain layouts, and
+  PowerPoint export is unchanged. (#523)
+- `describe deck` says what each slot takes and what one object of a
+  `kpi.metrics`, `process.steps` or `roadmap.phases` row stands for, and deck
+  audit findings carry the JSON `paths` of the objects they name. (#523)
+- Docs Studio's empty state has **New document** and **Import a page**
+  buttons. (#524)
+- Local MCP `export` writes a spec or deck to PNG, PDF or (deck) PPTX, and
+  `show: true` returns the PNG as image content so an agent can look at its
+  page. `repair` (in place), `audit-ui`, `audit-motion` and `publish` take
+  `file` like `validate` and `render`. `export` writes to exactly the `out`
+  path given, attaches a slide asked for twice once, and refuses `slides`
+  without `show`. (#527)
+- Skills over MCP serve chart and slide-deck references, and the MCP skill
+  covers decks and the `document` tool. (#527)
+
+### Changed
+
+- Every built-in preset now draws callouts, code panels and diagram fallbacks in
+  its own way. `editorial` and `product-studio` align section headings with the
+  content below, and `terminal-mono` keeps its scanlines on the title only.
+  (#525)
+- MCP `catalog` answers with the compact text the CLI prints (about a third of
+  the size); `format: "json"` returns the previous listing. (#527)
+
+### Fixed
+
+- In Canvas Studio, a picture that was still being read when a design failed to
+  load no longer clears the message about another file that was not added.
+  (#532)
+- A black screen set in the audience window just as the presenter connects
+  stays up, instead of being undone while the presenter shows it as on. (#532)
+- `validate` and `repair` report a `canvas-frame` whose `widgets` entry has a
+  numeric `layer` or `block` instead of crashing with a `TypeError`.
+- On a phone the presented deck keeps its toolbar on one row, with less used
+  controls under "More controls", and shows each slide as a full-height card on
+  a themed backdrop. In a Vietnamese deck (`meta.lang: vi`) the controls in
+  that panel are named in Vietnamese. (#523)
+- Bullets on a centred slide stay beside their words, and a short table no
+  longer stretches its rows over the whole frame. (#523)
+- Deck validation reports unknown layouts, slots and theme presets in the same
+  pass as shape errors, and names the accepted values. (#523)
+- Edit and Review mode keep the page's design: the hero's eyebrow, frame,
+  display size, title accents, actions and picture, the callout's tone word and
+  icon, section heads, and list, table and code titles look as they do in Read.
+  Published HTML and saved specs are unchanged. (#524)
+- Edit and Review mode also keep the callout title and code caption styles of
+  presets such as `editorial` and `newspaper`, and on a Vietnamese page a
+  callout added in Edit mode is labelled in Vietnamese. (#524)
+- Table cells in Edit mode sit side by side instead of stacking. (#524)
+- The floating editor bar is opaque, so charts do not show through it, and the
+  save options arrow is joined to **Save**, so it no longer reads as part of
+  **More**. In Docs Studio the bar stays on one row on a 1440 px screen. (#524)
+- Docs Studio's header takes two rows instead of three on a phone, and the
+  "not opened yet" label is no longer coloured as a warning. (#524)
+- On a 320px screen Docs Studio puts the theme button beside the title, so it
+  no longer wraps to a third header row. (#524)
+- Funnel, waterfall, heatmap and gauge charts fit a phone and a narrow card:
+  under 560px they switch to a narrow drawing with readable labels, instead of
+  scrolling values out of sight or shrinking text. Every value is on screen
+  except a heatmap cell's, which shows on hover or focus as on the wide drawing.
+  The wide drawing is unchanged. (#526)
+- A KPI card with a signed `delta` and no `trend` shows the arrow its sign
+  states, not a neutral arrow. It is judged good or bad only when `good` is
+  written, and a delta without a digit states no direction. A written `trend` is
+  kept as it is. (#526)
+- A page with a Vietnamese `meta.locale` no longer mixes English into its own
+  chrome: badges, chart and table labels, buttons, the calendar, the words the
+  page script writes after load and screen-reader text are in Vietnamese, VND
+  prints as `1.234.568 ₫`, and dates and yes/no follow. Words you write are
+  never translated, and English pages are unchanged. The 3D runtime, the
+  diagram viewer, decks and the editor stay English. (#526)
+- `audit-ui --preset publication` (CLI and local MCP) starts the same browser
+  `export` does, so an installed Chrome or Edge no longer ends in
+  `audit/browser-unavailable`; `AK_RENDER_CHROMIUM` is honoured. (#526)
+  An installed browser that will not start (a snap stub) now falls back to
+  Playwright's, and a bad `AK_RENDER_CHROMIUM` is answered with a fix that says
+  to correct it.
+- `audit-ui` evidence screenshots are taken at rest: a counting figure is no
+  longer caught half way, and entrance animations no longer hide a title.
+  (#526)
+- A diagram without an adapter names nodes by label instead of repeating raw
+  ids, gathers each node's outgoing connections under it, numbers a sequence,
+  turns long or narrow chains vertical, and drops a drawing title or `caption`
+  that repeats the block heading. Slides keep their compact list. (#525)
+- The still picture of a 3D scene (no JavaScript, no WebGL, print, export) shows
+  its floor, contact shadows and shaded solids instead of flat circles. (#525)
+- `validate` suggests and `repair` applies safe fixes for common wrong names
+  (`time` for `when`, `description` for `text`, `checked` for `done`,
+  `children` for `blocks` and others), a number where text is wanted and a lone
+  string in an object list. A YAML `{ text: Yes, two months }` comma gets a
+  quoting hint, and a YAML repair renames keys in place, keeping comments. (#527)
+- `repair` writes only the values it fixes: long lines, numbers such as `007`,
+  flow maps, spacing and integers too large for a JavaScript number keep their
+  source text, in YAML and JSON.
+- `describe --compact` names the `blocks` slot and shows chart `series` fields;
+  one unknown type no longer fails a `describe` batch and names close types or
+  where a deck or compose intent is described. `search-catalog` finds chart
+  kinds and slide decks, and a mistyped command suggests the command. (#527)
+- The `initialize` instructions of the local and hosted servers no longer
+  point older MCP clients at a skill they cannot read. (#527)
+- Bar, line, area, donut, progress, scatter, histogram, stacked and treemap
+  charts fit a phone and a narrow card: under 560px they switch to a narrow
+  drawing, so values are read without scrolling. A treemap cell too small for
+  its name is listed under the drawing. A chart with `labels: auto` that shows
+  only some of its values keeps the wide drawing, scaled, on a phone. The wide
+  drawing is unchanged, and pages with these charts change emitted bytes.
+  (#530)
+- A negative value that reaches the floor of a bar chart sits inside its bar
+  instead of over the category label. (#530)
+- One very long KPI figure shrinks on its own; the other figures of its grid
+  keep their size. (#530)
+- Tilted KPI cards (the `paper-ink` preset) no longer make the printed page a
+  pixel too wide. (#530)
+- MCP and CLI `repair` with `file` keeps comments, layout and large integers
+  when a fixed value is a block scalar or carries a tag. A file it cannot fix
+  in place is left untouched and reported as not repaired instead of being
+  written out again. (#530)
+- `export` falls back to Playwright's browser when the installed one will not
+  start, as `audit-ui` does. (#530)
+- A page with an underscore locale tag such as `vi_VN` shows the editor in
+  Vietnamese. (#530)
+- `audit-ui` evidence screenshots leave out the floating "Select text to
+  comment" hint. (#530)
+- The `kpi` `good` description says that an inferred delta without `good` shows
+  only an arrow. (#530)
+- `repair` no longer rewrites a flow collection that holds a YAML alias or a
+  comment when it would expand the alias or drop the comment: it wraps the
+  source where it can, and otherwise reports the fix as not applied. (#530)
+- A file that is not UTF-8 is refused instead of being written back with
+  replacement characters, by `repair` and `patch` on a file, the CLI, the
+  document store, and the Motion and Canvas studios. Backups in the document
+  store keep the exact bytes. (#530)
+- Narrow scatter and line drawings wrap long axis titles and marker labels onto
+  their own lines, and narrow stacked bar, bar and waterfall drawings give a
+  marker its own line, so nothing is cut or drawn over a value. (#530)
+- Long category names on a wide chart are clipped only where they would run
+  into each other, between whole characters, and marker labels that would
+  overlap take separate lines. (#530)
+- `patch` on a spec file keeps its byte order mark. (#530)
+- A pie or donut with a negative value warns that the value is left out of the
+  slices and the total. (#530)
+
 ## [0.9.0] - 2026-12-30
 
 The 12 built-in themes now each look distinct, and pages read and print better on

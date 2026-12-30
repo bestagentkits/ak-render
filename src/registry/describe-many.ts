@@ -9,12 +9,16 @@
  * one short line each, and drops the prose.
  */
 
+import { COMPOSE_INTENTS } from '../compose/compose.js';
+import { DECK_OUTLINE_INTENT } from '../deck/agent/outline-compose.js';
 import { RenderError } from '../errors.js';
+import { suggestNames } from '../icons/icon-catalog.js';
 import { specificMotionPresetsFor } from '../motion/recipes.js';
+import { recipes } from '../recipes/index.js';
 import type { BlockCategory } from './block-module.js';
 import { CATALOG_SEARCH_LIMITS, searchCatalog } from './catalog-search.js';
 import type { PropSchema } from './prop-schema.js';
-import { describe } from './registry.js';
+import { blockTypes, describe } from './registry.js';
 import type { BlockDefinition, SlotSpec } from './roster.js';
 
 /** The authoring essentials of one block, one line per prop. */
@@ -31,7 +35,10 @@ export interface CompactBlockDescription {
    * one printed earlier reads `, like <prop>` with its fields left out.
    */
   props: string[];
-  /** `name: accepts[, min..max]`, when the block takes child blocks. */
+  /**
+   * `key: accepts[, min..max]`, when the block takes child blocks. `key` is the
+   * one the spec writes: the child slot is written `blocks`.
+   */
   slots?: string[];
   /** Allowed direct parents, when the block may only sit inside some types. */
   parents?: string[];
@@ -48,6 +55,13 @@ export interface CompactBlockDescription {
 
 export type BlockDescription = BlockDefinition | CompactBlockDescription;
 
+/** A type in a batch that no contract could be given for, and what to do instead. */
+export interface UnknownBlockDescription {
+  type: string;
+  error: string;
+  closest: string[];
+}
+
 export interface DescribeManyOptions {
   compact?: boolean;
 }
@@ -58,6 +72,24 @@ export const DESCRIBE_MANY_LIMIT = 12;
 /** How many suggestions an unknown type error offers. */
 const SUGGESTIONS = 3;
 
+/**
+ * A shape as the spec writes it, such as `[{label, values: [number]}]`. Text
+ * fields go by name alone; other kinds are named.
+ */
+function shapeLabel(schema: PropSchema): string {
+  if (schema.kind === 'list') return `[${shapeLabel(schema.of)}]`;
+  if (schema.kind !== 'object') return schema.kind;
+  const fields = Object.entries(schema.fields).map(([name, field]) =>
+    field.kind === 'string' || field.kind === 'text' ? name : `${name}: ${shapeLabel(field)}`,
+  );
+  return `{${fields.join(', ')}}`;
+}
+
+/** Whether an option of a `oneOf` holds fields that its kind alone would hide. */
+function holdsFields(schema: PropSchema): boolean {
+  return schema.kind === 'object' || (schema.kind === 'list' && holdsFields(schema.of));
+}
+
 function kindLabel(schema: PropSchema): string {
   switch (schema.kind) {
     case 'list':
@@ -65,7 +97,9 @@ function kindLabel(schema: PropSchema): string {
     case 'record':
       return `record<${kindLabel(schema.of)}>`;
     case 'oneOf':
-      return `oneOf<${[...new Set(schema.options.map(kindLabel))].join('|')}>`;
+      return schema.options.some(holdsFields)
+        ? schema.options.map(shapeLabel).join(' or ')
+        : `oneOf<${[...new Set(schema.options.map(kindLabel))].join('|')}>`;
     default:
       return schema.kind;
   }
@@ -161,7 +195,7 @@ function slotLine(name: string, slot: SlotSpec): string {
     slot.min === undefined && slot.max === undefined
       ? ''
       : `, ${slot.min ?? 0}..${slot.max ?? 'any'}`;
-  return `${name}: ${accepts}${bounds}`;
+  return `${name === 'children' ? 'blocks' : name}: ${accepts}${bounds}`;
 }
 
 /** The compact form of one full contract. */
@@ -188,23 +222,59 @@ export function compactDescription(definition: BlockDefinition): CompactBlockDes
   };
 }
 
+/** Why `type` is not a block type when it names something else this package has. */
+function otherKindHint(type: string): string | undefined {
+  if (type === 'deck') return 'is a document, not a block type: describe deck on its own';
+  if ((COMPOSE_INTENTS as readonly string[]).includes(type) || type === DECK_OUTLINE_INTENT) {
+    return `is a compose intent, not a block type: use compose (describe intent "${type}" gives its content schema; on the command line: ak-render compose intents --json)`;
+  }
+  if (recipes().some((entry) => entry.name === type)) {
+    return `is a page recipe, not a block type: recipe ${type} prints its starter spec`;
+  }
+  return undefined;
+}
+
+/** Up to three block types an unknown one most likely meant, typos first. */
+function closestTypes(type: string): string[] {
+  // A type longer than a search query cannot be a near miss worth suggesting.
+  if (type.length > CATALOG_SEARCH_LIMITS.maxQueryLength) return [];
+  const known = blockTypes();
+  const typos = suggestNames(type.toLowerCase(), known, SUGGESTIONS);
+  const searched = searchCatalog(type)
+    .map((hit) => hit.type)
+    .filter((candidate) => known.includes(candidate));
+  return [...new Set([...typos, ...searched])].slice(0, SUGGESTIONS);
+}
+
 /** `describe`, with up to three suggested types when the type is unknown. */
 function describeOrSuggest(type: string): BlockDefinition {
   try {
     return describe(type);
   } catch (error) {
     if (!(error instanceof RenderError) || error.code !== 'SPEC_UNKNOWN_BLOCK') throw error;
-    // A type longer than a search query cannot be a near miss worth suggesting.
-    const closest =
-      type.length > CATALOG_SEARCH_LIMITS.maxQueryLength
-        ? []
-        : searchCatalog(type, SUGGESTIONS).map((hit) => hit.type);
+    const other = otherKindHint(type);
+    const closest = other === undefined ? closestTypes(type) : [];
     const hint = closest.length === 0 ? '' : `; closest: ${closest.join(', ')}`;
-    throw new RenderError('SPEC_UNKNOWN_BLOCK', `unknown block type "${type}"${hint}`, {
+    const message =
+      other === undefined ? `unknown block type "${type}"${hint}` : `"${type}" ${other}`;
+    throw new RenderError('SPEC_UNKNOWN_BLOCK', message, {
       path: 'types',
       details: { type, closest },
     });
   }
+}
+
+/** The distinct types of one call, within its limit. */
+function distinctTypes(types: readonly string[]): string[] {
+  const distinct = [...new Set(types)];
+  if (distinct.length === 0 || distinct.length > DESCRIBE_MANY_LIMIT) {
+    throw new RenderError(
+      'SPEC_VALIDATION_ERROR',
+      `describe takes 1 to ${DESCRIBE_MANY_LIMIT} distinct block types, got ${distinct.length}`,
+      { path: 'types', details: { count: distinct.length, limit: DESCRIBE_MANY_LIMIT } },
+    );
+  }
+  return distinct;
 }
 
 /**
@@ -227,14 +297,35 @@ export function describeMany(
   types: readonly string[],
   options: DescribeManyOptions = {},
 ): BlockDescription[] {
-  const distinct = [...new Set(types)];
-  if (distinct.length === 0 || distinct.length > DESCRIBE_MANY_LIMIT) {
-    throw new RenderError(
-      'SPEC_VALIDATION_ERROR',
-      `describe takes 1 to ${DESCRIBE_MANY_LIMIT} distinct block types, got ${distinct.length}`,
-      { path: 'types', details: { count: distinct.length, limit: DESCRIBE_MANY_LIMIT } },
-    );
-  }
-  const contracts = distinct.map(describeOrSuggest);
+  const contracts = distinctTypes(types).map(describeOrSuggest);
   return options.compact === true ? contracts.map(compactDescription) : contracts;
+}
+
+/**
+ * `describeMany` for a tool call: an unknown type takes its own entry, saying
+ * what to do, and the others are still described. A call that names no known
+ * type at all throws, as `describeMany` does.
+ */
+export function describeBatch(
+  types: readonly string[],
+  options: DescribeManyOptions = {},
+): (BlockDescription | UnknownBlockDescription)[] {
+  const distinct = distinctTypes(types);
+  let firstError: RenderError | undefined;
+  const entries = distinct.map((type): BlockDescription | UnknownBlockDescription => {
+    try {
+      const contract = describeOrSuggest(type);
+      return options.compact === true ? compactDescription(contract) : contract;
+    } catch (error) {
+      if (!(error instanceof RenderError) || error.code !== 'SPEC_UNKNOWN_BLOCK') throw error;
+      firstError ??= error;
+      return {
+        type,
+        error: error.message,
+        closest: (error.details?.closest as string[] | undefined) ?? [],
+      };
+    }
+  });
+  if (firstError !== undefined && entries.every((entry) => 'error' in entry)) throw firstError;
+  return entries;
 }

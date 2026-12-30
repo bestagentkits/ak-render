@@ -15,6 +15,69 @@ ${blocks}`;
 }
 
 describe('showcase blocks', () => {
+  it('reads a KPI direction from the sign of its delta unless trend is written', () => {
+    const { html } = compile(
+      page(`  - type: kpi
+    items:
+      - { label: Rise, value: '1', delta: '+31%', good: up }
+      - { label: Fall, value: '1', delta: '−4%', good: up }
+      - { label: Cost, value: '1', delta: '-12ms', good: down }
+      - { label: Held, value: '1', delta: '+31%', trend: flat }
+      - { label: Zero, value: '1', delta: '+0.0%' }
+      - { label: Plain, value: '1', delta: '31%' }
+`),
+    );
+    const deltas = [...html.matchAll(/<p class="ak-kpi-delta">(.*?)<\/p>/gu)].map((m) => m[1]);
+    expect(deltas).toEqual([
+      '<span aria-hidden="true">↗</span>+31%<span class="ak-sr"> (improving)</span>',
+      '<span aria-hidden="true">↘</span>−4%<span class="ak-sr"> (worsening)</span>',
+      '<span aria-hidden="true">↘</span>-12ms<span class="ak-sr"> (improving)</span>',
+      '<span aria-hidden="true">→</span>+31%',
+      '<span aria-hidden="true">→</span>+0.0%',
+      '<span aria-hidden="true">→</span>31%',
+    ]);
+  });
+
+  it('judges no KPI whose direction it inferred unless good is written', () => {
+    const { html } = compile(
+      page(`  - type: kpi
+    items:
+      - { label: Churn, value: '4%', delta: '-1.2 pts' }
+      - { label: Rise, value: '1', delta: '+31%' }
+      - { label: Said, value: '1', trend: down, delta: '-2' }
+`),
+    );
+    expect(
+      [...html.matchAll(/<li class="ak-kpi-card" data-verdict="(\w+)"/gu)].map((m) => m[1]),
+    ).toEqual([
+      'neutral',
+      'neutral',
+      // A written trend keeps the schema's default of "up is good".
+      'bad',
+    ]);
+    expect(
+      [...html.matchAll(/<span aria-hidden="true">([↗↘→])<\/span>/gu)].map((m) => m[1]),
+    ).toEqual(['↘', '↗', '↘']);
+    expect(html.match(/\(worsening\)/gu)).toHaveLength(1);
+    expect(html).not.toContain('(improving)');
+  });
+
+  it('infers no KPI direction from a placeholder without a digit', () => {
+    const { html } = compile(
+      page(`  - type: kpi
+    items:
+      - { label: A, value: '1', delta: '-', good: up }
+      - { label: B, value: '1', delta: '- n/a', good: up }
+      - { label: C, value: '1', delta: '+ TBD', good: up }
+`),
+    );
+    expect(
+      [...html.matchAll(/<span aria-hidden="true">([↗↘→])<\/span>/gu)].map((m) => m[1]),
+    ).toEqual(['→', '→', '→']);
+    expect(html).not.toContain('(worsening)');
+    expect(html).not.toContain('(improving)');
+  });
+
   it('splits the hero title into word wrappers without changing its text', () => {
     const { html } = compile(page(''));
     expect(html).toContain(

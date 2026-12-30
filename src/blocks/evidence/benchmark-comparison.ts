@@ -31,6 +31,7 @@ import {
   stringProp,
   titleHeader,
 } from '../../render/block-helpers.js';
+import { type Chrome, type ChromeKey, chromeFor } from '../../render/chrome-strings.js';
 import { escapeAttribute, escapeText, escapeUrl, inlineHtml } from '../../render/escape.js';
 import type { RenderContext } from '../../render/render-context.js';
 import {
@@ -199,7 +200,7 @@ function signed(value: number, text: string): string {
   return `${value < 0 ? MINUS : '+'}${text}`;
 }
 
-function changeCell(metric: Metric, comparison: MetricComparison): string {
+function changeCell(metric: Metric, comparison: MetricComparison, chrome: Chrome): string {
   const absolute = signed(
     comparison.delta,
     formatMeasure(Math.abs(comparison.delta), metric.format),
@@ -211,9 +212,9 @@ function changeCell(metric: Metric, comparison: MetricComparison): string {
       `${groupedNumber(Math.abs(comparison.percent), 1, undefined, metric.format.marks)}%`,
     );
   } else if (comparison.delta !== 0) {
-    relative = 'new';
+    relative = chrome('new');
   }
-  return `<td class="ak-num ak-bench-delta" data-label="Change">${escapeText(absolute)}${
+  return `<td class="ak-num ak-bench-delta" data-label="${escapeAttribute(chrome('Change'))}">${escapeText(absolute)}${
     relative === '' ? '' : `<span class="ak-bench-pct">${escapeText(relative)}</span>`
   }</td>`;
 }
@@ -224,15 +225,19 @@ interface Columns {
   candidate: string;
 }
 
-function metricRow(metric: Metric, columns: Columns): { row: string; verdict: Verdict } {
+function metricRow(
+  metric: Metric,
+  columns: Columns,
+  chrome: Chrome,
+): { row: string; verdict: Verdict } {
   const comparison = compareMetric(metric.baseline, metric.candidate, metric.better);
   const row = [
     `<tr data-verdict="${comparison.verdict}">`,
-    `<th scope="row"><span class="ak-bench-metric">${escapeText(metric.label)}</span><span class="ak-bench-better">${metric.better} is better</span></th>`,
+    `<th scope="row"><span class="ak-bench-metric">${escapeText(metric.label)}</span><span class="ak-bench-better">${chrome(`${metric.better} is better` as ChromeKey)}</span></th>`,
     `<td class="ak-num" data-label="${escapeAttribute(columns.baseline)}">${escapeText(formatMeasure(metric.baseline, metric.format))}</td>`,
     `<td class="ak-num" data-label="${escapeAttribute(columns.candidate)}">${escapeText(formatMeasure(metric.candidate, metric.format))}</td>`,
-    changeCell(metric, comparison),
-    `<td data-label="Verdict"><span class="ak-badge" data-tone="${VERDICT_TONES[comparison.verdict]}">${comparison.verdict}</span></td>`,
+    changeCell(metric, comparison, chrome),
+    `<td data-label="${escapeAttribute(chrome('Verdict'))}"><span class="ak-badge" data-tone="${VERDICT_TONES[comparison.verdict]}">${chrome(comparison.verdict)}</span></td>`,
     '</tr>',
   ].join('');
   return { row, verdict: comparison.verdict };
@@ -243,21 +248,25 @@ function sideLabel(node: IrNode, key: 'baseline' | 'candidate'): string {
   return isPlainObject(side) ? str(side.label) : '';
 }
 
-function notes(node: IrNode): string {
+function notes(node: IrNode, chrome: Chrome): string {
   const entries: string[] = [];
   const method = stringProp(node, 'method');
   if (method !== '')
-    entries.push(`<div><dt>Method</dt><dd>${inlineHtml(node.props.method)}</dd></div>`);
+    entries.push(
+      `<div><dt>${chrome('Method')}</dt><dd>${inlineHtml(node.props.method)}</dd></div>`,
+    );
   const limitations = stringProp(node, 'limitations');
   if (limitations !== '') {
-    entries.push(`<div><dt>Limitations</dt><dd>${inlineHtml(node.props.limitations)}</dd></div>`);
+    entries.push(
+      `<div><dt>${chrome('Limitations')}</dt><dd>${inlineHtml(node.props.limitations)}</dd></div>`,
+    );
   }
   const source = node.props.source;
   if (isPlainObject(source) && str(source.label) !== '') {
     const label = escapeText(str(source.label));
     const href = str(source.href);
     entries.push(
-      `<div><dt>Source</dt><dd>${
+      `<div><dt>${chrome('Source')}</dt><dd>${
         href === ''
           ? label
           : `<a href="${escapeAttribute(escapeUrl(href))}" rel="noreferrer noopener">${label}</a>`
@@ -270,28 +279,32 @@ function notes(node: IrNode): string {
 function render(node: IrNode, context: RenderContext): string {
   const baseline = sideLabel(node, 'baseline');
   const candidate = sideLabel(node, 'candidate');
+  const chrome = chromeFor(context.ir.meta.locale);
   const rows = readMetrics(node, numberMarks(context.ir.meta.locale)).map((metric) =>
-    metricRow(metric, { baseline, candidate }),
+    metricRow(metric, { baseline, candidate }, chrome),
   );
   const title = stringProp(node, 'title');
-  const caption = title === '' ? `${candidate} compared with ${baseline}` : title;
+  const caption = title === '' ? `${candidate} ${chrome('compared with')} ${baseline}` : title;
   const table = [
     `<div class="ak-table-wrap"><table><caption class="ak-sr">${escapeText(caption)}</caption>`,
-    '<thead><tr><th scope="col">Metric</th>',
+    `<thead><tr><th scope="col">${chrome('Metric')}</th>`,
     `<th scope="col" class="ak-num">${escapeText(baseline)}</th>`,
     `<th scope="col" class="ak-num">${escapeText(candidate)}</th>`,
-    '<th scope="col" class="ak-num">Change</th><th scope="col">Verdict</th></tr></thead>',
+    `<th scope="col" class="ak-num">${chrome('Change')}</th><th scope="col">${chrome('Verdict')}</th></tr></thead>`,
     `<tbody>${rows.map((entry) => entry.row).join('')}</tbody></table></div>`,
   ].join('');
   const summary = `<p class="ak-bench-summary"><span class="ak-bench-versus"><strong>${escapeText(
     candidate,
-  )}</strong> vs ${escapeText(baseline)}</span><span class="ak-bench-tally">${escapeText(
-    verdictSummary(rows.map((entry) => entry.verdict)),
+  )}</strong> ${chrome('vs')} ${escapeText(baseline)}</span><span class="ak-bench-tally">${escapeText(
+    verdictSummary(
+      rows.map((entry) => entry.verdict),
+      chrome,
+    ),
   )}</span></p>`;
   return element(
     'section',
     nodeAttributes(node, { class: 'ak-block ak-bench' }),
-    [titleHeader(node), summary, table, notes(node)].join(''),
+    [titleHeader(node), summary, table, notes(node, chrome)].join(''),
   );
 }
 

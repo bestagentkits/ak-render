@@ -119,10 +119,11 @@ describe('remote MCP: discovery', () => {
       { cwd: '/', home: '/' },
     );
     const local = (stdio?.result as { tools: { name: string }[] } | undefined)?.tools ?? [];
-    expect(local.length).toBe(18);
-    // The stdio tools in order, then the tools only a hosted server has.
+    expect(local.length).toBe(19);
+    // The stdio tools in order, without `export`, which needs a local browser and
+    // disk, then the tools only a hosted server has.
     expect(remote.map((entry) => entry.name)).toEqual([
-      ...local.map((entry) => entry.name),
+      ...local.map((entry) => entry.name).filter((name) => name !== 'export'),
       'artifact-export',
       'destination',
     ]);
@@ -162,7 +163,11 @@ describe('remote MCP: discovery', () => {
       version: VERSION,
       build: 'abc123',
       protocolVersions: ['2026-07-28', '2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'],
-      tools: [...LOCAL_TOOLS.map((tool) => tool.name), 'artifact-export', 'destination'],
+      tools: [
+        ...LOCAL_TOOLS.map((tool) => tool.name).filter((name) => name !== 'export'),
+        'artifact-export',
+        'destination',
+      ],
       capabilityManifestVersion: CAPABILITY_MANIFEST_VERSION,
       toolManifestHash: expect.stringMatching(/^sha256:[0-9a-f]{64}$/u),
     });
@@ -196,7 +201,10 @@ describe('remote MCP: discovery', () => {
     const discover = await handleRequest(request('server/discover', {}), env);
     expect(discover.status).toBe(200);
     const discovered = ((await discover.json()) as { result: Record<string, unknown> }).result;
-    expect(discovered.instructions).toBe(REMOTE_INSTRUCTIONS);
+    // Only this revision can read a skill, so only here do they name it.
+    expect(String(discovered.instructions).startsWith(`${REMOTE_INSTRUCTIONS}\n`)).toBe(true);
+    expect(discovered.instructions).toContain('skill://ak-render/SKILL.md');
+    expect(REMOTE_INSTRUCTIONS).not.toContain('skill://');
     expect(discovered.supportedVersions).toEqual(remoteVersion(env).protocolVersions);
     const listed = await handleRequest(request('tools/list', {}), env);
     const tools = (
@@ -228,7 +236,9 @@ describe('remote MCP: discovery', () => {
 
   it('serves catalog, search-catalog, describe, recipes, recipe and themes without a bearer', async () => {
     const { env, fetchMock } = harness();
-    expect((await tool(env, 'catalog', {}, null)).payload['blockCount']).toBeGreaterThan(40);
+    expect(
+      (await tool(env, 'catalog', { format: 'json' }, null)).payload['blockCount'],
+    ).toBeGreaterThan(40);
     const search = await tool(env, 'search-catalog', { query: 'architecture diagram' }, null);
     expect(search.reply.isError).toBeUndefined();
     expect((search.payload as unknown as { type: string }[])[0]?.type).toBe('diagram-panel');

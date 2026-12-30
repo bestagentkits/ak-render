@@ -78,7 +78,7 @@ describe('capability manifest', () => {
     expect(first.tools[0]).toEqual({
       name: 'catalog',
       inputSchemaHash: await sha256(canonicalJson(TOOL.inputSchema)),
-      resultContract: 1,
+      resultContract: 2,
       auth: 'none',
       annotations: READ_ONLY,
     });

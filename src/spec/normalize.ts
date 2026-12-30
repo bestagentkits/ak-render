@@ -11,6 +11,7 @@
 import { checkSeriesLengths } from '../blocks/chart/chart.js';
 import type { DataRow } from '../data/dataset-types.js';
 import { resolveKpiCites } from '../data/kpi-cite.js';
+import { inferKpiTrends } from '../data/kpi-trend.js';
 import { type NumberMarks, numberMarks } from '../data/number-marks.js';
 import { type BlockDataInput, resolveBlockData } from '../data/resolve-block-data.js';
 import { validateDatasets } from '../data/validate-datasets.js';
@@ -18,6 +19,7 @@ import {
   authoredLength,
   type Diagnostic,
   DiagnosticBag,
+  type DiagnosticInput,
   type FixHint,
   pathIndex,
   pathKey,
@@ -120,7 +122,16 @@ function requireString(
     return undefined;
   }
   if (typeof value !== 'string') {
-    bag.add({ code: 'SPEC_VALIDATION_ERROR', path, message: 'expected a string' });
+    const number = typeof value === 'number' && Number.isFinite(value) ? String(value) : undefined;
+    bag.add({
+      code: 'SPEC_VALIDATION_ERROR',
+      path,
+      message: `expected a string${number === undefined ? '' : `; quote it: "${number}"`}`,
+      fixes:
+        number === undefined
+          ? []
+          : [{ rule: 'string/from-number', classification: 'safe', replaceWith: number }],
+    });
     return undefined;
   }
   if (value.length === 0 || value.length > options.maxLength) {
@@ -672,6 +683,20 @@ function closestBlockTypes(
   return [...new Set([...near, ...searched])].slice(0, CLOSEST_BLOCK_TYPES);
 }
 
+/** `children` is what a block with child blocks is often given; the spec writes `blocks`. */
+function childrenKeyDiagnostic(value: unknown, path: string): DiagnosticInput {
+  const blocks = Array.isArray(value) ? value : [value];
+  const safe = blocks.every((block) => isPlainObject(block) && typeof block.type === 'string');
+  return {
+    code: 'SPEC_VALIDATION_ERROR',
+    path: pathKey(path, 'children'),
+    message: 'unknown property "children" for this block; use "blocks"',
+    fixes: [
+      { rule: 'property/alias', classification: safe ? 'safe' : 'ambiguous', renameTo: 'blocks' },
+    ],
+  };
+}
+
 function buildNode(
   entry: unknown,
   parentId: string | null,
@@ -733,6 +758,10 @@ function buildNode(
     }
     if (key === 'blocks') {
       childBlocks = value;
+      continue;
+    }
+    if (key === 'children' && childSlot !== undefined && entry.blocks === undefined) {
+      context.bag.add(childrenKeyDiagnostic(value, path));
       continue;
     }
     if (key === 'visibleWhen') {
@@ -815,6 +844,7 @@ function buildNode(
   }
   if (definition.type === 'kpi') {
     resolveKpiCites(node, rawProps.items, context.datasets, context.bag, context.marks);
+    inferKpiTrends(node, rawProps.items);
   }
   if (definition.data !== undefined) {
     const data = resolveBlockData(dataInput, context.datasets, path, context.bag, {

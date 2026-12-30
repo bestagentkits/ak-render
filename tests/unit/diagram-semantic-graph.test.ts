@@ -128,11 +128,12 @@ describe('diagram semantic graph', () => {
     const workflow = renderDiagramFallback(readDiagramGraph(specs.workflow as never));
     expect(workflow).toContain('aria-label="CI"');
     expect(workflow).toContain('aria-label="Ops"');
-    expect(workflow.match(/<li><code>/gu)).toHaveLength(3);
+    expect(workflow.match(/class="ak-flow-from"/gu)).toHaveLength(3);
+    expect(workflow).not.toContain('<code>');
     const architecture = renderDiagramFallback(readDiagramGraph(specs.architecture as never));
     expect(architecture).toContain('Private VPC');
     // `web` is outside every boundary and still shown.
-    expect(architecture).toContain('<code>web</code>');
+    expect(architecture).toContain('<span class="ak-flow-name">Web</span>');
   });
 
   it('reports dangling references, duplicates, an empty graph and an unknown archetype', () => {
@@ -188,7 +189,9 @@ describe('diagram graph review cases', () => {
   it('does not frame ungrouped nodes as an undeclared group', () => {
     const html = renderDiagramFallback(readDiagramGraph(specs.architecture as never));
     expect(html.match(/class="ak-flow-group"/gu)).toHaveLength(1);
-    expect(html).toContain('<code>web</code>');
+    expect(html).toContain(
+      '<ul class="ak-flow-nodes"><li><span class="ak-flow-node"><span class="ak-flow-name">Web</span></span></li></ul></div>',
+    );
   });
 
   it('does not warn about an empty untyped spec meant only for an adapter', () => {

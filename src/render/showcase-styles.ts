@@ -12,6 +12,7 @@
  */
 
 import { BENTO_CSS } from '../blocks/composition/composition-styles.js';
+import { KPI_FIT_LENGTHS } from '../data/kpi-fit.js';
 import type { RuntimeFeature } from '../registry/roster.js';
 import { EASE_OUT, MID, SLOW, UNIT } from './style-units.js';
 
@@ -28,37 +29,37 @@ const TERMINAL_STEPS = Array.from({ length: TERMINAL_STEP_COUNT }, (_, index) =>
   return `.ak-terminal[data-ak-inview] .ak-term-line:nth-child(${nth}){animation-delay:${(index * 0.08).toFixed(2)}s}`;
 }).join('');
 
-/** Each KPI card's sparkline draws a beat after the previous one. */
 /**
  * A long figure shrinks to its card: the card is the size container, and a
- * character of the heading face takes about 0.68em.
+ * character of the heading face takes about 0.68em. A figure stays on one line;
+ * only the spaces of a sentence may break it.
  */
-const KPI_FIT = Array.from({ length: 21 }, (_, index) => index + 1)
-  .map(
-    (length) =>
-      `html li.ak-kpi-card > .ak-kpi-value[data-ak-len="${length}"]{white-space:nowrap;font-size:min(var(--ak-kpi-size,calc(var(--ak-font-size-base) * pow(var(--ak-font-scale),4))),${(100 / (length * 0.68)).toFixed(2)}cqi)}`,
-  )
+const KPI_CAP = 'var(--ak-kpi-size,calc(var(--ak-font-size-base) * pow(var(--ak-font-scale),4)))';
+
+const KPI_FIT = KPI_FIT_LENGTHS.map(
+  (length) =>
+    `html li.ak-kpi-card > .ak-kpi-value[data-ak-len="${length}"]{white-space:nowrap;font-size:min(${KPI_CAP},${(100 / (length * 0.68)).toFixed(2)}cqi)}`,
+)
   .join('')
-  // The headline figure dialect sets a larger size; the fit keeps it as the cap.
   .concat(
+    'html li.ak-kpi-card > .ak-kpi-value[data-ak-len][data-ak-wrap]{white-space:normal}.ak-kpi-num{white-space:nowrap}',
+    // The headline figure dialect sets a larger size; the fit keeps it as the cap.
     'html[data-r-metrics="headline"] .ak-kpi-card{--ak-kpi-size:calc(var(--ak-font-size-base) * pow(var(--ak-font-scale),5.2))}',
   );
 
 /**
  * On a phone the last odd card spans both columns, which would size its figure
  * larger than its neighbours'. The grid becomes the measure instead: every
- * figure fits one column of two.
+ * figure fits one column of two. A grid of long figures is one column, where
+ * each card is already the measure.
  */
-const KPI_PHONE_FIT = `@media screen and (max-width:480px){.ak-kpi-grid{container-type:inline-size}.ak-kpi-card{container-type:normal}${Array.from(
-  { length: 21 },
-  (_, index) => index + 1,
-)
-  .map(
-    (length) =>
-      `html li.ak-kpi-card > .ak-kpi-value[data-ak-len="${length}"]{font-size:min(var(--ak-kpi-size,calc(var(--ak-font-size-base) * pow(var(--ak-font-scale),4))),calc((50cqi - ${UNIT(6.75)}) * ${(1 / (length * 0.68)).toFixed(4)}))}`,
-  )
-  .join('')}}`;
+const KPI_PAIRED = '.ak-kpi-grid:where(:not([data-ak-wide]))';
+const KPI_PHONE_FIT = `@media screen and (max-width:480px){${KPI_PAIRED}{container-type:inline-size}${KPI_PAIRED} > .ak-kpi-card{container-type:normal}${KPI_FIT_LENGTHS.map(
+  (length) =>
+    `html .ak-kpi-grid:not([data-ak-wide]) > li.ak-kpi-card > .ak-kpi-value[data-ak-len="${length}"]{font-size:min(${KPI_CAP},calc((50cqi - ${UNIT(6.75)}) * ${(1 / (length * 0.68)).toFixed(4)}))}`,
+).join('')}}`;
 
+/** Each KPI card's sparkline draws a beat after the previous one. */
 const KPI_STEPS = [2, 3, 4]
   .map((position) => {
     const nth = position === 4 ? 'n + 4' : String(position);
@@ -161,11 +162,12 @@ export const SHOWCASE_CSS: Readonly<Partial<Record<RuntimeFeature, string>>> = {
 .ak-kpi-card[data-verdict="bad"]{--ak-verdict:var(--ak-color-danger)}
 .ak-kpi-card > p{margin:0}
 .ak-kpi-label{font-family:var(--ak-font-mono);font-size:.72rem;letter-spacing:.1em;text-transform:uppercase;color:var(--ak-color-text-muted)}
-.ak-kpi-value{font-family:var(--ak-font-heading);font-size:calc(var(--ak-font-size-base) * pow(var(--ak-font-scale),4));font-weight:700;line-height:1;letter-spacing:-.045em;font-variant-numeric:tabular-nums}
+.ak-kpi-value{font-family:var(--ak-font-heading);font-size:calc(var(--ak-font-size-base) * pow(var(--ak-font-scale),4));font-weight:700;line-height:1;letter-spacing:-.045em;font-variant-numeric:tabular-nums;max-width:100%;overflow-wrap:anywhere}
 ${KPI_FIT}
 @media (max-width:480px){.ak-kpi-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.ak-kpi-card:last-child:nth-child(odd){grid-column:1/-1}}
+.ak-kpi-grid:where([data-ak-wide]){grid-template-columns:repeat(auto-fit,minmax(min(100%,max(22rem,40%)),1fr))}
 ${KPI_PHONE_FIT}
-@media print{.ak-kpi-grid:has(> :nth-child(4):last-child),.ak-kpi-grid:has(> :nth-child(8):last-child){grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media print{.ak-kpi-grid:where(:not([data-ak-wide])):has(> :nth-child(4):last-child),.ak-kpi-grid:where(:not([data-ak-wide])):has(> :nth-child(8):last-child){grid-template-columns:repeat(4,minmax(0,1fr))}}
 .ak-kpi-delta{align-self:flex-start;display:inline-flex;align-items:center;gap:.35em;padding:.2em .65em;border-radius:999px;font-family:var(--ak-font-mono);font-size:.76rem;font-weight:600;color:color-mix(in srgb,var(--ak-verdict) 80%,var(--ak-color-text));background:color-mix(in srgb,var(--ak-verdict) 13%,transparent)}
 .ak-kpi-card[data-verdict="neutral"] .ak-kpi-delta{color:var(--ak-color-text-muted);background:color-mix(in srgb,var(--ak-color-text) 7%,transparent)}
 .ak-kpi-card > .ak-caption{color:var(--ak-color-text-muted);font-size:.82rem}

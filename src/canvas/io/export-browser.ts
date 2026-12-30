@@ -2,6 +2,8 @@
  * The offline Chromium a picture or a PDF of a frame is drawn in. It reaches no
  * network and no file, and it is closed on every way out, a cancel included.
  */
+
+import { launchDiscovered } from '../../audit/browser-launch.js';
 import { OFFLINE_CHROMIUM_ARGS } from '../../audit/ui-audit-browser.js';
 import { ExportError } from '../../export/export-errors.js';
 import { pickBrowser } from '../../export/page-export.js';
@@ -110,7 +112,7 @@ export async function withDrawnPage<T>(
       'TIMEOUT',
       `the export did not finish within ${timeoutMs} ms; ${options.remedy ?? 'raise --timeout or lower --scale'}`,
     );
-  let choice: { path: string };
+  let choice: Awaited<ReturnType<typeof pickBrowser>>;
   let chromium: Driver;
   try {
     choice = await pickBrowser(options.executablePath);
@@ -121,17 +123,22 @@ export async function withDrawnPage<T>(
   }
   let browser: Browser;
   try {
-    browser = await chromium.launch({
-      headless: true,
-      executablePath: choice.path,
-      // A PDF names the user agent as its creator, which should not tell the machine.
-      args: [...OFFLINE_CHROMIUM_ARGS, '--user-agent=ak-render'],
-      timeout: remaining(),
-      // Signals are the command's to handle, so it can remove what it staged.
-      handleSIGINT: false,
-      handleSIGTERM: false,
-      handleSIGHUP: false,
-    });
+    ({ browser } = await launchDiscovered(
+      choice,
+      (executablePath) =>
+        chromium.launch({
+          headless: true,
+          ...(executablePath === undefined ? {} : { executablePath }),
+          // A PDF names the user agent as its creator, which should not tell the machine.
+          args: [...OFFLINE_CHROMIUM_ARGS, '--user-agent=ak-render'],
+          timeout: remaining(),
+          // Signals are the command's to handle, so it can remove what it staged.
+          handleSIGINT: false,
+          handleSIGTERM: false,
+          handleSIGHUP: false,
+        }),
+      () => !signal?.aborted && Date.now() < deadline,
+    ));
   } catch (error) {
     if (signal?.aborted) throw cancelled();
     if (Date.now() >= deadline) throw late();

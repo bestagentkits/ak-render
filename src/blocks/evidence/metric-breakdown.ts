@@ -28,6 +28,7 @@ import {
   str,
   titleHeader,
 } from '../../render/block-helpers.js';
+import { chromeFor } from '../../render/chrome-strings.js';
 import { escapeText } from '../../render/escape.js';
 import type { RenderContext } from '../../render/render-context.js';
 import {
@@ -189,7 +190,7 @@ function render(node: IrNode, context: RenderContext): string {
   const parts = readParts(node);
   const sum = parts.reduce((acc, part) => acc + part.value, 0);
   const authored = authoredTotal(node);
-  const total = authored ?? { label: 'Total', value: sum };
+  const total = authored ?? { label: chromeFor(context.ir.meta.locale)('Total'), value: sum };
   const shares = quantizeShares(
     parts.map((part) => part.value),
     Math.max(total.value, sum),

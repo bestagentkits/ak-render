@@ -150,7 +150,9 @@ test('the closing ring stays below the words', async ({ context }) => {
     'Everything on stage this week',
     'Try both on your own data, and compare results with the team before the end of the month',
   ];
-  for (const theme of presetNames()) {
+  // Each preset as it ships, and with its own design off, which draws the ring.
+  const themes = presetNames().flatMap((preset) => [preset, { preset, recipes: { skin: 'none' } }]);
+  for (const theme of themes) {
     for (const subtitle of subtitles) {
       const { html } = compileDeck(
         slideDeck(
@@ -172,7 +174,7 @@ test('the closing ring stays below the words', async ({ context }) => {
         const bottom = Math.max(...words.map((w) => w.getBoundingClientRect().bottom));
         return ring.getBoundingClientRect().top - bottom;
       });
-      expect.soft(gap, `${theme} ${subtitle}`).toBeGreaterThanOrEqual(0);
+      expect.soft(gap, `${JSON.stringify(theme)} ${subtitle}`).toBeGreaterThanOrEqual(0);
       await page.close();
     }
   }

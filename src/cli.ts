@@ -64,7 +64,7 @@ import {
 import { DESTINATION_USAGE, runDestinationCommand } from './cli-destination.js';
 import { DOCS_USAGE, runDocsCommand } from './cli-docs.js';
 import { DOCUMENT_SUMMARY, DOCUMENT_USAGE, runDocumentCommand } from './cli-document.js';
-import { inputOverwrite } from './cli-output-guard.js';
+import { inputOverwrite, overwritesInput } from './cli-output-guard.js';
 import { PRESENT_USAGE, runPresentCommand } from './cli-present.js';
 import { PUBLISH_USAGE, runPublishCommand } from './cli-publish.js';
 import { COMPOSE_INTENTS, compose, composeIntents } from './compose/compose.js';
@@ -95,8 +95,10 @@ import {
   isIconProblem,
   SEARCH_MAX_LIMIT,
   searchIcons,
+  suggestNames,
 } from './icons/icon-catalog.js';
 import { ICON_PACK_IDS, isIconPack } from './icons/icon-packs.js';
+import { readUtf8File } from './internal/utf8-file.js';
 import { createLocalLiveHost } from './mcp/mcp-live-local.js';
 import { profileSinkFor, writeProfile } from './mcp/mcp-profile.js';
 import { serveMcp } from './mcp-server.js';
@@ -129,8 +131,9 @@ import { QgpOverrideError } from './quality/qgp-verify.js';
 import { type PageRecipe, recipe, recipes } from './recipes/index.js';
 import { BLOCK_CATEGORIES } from './registry/block-module.js';
 import { searchCatalog } from './registry/catalog-search.js';
-import { type CompactBlockDescription, describeMany } from './registry/describe-many.js';
-import { type Catalog, catalog, describe, formatCatalogJson } from './registry/registry.js';
+import { catalogText } from './registry/catalog-text.js';
+import { type CompactBlockDescription, describeBatch } from './registry/describe-many.js';
+import { catalog, formatCatalogJson } from './registry/registry.js';
 import type { BlockDefinition } from './registry/roster.js';
 import { compile } from './render/render.js';
 import { ResolvePostError, resolvePost } from './social/resolve-post.js';
@@ -258,13 +261,17 @@ interface Command {
   run: (args: string[], io: CliIo, flags: Flags) => number | Promise<number>;
 }
 
-function readSpecFile(path: string, io: CliIo): string | undefined {
+function readSpecFile(
+  path: string,
+  io: CliIo,
+  read: (path: string) => string = (file) => readFileSync(file, 'utf8'),
+): string | undefined {
   try {
     if (path === STDIN_PATH) {
       if (io.stdin === undefined) throw new Error('standard input is not available');
       return io.stdin();
     }
-    return readFileSync(path, 'utf8');
+    return read(path);
   } catch (error) {
     io.stderr(
       `ak-render: cannot read ${sourceLabel(path)}: ${error instanceof Error ? error.message : String(error)}\n`,
@@ -345,12 +352,17 @@ function repairCommand(args: string[], io: CliIo, flags: Flags): number {
     io.stderr('ak-render: repair requires a spec path\n');
     return 2;
   }
-  const input = staged(flags, 'read', () => readSpecFile(file, io));
+  // The repaired text is written or printed, so a file must decode losslessly.
+  const input = staged(flags, 'read', () =>
+    readSpecFile(file, io, file === STDIN_PATH ? undefined : readUtf8File),
+  );
   if (input === undefined) return 2;
   if (isDeckSource(input)) return refuseOutput(repairRefusal(file, input), flags, io);
 
+  // Over its own source, the spec is edited in place or not at all.
+  const inPlace = flags.out !== undefined && overwritesInput(flags.out, file);
   const result = staged(flags, 'repair', () =>
-    repair(input, { source: sourceLabel(file), mode: 'safe' }),
+    repair(input, { source: sourceLabel(file), mode: 'safe', inPlace }),
   );
   const repaired = result.text ?? input;
   const parsed = result.spec !== undefined;
@@ -398,6 +410,11 @@ function repairCommand(args: string[], io: CliIo, flags: Flags): number {
     io.stderr(`repaired: ${change.path}: ${change.rule}\n`);
   }
   const errors = result.diagnostics.filter((item) => item.severity === 'error');
+  // A repair that could not be written is why nothing changed: say it too.
+  reportDiagnostics(
+    io,
+    result.diagnostics.filter((item) => item.code === 'SPEC_PATCH_ERROR'),
+  );
   reportDiagnostics(io, errors);
   reportFixes(io, errors);
   const where = flags.out === undefined ? '' : ` to ${flags.out}`;
@@ -564,25 +581,6 @@ function compileCommand(args: string[], io: CliIo, flags: Flags): number {
     }
     throw error;
   }
-}
-
-/**
- * The catalog for reading: one section per category, in `BLOCK_CATEGORIES`
- * order, one `type — summary` line per block, then the action names.
- */
-function catalogText(listing: Catalog): string {
-  const lines = [`Page Spec v${listing.schemaVersion} — ${listing.blockCount} blocks`];
-  for (const category of BLOCK_CATEGORIES) {
-    const entries = listing.blocks.filter((entry) => entry.category === category);
-    if (entries.length === 0) continue;
-    lines.push('', `## ${category}`);
-    for (const entry of entries) lines.push(`${entry.type} — ${entry.summary}`);
-  }
-  for (const family of listing.families) {
-    lines.push('', `## ${family.name} family`, family.summary, family.types.join(', '));
-  }
-  lines.push('', `Actions: ${listing.actions.map((action) => action.type).join(', ')}`);
-  return lines.join('\n');
 }
 
 /** The full contract as text: the fields an author scans first. */
@@ -1840,7 +1838,10 @@ const COMMANDS: Record<string, Command> = {
       } else if (hits.length === 0) {
         io.stdout(`no blocks match "${query}"\n`);
       } else {
-        for (const hit of hits) io.stdout(`${hit.type} (${hit.category}) — ${hit.summary}\n`);
+        for (const hit of hits) {
+          const use = hit.use === undefined ? '' : ` [${hit.use}]`;
+          io.stdout(`${hit.type} (${hit.category}) — ${hit.summary}${use}\n`);
+        }
       }
       return 0;
     },
@@ -1867,13 +1868,9 @@ const COMMANDS: Record<string, Command> = {
         io.stdout(`${flags.json ? JSON.stringify(deck, null, 2) : formatDeckDescription(deck)}\n`);
         return 0;
       }
-      let contracts: (BlockDefinition | CompactBlockDescription)[];
+      let entries: ReturnType<typeof describeBatch>;
       try {
-        // One type without --compact keeps the original single-contract path.
-        contracts =
-          args.length === 1 && !flags.compact
-            ? [describe(args[0] as string)]
-            : describeMany(args, { compact: flags.compact });
+        entries = describeBatch(args, { compact: flags.compact });
       } catch (error) {
         if (isRenderError(error)) {
           io.stderr(`ak-render: ${error.message}\n`);
@@ -1881,16 +1878,21 @@ const COMMANDS: Record<string, Command> = {
         }
         throw error;
       }
+      // An unknown type among known ones still fails the run, after the rest print.
+      const unknown = entries.flatMap((entry) => ('error' in entry ? [entry.error] : []));
+      for (const message of unknown) io.stderr(`ak-render: ${message}\n`);
+      const code = unknown.length === 0 ? 0 : 1;
       if (flags.json) {
         // The reply's shape follows the call: one type, one object.
-        io.stdout(`${JSON.stringify(args.length === 1 ? contracts[0] : contracts, null, 2)}\n`);
-        return 0;
+        io.stdout(`${JSON.stringify(args.length === 1 ? entries[0] : entries, null, 2)}\n`);
+        return code;
       }
-      const sections = contracts.map((contract) =>
-        'purpose' in contract ? contractText(contract) : compactContractText(contract),
-      );
+      const sections = entries.flatMap((entry) => {
+        if ('error' in entry) return [];
+        return ['purpose' in entry ? contractText(entry) : compactContractText(entry)];
+      });
       io.stdout(sections.join('\n'));
-      return 0;
+      return code;
     },
   },
   recipes: {
@@ -1968,7 +1970,7 @@ const COMMANDS: Record<string, Command> = {
   },
   mcp: {
     summary:
-      'Serve the catalog, describe, icon, motion, recipe, validate, repair, patch, audit-motion, audit-ui, render and themes tools over MCP stdio; --live adds the opt-in live-preview tool.',
+      'Serve the catalog, describe, icon, motion, recipe, validate, repair, patch, audit-motion, audit-ui, compose, publish, render, export and themes tools over MCP stdio; --live adds the opt-in live-preview tool.',
     usage: 'ak-render mcp [--profile] [--live [--port <n>]]',
     run: (_args, io, flags) => {
       // The server keeps the process alive until its client closes stdin.
@@ -2304,6 +2306,14 @@ export function run(argv: readonly string[], to: CliIo = defaultIo): number | Pr
     return command(args.slice(1), answers);
   }
 
+  const mistyped = mistypedCommand(first);
+  if (mistyped !== undefined) {
+    io.stderr(
+      `ak-render: unknown command "${first}"; did you mean "${mistyped}"? (ak-render --help lists the commands; to compile a file of that name, write ./${first})\n`,
+    );
+    return 2;
+  }
+
   const parsed = parseArgs(args.slice(1));
   if ('error' in parsed) {
     io.stderr(`ak-render: ${parsed.error}\n`);
@@ -2381,6 +2391,18 @@ export function run(argv: readonly string[], to: CliIo = defaultIo): number | Pr
     finish(1);
     throw error;
   });
+}
+
+/**
+ * The command a first argument most likely meant, when it names no command and
+ * no file. A spec path has a dot or a slash, so a bare word that is not on disk
+ * is a mistyped command rather than a missing spec.
+ */
+function mistypedCommand(first: string | undefined): string | undefined {
+  if (first === undefined || Object.hasOwn(COMMANDS, first)) return undefined;
+  if (!/^[a-z][a-z-]*$/iu.test(first) || existsSync(first)) return undefined;
+  // Swapped letters (`valdiate`) are within the typo distance this ranks.
+  return suggestNames(first.toLowerCase(), Object.keys(COMMANDS), 1)[0];
 }
 
 /** True when this module is the process entry point (npm bin symlinks included). */

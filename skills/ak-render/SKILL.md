@@ -167,6 +167,8 @@ Read one only when you need it:
 - [recipes](references/recipes.md): which starter spec for which job.
 - [common mistakes](references/errors.md): diagnostics and their fixes.
 - [patch](references/patch.md): iterate without rewriting the spec.
+- [charts](references/charts.md): which chart kind, and the data each takes.
+- [decks](references/decks.md): slide layouts, objects and delivery.
 
 ## Rules
 
@@ -374,4 +376,11 @@ These go beyond the core loop above. Reach for one when it saves a round trip.
 
 ## Newer than 0.9.0
 
-No additional commands yet.
+- **More MCP `file`, and `export`.** On a local server `repair` (fixes the file
+  in place, keeping comments and layout; a file it cannot edit in place is
+  left unwritten with a warning), `audit-ui`, `audit-motion` and `publish` take `file` too. `export`
+  writes a spec or deck to PNG, PDF or (deck) PPTX with a local browser, and
+  `show: true` returns the PNG so you can look at the page.
+- **Fixes for common guesses.** `validate` with `suggest` and `repair` rename
+  names such as `time` to `when` or `description` to `text` when only one fits,
+  quote a number where text is wanted and read a lone string as `{text}`.

@@ -8,6 +8,7 @@ import { designHash, serializeDesign } from '../../design/serialize.js';
 import type { DesignDocument } from '../../design/types.js';
 import {
   assertWritable,
+  designText,
   readDesignBytes,
   reason,
   StudioFileError,
@@ -37,7 +38,7 @@ export function saveDesignFile(io: StudioIo, request: SaveRequest): SaveOutcome 
     }
   };
   const start = readDesignBytes(path);
-  const current = parse(start.toString('utf8'));
+  const current = parse(designText(start));
   const revision = designHash(current);
   if (request.baseRevision !== revision) return { conflict: { head: revision } };
   const next = request.next(current);

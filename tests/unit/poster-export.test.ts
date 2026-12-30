@@ -77,7 +77,10 @@ describe('export3dPosterSvg', { timeout: 20_000 }, () => {
   it('draws a box as shaded faces', () => {
     const svg = export3dPosterSvg(fixture('scene-3d-basic'));
     expect(svg).toContain('class="ak-3d-face"');
-    expect(svg).toContain('<linearGradient id="ak-3d-sheen"');
+    // Ids carry a per-scene suffix; the face has to point at the gradient it ships.
+    const sheen = /<linearGradient id="(ak-3d-sheen-[0-9a-z]+)"/u.exec(svg)?.[1];
+    expect(sheen).toBeDefined();
+    expect(svg).toContain(`fill="url(#${sheen})"`);
   });
 
   it('names the block when it has no poster', () => {

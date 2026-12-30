@@ -92,9 +92,10 @@ export const SLOW_AFTER = 400;
 export type Gone = 'reloaded' | 'elsewhere' | 'stopped';
 
 /**
- * A file that lands after waiting for a design, or after a failure it was chosen
- * before. Its edit is not one the person makes now, so it answers nothing on
- * screen and takes nothing they have taken up since.
+ * A file that lands after a design was on its way at any time since it was
+ * chosen, whether it waited for that design or was still being read when it
+ * failed to arrive. Its edit is not one the person makes now, so it answers
+ * nothing on screen and takes nothing they have taken up since.
  */
 export interface Late {
   /** How many failures to open a design had been shown when the file was chosen. */
@@ -133,8 +134,9 @@ export class App {
   busy = false;
   /** Designs read into the page: all of them, and those that replaced another file. */
   readonly reads = { all: 0, others: 0 };
-  /** Settles when the design being read, or written under a new name, is done. */
-  arriving: Promise<void> | undefined;
+  private coming: Promise<void> | undefined;
+  /** How many designs have set out to arrive. */
+  private setOut = 0;
   /** Set once a chosen file has waited for that long enough to be told. */
   slowWait = false;
   /** Gives up each chosen file that is waiting for it. */
@@ -167,6 +169,15 @@ export class App {
   constructor() {
     // Until a file is open there is an empty design, which nothing can edit.
     this.load('', emptyDesign('design-none', 'none'), []);
+  }
+
+  /** Settles when the design being read, or written under a new name, is done. */
+  get arriving(): Promise<void> | undefined {
+    return this.coming;
+  }
+  set arriving(design: Promise<void> | undefined) {
+    if (design) this.setOut += 1;
+    this.coming = design;
   }
 
   get document(): DesignDocument {
@@ -225,10 +236,10 @@ export class App {
     const { all, others } = this.reads;
     const late = { failures: this.failures, chosen: this.selected(), after: this.placed.count };
     let stopped = false;
-    let waited = false;
+    const coming = this.arriving !== undefined;
+    const setOut = this.setOut;
     const gone = async (): Promise<Gone | undefined> => {
       while (!stopped && this.arriving) {
-        waited = true;
         stopped = !(await this.waitFor(this.arriving));
       }
       if (stopped) return 'stopped';
@@ -236,7 +247,7 @@ export class App {
       return this.reads.all !== all ? 'reloaded' : undefined;
     };
     return Object.assign(gone, {
-      late: () => (waited || late.failures !== this.failures ? late : undefined),
+      late: () => (coming || this.setOut !== setOut ? late : undefined),
     });
   }
 

@@ -2606,3 +2606,111 @@ test('a restore that would override deck locks asks about them by name', async (
     await studio.close();
   }
 });
+
+test('an empty folder offers to start or import from the middle of the screen', async ({
+  page,
+}) => {
+  await withStudio(
+    'welcome-actions',
+    async () => {
+      const chooser = page.waitForEvent('filechooser');
+      await page.locator('#welcome-import').click();
+      await chooser;
+      await page.locator('#welcome-new').press('Enter');
+      await expect(page.locator('dialog[open]')).toBeVisible();
+    },
+    page,
+  );
+});
+
+test('a new file is a note, the phone header two rows and the editor bar one', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await withStudio(
+    'quiet-header',
+    async ({ root }) => {
+      writeFileSync(join(root, 'notes.yaml'), JSON.stringify(report('Notes.')));
+      writeFileSync(
+        join(root, 'other.yaml'),
+        'version: 1\nmeta: { title: Other notes }\nblocks: [{ type: hero, title: Other }]\n',
+      );
+      await page.reload();
+      const pill = page.locator('.doc', { hasText: 'Other notes' }).locator('.pill');
+      await expect(pill).toHaveAttribute('data-status', 'untracked');
+      // Not the warning colours a file that needs attention takes.
+      const warning = await pill.evaluate((node) => {
+        const probe = node.cloneNode() as HTMLElement;
+        probe.removeAttribute('data-status');
+        node.parentElement?.append(probe);
+        const colour = getComputedStyle(probe).backgroundColor;
+        probe.remove();
+        return colour;
+      });
+      await expect(pill).not.toHaveCSS('background-color', warning);
+
+      await page.locator('.doc', { hasText: 'Quarterly report' }).click();
+      const bar = editor(page).locator('.ak-ed-bar');
+      await expect(bar).toBeVisible();
+      // One row of controls beside the list at this width, nothing cut.
+      expect((await bar.boundingBox())?.height).toBeLessThanOrEqual(60);
+      expect(
+        await bar.locator('.ak-ed-status').evaluate((node) => node.scrollWidth - node.clientWidth),
+      ).toBeLessThanOrEqual(0);
+
+      await page.setViewportSize({ width: 375, height: 812 });
+      const actions = page.locator('.actions .btn:visible');
+      const boxes = await actions.evaluateAll((nodes) =>
+        nodes.map((node) => {
+          const box = node.getBoundingClientRect();
+          return { top: Math.round(box.top), width: box.width, height: box.height };
+        }),
+      );
+      expect(boxes.length).toBeGreaterThanOrEqual(5);
+      expect(new Set(boxes.map((box) => box.top)).size).toBe(1);
+      for (const box of boxes) {
+        expect(box.width).toBeGreaterThanOrEqual(44);
+        expect(box.height).toBeGreaterThanOrEqual(44);
+      }
+      // Drawn as a mark, still named for a screen reader.
+      await expect(page.getByRole('button', { name: 'Theme', exact: true })).toBeVisible();
+      expect((await page.locator('.toolbar').boundingBox())?.height).toBeLessThanOrEqual(120);
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
+      ).toBeLessThanOrEqual(0);
+
+      // The narrowest phone keeps two rows in both languages, nothing overlapping.
+      for (const language of ['en', 'vi']) {
+        await page.setViewportSize({ width: 320, height: 640 });
+        if (language === 'vi')
+          await page.evaluate(() => document.getElementById('language')?.click());
+        const narrow = await page.evaluate(() => {
+          const rect = (node: Element) => node.getBoundingClientRect();
+          const shown = [...document.querySelectorAll('.toolbar .btn')]
+            .map(rect)
+            .filter((box) => box.width > 0);
+          const overlaps = shown.some((one, index) =>
+            shown
+              .slice(index + 1)
+              .some(
+                (two) =>
+                  one.left < two.right - 1 &&
+                  two.left < one.right - 1 &&
+                  one.top < two.bottom - 1 &&
+                  two.top < one.bottom - 1,
+              ),
+          );
+          return {
+            height: (document.querySelector('.toolbar') as Element).getBoundingClientRect().height,
+            rows: new Set(shown.map((box) => Math.round(box.top))).size,
+            inside: shown.every((box) => box.left >= 0 && box.right <= window.innerWidth),
+            small: shown.filter((box) => box.width < 44 || box.height < 44).length,
+            overlaps,
+          };
+        });
+        expect(narrow, language).toMatchObject({ inside: true, small: 0, overlaps: false });
+        expect(narrow.rows, language).toBe(2);
+        expect(narrow.height, language).toBeLessThanOrEqual(120);
+      }
+    },
+    page,
+  );
+});

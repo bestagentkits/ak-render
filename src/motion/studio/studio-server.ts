@@ -16,6 +16,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo } from 'node:net';
 import { RenderError } from '../../errors.js';
 import { replaceFile } from '../../internal/replace-file.js';
+import { readUtf8File } from '../../internal/utf8-file.js';
 import { compile } from '../../render/render.js';
 import { motionCatalog } from '../motion-catalog.js';
 import { getMotionRecipe } from '../recipes.js';
@@ -159,7 +160,7 @@ export function startMotionStudio(options: MotionStudioOptions): Promise<MotionS
   // Accept writes through a symlink to the file it names, never over the link.
   let file = options.file;
 
-  const load = () => readSource(options.file, readFileSync(file, 'utf8'));
+  const load = () => readSource(options.file, readUtf8File(file));
 
   const keep = (html: string): string => {
     const id = randomBytes(8).toString('hex');

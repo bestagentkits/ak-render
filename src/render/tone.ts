@@ -37,7 +37,7 @@ export function valueTone(value: string): string {
   return VALUE_TONES[value.trim().toLowerCase()] ?? 'neutral';
 }
 
-/** A status word rendered as a toned badge. */
-export function toneBadge(value: string): string {
-  return `<span class="ak-badge" data-tone="${valueTone(value)}">${escapeText(value)}</span>`;
+/** A status word rendered as a toned badge. `label` is what a reader sees. */
+export function toneBadge(value: string, label: string = value): string {
+  return `<span class="ak-badge" data-tone="${valueTone(value)}">${escapeText(label)}</span>`;
 }

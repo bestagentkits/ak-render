@@ -9,8 +9,9 @@
  */
 
 export const EDITOR_CSS = [
-  // The bar: one floating surface at the foot of the viewport.
-  `.ak-ed-bar{position:fixed;z-index:40;left:0;right:0;margin-inline:auto;width:max-content;bottom:calc(var(--ak-space-unit) * 2 + env(safe-area-inset-bottom,0px));display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:calc(var(--ak-space-unit) * 1.25);max-width:calc(100vw - var(--ak-space-unit) * 3);padding:calc(var(--ak-space-unit) * .75);border:var(--ak-border-width) solid var(--ak-color-border);border-radius:var(--ak-radius-large);background:color-mix(in srgb,var(--ak-color-surface-raised) 92%,transparent);box-shadow:var(--ak-elevation-popover);backdrop-filter:blur(14px) saturate(1.2);font-family:var(--ak-font-body);font-size:.875rem}`,
+  // The bar: one floating surface at the foot of the viewport. Opaque, so no
+  // chart or heading under it competes with its labels.
+  `.ak-ed-bar{position:fixed;z-index:40;left:0;right:0;margin-inline:auto;width:max-content;bottom:calc(var(--ak-space-unit) * 2 + env(safe-area-inset-bottom,0px));display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:calc(var(--ak-space-unit) * 1.25);max-width:calc(100vw - var(--ak-space-unit) * 3);padding:calc(var(--ak-space-unit) * .75);border:var(--ak-border-width) solid color-mix(in srgb,var(--ak-color-text) 18%,var(--ak-color-border));border-radius:var(--ak-radius-large);background:linear-gradient(var(--ak-color-surface-raised),var(--ak-color-surface-raised)),var(--ak-color-background);box-shadow:var(--ak-elevation-popover);font-family:var(--ak-font-body);font-size:.875rem}`,
   `.ak-ed-modes,.ak-ed-group{display:flex;align-items:center;gap:2px}`,
   `.ak-ed-modes{padding:2px;border-radius:calc(var(--ak-radius-large) - 4px);background:color-mix(in srgb,var(--ak-color-text) 6%,transparent)}`,
   `.ak-ed-format{display:flex;flex-wrap:wrap;align-items:center;gap:calc(var(--ak-space-unit) * 1)}`,
@@ -49,20 +50,22 @@ export const EDITOR_CSS = [
   `.ak-ed-doc > :not(:first-child),.ak-ed-section > :not(:first-child){margin-top:var(--ak-gap)}`,
   `.ak-ed-doc[contenteditable="true"] > *,.ak-ed-section[data-block-id] > *{position:relative}`,
   `.ak-ed-doc p{margin:0;max-width:var(--ak-measure)}`,
-  `.ak-ed-doc :is(h1,h2,h3,h4,h5,h6){margin:0;font-family:var(--ak-font-heading);line-height:1.15;letter-spacing:-.02em;text-wrap:balance}`,
-  `.ak-ed-doc h2{font-size:calc(var(--ak-font-size-base) * 1.6)}`,
-  `.ak-ed-doc h3{font-size:calc(var(--ak-font-size-base) * 1.3)}`,
-  `.ak-ed-doc :is(h4,h5,h6){font-size:calc(var(--ak-font-size-base) * 1.1)}`,
-  `.ak-ed-doc a{color:var(--ak-color-accent);text-decoration:underline;text-underline-offset:.18em}`,
+  // Sizes and faces are the page's own: heading, hero, callout and section
+  // blocks carry the compiled class names, so base, skin and recipes apply.
+  `.ak-ed-doc :is(h1,h2,h3,h4,h5,h6){margin:0}`,
+  `.ak-ed-doc a:not(.ak-btn){color:var(--ak-color-accent);text-decoration:underline;text-underline-offset:.18em}`,
   `.ak-ed-doc code{font-family:var(--ak-font-mono);font-size:.88em;padding:.08em .32em;border-radius:var(--ak-radius-small);background:color-mix(in srgb,var(--ak-color-text) 7%,transparent)}`,
-  `.ak-ed-hero{padding-bottom:calc(var(--ak-space-unit) * 3);border-bottom:var(--ak-border-width) solid var(--ak-color-border)}`,
-  `.ak-ed-hero-title{font-size:calc(var(--ak-font-size-base) * 2.6);letter-spacing:-.035em;line-height:1.04}`,
-  `.ak-ed-hero-text{margin-top:calc(var(--ak-space-unit) * 1.5) !important;font-size:calc(var(--ak-font-size-base) * 1.2);color:var(--ak-color-text-muted)}`,
-  `.ak-ed-section{padding-top:calc(var(--ak-space-unit) * 2.5);border-top:var(--ak-border-width) solid var(--ak-color-border);position:relative}`,
-  `.ak-ed-section::before{content:"";position:absolute;left:0;top:calc(var(--ak-border-width) * -1);width:2.5rem;height:2px;background:var(--ak-color-accent)}`,
+  // Title words stay inline and still while they are edited: an inline block
+  // or a rising word would move the caret.
+  `.ak-ed-doc .ak-hero > *{animation:none}`,
+  `.ak-ed-doc .ak-word,.ak-ed-doc .ak-word > span{display:inline;overflow:visible;margin:0;padding-block:0;animation:none}`,
+  `.ak-ed-doc > .ak-section:not(:first-child),.ak-ed-section > .ak-section{margin-top:calc(var(--ak-gap) * 2.5)}`,
   `.ak-ed-quote{margin:0}`,
   `.ak-ed-quote cite{user-select:none}`,
-  `.ak-ed-callout-title{font-weight:600;font-family:var(--ak-font-heading)}`,
+  // A written title carries the published `strong`; this covers the empty one.
+  `.ak-ed-doc .ak-ed-callout .ak-ed-callout-title:not(:has(strong)){font-weight:650;color:var(--ak-color-text)}`,
+  `.ak-ed-doc .ak-ed-titled > .ak-section-head,.ak-ed-doc .ak-ed-callout > .ak-label{user-select:none;-webkit-user-select:none;cursor:default}`,
+  `.ak-ed-doc .ak-code-head .ak-label{margin-right:1em;align-self:center}`,
   `.ak-ed-list,.ak-ed-checklist{margin:0;padding:0;list-style:none}`,
   `.ak-ed-list-item{position:relative;padding:.4em 0 .4em 1.4em;max-width:var(--ak-measure)}`,
   `.ak-ed-list-item::before{content:"";position:absolute;left:.2em;top:1.05em;width:.42em;height:.42em;border-radius:50%;background:var(--ak-color-accent)}`,
@@ -86,10 +89,12 @@ export const EDITOR_CSS = [
   `.ak-ed-locked-preview{pointer-events:none;user-select:none}`,
   `.ak-ed-locked.ProseMirror-selectednode{border-color:var(--ak-color-accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--ak-color-accent) 20%,transparent)}`,
   `.ak-ed-empty::before{content:attr(data-placeholder);float:left;height:0;pointer-events:none;color:color-mix(in srgb,var(--ak-color-text-muted) 70%,transparent)}`,
-  `.ak-ed-doc[contenteditable="true"] [data-block-id]:not(.ak-ed-locked):hover{box-shadow:-14px 0 0 -12px color-mix(in srgb,var(--ak-color-accent) 45%,transparent)}`,
+  // An outline, never a shadow or radius: those belong to the theme's blocks.
+  `.ak-ed-doc[contenteditable="true"] [data-block-id]:not(.ak-ed-locked):not(.ak-ed-target):hover{outline:1px dashed color-mix(in srgb,var(--ak-color-accent) 55%,transparent);outline-offset:4px}`,
   // The block the toolbar's block commands act on.
-  `.ak-ed-doc[contenteditable="true"] .ak-ed-target{outline:2px solid color-mix(in srgb,var(--ak-color-accent) 75%,transparent);outline-offset:4px;border-radius:var(--ak-radius-small)}`,
-  `@media print{.ak-ed-doc[contenteditable="true"] .ak-ed-target{outline:none}}`,
+  `.ak-ed-doc[contenteditable="true"] [data-block-id].ak-ed-target{outline:2px solid color-mix(in srgb,var(--ak-color-accent) 75%,transparent);outline-offset:4px}`,
+  `:where(.ak-ed-target){border-radius:var(--ak-radius-small)}`,
+  `@media print{.ak-ed-doc[contenteditable="true"] [data-block-id].ak-ed-target{outline:none}}`,
   // Drag to reorder: the handle, the block being dragged and where it would land.
   `.ak-ed-host{position:relative}`,
   `.ak-ed-drag{position:absolute;z-index:3;display:grid;place-items:center;width:28px;height:32px;padding:0;margin:0;border:0;background:none;color:var(--ak-color-text-muted);cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}`,
@@ -115,23 +120,36 @@ export const EDITOR_CSS = [
   `@media print{.ak-ed-drag,.ak-ed-drag-source,.ak-ed-drop,.ak-ed-drag-chip{display:none !important}}`,
   `@media (prefers-reduced-motion:reduce){.ak-ed-drag-pill{transition-duration:0ms}}`,
   // Review: changed and new blocks carry a tinted wash and a label.
-  `[data-review]{position:relative;background:color-mix(in srgb,var(--ak-tone) 7%,transparent);box-shadow:0 0 0 6px color-mix(in srgb,var(--ak-tone) 7%,transparent);border-radius:var(--ak-radius-small)}`,
-  `[data-review="changed"]{--ak-tone:var(--ak-color-warning)}`,
-  `[data-review="new"]{--ak-tone:var(--ak-color-success)}`,
-  `[data-review]::after{content:attr(data-review-label);position:absolute;top:0;right:0;translate:0 -85%;z-index:1;pointer-events:none;padding:.1em .55em;border-radius:999px;background:var(--ak-tone);color:var(--ak-color-surface);font-family:var(--ak-font-mono);font-size:.62rem;letter-spacing:.08em;text-transform:uppercase}`,
+  // Their own variable: a callout's tone must not change under review.
+  `[data-review]{position:relative;background:color-mix(in srgb,var(--ak-review) 7%,transparent);box-shadow:0 0 0 6px color-mix(in srgb,var(--ak-review) 7%,transparent);border-radius:var(--ak-radius-small)}`,
+  `.ak-ed-doc [data-review]:is(.ak-hero,.ak-callout){outline:2px solid color-mix(in srgb,var(--ak-review) 60%,transparent);outline-offset:4px}`,
+  `[data-review="changed"]{--ak-review:var(--ak-color-warning)}`,
+  `[data-review="new"]{--ak-review:var(--ak-color-success)}`,
+  `[data-review]::after{content:attr(data-review-label);position:absolute;top:0;right:0;translate:0 -85%;z-index:1;pointer-events:none;padding:.1em .55em;border-radius:999px;background:var(--ak-review);color:var(--ak-color-surface);font-family:var(--ak-font-mono);font-size:.62rem;letter-spacing:.08em;text-transform:uppercase}`,
   `.ak-ed-menu{position:fixed;z-index:50;left:var(--ak-ed-x,0);top:var(--ak-ed-y,0);min-width:220px;max-height:min(340px,60vh);overflow-y:auto;padding:4px;border:var(--ak-border-width) solid var(--ak-color-border);border-radius:var(--ak-radius-medium);background:var(--ak-color-surface-raised);box-shadow:var(--ak-elevation-popover);font-family:var(--ak-font-body);font-size:.9rem}`,
   `.ak-ed-menu[hidden]{display:none}`,
   `.ak-ed-menu-item{padding:.55em .8em;border-radius:var(--ak-radius-small);color:var(--ak-color-text);cursor:pointer}`,
   `.ak-ed-menu-item[aria-selected="true"],.ak-ed-menu-item:hover{background:var(--ak-tint);color:var(--ak-color-accent)}`,
   `@media (pointer:coarse){.ak-ed-btn{min-width:44px;min-height:44px}}`,
+  // Save and its other ways to save are one split button, so the arrow is not
+  // read as part of the bar's own More.
+  `.ak-ed-bar .ak-ed-save-group{gap:0}`,
+  `.ak-ed-bar .ak-ed-save-group .ak-ed-save{border-start-end-radius:0;border-end-end-radius:0}`,
+  `.ak-ed-bar .ak-ed-save-group .ak-ed-more{min-width:36px;padding:0;font-size:0;border-color:color-mix(in srgb,var(--ak-color-accent) 55%,var(--ak-color-border));border-start-start-radius:0;border-end-start-radius:0}`,
+  `.ak-ed-bar .ak-ed-save-group .ak-ed-more::after{content:"▾" / "";font-size:1rem}`,
+  `@media (pointer:coarse){.ak-ed-bar .ak-ed-save-group .ak-ed-more{min-width:44px}}`,
   `.ak-ed-tools{display:none}`,
-  `@media (max-width:640px){.ak-ed-tools{display:inline-flex}.ak-ed-bar:not([data-more]) :is(.ak-ed-format,.ak-ed-overflow,.ak-ed-link){display:none}.ak-ed-format,.ak-ed-overflow,.ak-ed-link{order:-1}.ak-ed-format{flex-basis:100%;justify-content:center}.ak-ed-group{flex-wrap:wrap}.ak-ed-modes .ak-ed-btn,.ak-ed-bar .ak-ed-btn--text{padding-inline:.5em}.ak-ed-modes svg{display:none}.ak-ed-bar[data-more]::after{content:"";order:-1;flex-basis:100%}.ak-ed-group{border:0;margin:0;padding:0}.ak-ed-save-group [data-action="more"]{font-size:0;min-width:44px}.ak-ed-save-group [data-action="more"]::after{content:"▾" / "";font-size:1rem}.ak-ed-download .ak-ed-btn-label{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}.ak-ed-bar{left:var(--ak-space-unit);right:var(--ak-space-unit);width:auto;max-width:none;gap:calc(var(--ak-space-unit) * .5) var(--ak-space-unit);bottom:calc(var(--ak-space-unit) + env(safe-area-inset-bottom,0px))}.ak-ed-status{order:5;flex-basis:100%;justify-content:center;max-width:none;line-height:1.2;height:2.4em}.ak-ed-status[data-full]{height:auto;min-height:2.4em}.ak-ed-tip{display:none}.ak-ed-hero-title{font-size:calc(var(--ak-font-size-base) * 2)}}`,
+  `@media (max-width:640px){.ak-ed-tools{display:inline-flex}.ak-ed-bar:not([data-more]) :is(.ak-ed-format,.ak-ed-overflow,.ak-ed-link){display:none}.ak-ed-format,.ak-ed-overflow,.ak-ed-link{order:-1}.ak-ed-format{flex-basis:100%;justify-content:center}.ak-ed-group{flex-wrap:wrap}.ak-ed-modes .ak-ed-btn,.ak-ed-bar .ak-ed-btn--text{padding-inline:.5em}.ak-ed-modes svg{display:none}.ak-ed-bar[data-more]::after{content:"";order:-1;flex-basis:100%}.ak-ed-group{border:0;margin:0;padding:0}.ak-ed-bar .ak-ed-save-group .ak-ed-more{min-width:44px}.ak-ed-download .ak-ed-btn-label{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}.ak-ed-bar{left:var(--ak-space-unit);right:var(--ak-space-unit);width:auto;max-width:none;gap:calc(var(--ak-space-unit) * .5) var(--ak-space-unit);bottom:calc(var(--ak-space-unit) + env(safe-area-inset-bottom,0px))}.ak-ed-status{order:5;flex-basis:100%;justify-content:center;max-width:none;line-height:1.2;height:2.4em}.ak-ed-status[data-full]{height:auto;min-height:2.4em}.ak-ed-tip{display:none}}`,
   // Between phone and desktop the bar is two rows: modes and tools, then the
   // status with the file actions.
   `@media (min-width:641px) and (max-width:1100px){.ak-ed-bar .ak-ed-modes svg{display:none}.ak-ed-bar .ak-ed-modes .ak-ed-btn{padding-inline:.5em}.ak-ed-bar .ak-ed-format{gap:var(--ak-space-unit);flex-wrap:nowrap}.ak-ed-bar .ak-ed-group{gap:0}.ak-ed-bar .ak-ed-group + .ak-ed-group{padding-left:calc(var(--ak-space-unit) * .5)}}`,
   // One row does not hold the longest status below 1440px: the status and
   // actions take a second row at once, so the bar does not grow while typing.
-  `@media (min-width:641px) and (max-width:1439px){.ak-ed-bar:has(.ak-ed-format:not([hidden]))::after{content:"";order:1;flex-basis:100%}.ak-ed-bar:has(.ak-ed-format:not([hidden])) > :is(.ak-ed-status,.ak-ed-history-btn,.ak-ed-save-group,.ak-ed-tool){order:2}.ak-ed-bar:has(.ak-ed-format:not([hidden])) > .ak-ed-status{flex:1 1 0;max-width:none}}`,
+  `@media (min-width:641px) and (max-width:1439px){.ak-ed-bar:not([data-hosted]):has(.ak-ed-format:not([hidden]))::after{content:"";order:1;flex-basis:100%}.ak-ed-bar:not([data-hosted]):has(.ak-ed-format:not([hidden])) > :is(.ak-ed-status,.ak-ed-history-btn,.ak-ed-save-group,.ak-ed-tool){order:2}.ak-ed-bar:not([data-hosted]):has(.ak-ed-format:not([hidden])) > .ak-ed-status{flex:1 1 0;max-width:none}}`,
+  `@media (min-width:641px) and (max-width:1139px){.ak-ed-bar[data-hosted]:has(.ak-ed-format:not([hidden]))::after{content:"";order:1;flex-basis:100%}.ak-ed-bar[data-hosted]:has(.ak-ed-format:not([hidden])) > :is(.ak-ed-status,.ak-ed-history-btn,.ak-ed-save-group,.ak-ed-tool){order:2}.ak-ed-bar[data-hosted]:has(.ak-ed-format:not([hidden])) > .ak-ed-status{flex:1 1 0;max-width:none}}`,
+  // A hosted bar has no History button, so it keeps one row from 1140px, the
+  // width of a Studio frame on a 1440px screen. Download shows its icon only.
+  `@media (min-width:1140px) and (max-width:1439px){.ak-ed-bar[data-hosted]:has(.ak-ed-link[hidden]){flex-wrap:nowrap}.ak-ed-bar[data-hosted] .ak-ed-status{width:34ch;max-width:34ch;flex:0 1 auto}.ak-ed-bar[data-hosted] .ak-ed-modes svg{display:none}.ak-ed-bar[data-hosted] [data-action="download"] .ak-ed-btn-label{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}}`,
   `@media (prefers-reduced-motion:reduce){.ak-ed-tip,.ak-ed-btn{transition-duration:0ms}}`,
   `@media print{.ak-ed-bar,.ak-ed-host,.ak-ed-menu{display:none !important}html.ak-ed-on #ak-main-content{display:block !important}}`,
   `@media print{html.ak-ed-stale #ak-main-content{display:none !important}html.ak-ed-stale .ak-ed-host{display:block !important;padding-bottom:0}.ak-ed-widget-head,.ak-ed-widget-note{display:none !important}}`,

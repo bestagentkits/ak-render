@@ -191,8 +191,22 @@ describe('MCP server', () => {
       'compose',
       'publish',
       'render',
+      'export',
       'themes',
     ]);
+  });
+
+  it('lists in llms.txt every tool the stdio server serves', async () => {
+    const response = await handleMcpMessage(
+      { jsonrpc: '2.0', id: 2, method: 'tools/list' },
+      context,
+    );
+    const served = (
+      (response?.result as { tools: { name: string }[] } | undefined)?.tools ?? []
+    ).map((tool) => tool.name);
+    const llms = readFileSync(new URL('../../llms.txt', import.meta.url), 'utf8');
+    const list = /as MCP tools over stdio \(([^)]*)\)/u.exec(llms)?.[1] ?? '';
+    expect([...list.matchAll(/`([a-z-]+)`/gu)].map((m) => m[1])).toEqual(served);
   });
 
   // Only the tools that write into the working directory may change anything.
@@ -205,7 +219,7 @@ describe('MCP server', () => {
       (response?.result as { tools: { name: string; annotations: unknown }[] } | undefined)
         ?.tools ?? [];
     expect(tools.length).toBeGreaterThan(0);
-    const writers = ['patch', 'compose', 'publish', 'render'];
+    const writers = ['repair', 'patch', 'compose', 'publish', 'render', 'export'];
     for (const tool of tools) {
       expect(tool.annotations, tool.name).toEqual({
         readOnlyHint: !writers.includes(tool.name),
@@ -236,9 +250,12 @@ describe('MCP server', () => {
   });
 
   it('serves catalog and describe', async () => {
-    expect(JSON.parse((await call('catalog')).content[0]?.text ?? '').blockCount).toBeGreaterThan(
-      40,
-    );
+    const listing = (await call('catalog', { format: 'json' })).content[0]?.text ?? '';
+    expect(JSON.parse(listing).blockCount).toBeGreaterThan(40);
+    const read = (await call('catalog')).content[0]?.text ?? '';
+    expect(read).toMatch(/^Page Spec v1 — \d+ blocks\n/u);
+    expect(read.length).toBeLessThan(listing.length / 2);
+    expect((await call('catalog', { format: 'yaml' })).isError).toBe(true);
     expect(JSON.parse((await call('describe', { type: 'cta' })).content[0]?.text ?? '').type).toBe(
       'cta',
     );
@@ -255,7 +272,7 @@ describe('MCP server', () => {
 
   it('filters the catalog by category', async () => {
     const listing = JSON.parse(
-      (await call('catalog', { category: 'media' })).content[0]?.text ?? '',
+      (await call('catalog', { category: 'media', format: 'json' })).content[0]?.text ?? '',
     ) as {
       category: string;
       blocks: { category: string }[];
@@ -263,7 +280,8 @@ describe('MCP server', () => {
     expect(listing.category).toBe('media');
     expect(listing.blocks.every((entry) => entry.category === 'media')).toBe(true);
     expect(
-      JSON.parse((await call('catalog', { category: '' })).content[0]?.text ?? '').category,
+      JSON.parse((await call('catalog', { category: '', format: 'json' })).content[0]?.text ?? '')
+        .category,
     ).toBe(undefined);
     const unknown = await call('catalog', { category: 'widgets' });
     expect(unknown.isError).toBe(true);

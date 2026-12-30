@@ -9,19 +9,32 @@
 import { round } from './chart-scales.js';
 import type { NumberFormatter } from './chart-svg-parts.js';
 import type { ChartAnnotation, ChartMarker, KindRender } from './chart-types.js';
+import type { Chrome } from './chrome-strings.js';
 import { escapeText } from './escape.js';
 
 type Plot = NonNullable<KindRender['plot']>;
 
+// Width of one character of a marker label and the step between their lines.
+const MARKER_ADVANCE = 6.8;
+const MARKER_LINE = 14;
+
 export function markerLayer(markers: readonly ChartMarker[], plot: Plot): string {
+  /** The stretches taken on each line of labels, from the top. */
+  const lines: [number, number][][] = [];
   return markers
     .map((marker) => {
       const x = plot.xAt(marker.x);
       if (x === undefined) return '';
       const flip = x > plot.right - 140;
+      const width = marker.label.normalize('NFC').length * MARKER_ADVANCE;
+      const [from, to] = flip ? [x - 6 - width, x - 6] : [x + 6, x + 6 + width];
+      // A label that would run into an earlier one drops to the next free line.
+      let line = lines.findIndex((taken) => taken.every(([a, b]) => to <= a || from >= b));
+      if (line === -1) line = lines.push([]) - 1;
+      lines[line]?.push([from, to]);
       return `<g class="ak-chart-marker"><line class="ak-chart-marker-rule" x1="${x}" y1="${plot.top}" x2="${x}" y2="${plot.bottom}"/><text class="ak-chart-marker-label" x="${round(
         flip ? x - 6 : x + 6,
-      )}" y="${plot.top + 10}" text-anchor="${flip ? 'end' : 'start'}">${escapeText(marker.label)}</text></g>`;
+      )}" y="${plot.top + 10 + line * MARKER_LINE}" text-anchor="${flip ? 'end' : 'start'}">${escapeText(marker.label)}</text></g>`;
     })
     .join('');
 }
@@ -66,27 +79,27 @@ export function overlaySummary(
   annotations: readonly ChartAnnotation[],
   xFormat: NumberFormatter,
   yFormat: NumberFormatter,
+  chrome: Chrome,
 ): string {
   const parts: string[] = [];
   if (markers.length > 0) {
-    parts.push(
-      `Markers: ${markers
-        .map(
-          (marker) =>
-            `${marker.label} at ${typeof marker.x === 'number' ? xFormat(marker.x) : marker.x}`,
-        )
-        .join('; ')}.`,
-    );
+    const list = markers
+      .map((marker) =>
+        chrome('{label} at {x}', {
+          label: marker.label,
+          x: typeof marker.x === 'number' ? xFormat(marker.x) : marker.x,
+        }),
+      )
+      .join('; ');
+    parts.push(chrome('Markers: {list}.', { list }));
   }
   if (annotations.length > 0) {
-    parts.push(
-      `Notes: ${annotations
-        .map(
-          (note, index) =>
-            `${index + 1}. ${note.text} (${where(note.x, note.y, xFormat, yFormat)})`,
-        )
-        .join('; ')}.`,
-    );
+    const list = annotations
+      .map(
+        (note, index) => `${index + 1}. ${note.text} (${where(note.x, note.y, xFormat, yFormat)})`,
+      )
+      .join('; ');
+    parts.push(chrome('Notes: {list}.', { list }));
   }
   return parts.join(' ');
 }

@@ -18,7 +18,7 @@ host's decision.
 | --- | --- |
 | Extension | `io.modelcontextprotocol/skills`, beta, specified against base revision `2026-07-28` ([specification](https://github.com/modelcontextprotocol/ext-skills/blob/main/specification/beta/skills.mdx), SEP-2640, Final on 2026-09-13) |
 | Skill | `skill://ak-render/SKILL.md`: [`mcp-skills/ak-render/SKILL.md`](../mcp-skills/ak-render/SKILL.md) with the server's own section, [`local.md`](../mcp-skills/ak-render/local.md) or [`remote.md`](../mcp-skills/ak-render/remote.md) |
-| Reference files | `skill://ak-render/references/{themes,recipes,errors,patch}.md`, byte for byte the files under [`skills/ak-render/references/`](../skills/ak-render/references/), read only when the skill points at one |
+| Reference files | `skill://ak-render/references/{themes,recipes,errors,patch,charts,decks}.md`, byte for byte the files under [`skills/ak-render/references/`](../skills/ak-render/references/), read only when the skill points at one |
 | Methods | `skills/list`, `skills/get`, `resources/list`, `resources/templates/list` (always empty), `resources/read` |
 | Not offered | `resources/directory/read`: the capability does not set `directoryRead`, because every served skill carries a complete file manifest |
 
@@ -46,7 +46,9 @@ A modern request (`_meta` names `2026-07-28`) to `server/discover` gets:
 The extension is defined only for revision `2026-07-28`. A client on an older
 revision that opens with `initialize` sees the same `capabilities` as before
 (`tools` only), and a request to one of the methods above gets
-`-32601 method not found`, as it did before. These clients can still install
+`-32601 method not found`, as it did before. The server's `instructions` point
+at the skill only in the `server/discover` answer, so an `initialize` client is
+never told to read what it cannot. These clients can still install
 the skill with `npx skills add bestagentkits/ak-render` or a plugin (see the
 [README](../README.md#install-the-agent-skill)).
 

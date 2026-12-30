@@ -37,7 +37,9 @@ Themes are typed data (`src/theme/tokens.ts`); the stylesheet consumes these tok
 - A sparse chart without markers scales to a phone with larger type (`data-ak-fit`) instead of scrolling. A dense one scrolls, with the same edge shades as a wide table.
 - A single line over a zero baseline gets a faint area wash.
 - `metric-breakdown` is a card like a chart, and fills its grid column when it is the only block there.
-- A KPI figure of 5–12 characters shrinks to its card and never wraps; at ≤480px KPI cards sit two to a row.
+- A KPI figure shrinks to its card and never breaks inside a number; a sentence with figures wraps between words. At ≤480px KPI cards sit two to a row, and a grid holding a figure longer than 10 characters takes at most two wide columns, one on a phone (`src/data/kpi-fit.ts`).
+- A direction inferred from a signed delta shows its arrow only; the good or bad verdict needs `good` or a written `trend`.
+- Value ticks and edge labels are never cut: the view box widens for ticks too long for the gutter, and a phone drawing is padded for its larger type (`data-ak-room-*`).
 - Bars use a per-series vertical gradient, full strength at the cap and 62% at the baseline.
 - Axes end on clean ticks (1, 2, 2.5 or 5 × 10ⁿ) with dashed gridlines and grouped numbers. A step finer than 0.01 gets the decimals it needs, so ticks never repeat.
 - Series colors are classes `ak-chart-s0…s5`. s0 is the accent. Where `oklch(from …)` is supported, s1–s5 are hue rotations of the accent. Otherwise they fall back to the status tokens.
@@ -57,15 +59,20 @@ Kinds that bind data, use an overlay, or arrived after the first seven (code in 
 - Funnel bars are centred, with the stage on the left and value · conversion on the right. Gauge is a 180° track with the value arc in the accent and the target tick in the text colour.
 - Markers are dashed muted rules with a mono label. Annotations are accent dots numbered in `accent-contrast`, also listed in `ol.ak-chart-notes` under the legend.
 - Labels drawn over filled marks carry `ak-chart-value--halo`, a surface-coloured paint-order stroke.
-- Wide-plot kinds keep the 560px canvas minimum and scroll sideways on a phone.
+- Funnel, waterfall, heatmap and gauge also carry a 360-unit drawing (`src/render/chart-compact.ts`, `ak-chart-compact`). A container query shows it instead of the wide one when the figure's plot area is under 560px, so a phone and a two-column card read every value without scrolling. A waterfall turns on its side there, one row per step.
+- The other wide-plot kinds keep the 560px canvas minimum and scroll sideways on a phone.
 
 ## Diagrams without an adapter
 
 - When the connections form one simple chain, the fallback draws a flow. Nodes become cards joined by arrows, and each connector carries its label in a pill.
   - The first node has an accent border, and the last is filled with the accent.
-  - At ≤640px the flow turns vertical.
-- Any other graph (branches, cycles, unknown ids) shows its nodes as cards plus an explicit `from → to` list. Arrows are never drawn between nodes the spec does not connect.
-- The code lives in `src/render/diagram-fallback.ts`.
+  - The flow turns vertical when its panel is 45rem or narrower, and always for a chain of more than four nodes.
+- A sequence is a numbered list of messages in declared order.
+- Any other graph (branches, cycles, unknown ids) gathers the connections under the node they leave, with a rail to each target. On a narrow panel the targets stack under their source. Arrows are never drawn between nodes the spec does not connect.
+- Nodes are named by their label. An id shows only when two nodes share a label or a connection names an undeclared node.
+- A drawing title that repeats the block heading is dropped.
+- On slides the list stays a compact row per connection, which the fit estimate is measured against.
+- There is no layout engine (ADR 0003). The code lives in `src/render/diagram-fallback.ts`.
 
 ## Diagrams with an adapter
 
@@ -104,7 +111,8 @@ The signature layer is `src/render/signature-styles.ts`, which ships on every pa
 
 Each built-in preset has a signature, the `skin` theme recipe (`src/render/skins/`). Tokens alone left the presets looking alike: the same aurora, white cards and layout with a different accent.
 
-- A skin covers atmosphere, hero, section heads, panels, KPIs, tables and chart strokes. It replaces the hero aurora.
+- A skin covers atmosphere, hero, section heads, panels, KPIs, tables, chart strokes, callouts, code panels and diagram fallbacks. It replaces the hero aurora. Callouts, code and diagrams differ by shape and structure from skin to skin, not only by colour.
+- Section heads share the left edge of the content below them.
 - It is token-driven like any recipe: no colour literal, no `url()`, no animation. Both schemes, token overrides, reduced motion and the night band keep working.
 - It applies before every other recipe, so an explicit recipe wins.
 - Text on a filled surface uses a pair the contrast test already guarantees (accent with `color-accent-contrast`, text with background), and keeps its colours in print.

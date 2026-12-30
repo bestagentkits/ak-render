@@ -43,7 +43,8 @@ describe('diagram adapter: public contract', () => {
     expect(result.html).toContain('<svg viewBox="0 0 10 10"');
     // The semantic description stays in the document as the text equivalent.
     expect(result.html).toContain('data-ak-diagram-fallback');
-    expect(result.html).toContain('compiler');
+    expect(result.html).toContain('<span class="ak-flow-name">Compiler</span>');
+    expect(result.html).toContain('<span class="ak-flow-name">Runtime</span>');
     expect(result.warnings).toEqual([]);
   });
 

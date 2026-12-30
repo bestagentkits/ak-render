@@ -13,7 +13,7 @@ constrained as a built-in one.
 | `blueprint` | Drafting sheet: grid paper (cobalt blueprint in dark), square corners, registration marks and a dimensioned title frame. |
 | `editorial` | Magazine cover: masthead band, centred light serif, gold ornaments, unboxed gold-ruled cards and italic numerals. |
 | `paper-ink` | Risograph zine: speckled stock, heavy ink outlines, hard offset shadows, hand-cut corners and marker highlights. |
-| `terminal-mono` | Terminal: green-bar printout by day, scanlined phosphor by night, bracketed panels and monospace throughout. |
+| `terminal-mono` | Terminal: plain printout by day, phosphor glow by night under a scanlined title, bracketed panels and monospace throughout. |
 | `swiss-clean` | Swiss poster: enormous grotesque type, thick black rules, one red square and block, zero radius and no boxes. |
 | `warm-signal` | Sunrise signal: a solid gradient hero with concentric rings, large radius, pill shapes and tone-washed KPI tiles. |
 | `data-console` | Instrument panel: deep navy, dot matrix, lit panel edges, segmented mono readouts and dense ledger tables. |

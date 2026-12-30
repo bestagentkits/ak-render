@@ -22,16 +22,17 @@ import {
   str,
   titleHeader,
 } from '../../render/block-helpers.js';
+import { type Chrome, chromeFor } from '../../render/chrome-strings.js';
 import { escapeInlineText, escapeText, inlineHtml } from '../../render/escape.js';
 import { reportAt } from './product-helpers.js';
 
 /** A boolean cell: an icon for the eye, the words for everyone else. */
-function cell(value: JsonValue | undefined): string {
+function cell(value: JsonValue | undefined, chrome: Chrome): string {
   if (value === true) {
-    return '<td data-value="yes"><span class="ak-matrix-mark" aria-hidden="true"></span><span class="ak-sr">Included</span></td>';
+    return `<td data-value="yes"><span class="ak-matrix-mark" aria-hidden="true"></span><span class="ak-sr">${chrome('Included')}</span></td>`;
   }
   if (value === false) {
-    return '<td data-value="no"><span class="ak-matrix-mark" aria-hidden="true"></span><span class="ak-sr">Not included</span></td>';
+    return `<td data-value="no"><span class="ak-matrix-mark" aria-hidden="true"></span><span class="ak-sr">${chrome('Not included')}</span></td>`;
   }
   return `<td>${escapeInlineText(typeof value === 'string' ? value : '')}</td>`;
 }
@@ -69,17 +70,18 @@ export const featureMatrixBlock: BlockModule = {
     runtimeFeatures: ['feature-matrix'],
     a11y: 'A table with column and row headers; included and not-included marks carry visually hidden words.',
   }),
-  render: (node) => {
+  render: (node, context) => {
+    const chrome = chromeFor(context.ir.meta.locale);
     const plans = listProp(node, 'plans').map((plan) => str(plan));
     const title = str(node.props.title);
-    const head = `<tr><th scope="col">Feature</th>${plans
+    const head = `<tr><th scope="col">${chrome('Feature')}</th>${plans
       .map((plan) => `<th scope="col">${escapeText(plan)}</th>`)
       .join('')}</tr>`;
     const body = objectListProp(node, 'rows')
       .map((row) => {
         const values = Array.isArray(row.values) ? row.values : [];
         return `<tr><th scope="row">${inlineHtml(row.feature)}</th>${plans
-          .map((_, index) => cell(values[index]))
+          .map((_, index) => cell(values[index], chrome))
           .join('')}</tr>`;
       })
       .join('');

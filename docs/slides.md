@@ -98,6 +98,32 @@ stage leaves room below for the controls so captions stay visible. A frozen
 capture still uses the full frame. If the browser refuses fullscreen, the deck
 hides its own chrome and says so.
 
+At 600px and below the toolbar stays on one row: previous, the slide number,
+next, overview and "More controls", which opens autoplay, loop, black screen,
+light or dark, fullscreen and the key list. Escape or a tap outside closes it
+without moving the deck. Each presented slide is one card as tall as the screen
+on a backdrop in the theme's colours, scrolling when its words are longer.
+
+## Theme designs
+
+A theme preset changes more than colours. Its `skin` recipe gives the web deck
+its own cover, section, title rule, panels, tables and marks (`blueprint` draws a
+drawing sheet, `newspaper` a ruled front page, `terminal-mono` a console). Skins
+never change a face, size or line break, so fit and overflow findings are the
+same under every one. PDF, PNG and video show the skin; PowerPoint export draws
+its own neutral decoration and takes only the theme's colours and fonts.
+
+A cover, section or closing slide holding only words may be filled with the
+accent. A slide with its own `background` other than `background` or `surface`
+keeps that fill undecorated. A text object with `align` keeps the side it names.
+To keep the plain layouts, turn the recipe off:
+
+```yaml
+theme:
+  preset: executive-report
+  recipes: { skin: none }
+```
+
 ## Other views
 
 - **Without script** every visible slide is shown in order with all steps revealed.
@@ -505,7 +531,13 @@ no alternative here differs less.
 ### Design checks and repair
 
 `audit-ui` on a deck adds these warnings to its layout findings. They are
-computed from the deck, without a browser.
+computed from the deck, without a browser. A finding that names objects also
+gives their JSON paths (`paths`, such as `slides[1].objects[0]`).
+
+Validation reports unknown fields, layouts, slots and theme presets together
+with the shape errors, each with the names that are accepted. Motion, narration
+and design are checked once every shape is valid. `describe deck` lists what each
+slot takes, including one object per figure, step or phase.
 
 | Rule | Reported when |
 | --- | --- |

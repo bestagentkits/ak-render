@@ -29,7 +29,9 @@ import {
   str,
   titleHeader,
 } from '../../render/block-helpers.js';
+import { chromeFor } from '../../render/chrome-strings.js';
 import { escapeAttribute, escapeText, renderAttributes } from '../../render/escape.js';
+import type { RenderContext } from '../../render/render-context.js';
 import {
   checkItemSource,
   checkMappedFields,
@@ -124,7 +126,8 @@ function renderLine(line: LogLine, date: string): string {
   )}</span></li>`;
 }
 
-function renderLogViewer(node: IrNode): string {
+function renderLogViewer(node: IrNode, context: RenderContext): string {
+  const chrome = chromeFor(context.ir.meta.locale);
   const lines = logLines(node);
   const date = sharedDate(lines);
   const counts = LOG_LEVELS.map(
@@ -133,19 +136,19 @@ function renderLogViewer(node: IrNode): string {
     .filter(([, count]) => count > 0)
     .map(([level, count]) => `<li data-tone="${levelTone(level)}">${count} ${level}</li>`)
     .join('');
-  const facts = `<div class="ak-log-head"><p class="ak-log-total">${lines.length} ${
-    lines.length === 1 ? 'line' : 'lines'
-  }${date === '' ? '' : ` · <time datetime="${date}">${date}</time>`}</p><ul class="ak-log-counts">${counts}</ul></div>`;
+  const total =
+    lines.length === 1 ? chrome('1 line') : chrome('{count} lines', { count: lines.length });
+  const facts = `<div class="ak-log-head"><p class="ak-log-total">${total}${date === '' ? '' : ` · <time datetime="${date}">${date}</time>`}</p><ul class="ak-log-counts">${counts}</ul></div>`;
   const inputId = `ak-log-search-${node.id}`;
   const search =
     lines.length > LOG_SEARCH_THRESHOLD
-      ? `<div class="ak-search ak-log-search"><label for="${inputId}">Search lines</label><input${renderAttributes(
+      ? `<div class="ak-search ak-log-search"><label for="${inputId}">${chrome('Search lines')}</label><input${renderAttributes(
           {
             type: 'search',
             id: inputId,
             'data-ak-search': node.id,
             'data-ak-match': 'text',
-            placeholder: 'Message, source or level',
+            placeholder: chrome('Message, source or level'),
           },
         )} /></div>`
       : '';

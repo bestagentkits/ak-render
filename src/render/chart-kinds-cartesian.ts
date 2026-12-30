@@ -6,6 +6,8 @@
  * legend, the summary and the table. Coordinates go through `round()`.
  */
 
+import { compactLines, compactScatter } from './chart-compact-plot.js';
+import { COMPACT_MAX_BARS, compactStacked, type StackedRow } from './chart-compact-rows.js';
 import {
   axisBounds,
   bandCentre,
@@ -35,7 +37,8 @@ import {
 } from './chart-svg-parts.js';
 import { seriesLegend, seriesSummary } from './chart-text.js';
 import type { ChartInput, EncodedChart, KindRender } from './chart-types.js';
-import { barChart, type CartesianOptions, lineChart } from './charts.js';
+import { barChart, barRows, type CartesianOptions, lineChart } from './charts.js';
+import { chromeFor } from './chrome-strings.js';
 import { escapeText } from './escape.js';
 
 /** Bar, line or area with the encoded value format, bounds and axis titles. */
@@ -60,7 +63,20 @@ export function encodedSeriesChart(input: ChartInput, encoded: EncodedChart): Ki
   const position = (index: number) =>
     bar ? bandCentre(index, Math.max(input.labels.length, 1), frame) : pointX(index, count, frame);
   const body = bar ? barChart(input, options) : lineChart(input, input.kind === 'area', options);
+  const overlays = { markers: encoded.markers, annotations: encoded.annotations };
+  const narrow = bar
+    ? barRows(input, bounds, format, options.title, { ...overlays, categories: input.labels })
+    : compactLines(input.labels, input.series, input.kind === 'area', {
+        ...overlays,
+        bounds,
+        tick: tickFormatter(encoded.y.format, bounds),
+        format,
+        title: options.title,
+        x: encoded.x.label,
+        y: encoded.y.label,
+      });
   return {
+    ...(narrow === undefined ? {} : { compact: narrow }),
     body: `${body}${axisTitles(frame, encoded.x.label, encoded.y.label)}`,
     viewBox: frame,
     legend: seriesLegend(input),
@@ -97,13 +113,26 @@ export function stackedBarChart(
   const band = plotWidth(frame) / groups;
   const width = round(Math.max(4, Math.min(MAX_BAR_WIDTH, band * 0.62)));
   const parts: string[] = [];
+  const rows: StackedRow[] = [];
   input.labels.forEach((label, index) => {
+    const segments: StackedRow['segments'][number][] = [];
     let up = 0;
     let down = 0;
     const x = round(bandCentre(index, groups, frame) - width / 2);
     input.series.forEach((series, seriesIndex) => {
       const value = series.values[index] ?? 0;
-      if (value === 0) return;
+      const tone = seriesClass(seriesIndex);
+      if (value === 0) {
+        const figure = percent ? share(0) : raw(0);
+        segments.push({
+          from: 0,
+          to: 0,
+          tone,
+          figure,
+          title: `${label}: ${series.label} ${figure}`,
+        });
+        return;
+      }
       const total = totals[index] ?? 0;
       const amount = percent ? (total === 0 ? 0 : (Math.abs(value) / total) * 100) : value;
       const start = amount >= 0 ? up : down;
@@ -115,6 +144,13 @@ export function stackedBarChart(
       const top = Math.min(y1, y2);
       const height = Math.abs(y1 - y2);
       const shown = percent ? `${raw(value)} (${share(amount)})` : raw(value);
+      segments.push({
+        from: start,
+        to: end,
+        tone,
+        figure: shown,
+        title: `${label}: ${series.label} ${shown}`,
+      });
       parts.push(
         `<path class="ak-chart-bar ${seriesClass(seriesIndex)}" tabindex="0" d="${rectPath(x, top, width, height)}"><title>${escapeText(
           `${label}: ${series.label} ${shown}`,
@@ -127,8 +163,19 @@ export function stackedBarChart(
         ),
       );
     });
+    const sum = input.series.reduce((total, series) => total + (series.values[index] ?? 0), 0);
+    rows.push({ label, total: raw(sum), segments });
   });
   return {
+    ...(input.labels.length * input.series.length > COMPACT_MAX_BARS
+      ? {}
+      : {
+          compact: compactStacked(rows, bounds, {
+            markers: encoded.markers,
+            annotations: encoded.annotations,
+            categories: input.labels,
+          }),
+        }),
     body: `${boundedGridAndTicks(bounds, frame, percent ? share : tickFormatter(encoded.y.format, bounds))}${categoryLabels(
       input.labels,
       (index) => bandCentre(index, groups, frame),
@@ -136,7 +183,9 @@ export function stackedBarChart(
     )}${parts.join('')}${axisTitles(
       frame,
       encoded.x.label,
-      percent ? `${encoded.y.label ?? 'Share'} (%)` : encoded.y.label,
+      percent
+        ? `${encoded.y.label ?? chromeFor(input.marks?.language)('Share')} (%)`
+        : encoded.y.label,
     )}`,
     viewBox: frame,
     legend: seriesLegend(input),
@@ -172,12 +221,36 @@ export function scatterChart(input: ChartInput, encoded: EncodedChart): KindRend
       `${name === undefined || input.series.length < 2 ? '' : `${name}: `}${encoded.x.label ?? 'x'} ${xFormat(point.x)}, ${encoded.y.label ?? 'y'} ${yFormat(point.y)}`,
     )}</title></circle>${textValueLabel(cx, cy - 12, text)}`;
   });
+  const narrow = compactScatter(
+    points.map((point) => {
+      const name = input.series[point.series]?.label;
+      return {
+        ...point,
+        figure: `${xFormat(point.x)}, ${yFormat(point.y)}`,
+        title: `${name === undefined || input.series.length < 2 ? '' : `${name}: `}${encoded.x.label ?? 'x'} ${xFormat(point.x)}, ${encoded.y.label ?? 'y'} ${yFormat(point.y)}`,
+      };
+    }),
+    xBounds,
+    tickFormatter(encoded.x.format, xBounds),
+    {
+      bounds: yBounds,
+      tick: tickFormatter(encoded.y.format, yBounds),
+      x: encoded.x.label,
+      y: encoded.y.label,
+      markers: encoded.markers,
+      annotations: encoded.annotations,
+    },
+  );
   const xs = points.map((point) => point.x);
   const ys = points.map((point) => point.y);
+  const chrome = chromeFor(input.marks?.language);
   const range = (values: number[], format: NumberFormatter) =>
     values.length === 0
-      ? 'no values'
-      : `${format(Math.min(...values))} to ${format(Math.max(...values))}`;
+      ? chrome('no values')
+      : chrome('{from} to {to}', {
+          from: format(Math.min(...values)),
+          to: format(Math.max(...values)),
+        });
   const groups =
     input.series.length < 2
       ? ''
@@ -194,10 +267,15 @@ export function scatterChart(input: ChartInput, encoded: EncodedChart): KindRend
       tickFormatter(encoded.x.format, xBounds),
     )}${marks.join('')}${axisTitles(frame, encoded.x.label, encoded.y.label)}`,
     viewBox: frame,
+    compact: narrow,
     legend: seriesLegend(input),
-    summary: `${points.length} points. ${encoded.x.label ?? 'x'} ranges ${range(xs, xFormat)}; ${
-      encoded.y.label ?? 'y'
-    } ranges ${range(ys, yFormat)}.${groups}`,
+    summary: `${chrome('{count} points. {x} ranges {xRange}; {y} ranges {yRange}.', {
+      count: points.length,
+      x: encoded.x.label ?? 'x',
+      xRange: range(xs, xFormat),
+      y: encoded.y.label ?? 'y',
+      yRange: range(ys, yFormat),
+    })}${groups}`,
     plot: plotFor(frame, yBounds, (x) =>
       typeof x === 'number' ? scaleX(clampTo(x, xBounds), xBounds, frame) : undefined,
     ),

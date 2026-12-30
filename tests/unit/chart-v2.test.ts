@@ -131,6 +131,83 @@ describe('chart v2 kinds', () => {
   }
 });
 
+describe('narrow drawings', () => {
+  // A pie and a sparkline hold no text of their own, so they only scale.
+  const NARROW_KINDS = CHART_KINDS.filter((kind) => kind !== 'pie' && kind !== 'sparkline');
+  const narrow = (html: string) => html.match(/<svg class="ak-chart-compact"[\s\S]*?<\/svg>/u)?.[0];
+
+  it('keeps the x labels clear of the lowest y tick', () => {
+    // The first category sits on the axis and reaches under the `0` tick, so
+    // only the height between their baselines keeps the two apart.
+    for (const kind of ['line', 'scatter'] as const) {
+      const svg = narrow(figure({ kind, ...SPECS[kind] })) ?? '';
+      const baselines = (anchor: 'end' | 'middle') =>
+        [
+          ...svg.matchAll(
+            new RegExp(
+              `<text class="ak-chart-label" x="[\\d.]+" y="([\\d.]+)" text-anchor="${anchor}"`,
+              'gu',
+            ),
+          ),
+        ].map((match) => Number(match[1]));
+      const lowestTick = Math.max(...baselines('end'));
+      const xLabel = Math.min(...baselines('middle'));
+      expect(xLabel - lowestTick, kind).toBeGreaterThanOrEqual(18);
+    }
+  });
+
+  it('adds one for every kind that holds text', () => {
+    const narrowed: readonly string[] = NARROW_KINDS;
+    for (const kind of CHART_KINDS) {
+      const html = figure({ kind, ...SPECS[kind] });
+      expect(narrow(html) !== undefined, kind).toBe(narrowed.includes(kind));
+      expect(html.includes(' data-ak-compact="on"'), kind).toBe(narrowed.includes(kind));
+    }
+  });
+
+  it('names each one by the wide drawing and keeps its geometry inside 360 units', () => {
+    for (const kind of NARROW_KINDS) {
+      const html = figure({ kind, ...SPECS[kind] });
+      const svg = narrow(html) ?? '';
+      expect(svg).toMatch(
+        /^<svg class="ak-chart-compact" viewBox="0 0 360 \d+" role="img" aria-labelledby="ak-chart-[a-z0-9-]+-title ak-chart-[a-z0-9-]+-desc">/u,
+      );
+      expect(svg).not.toContain(' id="');
+      for (const [, x, width] of svg.matchAll(/<rect [^>]*x="([\d.]+)"[^>]*width="([\d.]+)"/gu)) {
+        expect(Number(x) + Number(width), kind).toBeLessThanOrEqual(360);
+      }
+      for (const [, x] of svg.matchAll(/<text [^>]*x="(-?[\d.]+)"/gu)) {
+        expect(Number(x), kind).toBeGreaterThanOrEqual(0);
+        expect(Number(x), kind).toBeLessThanOrEqual(360);
+      }
+    }
+  });
+
+  it('states every funnel stage and its share', () => {
+    const svg = narrow(figure({ kind: 'funnel', ...SPECS.funnel })) ?? '';
+    for (const text of ['>Visit<', '>100<', '>Trial<', '>40 · 40%<', '>Paid<', '>9 · 9%<']) {
+      expect(svg).toContain(text);
+    }
+  });
+
+  it('keeps the gauge target and the waterfall notes and markers', () => {
+    expect(narrow(figure({ kind: 'gauge', ...SPECS.gauge }))).toContain('>Target 90<');
+    const svg =
+      narrow(
+        figure({
+          kind: 'waterfall',
+          ...SPECS.waterfall,
+          markers: [{ x: 'Up', label: 'Launch' }],
+          annotations: [{ x: 'Down', y: 12, text: 'Churn' }],
+        }),
+      ) ?? '';
+    expect(svg).toContain('>Up<');
+    expect(svg).toContain('class="ak-chart-marker-label" x="0" y="78" text-anchor="start">Launch<');
+    expect(svg).toContain('class="ak-chart-note-number"');
+    for (const text of ['>+10<', '>-3<', '>Total<', '>12<']) expect(svg).toContain(text);
+  });
+});
+
 /** Every numeric field of the shared rows multiplied by `factor`. */
 function scaledRows(factor: number) {
   return ROWS.map((row) => ({
@@ -430,6 +507,9 @@ describe('chart v2 kind rules', () => {
 });
 
 describe('chart v2 geometry', () => {
+  // The pins read the wide drawing; the narrow one has its own tests.
+  const wide = (html: string) => html.replace(/<svg class="ak-chart-compact"[\s\S]*?<\/svg>/u, '');
+
   it('places histogram bin edges on clean steps deterministically', () => {
     const samples = [290, 310, 380, 420, 780, 920, 1140, 1310, 1620, 1840, 2210, 2480];
     const edges = histogramEdges(samples, 8);
@@ -440,7 +520,7 @@ describe('chart v2 geometry', () => {
   });
 
   it('pins the stacked-bar segment geometry', () => {
-    const html = figure({ kind: 'stacked-bar', ...SPECS['stacked-bar'] });
+    const html = wide(figure({ kind: 'stacked-bar', ...SPECS['stacked-bar'] }));
     const paths = [
       ...html.matchAll(/<path class="ak-chart-bar (ak-chart-s\d)"[^>]* d="([^"]+)"/gu),
     ].map((match) => `${match[1]} ${match[2]}`);
@@ -458,11 +538,13 @@ describe('chart v2 geometry', () => {
     const rects = squarify([6, 6, 4, 3, 2, 2, 1], { x: 0, y: 0, width: 600, height: 400 });
     const total = rects.reduce((sum, rect) => sum + rect.width * rect.height, 0);
     expect(Math.round(total)).toBe(240000);
-    const html = figure({
-      kind: 'treemap',
-      labels: ['a', 'b', 'c', 'd', 'e', 'f', 'g'],
-      series: [{ label: 'Bytes', values: [6, 6, 4, 3, 2, 2, 1] }],
-    });
+    const html = wide(
+      figure({
+        kind: 'treemap',
+        labels: ['a', 'b', 'c', 'd', 'e', 'f', 'g'],
+        series: [{ label: 'Bytes', values: [6, 6, 4, 3, 2, 2, 1] }],
+      }),
+    );
     const paths = [...html.matchAll(/<path class="ak-chart-cell[^"]*"[^>]* d="([^"]+)"/gu)].map(
       (match) => match[1],
     );
