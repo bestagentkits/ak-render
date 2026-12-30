@@ -25,6 +25,12 @@ Release mechanics and the compatibility contract live in
 
 ### Fixed
 
+- A diagram without an adapter names nodes by label instead of repeating raw
+  ids, gathers each node's outgoing connections under it, numbers a sequence,
+  turns long or narrow chains vertical, and drops a drawing title that repeats
+  the block heading. Slides keep their compact list. (#525)
+- The still picture of a 3D scene (no JavaScript, no WebGL, print, export) shows
+  its floor, contact shadows and shaded solids instead of flat circles. (#525)
 - The hosted `validate` also refuses a theme preset that is not built in.
 - `validate` (CLI and local MCP) reports a theme preset that `render` would not
   find, at `$.theme.preset` or `$.theme.extends`, naming the closest one. The
@@ -51,6 +57,10 @@ Release mechanics and the compatibility contract live in
 
 ### Changed
 
+- Every built-in preset now draws callouts, code panels and diagram fallbacks in
+  its own way. `editorial` and `product-studio` align section headings with the
+  content below, and `terminal-mono` keeps its scanlines on the title only.
+  (#525)
 - The 12 built-in theme presets now look clearly different, not only in accent
   and display face. Each has its own page atmosphere, hero, section heads,
   panels, KPIs, tables and light and dark palette, through a new `skin` theme
