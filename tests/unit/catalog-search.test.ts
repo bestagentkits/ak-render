@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { describeMany, isRenderError, type RenderError, searchCatalog } from '../../src/index.js';
 import { MOTION_RECIPES } from '../../src/motion/recipes.js';
 import {
+  CHART_KIND_WORDS,
   catalogSearchTokens,
   STOP_WORDS,
   sameWord,
@@ -131,6 +132,7 @@ describe('searchCatalog in Vietnamese', () => {
       ...definition.tags.flatMap((tag) => [tag, ...words(tag)]),
       ...definition.useCases.flatMap(words),
       definition.category,
+      ...(type === 'chart' ? CHART_KIND_WORDS : []),
       ...words(definition.summary),
     ];
   });

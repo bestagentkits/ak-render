@@ -32,6 +32,7 @@ import { QgpPolicyError } from '../quality/qgp-policy.js';
 import { readQgpProjectPolicy } from '../quality/qgp-project-file.js';
 import { compile } from '../render/render.js';
 import { patchSpecFile } from '../spec/patch-file.js';
+import { repairSpecFile } from '../spec/repair-file.js';
 import { buildThemeCatalog, type ThemeCatalog } from '../theme/theme-catalog.js';
 import { type McpAppsSurface, withRenderView } from './apps/mcp-app-view.js';
 import type { McpDesigns } from './mcp-canvas-tool.js';
@@ -44,6 +45,7 @@ import {
   validateDeckTool,
 } from './mcp-deck.js';
 import type { McpDocuments } from './mcp-document-tool.js';
+import { exportTool } from './mcp-export-tool.js';
 import { LOCAL_LIVE_TOOL, type LocalLiveHost } from './mcp-live-local.js';
 import { LIVE_INSTRUCTIONS } from './mcp-live-tool.js';
 import { failure, ToolArgumentError, type ToolResult, text } from './mcp-protocol.js';
@@ -115,8 +117,12 @@ function profilerOption(context: McpContext): { profiler?: StageProfiler } {
 export const LOCAL_INSTRUCTIONS = `AK Render compiles a Page Spec (YAML or JSON) into one self-contained, offline HTML file.
 Fastest path: compose builds a whole page from a typed intent and content (investment-report, news-digest; describe with intent gives its content schema) in one call; pass dryRun or returnSpec to get the Page Spec back for edits.
 Full control: call catalog once (or search-catalog with a few words), describe only the block types you plan to use (several at once with types, compact: true for the short form), find icons by meaning with search-icons (describe-icon, icon-packs for detail), find motion recipes with motions, optionally start from a recipe (list them with recipes), validate the spec and fix every diagnostic by its JSON path (repair applies the safe fixes; validate with suggest: true lists the rest as JSON Patches; audit-motion checks the motion it names), then render to a file (themes helps choose a preset). publish does the whole loop in one call (compose or validate, safe repair, compile, quick audit, write, read back) and returns a receipt with the file path and hashes. audit-ui checks the page visually: quick needs no browser, publication runs a real one before you publish. For a later edit, patch the spec file in place (file plus ops, paths like /blocks/@<id>/title) instead of rewriting it, then render with file.
-The ak-render skill (skill://ak-render/SKILL.md) covers theme choice, common diagnostics and the edit loop.
+export turns a spec or a deck into PNG, PDF or (deck) PPTX with a local browser; show: true returns the PNG as an image you can look at. A slide deck (kind: deck) is its own document: describe deck, or compose with intent deck-outline. repair, audit-ui, audit-motion and publish also take file.
 Describe meaning, not presentation: the compiler owns layout, colour, typography and motion.`;
+
+/** Points at the served skill; only a client that can read `skill://` gets it. */
+export const LOCAL_SKILL_NOTE =
+  'The ak-render skill (skill://ak-render/SKILL.md) covers theme choice, common diagnostics, decks, charts and the edit loop.';
 
 const HTML_FILE = /\.html?$/iu;
 const SPEC_FILE = /\.(?:ya?ml|json)$/iu;
@@ -162,9 +168,12 @@ const LOCAL_RENDER_TOOL: McpTool<McpContext, ToolResult | Promise<ToolResult>> =
  * `audit-ui` with both presets. Relative assets resolve against the server
  * working directory; the browser blocks every network request.
  */
+const AUDIT_UI_DEFINITION = auditUiDefinition(['quick', 'publication']);
 const LOCAL_AUDIT_UI_TOOL: McpTool<McpContext, ToolResult | Promise<ToolResult>> = {
-  ...auditUiDefinition(['quick', 'publication']),
-  run: async (args, context) => {
+  ...AUDIT_UI_DEFINITION,
+  inputSchema: acceptingFile(AUDIT_UI_DEFINITION.inputSchema),
+  run: async (input, context) => {
+    const args = fileAsSpec(input, context, ['html']);
     const parsed = auditUiArgs(args, ['quick', 'publication']);
     if (args.spec !== undefined && isDeckInput(args.spec)) return auditDeckTool(args);
     const qgp = localQgp(parsed.qgp, context);
@@ -217,10 +226,13 @@ function localQgp(invocation: unknown, context: McpContext): UiQgpOptions | unde
 const AUDIT_MOTION_TOOL = auditMotionTool<McpContext>('local', projectQgp);
 const LOCAL_AUDIT_MOTION_TOOL: typeof AUDIT_MOTION_TOOL = {
   ...AUDIT_MOTION_TOOL,
-  run: (args, context) =>
-    isDeckInput(args.spec)
+  inputSchema: acceptingFile(AUDIT_MOTION_TOOL.inputSchema),
+  run: (input, context) => {
+    const args = fileAsSpec(input, context, ['html']);
+    return isDeckInput(args.spec)
       ? failure({ ok: false, message: deckUnsupported('audit-motion') })
-      : AUDIT_MOTION_TOOL.run(args, context),
+      : AUDIT_MOTION_TOOL.run(args, context);
+  },
 };
 
 const LOCAL_COMPOSE_TOOL: McpTool<McpContext> = {
@@ -340,7 +352,9 @@ function specFileInside(cwd: string, file: string): string {
  */
 const LOCAL_PUBLISH_TOOL: McpTool<McpContext, Promise<ToolResult>> = {
   ...LOCAL_PUBLISH_DEFINITION,
-  run: async (args, context) => {
+  inputSchema: acceptingFile(LOCAL_PUBLISH_DEFINITION.inputSchema),
+  run: async (input, context) => {
+    const args = fileAsSpec(input, context, ['intent', 'content']);
     const outline =
       args.intent === DECK_OUTLINE_INTENT ||
       (typeof args.spec === 'string'
@@ -389,13 +403,41 @@ function withSpecFile(args: Record<string, unknown>, context: McpContext): Recor
     checkSpecArgument(args.spec, 'pass the YAML or JSON text, or use "file" for a spec file');
     return args;
   }
-  if (args.spec !== undefined) throw new ToolArgumentError('pass "spec" or "file", not both');
-  const file = specFileInside(context.cwd, requireString(args, 'file'));
+  return fileAsSpec(args, context);
+}
+
+/** `args` with the text of `file` as `spec`; unchanged without a `file`. */
+function fileAsSpec(
+  args: Record<string, unknown>,
+  context: McpContext,
+  alternatives: readonly string[] = [],
+): Record<string, unknown> {
+  if (args.file === undefined) return args;
+  const other = ['spec', ...alternatives].find((key) => args[key] !== undefined);
+  if (other !== undefined) throw new ToolArgumentError(`pass "${other}" or "file", not both`);
+  const file = specPath(context.cwd, requireString(args, 'file'));
+  const { file: _file, ...rest } = args;
+  return { ...rest, spec: readFileSync(file, 'utf8') };
+}
+
+/** A spec file under the working directory, by its real path. */
+function specPath(cwd: string, name: string): string {
+  const file = specFileInside(cwd, name);
   if (!SPEC_FILE.test(file)) {
     throw new ToolArgumentError('"file" must end in .yaml, .yml or .json');
   }
-  const { file: _file, ...rest } = args;
-  return { ...rest, spec: readFileSync(file, 'utf8') };
+  return file;
+}
+
+/** A tool's schema with the local `file` argument beside `spec`. */
+function acceptingFile(schema: Record<string, unknown>): Record<string, unknown> {
+  return {
+    ...schema,
+    properties: {
+      ...(schema.properties as Record<string, unknown>),
+      file: SPEC_FILE_INPUT,
+    },
+  };
 }
 
 /** `validate` that also reports local image and media files missing under the working directory. */
@@ -422,12 +464,31 @@ const LOCAL_VALIDATE_TOOL: McpTool<McpContext> = {
   },
 };
 
-const LOCAL_REPAIR_TOOL: McpTool<unknown> = {
+/** Local `repair` also fixes a spec file in place (`file`), as `patch` edits one. */
+const LOCAL_REPAIR_TOOL: McpTool<McpContext> = {
   ...REPAIR_TOOL,
-  run: (args, context) =>
-    isDeckInput(args.spec)
-      ? failure({ ok: false, message: deckUnsupported('repair') })
-      : REPAIR_TOOL.run(args, context),
+  annotations: LOCAL_FILE_WRITE,
+  description:
+    'Apply only the safe fixes to spec, or to a spec file in place (file), revalidate, and return the change log and what is left. A file reply carries no spec.',
+  inputSchema: { ...acceptingFile(REPAIR_TOOL.inputSchema), required: [] },
+  run: (args, context) => {
+    const spec = args.file === undefined ? args.spec : fileAsSpec(args, context).spec;
+    if (isDeckInput(spec)) return failure({ ok: false, message: deckUnsupported('repair') });
+    if (args.file === undefined) return REPAIR_TOOL.run(args, context);
+    if (args.mode !== undefined && args.mode !== 'safe') {
+      throw new ToolArgumentError('"mode" must be "safe"');
+    }
+    const file = specPath(context.cwd, requireString(args, 'file'));
+    let repaired: ReturnType<typeof repairSpecFile>;
+    try {
+      repaired = repairSpecFile(file);
+    } catch (error) {
+      if (error instanceof TypeError) throw new ToolArgumentError(error.message);
+      throw error;
+    }
+    const result = { file, ...repaired };
+    return result.ok ? text(result) : failure(result);
+  },
 };
 
 /** `describe` that also answers for the intent only this server composes. */
@@ -474,6 +535,7 @@ export const LOCAL_TOOLS: readonly McpTool<McpContext, ToolResult | Promise<Tool
   LOCAL_COMPOSE_TOOL,
   LOCAL_PUBLISH_TOOL,
   LOCAL_RENDER_TOOL,
+  exportTool(fileAsSpec),
   LOCAL_THEMES_TOOL,
 ];
 

@@ -64,6 +64,11 @@ export interface McpServerDescription {
   /** Guidance for the model: the loop and what `render` returns on this transport. */
   instructions: string;
   /**
+   * Guidance that points at a served skill. It joins `instructions` only in
+   * `server/discover`: a legacy client has no way to read `skill://`.
+   */
+  skillNote?: string;
+  /**
    * Skills served over the Skills extension. Absent or empty, the surface
    * declares neither the extension nor `resources`.
    */
@@ -327,7 +332,10 @@ export function routeMcpMessage<T extends McpToolDefinition>(
           ...(servesSkills || apps !== undefined ? { resources: {} } : {}),
           ...(servesSkills ? { extensions: { [SKILLS_EXTENSION]: {} } } : {}),
         },
-        instructions: server.instructions,
+        instructions:
+          servesSkills && server.skillNote !== undefined
+            ? `${server.instructions}\n${server.skillNote}`
+            : server.instructions,
         ttlMs: DISCOVERY_TTL_MS,
         cacheScope: 'public',
       });

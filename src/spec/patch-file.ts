@@ -34,7 +34,7 @@ const SPEC_FILE = /\.(?:ya?ml|json)$/iu;
  * A Page Spec's or deck's shape. Unknown keys still pass, so a patch can fix a
  * misspelt one.
  */
-function isSpecText(text: string, file: string): boolean {
+export function isSpecText(text: string, file: string): boolean {
   let parsed: unknown;
   try {
     parsed = parseSpec(text, { source: file });

@@ -34,7 +34,8 @@ export type ToolAuth = 'none' | 'render';
  * without an entry cannot be listed in a manifest.
  */
 export const TOOL_RESULT_CONTRACTS: Readonly<Record<string, number>> = {
-  catalog: 1,
+  /** 2: the default answer is compact text; `format: "json"` is the old listing. */
+  catalog: 2,
   'search-catalog': 1,
   describe: 1,
   'search-icons': 1,
@@ -50,6 +51,8 @@ export const TOOL_RESULT_CONTRACTS: Readonly<Record<string, number>> = {
   'audit-ui': 1,
   compose: 1,
   render: 1,
+  /** Listed only by the local server. */
+  export: 1,
   themes: 1,
   'artifact-export': 1,
   publish: 1,
