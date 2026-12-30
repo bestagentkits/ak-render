@@ -1,8 +1,26 @@
 /** Feature sheet for the chart block, including its data-table disclosure. */
 
-import { PHONE_CHART_FONT, PHONE_TICK_LIFT } from '../../render/chart-legibility.js';
+import {
+  PHONE_CHART_FONT,
+  PHONE_TICK_LIFT,
+  ROOM_STEP,
+  ROOM_STEPS,
+} from '../../render/chart-legibility.js';
 import { scrollEdges } from '../../render/derived-variables.js';
 import { disclosureSummary, TRANSITION } from '../../render/style-units.js';
+
+/*
+ * A phone draws chart text larger, so it can reach past the drawing's edge; the
+ * SVG is padded by that much of its own width and the text is let into it.
+ */
+const PHONE_ROOM = (['start', 'end'] as const)
+  .flatMap((side) =>
+    Array.from({ length: ROOM_STEPS }, (_, index) => {
+      const units = (index + 1) * ROOM_STEP;
+      return `.ak-chart[data-ak-fit][data-ak-room-${side}="${index + 1}"] .ak-chart-canvas>svg{padding-${side === 'start' ? 'left' : 'right'}:${((100 * units) / (800 + units)).toFixed(2)}%}`;
+    }),
+  )
+  .join('\n');
 
 export const CHART_CSS = `.ak-chart{display:flex;flex-direction:column;gap:calc(var(--ak-space-unit) * 2);background:var(--ak-fill);border:var(--ak-border-width) solid var(--ak-color-border);border-radius:var(--ak-radius-medium);padding:calc(var(--ak-space-unit) * 3);box-shadow:var(--ak-elevation-card);--ak-c0:var(--ak-color-accent);--ak-c1:var(--ak-color-info);--ak-c2:var(--ak-color-success);--ak-c3:var(--ak-color-warning);--ak-c4:var(--ak-color-danger);--ak-c5:var(--ak-color-text-muted)}
 @supports (color:oklch(from red l c h)){.ak-chart{--ak-c1:oklch(from var(--ak-color-accent) l max(c,.1) calc(h + 210));--ak-c2:oklch(from var(--ak-color-accent) l max(c,.1) calc(h + 120));--ak-c3:oklch(from var(--ak-color-accent) l max(c,.1) calc(h + 60));--ak-c4:oklch(from var(--ak-color-accent) l max(c,.1) calc(h + 290));--ak-c5:oklch(from var(--ak-color-accent) l max(c,.1) calc(h + 165))}}
@@ -98,5 +116,7 @@ html .ak-chart[data-ak-fit][data-ak-kind] :is(.ak-chart-label,.ak-chart-value,.a
 .ak-chart[data-ak-fit] .ak-chart-axis-title[text-anchor="start"]{translate:0 -32px}
 .ak-chart[data-ak-fit] .ak-chart-axis-title[text-anchor="middle"]{translate:0 22px}
 .ak-chart[data-ak-fit="axis"] .ak-chart-value{opacity:0}
-.ak-chart[data-ak-fit] :is(.ak-chart-bar,.ak-chart-point):is(:hover,:focus-visible) + .ak-chart-value{opacity:1}}
+.ak-chart[data-ak-fit] :is(.ak-chart-bar,.ak-chart-point):is(:hover,:focus-visible) + .ak-chart-value{opacity:1}
+.ak-chart[data-ak-fit]:is([data-ak-room-start],[data-ak-room-end]) .ak-chart-canvas>svg{box-sizing:border-box;overflow:visible}
+${PHONE_ROOM}}
 @media print{html .ak-chart[data-ak-kind] .ak-chart-canvas svg{min-width:0}}`;

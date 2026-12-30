@@ -21,7 +21,7 @@
 
 import { withMarks } from '../data/number-marks.js';
 import { renderEncodedChart } from './chart-figure-encoded.js';
-import { chartHints } from './chart-legibility.js';
+import { chartHints, chartViewBox } from './chart-legibility.js';
 import {
   bandCentre,
   CARTESIAN,
@@ -423,7 +423,7 @@ export function renderChart(input: ChartInput): string {
       ...chartHints(input.kind, input.series.length, body, frame.width, false),
     })}>`,
     caption,
-    `<div class="ak-chart-canvas"><svg viewBox="0 0 ${frame.width} ${frame.height}" role="img"${renderAttributes(
+    `<div class="ak-chart-canvas"><svg viewBox="${chartViewBox(body, frame.width, frame.height)}" role="img"${renderAttributes(
       {
         'aria-label': ariaLabel,
         'data-ak-chart': input.id,
