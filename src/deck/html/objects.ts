@@ -44,6 +44,9 @@ const inkVar = (role: string): string =>
 
 const px = (value: number): string => `${value}px`;
 
+/** The tallest a short table draws a row it could stretch, in stage units. */
+const SHORT_ROW = 64;
+
 export function frameRules(object: ResolvedObject & { paint: number }): string {
   const { x, y, w, h, rotation } = object.frame;
   const turn = rotation === 0 ? '' : `;rotate:${rotation}deg`;
@@ -60,7 +63,12 @@ export function textRules(object: ResolvedObject): string {
     string
   >;
   const placed = side[text.align] === undefined ? '' : `${id}.ak-f-body p{${side[text.align]}}`;
-  return `${id}{--fs:${px(text.fontSize)};--lh:${text.lineHeight};font-weight:${text.weight};text-align:${text.align === 'left' ? 'start' : text.align};--ink:${inkVar(text.color)}}${placed}`;
+  // A list moves as one block, so that each marker stays beside its own words.
+  const list =
+    side[text.align] === undefined
+      ? ''
+      : `${id} ul{width:fit-content;max-width:100%;${side[text.align]};text-align:start}`;
+  return `${id}{--fs:${px(text.fontSize)};--lh:${text.lineHeight};font-weight:${text.weight};text-align:${text.align === 'left' ? 'start' : text.align};--ink:${inkVar(text.color)}}${placed}${list}`;
 }
 
 /** A relative reference, or an allowed scheme; never a control character. */
@@ -200,7 +208,12 @@ export function tableRules(object: ResolvedObject): string {
   const id = objectDomId(object.id);
   // Body rows take the height of what they hold. A height estimated for each
   // would share the frame's spare room by lines that are not there.
-  return `#${id} table{font-size:${px(table.fontSize)}}#${id} thead tr{height:${px(table.rowHeights[0] ?? 0)}}`;
+  // A short table keeps comfortable rows instead of stretching over its frame.
+  const tallest = table.rowHeights.reduce(
+    (sum, height, row) => sum + Math.max(height, row === 0 ? 0 : SHORT_ROW),
+    0,
+  );
+  return `#${id}{--ak-rows:${px(Math.ceil(tallest))}}#${id} table{font-size:${px(table.fontSize)}}#${id} thead tr{height:${px(table.rowHeights[0] ?? 0)}}`;
 }
 
 const PICTURE =
@@ -265,6 +278,8 @@ export function objectMarkup(
           `ak-valign-${object.text.valign}`,
           object.text.font === context.heading ? 'ak-f-head' : 'ak-f-body',
           ...(object.text.capped ? ['ak-measure'] : []),
+          // A side the author chose is theirs: a skin does not centre it.
+          ...('align' in source && source.align !== undefined ? ['ak-aligned'] : []),
         ]),
     ...(source.type === 'shape' && source.text === undefined ? ['ak-bare'] : []),
     ...(source.type === 'shape' && source.alt !== undefined ? ['ak-described'] : []),

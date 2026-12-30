@@ -5,6 +5,7 @@
 
 import { type Diagnostic, DiagnosticBag } from '../diagnostics.js';
 import { isRenderError } from '../errors.js';
+import { suggestNames } from '../icons/icon-catalog.js';
 import { isPlainObject } from '../json.js';
 import { validateUrl } from '../registry/prop-schema.js';
 import { checkBounds } from '../spec/bounds.js';
@@ -60,10 +61,13 @@ export function validateDeck(
     scanForbiddenKeys(document, bag);
     checkShape(document, DECK_JSON_SCHEMA, '', bag);
   }
-  if (bag.hasErrors) return { ok: false, diagnostics: bag.list() };
+  // Report what the names and references say in the same pass as the shape,
+  // so that fixing one set of errors does not uncover the next.
+  const broken = bag.hasErrors ? brokenParts(bag.list()) : new Set<string>();
+  if (broken === undefined) return { ok: false, diagnostics: bag.list() };
 
   const deck = document as DeckDocument;
-  checkSemantics(deck, bag);
+  checkSemantics(deck, bag, broken);
   if (bag.hasErrors) return { ok: false, diagnostics: bag.list() };
 
   const layoutFindings = resolveDeck(deck).diagnostics.map(
@@ -95,6 +99,34 @@ function fail(
 }
 
 const join = (base: string, key: string): string => (base === '' ? key : `${base}.${key}`);
+
+/**
+ * The slides and objects whose shape is too wrong to read further, or nothing
+ * when the fault is in the deck itself and no part of it can be checked. An
+ * unknown field spoils nothing around it.
+ */
+function brokenParts(diagnostics: readonly Diagnostic[]): Set<string> | undefined {
+  const broken = new Set<string>();
+  for (const d of diagnostics) {
+    if (d.severity !== 'error' || d.details?.rule === 'deck/unknown-field') continue;
+    const part = /^slides\[\d+\](?:\.objects\[\d+\])?/u.exec(d.path)?.[0];
+    if (part === undefined) return undefined;
+    broken.add(part);
+  }
+  return broken;
+}
+
+/** The names that would have been taken, and the closest one when it is near. */
+function expected(name: string, allowed: readonly string[]): string {
+  // A two-letter name is one edit from almost anything, so it is never a hint.
+  const [closest] = suggestNames(
+    name.slice(0, 40).toLowerCase(),
+    allowed.filter((entry) => entry.length > 2),
+    1,
+  );
+  const hint = closest === undefined ? '' : ` (closest: ${closest})`;
+  return `; expected one of ${allowed.join(', ')}${hint}`;
+}
 
 function typeOf(value: unknown): string {
   if (Array.isArray(value)) return 'array';
@@ -202,16 +234,28 @@ function checkShape(value: unknown, raw: Schema, path: string, bag: DiagnosticBa
       const property = Object.hasOwn(schema.properties, key) ? schema.properties[key] : undefined;
       if (property !== undefined) checkShape(child, property, join(path, key), bag);
       else if (schema.additionalProperties === false) {
-        fail(bag, join(path, key), `unknown field "${key.slice(0, 40)}"`, 'deck/unknown-field', {
-          allowed: Object.keys(schema.properties),
-        });
+        const allowed = Object.keys(schema.properties);
+        fail(
+          bag,
+          join(path, key),
+          `unknown field "${key.slice(0, 40)}"${expected(key, allowed)}`,
+          'deck/unknown-field',
+          { allowed },
+        );
       }
     }
   }
 }
 
-function checkSemantics(deck: DeckDocument, bag: DiagnosticBag): void {
+function checkSemantics(deck: DeckDocument, bag: DiagnosticBag, broken: ReadonlySet<string>): void {
   resolveDeckTheme(deck, bag);
+  // A preset with no near name still says which names there are.
+  for (const d of bag.list()) {
+    const known = d.details?.known;
+    if (d.path === 'theme.preset' && Array.isArray(known)) {
+      d.message = `${d.message}; presets: ${known.join(', ')}`;
+    }
+  }
   const assets = parseEmbeddedAssets(deck.assets);
   for (const d of assets.diagnostics) {
     bag.add({
@@ -231,16 +275,19 @@ function checkSemantics(deck: DeckDocument, bag: DiagnosticBag): void {
   };
   deck.slides.forEach((slide, i) => {
     const path = `slides[${i}]`;
+    if (broken.has(path)) return;
     claim(slide.id, `${path}.id`);
     (slide.objects ?? []).forEach((object, j) => {
-      claim(object.id, `${path}.objects[${j}].id`);
+      if (!broken.has(`${path}.objects[${j}]`)) claim(object.id, `${path}.objects[${j}].id`);
     });
     (slide.groups ?? []).forEach((group, k) => {
       claim(group.id, `${path}.groups[${k}].id`);
     });
     checkGroupsAndSources(slide, path, bag);
-    checkSlide(slide, path, assets.assets, deck, bag);
+    checkSlide(slide, path, assets.assets, deck, bag, broken);
   });
+  // Motion, narration and design read across slides, so they need every shape.
+  if (broken.size > 0) return;
   const report = (path: string, message: string, rule: string, severity?: 'warning'): void => {
     fail(bag, path, message, rule, {}, severity);
   };
@@ -250,7 +297,7 @@ function checkSemantics(deck: DeckDocument, bag: DiagnosticBag): void {
 }
 
 function checkGroupsAndSources(slide: Slide, path: string, bag: DiagnosticBag): void {
-  const ids = new Set((slide.objects ?? []).map((o) => o.id).filter(Boolean));
+  const ids = new Set((slide.objects ?? []).map((o) => o?.id).filter(Boolean));
   const grouped = new Set<string>();
   (slide.groups ?? []).forEach((group, k) => {
     group.members.forEach((member, m) => {
@@ -298,29 +345,40 @@ function checkSlide(
   assets: ReturnType<typeof parseEmbeddedAssets>['assets'],
   deck: DeckDocument,
   bag: DiagnosticBag,
+  broken: ReadonlySet<string>,
 ): void {
   const layout = getLayout(slide.layout, deck.layouts);
   if (layout === undefined) {
     const allowed = [...LAYOUT_NAMES, ...(deck.layouts ?? []).map((entry) => entry.name)];
-    fail(bag, `${path}.layout`, `expected one of ${allowed.join(', ')}`, 'deck/enum', { allowed });
+    fail(
+      bag,
+      `${path}.layout`,
+      `unknown layout "${slide.layout.slice(0, 40)}"${expected(slide.layout, allowed)}`,
+      'deck/enum',
+      { allowed },
+    );
     return;
   }
-  const objects = slide.objects ?? [];
+  // A broken object takes no share of a slot; the rest keep their own paths.
+  const kept = (slide.objects ?? [])
+    .map((object, j) => ({ object, at: `${path}.objects[${j}]` }))
+    .filter(({ at }) => !broken.has(at));
+  const objects = kept.map((entry) => entry.object);
   const placed = slideFrames(layout, objects);
-  objects.forEach((object, j) => {
-    const at = `${path}.objects[${j}]`;
-    const { slot, frame } = placed[j] as (typeof placed)[number];
+  kept.forEach(({ object, at }, n) => {
+    const { slot, frame } = placed[n] as (typeof placed)[number];
     if (object.slot !== undefined) {
       const named = layout.slots.find((s) => s.name === object.slot);
       if (named === undefined) {
+        const allowed = layout.slots.map((s) => s.name);
         fail(
           bag,
           `${at}.slot`,
-          `layout "${layout.name}" has no slot "${object.slot}"`,
+          `layout "${layout.name}" has no slot "${object.slot}"${
+            allowed.length === 0 ? '; it takes free frames only' : expected(object.slot, allowed)
+          }`,
           'deck/unknown-slot',
-          {
-            allowed: layout.slots.map((s) => s.name),
-          },
+          { allowed },
         );
         return;
       }
@@ -389,7 +447,7 @@ function checkSlide(
     }
     checkObject(object, at, assets, deck, bag);
   });
-  const ids = new Set(objects.map((o) => o.id).filter(Boolean));
+  const ids = new Set((slide.objects ?? []).map((o) => o?.id).filter(Boolean));
   (slide.readingOrder ?? []).forEach((id, k) => {
     if (!ids.has(id)) {
       fail(

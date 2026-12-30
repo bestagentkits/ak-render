@@ -24,6 +24,7 @@ import {
   ROADMAP,
 } from './box-metrics.js';
 import { DECK_FRAME_CSS } from './frames.js';
+import { deckSkin } from './skins.js';
 import { TYPE_FLOOR_CSS } from './type-floor.js';
 
 const MOTION = '@media screen and (prefers-reduced-motion:no-preference)';
@@ -124,7 +125,7 @@ ${TEXT_LIST} li:not(.ak-level-0){color:var(--ak-color-text-muted)}
 .ak-obj-table :is(th,td){padding:${CELL.y}px ${CELL.x}px;text-align:start;vertical-align:middle;border-bottom:${CELL.rule}px solid var(--ak-color-border);overflow-wrap:break-word}
 .ak-obj-table th{font-weight:700;font-size:max(${CELL.headScale}em,${CELL.headMin}px);letter-spacing:${CELL.headSpacingEm}em;text-transform:uppercase;color:var(--ak-color-text-muted);border-bottom:${CELL.headRule}px solid var(--ak-color-text)}
 .ak-obj-table td:first-child{font-weight:600}
-.ak-obj-table table{height:min(100%,380px)}
+.ak-obj-table table{height:min(100%,380px,var(--ak-rows,380px))}
 .ak-obj-table .ak-num{text-align:right;font-variant-numeric:tabular-nums}
 .ak-obj-table .ak-after-num{padding-left:${CELL.x + AFTER_FIGURES}px}
 .ak-obj-block{overflow:auto}
@@ -335,6 +336,8 @@ body>.ak-bar button:hover{background:${tint(10, 'text')}}
 body>.ak-bar button[aria-pressed="true"]{background:var(--ak-color-accent);color:var(--ak-color-accent-contrast)}
 body>.ak-bar svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 body>.ak-bar i{width:1px;height:22px;margin:0 4px;background:var(--ak-color-border);flex:none}
+body>.ak-bar .ak-extra{display:contents}
+body>.ak-bar [data-ak-do="more"]{display:none}
 .ak-idle body>.ak-bar{opacity:0;pointer-events:none}
 .ak-idle body>.ak-bar:focus-within{opacity:1;pointer-events:auto}
 .ak-idle body{cursor:none}
@@ -397,6 +400,7 @@ const REFLOW_CSS = `@media screen and (max-width:600px){
 .ak-l-agenda .ak-slot-body li::before{display:block}
 .ak-l-process .ak-slot-steps.ak-obj-text,.ak-l-roadmap .ak-slot-phases.ak-obj-text{padding:12px 0 0 14px;border:0;border-left:3px solid var(--ak-color-accent);background:none;border-radius:0;text-align:start!important}
 .ak-l-kpi .ak-slot-body,.ak-l-quote .ak-obj,.ak-l-closing .ak-obj{text-align:center}
+.ak-l-process .ak-slot-steps.ak-obj-text :is(p,ul),.ak-l-roadmap .ak-slot-phases.ak-obj-text :is(p,ul){margin-inline:0!important}
 .ak-obj-image{aspect-ratio:4/3}
 .ak-obj-shape{min-height:64px}
 .ak-obj-shape.ak-bare:not(.ak-described){display:none}
@@ -411,8 +415,23 @@ const REFLOW_CSS = `@media screen and (max-width:600px){
 .ak-shape-alt{display:block;font-size:14px;text-align:center;color:var(--ak-color-text-muted)}
 rect.ak-shape-body{rx:8px;ry:8px;vector-effect:non-scaling-stroke}
 rect.ak-shape-body.ak-round{rx:16px;ry:16px}
-body>.ak-bar{flex-wrap:wrap;justify-content:center;width:max-content;border-radius:26px}
+/* One row: the less used controls open above "More". */
+body>.ak-bar{width:max-content;overflow:visible}
 body>.ak-bar i{display:none}
+body>.ak-bar [data-ak-do="more"]{display:grid}
+body>.ak-bar [data-ak-do="more"] svg{stroke-width:3}
+body>.ak-bar [data-ak-do="more"][aria-expanded="true"]{background:${tint(12, 'text')}}
+body>.ak-bar .ak-extra{display:none;position:absolute;right:0;bottom:calc(100% + 8px);flex-direction:column;gap:2px;width:max-content;min-width:224px;max-height:calc(100dvh - var(--ak-bar-room,88px) - 16px);overflow:auto;padding:6px;border-radius:18px;background:var(--ak-color-surface);border:1px solid var(--ak-color-border);box-shadow:0 16px 40px -18px #0008}
+body>.ak-bar.ak-more .ak-extra{display:flex}
+body>.ak-bar .ak-extra button{display:flex;align-items:center;gap:12px;width:100%;padding:0 14px;border-radius:12px;text-align:start}
+body>.ak-bar .ak-extra button span{width:20px;text-align:center}
+body>.ak-bar .ak-extra button::after{content:attr(data-ak-name)}
+/* The presented slide is one card as tall as the screen, whatever it holds, on a
+   backdrop of the theme's own colours. */
+.ak-play:not(.ak-overview) body{background:linear-gradient(180deg,${tint(16, 'accent', 'var(--ak-color-background)')},var(--ak-color-background) 45%,${tint(10, 'info', 'var(--ak-color-background)')})}
+.ak-play:not(.ak-overview) .ak-slide.is-current{display:flex;flex-direction:column}
+.ak-play:not(.ak-overview) .ak-slide.is-current .ak-frame{display:flex;flex-direction:column;flex:1 0 auto;border-radius:14px;box-shadow:0 14px 34px -22px #0008,0 0 0 1px ${tint(16, 'text')}}
+.ak-play:not(.ak-overview) .ak-slide.is-current .ak-stage{flex:1 0 auto;border-radius:14px}
 .ak-shape-text{position:relative;min-height:64px;justify-content:center;padding:12px}
 .ak-obj-shape.ak-linear>.ak-shape-text{bottom:auto}
 .ak-l-comparison .ak-frame:not(.ak-bg-background) :is(.ak-slot-left,.ak-slot-right).ak-obj-text{background:var(--ak-color-surface);border-radius:var(--ak-radius-medium);padding:8px}
@@ -457,7 +476,14 @@ body>.ak-bar,.ak-veil,.ak-panel,.ak-toast,body>.ak-progress,[data-ak-status]{dis
 }`;
 
 /** `geometry` holds the per-object rules, which only the fixed stage may apply. */
-export function deckCss(geometry: string, ink: string, series: string, frames = false): string {
+export function deckCss(
+  geometry: string,
+  ink: string,
+  series: string,
+  frames = false,
+  skin?: string,
+): string {
+  const own = deckSkin(skin);
   return [
     STAGE_CSS,
     TYPE_FLOOR_CSS,
@@ -470,8 +496,10 @@ export function deckCss(geometry: string, ink: string, series: string, frames = 
     frames
       ? LAYOUT_CSS.replace('.ak-stage svg text{', '.ak-stage svg:not(.ak-canvas-art) text{')
       : LAYOUT_CSS,
+    ...(own ? [`@media screen and (min-width:600.02px),print{${own.stage}}`] : []),
     PLAYER_CSS,
     REFLOW_CSS,
+    ...(own ? [`@media screen and (max-width:600px){${own.phone}}`] : []),
     PRINT_CSS,
     ...(frames ? [DECK_FRAME_CSS] : []),
   ].join('\n');
