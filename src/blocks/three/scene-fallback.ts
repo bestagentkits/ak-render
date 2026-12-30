@@ -2,14 +2,24 @@
  * The static scene: what a reader sees with no JavaScript, no WebGL, in print
  * before the live frame exists, and in a screenshot of the source.
  *
- * The compiler projects every object's world position through the same camera
- * the runtime uses and draws a labelled SVG plan, so the poster agrees with the
- * live scene without a browser. Numbers are rounded, so output stays
- * byte-deterministic.
+ * The compiler projects every object through the same camera the runtime uses
+ * and draws a labelled, shaded SVG still (floor, contact shadows and solids),
+ * so the poster agrees with the live scene without a browser. Numbers are
+ * rounded, so output stays byte-deterministic.
  */
 
+import { stableHash } from '../../hash.js';
 import type { JsonValue } from '../../json.js';
 import { escapeAttribute, escapeText } from '../../render/escape.js';
+import {
+  boxFaces,
+  circle,
+  type Face,
+  hull,
+  icosahedronFaces,
+  type Point,
+  torusKnot,
+} from './scene-shapes.js';
 
 export type Vec3 = [number, number, number];
 
@@ -30,6 +40,8 @@ export interface PlacedObject {
   scale: number;
   /** Box edge lengths when they differ per axis (a model's bounds); a cube of size otherwise. */
   extent?: Vec3;
+  /** The object's own Euler XYZ degrees, when it is turned. */
+  rotation?: Vec3;
 }
 
 const DEG = Math.PI / 180;
@@ -102,6 +114,9 @@ export function placeObjects(objects: readonly Record<string, JsonValue>[]): Pla
       world: world.p,
       scale: world.s,
       ...(Array.isArray(object.extent) ? { extent: vec(object.extent, [1, 1, 1]) } : {}),
+      ...(Array.isArray(object.rotation) && object.rotation.length === 3
+        ? { rotation: vec(object.rotation, [0, 0, 0]) }
+        : {}),
     };
   });
 }
@@ -137,160 +152,403 @@ function normalize(v: Vec3): Vec3 {
   return [v[0] / length, v[1] / length, v[2] / length];
 }
 
-function glyph(shape: string, x: number, y: number, r: number): string {
-  const a = `${round(x)}`;
-  const b = `${round(y)}`;
-  if (shape === 'sphere' || shape === 'icosahedron')
-    return `<circle cx="${a}" cy="${b}" r="${round(r)}"/>`;
-  if (shape === 'torus' || shape === 'torus-knot') {
-    return `<circle cx="${a}" cy="${b}" r="${round(r)}" fill="none" stroke-width="${round(Math.max(2, r / 3))}"/>`;
-  }
-  if (shape === 'cone') {
-    return `<polygon points="${round(x)},${round(y - r)} ${round(x + r)},${round(y + r)} ${round(x - r)},${round(y + r)}"/>`;
-  }
-  if (shape === 'plane') {
-    return `<rect x="${round(x - r * 1.4)}" y="${round(y - r * 0.3)}" width="${round(r * 2.8)}" height="${round(r * 0.6)}"/>`;
-  }
-  return `<rect x="${round(x - r)}" y="${round(y - r)}" width="${round(r * 2)}" height="${round(r * 2)}" rx="${round(r / 5)}"/>`;
-}
-
-// A box face: its four corner signs and its outward normal.
-const FACES: readonly { corners: readonly Vec3[]; normal: Vec3 }[] = [
-  {
-    normal: [0, 1, 0],
-    corners: [
-      [-1, 1, -1],
-      [1, 1, -1],
-      [1, 1, 1],
-      [-1, 1, 1],
-    ],
-  },
-  {
-    normal: [0, -1, 0],
-    corners: [
-      [-1, -1, -1],
-      [-1, -1, 1],
-      [1, -1, 1],
-      [1, -1, -1],
-    ],
-  },
-  {
-    normal: [1, 0, 0],
-    corners: [
-      [1, -1, -1],
-      [1, -1, 1],
-      [1, 1, 1],
-      [1, 1, -1],
-    ],
-  },
-  {
-    normal: [-1, 0, 0],
-    corners: [
-      [-1, -1, -1],
-      [-1, 1, -1],
-      [-1, 1, 1],
-      [-1, -1, 1],
-    ],
-  },
-  {
-    normal: [0, 0, 1],
-    corners: [
-      [-1, -1, 1],
-      [-1, 1, 1],
-      [1, 1, 1],
-      [1, -1, 1],
-    ],
-  },
-  {
-    normal: [0, 0, -1],
-    corners: [
-      [-1, -1, -1],
-      [1, -1, -1],
-      [1, 1, -1],
-      [-1, 1, -1],
-    ],
-  },
-];
 // Key light from above and slightly in front, so the top reads brightest.
 const LIGHT = normalize([-0.45, 1, 0.6]);
+const opacity = (n: number) => Math.round(n * 100) / 100;
 
-/**
- * A box drawn as its camera-facing faces, each shaded by how squarely it
- * meets the key light and washed by a soft vertical sheen, so it reads as a
- * solid rather than a flat square. Null when any corner is behind the camera.
- */
-function boxGlyph(object: PlacedObject, camera: SceneCamera): string | null {
-  const edge = object.size * object.scale;
-  const half: Vec3 = object.extent
+/** Screen points as an SVG list. */
+const list = (points: readonly Point[]): string =>
+  points.map((p) => `${round(p.x)},${round(p.y)}`).join(' ');
+
+/** An object's local point in the world. */
+function placed(object: PlacedObject, local: Vec3): Vec3 {
+  const p = object.rotation === undefined ? local : rotate(local, object.rotation);
+  return [object.world[0] + p[0], object.world[1] + p[1], object.world[2] + p[2]];
+}
+
+function halves(object: PlacedObject): Vec3 {
+  const half = (object.size * object.scale) / 2;
+  return object.extent
     ? [object.extent[0] / 2, object.extent[1] / 2, object.extent[2] / 2]
-    : [edge / 2, edge / 2, edge / 2];
+    : [half, half, half];
+}
+
+/** One object, ready to draw: what bounds it in the world and how to paint it. */
+interface Solid {
+  /** World points that bound the shape: its footprint, its underside and its label's place. */
+  readonly extent: readonly Vec3[];
+  /** Markup and the screen points it covers, or null when any is behind the camera. */
+  draw(): { markup: string; points: readonly Point[] } | null;
+}
+
+function screen(points: readonly Vec3[], camera: SceneCamera) {
+  const out = points.map((point) => project(point, camera));
+  return out.every((p) => p !== null) ? (out as { x: number; y: number; depth: number }[]) : null;
+}
+
+/** Flat-shaded faces that look at the camera; `solid` hides the far side. */
+function faceted(
+  object: PlacedObject,
+  camera: SceneCamera,
+  faces: readonly Face[],
+  solid = true,
+): Solid {
+  const world = faces.map((face) => ({
+    corners: face.corners.map((corner) => placed(object, corner)),
+    normal: object.rotation === undefined ? face.normal : rotate(face.normal, object.rotation),
+  }));
+  const extent = world.flatMap((face) => face.corners);
+  return {
+    extent,
+    draw() {
+      let markup = '';
+      const covered: Point[] = [];
+      for (const face of world) {
+        const first = face.corners[0] as Vec3;
+        const toCamera: Vec3 = [
+          camera.position[0] - first[0],
+          camera.position[1] - first[1],
+          camera.position[2] - first[2],
+        ];
+        const facing = dot(face.normal, toCamera);
+        if (solid && facing <= 0) continue;
+        const points = screen(face.corners, camera);
+        if (points === null) return null;
+        covered.push(...points);
+        const corners = list(points);
+        const light = Math.max(0, dot(face.normal, LIGHT) * (facing < 0 ? -1 : 1));
+        const shade = opacity(0.34 * (1 - light));
+        const glow = opacity(Math.max(0, light - 0.55) * 0.4);
+        markup +=
+          `<polygon class="ak-3d-face" points="${corners}"/><polygon class="ak-3d-sheen" points="${corners}" fill="url(#ak-3d-sheen)"/>` +
+          (shade > 0
+            ? `<polygon class="ak-3d-shade" points="${corners}" fill-opacity="${shade}"/>`
+            : '') +
+          (glow > 0
+            ? `<polygon class="ak-3d-sheen" points="${corners}" fill="#fff" fill-opacity="${glow}"/>`
+            : '');
+      }
+      return { markup, points: covered };
+    },
+  };
+}
+
+function ball(object: PlacedObject, camera: SceneCamera): Solid {
+  const r = halves(object)[0];
   const [x, y, z] = object.world;
-  const faces: string[] = [];
-  for (const face of FACES) {
-    const centre: Vec3 = [
-      x + face.normal[0] * half[0],
-      y + face.normal[1] * half[1],
-      z + face.normal[2] * half[2],
-    ];
-    const toCamera: Vec3 = [
+  return {
+    extent: [
+      [x - r, y - r, z],
+      [x + r, y + r, z],
+      [x, y, z - r],
+      [x, y, z + r],
+    ],
+    draw() {
+      const at = project(object.world, camera);
+      if (at === null) return null;
+      const radius = (r * H) / 2 / Math.tan((camera.fov * DEG) / 2) / at.depth;
+      const disc = `cx="${round(at.x)}" cy="${round(at.y)}" r="${round(radius)}"`;
+      return {
+        markup: `<circle class="ak-3d-face ak-3d-round" ${disc}/><circle class="ak-3d-sheen" ${disc} fill="url(#ak-3d-ball-shade)"/><circle class="ak-3d-sheen" ${disc} fill="url(#ak-3d-ball-light)"/>`,
+        points: [
+          { x: at.x - radius, y: at.y - radius },
+          { x: at.x + radius, y: at.y + radius },
+        ],
+      };
+    },
+  };
+}
+
+/** A cylinder, or a cone when the top is a single point. */
+function column(object: PlacedObject, camera: SceneCamera, cone: boolean): Solid {
+  const half = halves(object);
+  const top = cone
+    ? [placed(object, [0, half[1], 0])]
+    : circle(half[0], 32, 'xz', half[1]).map((p) => placed(object, p));
+  const base = circle(half[0], 32, 'xz', -half[1]).map((p) => placed(object, p));
+  const axis: Vec3 = object.rotation === undefined ? [0, 1, 0] : rotate([0, 1, 0], object.rotation);
+  const sees = (centre: Vec3, direction: number): boolean =>
+    dot(axis, [
       camera.position[0] - centre[0],
       camera.position[1] - centre[1],
       camera.position[2] - centre[2],
-    ];
-    if (dot(face.normal, toCamera) <= 0) continue;
-    const points = face.corners.map((c) =>
-      project([x + c[0] * half[0], y + c[1] * half[1], z + c[2] * half[2]], camera),
-    );
-    if (points.some((p) => p === null)) return null;
-    const list = points
-      .map((p) => `${round((p as { x: number }).x)},${round((p as { y: number }).y)}`)
-      .join(' ');
-    const light = Math.max(0, dot(face.normal, LIGHT));
-    const shade = round(0.42 * (1 - light));
-    faces.push(
-      `<polygon class="ak-3d-face" points="${list}"/><polygon class="ak-3d-sheen" points="${list}" fill="url(#ak-3d-sheen)"/>` +
-        (shade > 0
-          ? `<polygon class="ak-3d-shade" points="${list}" fill-opacity="${shade}"/>`
-          : ''),
-    );
-  }
-  return faces.join('');
+    ]) *
+      direction >
+    0;
+  return {
+    extent: [...top, ...base],
+    draw() {
+      const upper = screen(top, camera);
+      const lower = screen(base, camera);
+      if (upper === null || lower === null) return null;
+      const outline = hull([...upper, ...lower]);
+      const around = list(outline);
+      let markup = `<polygon class="ak-3d-face ak-3d-round" points="${around}"/><polygon class="ak-3d-sheen" points="${around}" fill="url(#ak-3d-side)"/>`;
+      const cap = (points: readonly Point[], paint: string): string =>
+        `<polygon class="ak-3d-face ak-3d-round" points="${list(points)}"/><polygon class="ak-3d-sheen" points="${list(points)}" ${paint}/>`;
+      if (!cone && sees(placed(object, [0, half[1], 0]), 1))
+        markup += cap(upper, 'fill="#fff" fill-opacity=".18"');
+      if (sees(placed(object, [0, -half[1], 0]), -1))
+        markup += cap(lower, 'fill="#000" fill-opacity=".3"');
+      return { markup, points: outline };
+    },
+  };
 }
 
-const SHEEN_DEFS =
-  '<defs><linearGradient id="ak-3d-sheen" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".28"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient></defs>';
+/**
+ * A tube swept along a closed path: each stretch is a dark rim, the tone and a
+ * highlight, painted far to near so a knot crosses over itself correctly.
+ */
+function tube(
+  object: PlacedObject,
+  camera: SceneCamera,
+  path: readonly Vec3[],
+  radius: number,
+  stretches: number,
+): Solid {
+  const world = path.map((p) => placed(object, p));
+  return {
+    extent: world,
+    draw() {
+      const points = screen(world, camera);
+      const centre = project(object.world, camera);
+      if (points === null || centre === null) return null;
+      const width = (2 * radius * H) / 2 / Math.tan((camera.fov * DEG) / 2) / centre.depth;
+      const size = points.length / stretches;
+      // Each stretch runs one point into the next, so no seam shows between them.
+      const length = stretches === 1 ? size : size + 2;
+      const pieces = Array.from({ length: stretches }, (_, index) => {
+        const run = Array.from(
+          { length },
+          (_, step) => points[(index * size + step) % points.length] as (typeof points)[number],
+        );
+        return { run, depth: run.reduce((total, p) => total + p.depth, 0) / run.length, index };
+      }).sort((a, b) => b.depth - a.depth || a.index - b.index);
+      const shift = (dx: number, dy: number): string =>
+        ` transform="translate(${round(width * dx)} ${round(width * dy)})"`;
+      const markup = pieces
+        .map(({ run }) => {
+          const d = `M${run.map((p) => `${round(p.x)} ${round(p.y)}`).join('L')}${stretches === 1 ? 'Z' : ''}`;
+          const line = `fill="none" stroke-linejoin="round" d="${d}"`;
+          const paint = (colour: string, alpha: number, share: number, move = ''): string =>
+            `<path ${line} stroke="${colour}" stroke-opacity="${alpha}" stroke-width="${round(width * share)}"${move}/>`;
+          return (
+            `<path ${line} stroke="#000" stroke-opacity=".4" stroke-width="${round(width + 1.6)}"/>` +
+            `<path ${line} stroke-width="${round(width)}"/>` +
+            paint('#000', 0.2, 0.46, shift(0.06, 0.22)) +
+            paint('#fff', 0.16, 0.5, shift(-0.07, -0.14)) +
+            paint('#fff', 0.34, 0.16, shift(-0.12, -0.2))
+          );
+        })
+        .join('');
+      const pad = width / 2;
+      return {
+        markup,
+        points: points.flatMap((p) => [
+          { x: p.x - pad, y: p.y - pad },
+          { x: p.x + pad, y: p.y + pad },
+        ]),
+      };
+    },
+  };
+}
 
-/** The labelled SVG plan of the scene. */
+function solidOf(object: PlacedObject, camera: SceneCamera): Solid {
+  const size = object.size * object.scale;
+  switch (object.shape) {
+    case 'sphere':
+      return ball(object, camera);
+    case 'icosahedron':
+      return faceted(object, camera, icosahedronFaces(size / 2));
+    case 'cylinder':
+      return column(object, camera, false);
+    case 'cone':
+      return column(object, camera, true);
+    case 'torus':
+      return tube(object, camera, circle(size / 2, 48, 'xy'), size / 6, 1);
+    case 'torus-knot':
+      return tube(object, camera, torusKnot(size / 3, 96), size / 10, 24);
+    case 'plane': {
+      const [x, y] = halves(object);
+      const corners: Vec3[] = [
+        [-x, -y, 0],
+        [x, -y, 0],
+        [x, y, 0],
+        [-x, y, 0],
+      ];
+      return faceted(object, camera, [{ normal: [0, 0, 1], corners }], false);
+    }
+    default:
+      return faceted(object, camera, boxFaces(halves(object)));
+  }
+}
+
+/** A polygon lying on the floor, or nothing when part of it is behind the camera. */
+function onFloor(points: readonly Vec3[], camera: SceneCamera, paint: string): string {
+  const projected = screen(points, camera);
+  return projected === null ? '' : `<polygon points="${list(projected)}" ${paint}/>`;
+}
+
+/**
+ * The ground the scene stands on: the authored base plate when there is one,
+ * ruled so it reads in perspective, or else a soft disc under the subject.
+ */
+function floorMarkup(
+  plate: PlacedObject | undefined,
+  level: number,
+  subjects: readonly Solid[],
+  camera: SceneCamera,
+): string {
+  if (plate !== undefined) {
+    const [x, y] = halves(plate);
+    const at = (u: number, v: number): Vec3 => placed(plate, [u * x, v * y, 0]);
+    const rule = [-0.6, -0.2, 0.2, 0.6]
+      .flatMap((t) => [
+        [at(t, -1), at(t, 1)],
+        [at(-1, t), at(1, t)],
+      ])
+      .map((ends) => {
+        const points = screen(ends, camera);
+        return points === null
+          ? ''
+          : `<polyline points="${list(points)}" fill="none" stroke="currentColor" stroke-opacity=".08"/>`;
+      })
+      .join('');
+    return `${onFloor(
+      [at(-1, -1), at(1, -1), at(1, 1), at(-1, 1)],
+      camera,
+      'fill="url(#ak-3d-floor)" stroke="currentColor" stroke-opacity=".22"',
+    )}${rule}`;
+  }
+  const points = subjects.flatMap((solid) => solid.extent);
+  if (points.length === 0) return '';
+  const middle = (axis: 0 | 2): number => {
+    const values = points.map((p) => p[axis]);
+    return (Math.min(...values) + Math.max(...values)) / 2;
+  };
+  const [x, z] = [middle(0), middle(2)];
+  const reach = Math.max(...points.map((p) => Math.sqrt((p[0] - x) ** 2 + (p[2] - z) ** 2)));
+  const disc = circle(reach * 1.45, 48, 'xz', level).map((p): Vec3 => [p[0] + x, p[1], p[2] + z]);
+  return onFloor(disc, camera, 'fill="url(#ak-3d-floor)"');
+}
+
+/** The soft shadow an object drops on the floor, wider and fainter the higher it floats. */
+function contactShadow(solid: Solid, level: number, camera: SceneCamera): string {
+  const xs = solid.extent.map((p) => p[0]);
+  const zs = solid.extent.map((p) => p[2]);
+  const x = (Math.min(...xs) + Math.max(...xs)) / 2;
+  const z = (Math.min(...zs) + Math.max(...zs)) / 2;
+  const reach = Math.max(Math.max(...xs) - x, Math.max(...zs) - z);
+  if (reach <= 0) return '';
+  const gap = Math.max(0, Math.min(...solid.extent.map((p) => p[1])) - level);
+  const spread = reach * (1.35 + Math.min(1, gap / (reach * 4)));
+  const strength = opacity(Math.max(0.3, 1 - gap / (reach * 5)));
+  const disc = circle(spread, 24, 'xz', level).map((p): Vec3 => [p[0] + x, p[1], p[2] + z]);
+  return onFloor(disc, camera, `fill="url(#ak-3d-contact)" fill-opacity="${strength}"`);
+}
+
+const stop = (offset: number, colour: string, alpha: number): string =>
+  `<stop offset="${offset}" stop-color="${colour}" stop-opacity="${alpha}"/>`;
+
+const GRADIENTS: Readonly<Record<string, readonly [tag: string, at: string, stops: string]>> = {
+  'ak-3d-sheen': [
+    'linearGradient',
+    'x1="0" y1="0" x2="0" y2="1"',
+    stop(0, '#fff', 0.28) + stop(1, '#fff', 0),
+  ],
+  'ak-3d-side': [
+    'linearGradient',
+    'x1="0" y1="0" x2="1" y2="0"',
+    stop(0, '#000', 0.08) +
+      stop(0.28, '#fff', 0.34) +
+      stop(0.55, '#fff', 0) +
+      stop(1, '#000', 0.46),
+  ],
+  'ak-3d-ball-light': [
+    'radialGradient',
+    'cx=".34" cy=".28" r=".52"',
+    stop(0, '#fff', 0.62) + stop(1, '#fff', 0),
+  ],
+  'ak-3d-ball-shade': [
+    'radialGradient',
+    'cx=".38" cy=".32" r=".74"',
+    stop(0.45, '#000', 0) + stop(1, '#000', 0.52),
+  ],
+  'ak-3d-floor': [
+    'radialGradient',
+    'cx=".5" cy=".5" r=".6"',
+    stop(0, 'currentColor', 0.12) + stop(0.7, 'currentColor', 0.07) + stop(1, 'currentColor', 0.01),
+  ],
+  'ak-3d-contact': [
+    'radialGradient',
+    'cx=".5" cy=".5" r=".5"',
+    stop(0, '#000', 0.34) + stop(0.55, '#000', 0.18) + stop(1, '#000', 0),
+  ],
+};
+
+/**
+ * The gradients the drawing refers to, under ids of its own: a poster hidden by
+ * `display:none` must not take another poster's paint with it.
+ */
+function withDefs(body: string, key: string): string {
+  const suffix = stableHash(`${key}|${body}`).slice(0, 8);
+  let painted = body;
+  let defs = '';
+  for (const [id, [tag, at, stops]] of Object.entries(GRADIENTS)) {
+    if (!body.includes(`url(#${id})`)) continue;
+    painted = painted.replaceAll(`url(#${id})`, `url(#${id}-${suffix})`);
+    defs += `<${tag} id="${id}-${suffix}" ${at}>${stops}</${tag}>`;
+  }
+  return defs === '' ? painted : `<defs>${defs}</defs>${painted}`;
+}
+
+/** A neutral plane lying flat is the floor; the live scene shows only the shadows on it. */
+function isPlate(object: PlacedObject): boolean {
+  if (object.shape !== 'plane' || object.tone !== 'neutral') return false;
+  const normal = rotate([0, 0, 1], object.rotation ?? [0, 0, 0]);
+  return Math.abs(normal[1]) > 0.9;
+}
+
+/** The labelled, shaded still of the scene. */
 export function scenePoster(
   objects: readonly PlacedObject[],
   camera: SceneCamera,
   label: string,
 ): string {
-  // A neutral plane is the floor, which the live scene draws only as the
-  // shadows cast on it; a flat slab in the plan would sit behind everything.
+  const plate = objects.find(isPlate);
   const drawn = objects
     .filter((object) => object.shape !== 'group')
     .filter((object) => !(object.shape === 'plane' && object.tone === 'neutral'))
-    .map((object) => ({ object, at: project(object.world, camera) }))
+    .map((object) => ({
+      object,
+      at: project(object.world, camera),
+      solid: solidOf(object, camera),
+    }))
     .filter((entry) => entry.at !== null)
     .sort(
       (a, b) => (b.at?.depth ?? 0) - (a.at?.depth ?? 0) || a.object.id.localeCompare(b.object.id),
     );
+  const solids = drawn.map((entry) => entry.solid);
+  const bottoms = solids.flatMap((solid) => solid.extent.map((p) => p[1]));
+  const level =
+    plate !== undefined ? plate.world[1] : bottoms.length > 0 ? Math.min(...bottoms) : 0;
+  const floor = `${floorMarkup(plate, level, solids, camera)}${solids
+    .map((solid) => contactShadow(solid, level, camera))
+    .join('')}`;
   const marks = drawn
-    .map(({ object, at }) => {
-      const point = at as { x: number; y: number; depth: number };
-      const f = H / 2 / Math.tan((camera.fov * DEG) / 2);
-      const r = Math.min(120, Math.max(4, ((object.size * object.scale) / 2 / point.depth) * f));
-      const solid = object.shape === 'box' ? boxGlyph(object, camera) : null;
-      return `<g class="ak-3d-mark" data-tone="${escapeAttribute(object.tone)}">${
-        solid ?? glyph(object.shape, point.x, point.y, r)
-      }<text x="${round(point.x)}" y="${round(point.y + r + 14)}">${escapeText(object.label)}</text></g>`;
+    .map(({ object, at, solid }) => {
+      const shape = solid.draw();
+      if (shape === null || at === null) return '';
+      const low = Math.max(at.y, ...shape.points.map((p) => p.y));
+      return `<g class="ak-3d-mark" data-tone="${escapeAttribute(object.tone)}">${shape.markup}<text x="${round(
+        at.x,
+      )}" y="${round(Math.min(H - 6, low + 17))}">${escapeText(object.label)}</text></g>`;
     })
     .join('');
-  const defs = marks.includes('url(#ak-3d-sheen)') ? SHEEN_DEFS : '';
+  const body = `${floor === '' ? '' : `<g class="ak-3d-floor">${floor}</g>`}${marks}`;
   return `<svg class="ak-3d-poster" viewBox="0 0 ${W} ${H}" role="img" aria-label="${escapeAttribute(
     label,
-  )}" preserveAspectRatio="xMidYMid meet">${defs}${marks}</svg>`;
+  )}" preserveAspectRatio="xMidYMid meet">${withDefs(body, label)}</svg>`;
 }
 
 /** Bounding radius of a drawn object; a plane is flat, so its corners set the extent. */
