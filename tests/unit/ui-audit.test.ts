@@ -204,6 +204,9 @@ describe('audit-ui publication preset without a browser', () => {
         `no browser could be launched: no browser at ${process.env.AK_RENDER_CHROMIUM} (env)`,
       );
       await expect(findBrowser()).rejects.toThrow('(env)');
+      // The way out is the variable, not another browser install.
+      expect(unavailable?.fix).toContain('Correct AK_RENDER_CHROMIUM');
+      expect(unavailable?.fix).not.toContain('playwright');
     } finally {
       if (before === undefined) delete process.env.AK_RENDER_CHROMIUM;
       else process.env.AK_RENDER_CHROMIUM = before;

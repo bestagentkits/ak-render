@@ -77,6 +77,9 @@ Release mechanics and the compatibility contract live in
 - `audit-ui --preset publication` (CLI and local MCP) starts the same browser
   `export` does, so an installed Chrome or Edge no longer ends in
   `audit/browser-unavailable`; `AK_RENDER_CHROMIUM` is honoured. (#526)
+  An installed browser that will not start (a snap stub) now falls back to
+  Playwright's, and a bad `AK_RENDER_CHROMIUM` is answered with a fix that says
+  to correct it.
 - `audit-ui` evidence screenshots are taken at rest: a counting figure is no
   longer caught half way, and entrance animations no longer hide a title.
   (#526)

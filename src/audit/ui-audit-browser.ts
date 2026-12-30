@@ -223,13 +223,33 @@ export async function launchPlaywrightChromium(
   });
 }
 
-/** The audit drives the browser export drives, so a machine that can do one can do both. */
+/**
+ * The audit drives the browser export drives, so a machine that can do one can
+ * do both. An installed one that will not start (a distribution's snap stub,
+ * say) was nobody's choice, so Playwright's own is tried instead. A path the
+ * caller named is used or reported, never replaced.
+ */
 async function launchLocalChromium(
   executablePath: string | undefined,
   timeoutMs: number,
 ): Promise<BrowserLike> {
-  const path = executablePath ?? (await findBrowser())?.path;
-  return launchPlaywrightChromium(path, timeoutMs);
+  if (executablePath !== undefined) return launchPlaywrightChromium(executablePath, timeoutMs);
+  const found = await findBrowser();
+  try {
+    return await launchPlaywrightChromium(found?.path, timeoutMs);
+  } catch (error) {
+    if (found?.source !== 'installed') throw error;
+    return launchPlaywrightChromium(undefined, timeoutMs);
+  }
+}
+
+/** What to do when the browser the caller named is the one that failed. */
+function namedBrowserFix(executablePath: string | undefined): string | undefined {
+  if (executablePath !== undefined)
+    return 'Correct the browser path you gave: it must be a Chrome or Chromium that starts.';
+  if (process.env.AK_RENDER_CHROMIUM)
+    return 'Correct AK_RENDER_CHROMIUM to a Chrome or Chromium that starts, or unset it to use an installed one.';
+  return undefined;
 }
 
 export interface BrowserAuditInput {
@@ -432,11 +452,13 @@ export async function runBrowserAudit(input: BrowserAuditInput): Promise<Browser
   } catch (error) {
     // A browser that starts after the budget ran out is closed, not leaked.
     void launching.then((late) => late.close()).catch(() => undefined);
+    const named = input.launch === undefined ? namedBrowserFix(input.executablePath) : undefined;
     findings.push(
       uiFinding('audit/browser-unavailable', {
         message: `no browser could be launched: ${error instanceof Error ? error.message.split('\n')[0] : String(error)}`,
         path: '$',
         evidence: 'launch failed',
+        ...(named === undefined ? {} : { fix: named }),
       }),
     );
     return { complete: false, checks: [], blockedRequests, findings };
