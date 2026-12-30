@@ -141,8 +141,11 @@ export function faintText(): { faint: Faint[]; read: number } {
     // Scrolled or cut away by a box that holds it: not on the screen.
     for (let e = element.parentElement; e && !e.matches('.ak-slide'); e = e.parentElement) {
       if (!(e instanceof HTMLElement) || getComputedStyle(e).overflow === 'visible') continue;
+      // Content is cut at the padding box; the border pixel shows none of it.
       const clip = e.getBoundingClientRect();
-      if (x < clip.left || x > clip.right || y < clip.top || y > clip.bottom) return;
+      const left = clip.left + e.clientLeft;
+      const top = clip.top + e.clientTop;
+      if (x < left || x > left + e.clientWidth || y < top || y > top + e.clientHeight) return;
     }
     const ink = rgba(colour);
     for (let e: Element | null = element; e; e = e.parentElement) {

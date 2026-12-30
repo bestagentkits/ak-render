@@ -58,15 +58,16 @@ import { recipe, recipes } from '../recipes/index.js';
 import { BLOCK_CATEGORIES } from '../registry/block-module.js';
 import { CATALOG_SEARCH_LIMITS, searchCatalog } from '../registry/catalog-search.js';
 import { DESCRIBE_MANY_LIMIT, describeMany } from '../registry/describe-many.js';
-import { catalog, describe, formatCatalogJson } from '../registry/registry.js';
+import { catalog, formatCatalogJson } from '../registry/registry.js';
 import type { CompileResult } from '../render/render.js';
 import type { LocalAssetCheck } from '../spec/local-asset-references.js';
 import { MAX_PATCH_OPERATIONS, type PatchResult, patch } from '../spec/patch.js';
 import { patchSpecText } from '../spec/patch-text.js';
 import { repair } from '../spec/repair.js';
 import { validate } from '../spec/validate.js';
-import { builtinPresetEntries } from '../theme/presets.js';
-import type { ThemeCatalog } from '../theme/theme-catalog.js';
+import { presetDetail, presetSummary } from '../theme/preset-guide.js';
+import { builtinPresetEntries, DEFAULT_PRESET, type PresetEntry } from '../theme/presets.js';
+import { builtinThemeCatalog, type ThemeCatalog } from '../theme/theme-catalog.js';
 import {
   boundedDiagnostics,
   failure,
@@ -155,6 +156,24 @@ export function requireString(args: Record<string, unknown>, key: string): strin
     throw new ToolArgumentError(`"${key}" must be a non-empty string`);
   }
   return value;
+}
+
+const SPEC_PATH = /^[^\n{}[\]]+\.(?:ya?ml|json)$/iu;
+
+/**
+ * Refuse a missing `spec`, or a file name passed as one, with the way out: the
+ * compiler would only say it expected a Page Spec object.
+ */
+export function checkSpecArgument(
+  spec: unknown,
+  hint = 'pass the YAML or JSON text itself, or the parsed object',
+): void {
+  if (spec === undefined || spec === '') {
+    throw new ToolArgumentError(`"spec" is required: ${hint}`);
+  }
+  if (typeof spec === 'string' && SPEC_PATH.test(spec.trim())) {
+    throw new ToolArgumentError(`"spec" is the spec itself, not a file path: ${hint}`);
+  }
 }
 
 /** The optional `theme` argument, normalized: an empty string means "not given". */
@@ -368,10 +387,16 @@ export const DESCRIBE_TOOL: McpTool<unknown> = {
       }
       return text(describeMany(requireTypes(args), { compact }));
     }
+    if (args.type === undefined) {
+      throw new ToolArgumentError(
+        '"type" must be a non-empty string; or pass "types" or "intent" (catalog and search-catalog list block types)',
+      );
+    }
     const type = requireString(args, 'type');
     if (type === 'deck') return text(describeDeck());
     // The single-type reply keeps its original shape: one contract object.
-    return text(compact ? describeMany([type], { compact: true })[0] : describe(type));
+    // `describeMany` is also what suggests near types for an unknown one.
+    return text(describeMany([type], { compact })[0]);
   },
 };
 
@@ -428,11 +453,15 @@ export const VALIDATE_TOOL: McpTool<unknown> = {
 export function validateToolResult(
   args: Record<string, unknown>,
   localAssetCheck?: LocalAssetCheck,
+  themeCatalog?: ThemeCatalog,
 ): ToolResult {
+  checkSpecArgument(args.spec);
   const result = validate(args.spec, {
     source: '<spec>',
     suggest: optionalBoolean(args, 'suggest'),
     ...(localAssetCheck === undefined ? {} : { localAssetCheck }),
+    // The hosted server renders the built-in presets only.
+    themeCatalog: themeCatalog ?? builtinThemeCatalog(),
   });
   const reply = { ...result, ...boundedDiagnostics(result.diagnostics) };
   return result.ok ? text(reply) : failure(reply);
@@ -453,6 +482,7 @@ export const REPAIR_TOOL: McpTool<unknown> = {
     additionalProperties: false,
   },
   run: (args) => {
+    checkSpecArgument(args.spec);
     const mode = optionalString(args, 'mode');
     if (mode !== undefined && mode !== 'safe') throw new ToolArgumentError('"mode" must be "safe"');
     const {
@@ -527,6 +557,7 @@ export const PATCH_TOOL: McpTool<unknown> = {
     additionalProperties: false,
   },
   run: (args) => {
+    checkSpecArgument(args.spec);
     const options = patchOptions(args);
     // YAML or JSON text comes back as text, with its comments and layout.
     let result: Omit<PatchResult, 'spec'> & { spec: unknown };
@@ -541,7 +572,10 @@ export const PATCH_TOOL: McpTool<unknown> = {
     } else {
       result = patch(args.spec, args.ops, options);
     }
-    return result.ok ? text(result) : failure(result);
+    // Nothing applied: the caller already holds that spec.
+    const reply: { spec?: unknown; applied: boolean; ok: boolean } = { ...result };
+    if (!reply.applied) delete reply.spec;
+    return reply.ok ? text(reply) : failure(reply);
   },
 };
 
@@ -947,6 +981,12 @@ export const REMOTE_COMPOSE_DEFINITION: McpToolDefinition = {
   },
 };
 
+/** The local server's alternative to `spec`: a spec file under its working directory. */
+export const SPEC_FILE_INPUT = {
+  type: 'string',
+  description: 'Spec file (.yaml, .yml or .json) under the working directory, instead of spec.',
+};
+
 /** `render` as the local stdio server runs it: the HTML goes to a file. */
 export const LOCAL_RENDER_DEFINITION: McpToolDefinition = {
   name: 'render',
@@ -957,6 +997,7 @@ export const LOCAL_RENDER_DEFINITION: McpToolDefinition = {
     type: 'object',
     properties: {
       spec: SPEC_INPUT,
+      file: SPEC_FILE_INPUT,
       out: {
         type: 'string',
         description:
@@ -968,7 +1009,7 @@ export const LOCAL_RENDER_DEFINITION: McpToolDefinition = {
         description: 'Deck only: render although content is cut off, as --allow-overflow does.',
       },
     },
-    required: ['spec', 'out'],
+    required: ['out'],
     additionalProperties: false,
   },
 };
@@ -1049,8 +1090,14 @@ export const THEMES_DEFINITION: McpToolDefinition = {
   name: 'themes',
   annotations: READ_ONLY,
   description:
-    'List theme presets (built-ins plus project or user presets discovered on disk) and any preset file that failed to load.',
-  inputSchema: NO_INPUT,
+    'Choose a theme: one line per preset (mood, best-for, fonts, light background/text/accent colours), plus preset files found on disk and any that failed to load. Pass name for one preset in full.',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      name: { type: 'string', description: 'One preset: description and light and dark colours.' },
+    },
+    additionalProperties: false,
+  },
 };
 
 /** The compact render summary every transport returns instead of the HTML. */
@@ -1076,13 +1123,30 @@ export function renderSummary(result: CompileResult): RenderSummary {
   };
 }
 
-/** The `themes` reply for a catalog, sorted by name. */
-export function themesResult(themes: Pick<ThemeCatalog, 'sources' | 'problems'>): ToolResult {
-  const presets = themes.sources
-    .map(({ name, origin }) => ({ name, origin }))
-    .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+/** The `themes` reply: one line per preset sorted by name, or one preset in full. */
+export function themesResult(
+  themes: Pick<ThemeCatalog, 'entries' | 'problems'>,
+  args: Record<string, unknown> = {},
+): ToolResult {
+  const names = Object.keys(themes.entries).sort();
+  const name = optionalString(args, 'name');
+  if (name !== undefined) {
+    const entry = Object.hasOwn(themes.entries, name) ? themes.entries[name] : undefined;
+    if (entry === undefined) {
+      throw new ToolArgumentError(
+        `unknown theme preset ${JSON.stringify(name.slice(0, 64))}; presets: ${names.join(', ')}`,
+      );
+    }
+    return text(presetDetail(themes.entries, entry));
+  }
+  // One preset per line: the listing is read by a model, and indentation costs tokens.
+  const lines = names.map((key) =>
+    JSON.stringify(presetSummary(themes.entries, themes.entries[key] as PresetEntry)),
+  );
   // A preset file that failed to load is reported, not silently dropped.
-  return text({ presets, problems: themes.problems });
+  return text(
+    `{"default":${JSON.stringify(DEFAULT_PRESET)},"colors":"light background, text, accent","presets":[\n${lines.join(',\n')}\n],"problems":${JSON.stringify(themes.problems)}}`,
+  );
 }
 
 /**
@@ -1090,13 +1154,8 @@ export function themesResult(themes: Pick<ThemeCatalog, 'sources' | 'problems'>)
  * remote one: the built-in presets, in the same reply shape as the local tool.
  */
 export const BUILTIN_THEMES_TOOL: McpTool<unknown> = {
-  name: 'themes',
-  annotations: READ_ONLY,
-  description: 'List the built-in theme presets this server renders with.',
-  inputSchema: NO_INPUT,
-  run: () =>
-    themesResult({
-      sources: Object.values(builtinPresetEntries()).map(({ name, origin }) => ({ name, origin })),
-      problems: [],
-    }),
+  ...THEMES_DEFINITION,
+  description:
+    'Choose a theme: one line per built-in preset (mood, best-for, fonts, light background/text/accent colours). Pass name for one preset in full.',
+  run: (args) => themesResult({ entries: builtinPresetEntries(), problems: [] }, args),
 };

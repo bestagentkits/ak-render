@@ -21,7 +21,7 @@ import {
 import { LOCAL_LIVE_TOOLS, LOCAL_TOOLS } from '../../src/mcp/mcp-local-tools.js';
 import { SUPPORTED_VERSIONS } from '../../src/mcp/mcp-protocol.js';
 import { READ_ONLY } from '../../src/mcp/mcp-tool-definitions.js';
-import { SERVED_SKILLS } from '../../src/mcp/skills/skill-methods.js';
+import { REMOTE_SKILLS, SERVED_SKILLS } from '../../src/mcp/skills/skill-methods.js';
 import type { BundledSkill } from '../../src/mcp/skills/skill-types.js';
 import { harness, ORIGIN, SPEC } from './support/cloud-worker-harness.js';
 
@@ -151,14 +151,14 @@ describe('capability manifest', () => {
     ]);
     expect(committed.surfaces.remote.views).toBeUndefined();
     expect(committed.surfaces.remote).toEqual(
-      await surfaceCapabilities(REMOTE_TOOLS, SUPPORTED_VERSIONS, SERVED_SKILLS),
+      await surfaceCapabilities(REMOTE_TOOLS, SUPPORTED_VERSIONS, REMOTE_SKILLS),
     );
     // Staging only (DOCUMENTS_ENABLED=1): the production surface plus `document`.
     expect(committed.surfaces.remoteDocuments).toEqual(
       await surfaceCapabilities(
         [...REMOTE_TOOLS, ...REMOTE_DOCUMENT_TOOLS],
         SUPPORTED_VERSIONS,
-        SERVED_SKILLS,
+        REMOTE_SKILLS,
       ),
     );
     expect(committed.surfaces.remote.skills.map((skill) => skill.uri)).toEqual([

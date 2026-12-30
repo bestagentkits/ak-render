@@ -65,6 +65,23 @@
           "description": "A presentation choice per surface; the first value of each list is the default.",
           "additionalProperties": false,
           "properties": {
+            "skin": {
+              "enum": [
+                "none",
+                "drafting",
+                "magazine",
+                "riso",
+                "phosphor",
+                "swiss",
+                "sunrise",
+                "console",
+                "boardroom",
+                "studio",
+                "notebook",
+                "press",
+                "broadsheet"
+              ]
+            },
             "cards": {
               "enum": [
                 "raised",

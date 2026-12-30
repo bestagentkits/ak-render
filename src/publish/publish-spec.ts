@@ -78,7 +78,11 @@ export function checkPublishInput(input: unknown): string | undefined {
   if (!isRecord(input)) return 'input must be an object with intent and content, or spec';
   const hasIntent = input.intent !== undefined || input.content !== undefined;
   const hasSpec = input.spec !== undefined;
-  if (hasIntent === hasSpec) return 'pass either intent and content, or spec, not both';
+  if (hasIntent === hasSpec) {
+    return hasSpec
+      ? 'pass either intent and content, or spec, not both'
+      : 'pass spec, or intent and content';
+  }
   for (const key of Object.keys(input)) {
     if (!['intent', 'content', 'spec', 'theme'].includes(key))
       return `unknown input field "${key}"`;

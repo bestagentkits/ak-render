@@ -336,13 +336,32 @@ export function sparkPaths(series: number[]): {
   };
 }
 
+/** The kpi sheet has a `data-ak-len` rule up to one and three quarters times this. */
+const KPI_FIT_MAX = 12;
+
 function verdict(trend: string, good: string): 'good' | 'bad' | 'neutral' {
   if (trend !== 'up' && trend !== 'down') return 'neutral';
   return trend === good ? 'good' : 'bad';
 }
 
+/**
+ * A figure of up to twelve characters is sized to its card, so neither "238k"
+ * nor "182 ms" ever breaks; a longer one is a phrase and wraps like text. A
+ * wide glyph counts for one and three quarters.
+ */
+function fitLength(value: string): number {
+  const glyphs = [...value];
+  if (glyphs.length === 0 || glyphs.length > KPI_FIT_MAX) return 0;
+  const wide = glyphs.filter((glyph) => /[MWmw%@]/u.test(glyph)).length;
+  return glyphs.length + Math.ceil(wide * 0.75);
+}
+
 function kpi(node: IrNode): string {
-  const cards = objectListProp(node, 'items').map((item, index) => {
+  const items = objectListProp(node, 'items');
+  // One size per grid, set by its longest figure: metrics sized one by one
+  // would read as ranked by the length of their text.
+  const longest = Math.max(0, ...items.map((item) => fitLength(str(item.value))));
+  const cards = items.map((item, index) => {
     const trend = str(item.trend, 'flat');
     const judged = verdict(trend, str(item.good, 'up'));
     const delta = str(item.delta);
@@ -373,7 +392,7 @@ function kpi(node: IrNode): string {
     return [
       `<li class="ak-kpi-card" data-verdict="${judged}">`,
       `<p class="ak-kpi-label">${escapeText(str(item.label))}</p>`,
-      `<p class="ak-kpi-value" data-ak-count>${escapeText(str(item.value))}</p>`,
+      `<p class="ak-kpi-value"${fitLength(str(item.value)) === 0 ? '' : ` data-ak-len="${longest}"`} data-ak-count>${escapeText(str(item.value))}</p>`,
       deltaMarkup,
       spark,
       paragraph('ak-caption', str(item.caption)),

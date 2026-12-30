@@ -808,3 +808,154 @@ describe('documents: block-level diff', () => {
     });
   }
 });
+
+describe('targeted reads, nested changes and selective restore', () => {
+  const section = (...blocks: object[]) => ({ type: 'section', id: 's', title: 'S', blocks });
+  const chart = {
+    type: 'chart',
+    id: 'sales-chart',
+    kind: 'bar',
+    title: 'Sales',
+    dataRef: 'sales',
+    x: { field: 'month' },
+    y: { field: 'value' },
+  };
+  const first = {
+    title: 'Notes',
+    datasets: { sales: [{ month: 'Jan', value: 1 }] },
+    blocks: [section(block('a'), block('b'), chart), block('tail')],
+  };
+  const edit = (env: Env, id: string, ...ops: object[]) =>
+    call(env, 'POST', `/v1/documents/${id}/revisions`, { baseRevision: 1, ops });
+  const set = (id: string, value: string) => ({
+    op: 'replace',
+    path: `/blocks/@${id}/text`,
+    value,
+  });
+
+  it('reads only the named blocks and their datasets', async () => {
+    const h = setup();
+    const id = await create(h.env, first);
+    const read = await mcp(h.env, { action: 'get', documentId: id, blocks: ['sales-chart', '#1'] });
+    expect(read.value.blocks).toEqual([chart, block('tail')]);
+    expect(read.value.datasets).toEqual(first.datasets);
+    expect(read.value.outline).toBeUndefined();
+    const rest = await call(h.env, 'GET', `/v1/documents/${id}?blocks=a`);
+    expect(rest.body.blocks).toEqual([block('a')]);
+    expect(rest.body.datasets).toBeUndefined();
+    const missing = await call(h.env, 'GET', `/v1/documents/${id}?blocks=zzz`);
+    expect(missing).toMatchObject({ status: 404, body: { code: 'DOC_NOT_FOUND' } });
+  });
+
+  it('names nested blocks in diff and conflict, beside the top-level ones', async () => {
+    const h = setup();
+    const id = await create(h.env, first);
+    await edit(h.env, id, set('b', 'changed'));
+    const diff = await mcp(h.env, { action: 'diff', documentId: id });
+    expect(diff.value.changedBlocks).toEqual(['s']);
+    expect(diff.value.blocks).toEqual([
+      { id: 'b', type: 'text', kind: 'changed', fields: ['text'] },
+    ]);
+    const stale = await edit(h.env, id, set('a', 'late'));
+    expect(stale.body).toMatchObject({
+      code: 'DOC_CONFLICT',
+      changedBlocks: ['s'],
+      changedNested: ['b'],
+    });
+  });
+
+  it('restores only the named blocks as a new revision', async () => {
+    const h = setup();
+    const id = await create(h.env, first);
+    await edit(h.env, id, set('b', 'changed b'), set('tail', 'changed tail'));
+    const args = { action: 'restore', documentId: id, revision: 1, blocks: ['b'] };
+
+    const stale = await mcp(h.env, { ...args, baseRevision: 1 });
+    expect(stale.value.code).toBe('DOC_CONFLICT');
+    const unknown = await mcp(h.env, { ...args, blocks: ['zzz'], baseRevision: 2 });
+    expect(unknown.value.code).toBe('DOC_NOT_FOUND');
+    const undo = await mcp(h.env, {
+      action: 'undo',
+      documentId: id,
+      blocks: ['b'],
+      baseRevision: 2,
+    });
+    expect(undo.isError).toBe(true);
+
+    const done = await mcp(h.env, { ...args, baseRevision: 2 });
+    expect(done.value.revision).toMatchObject({
+      revision: 3,
+      kind: 'restore',
+      restoredFrom: 1,
+      changedBlocks: ['s'],
+    });
+    const head = await call(h.env, 'GET', `/v1/documents/${id}?spec=1`);
+    expect(head.body.spec.blocks).toEqual([first.blocks[0], block('tail', 'changed tail')]);
+  });
+
+  it('keeps a deck lock when restoring one object', async () => {
+    const h = setup();
+    const object = (name: string, value: string, locks?: string[]) => ({
+      id: name,
+      type: 'text',
+      slot: name === 'head' ? 'title' : 'body',
+      text: value,
+      ...(locks ? { locks } : {}),
+    });
+    const deck = (title: object, body: object) => ({
+      kind: 'deck',
+      version: 1,
+      meta: { title: 'Talk' },
+      slides: [{ id: 'one', layout: 'title-content', objects: [title, body] }],
+    });
+    const id = await create(h.env, deck(object('head', 'Old'), object('main', 'Old body')));
+    const saved = await call(h.env, 'POST', `/v1/documents/${id}/revisions`, {
+      baseRevision: 1,
+      spec: deck(object('head', 'New', ['content']), object('main', 'New body')),
+    });
+    expect(saved.status, JSON.stringify(saved.body)).toBe(201);
+    const restore = (name: string) =>
+      call(h.env, 'POST', `/v1/documents/${id}/restore`, {
+        baseRevision: 2,
+        revision: 1,
+        blocks: [name],
+      });
+    expect((await restore('head')).body.code).toBe('DOC_REJECTED');
+    expect((await restore('main')).status).toBe(201);
+  });
+
+  it('restores the id-less block that revision names by id or #n', async () => {
+    const h = setup();
+    const plain = (...values: string[]) => ({
+      title: 'Notes',
+      blocks: values.map((value) => ({ type: 'text', text: value })),
+    });
+    const texts = ['alpha one two three', 'beta four five six', 'gamma seven eight'];
+    const id = await create(h.env, plain(...texts));
+    const first = await mcp(h.env, { action: 'get', documentId: id, blocks: ['#1'] });
+    const edited = [
+      'brand new intro',
+      'alpha one two three EDIT',
+      'beta four five six EDIT',
+      'gamma seven eight',
+    ];
+    await call(h.env, 'POST', `/v1/documents/${id}/revisions`, {
+      baseRevision: 1,
+      spec: plain(...edited),
+    });
+    const restore = (key: string, baseRevision: number) =>
+      call(h.env, 'POST', `/v1/documents/${id}/restore`, {
+        baseRevision,
+        revision: 1,
+        blocks: [key],
+      });
+    expect((await restore('#1', 2)).status).toBe(201);
+    // The same block by its id: already restored, so nothing changes.
+    expect((await restore(first.value.blocks[0].id, 3)).body.unchanged).toBe(true);
+    const read = await call(h.env, 'GET', `/v1/documents/${id}?spec=1`);
+    expect(read.body.spec.blocks).toEqual(
+      plain(edited[0] as string, edited[1] as string, texts[1] as string, edited[3] as string)
+        .blocks,
+    );
+  });
+});

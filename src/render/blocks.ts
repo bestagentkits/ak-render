@@ -93,6 +93,24 @@ function lineCountCell(value: number, kind: 'add' | 'del'): string {
  * The spaces stay as text between the wrappers, so the heading's text content
  * and its line wrapping are unchanged.
  */
+/**
+ * The longest word of a hero title, in average letters, when it is long enough
+ * to outgrow a phone: capitals and wide letters count for more. The skins size
+ * the title from it.
+ */
+function longWord(title: string): string {
+  const longest = Math.max(
+    0,
+    ...title.split(/\s+/u).map((word) => {
+      const glyphs = [...word];
+      const wide = glyphs.filter((glyph) => /[MWmw]/u.test(glyph)).length;
+      const capitals = glyphs.filter((glyph) => /\p{Lu}/u.test(glyph)).length;
+      return Math.round(glyphs.length + wide * 0.5 + capitals * 0.25);
+    }),
+  );
+  return longest < 8 ? '' : ` data-ak-word="${Math.min(longest, 32)}"`;
+}
+
 function heroWords(title: string): string {
   return title
     .split(/(\s+)/u)
@@ -372,7 +390,7 @@ const RENDERERS: Record<string, Renderer> = {
         }),
       )}>`,
       eyebrow === '' ? '' : `<p class="ak-eyebrow">${escapeText(eyebrow)}</p>`,
-      `<h1>${heroWords(stringProp(node, 'title'))}</h1>`,
+      `<h1${longWord(stringProp(node, 'title'))}>${heroWords(stringProp(node, 'title'))}</h1>`,
       description === '' ? '' : `<p>${inlineHtml(node.props.description)}</p>`,
       actions === '' ? '' : `<div class="ak-hero-actions">${actions}</div>`,
       // The shot is the first thing on screen, so it loads eagerly.

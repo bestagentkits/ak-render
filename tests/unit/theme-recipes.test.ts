@@ -69,7 +69,7 @@ function htmlTag(html: string): string {
 
 describe('recipe resolution', () => {
   it('fills every surface with its default when nothing selects a recipe', () => {
-    const theme = loadTheme('editorial');
+    const theme = loadTheme({ preset: 'editorial', recipes: { skin: 'none' } });
     expect(theme.recipes).toEqual(
       Object.fromEntries(
         THEME_RECIPE_SURFACES.map((surface) => [surface, THEME_RECIPE_SPECS[surface][0]]),
@@ -91,7 +91,8 @@ describe('recipe resolution', () => {
     });
     const theme = loadTheme({ preset: 'beta', recipes: { cards: 'flat' } }, { catalog });
     expect(theme.recipes).toEqual({
-      cards: 'flat', // spec over beta's outlined and data-console's flat
+      skin: 'console', // data-console
+      cards: 'flat', // spec over beta's outlined
       sections: 'divided', // data-console
       tables: 'minimal', // alpha over data-console's ledger
       charts: 'minimal', // data-console
@@ -109,23 +110,25 @@ describe('recipe resolution', () => {
       hero: 'compact',
       tables: 'ledger',
       charts: 'minimal',
-      cards: 'flat',
       sections: 'divided',
     });
     expect(loadTheme('data-console').density).toBe('compact');
     expect(loadTheme('executive-report').recipes).toMatchObject({
       metrics: 'headline',
       charts: 'minimal',
-      sections: 'divided',
-      cards: 'outlined',
     });
     expect(loadTheme('product-studio').recipes).toMatchObject({ media: 'framed', cards: 'raised' });
     expect(loadTheme('research-notebook').recipes).toMatchObject({
       callouts: 'outlined',
       tables: 'ledger',
       hero: 'compact',
-      cards: 'flat',
     });
+  });
+
+  it('gives every built-in preset a signature of its own', () => {
+    const skins = themePresetNames().map((name) => loadTheme(name).recipes.skin);
+    expect(skins).not.toContain('none');
+    expect(new Set(skins).size).toBe(themePresetNames().length);
   });
 });
 
@@ -171,7 +174,7 @@ describe('recipe validation', () => {
 
 describe('recipe output', () => {
   it('keeps a page with only default recipes byte-identical', () => {
-    const plain = compile(page('theme:\n  preset: editorial'));
+    const plain = compile(page('theme:\n  preset: editorial\n  recipes:\n    skin: none'));
     const defaults = compile(
       page(
         `theme:\n  preset: editorial\n  recipes:\n${THEME_RECIPE_SURFACES.map(
@@ -186,7 +189,7 @@ describe('recipe output', () => {
   it('carries a preset recipes into the CSS and the root attributes', () => {
     const { html } = compile(page('theme:\n  preset: data-console'));
     expect(htmlTag(html)).toBe(
-      '<html lang="en" data-density="compact" data-r-cards="flat" data-r-sections="divided" data-r-tables="ledger" data-r-charts="minimal" data-r-hero="compact">',
+      '<html lang="en" data-density="compact" data-r-skin="console" data-r-sections="divided" data-r-tables="ledger" data-r-charts="minimal" data-r-hero="compact">',
     );
     expect(html).toContain('html[data-r-tables="ledger"] .ak-table-wrap tbody tr:nth-child(even)');
     expect(html).toContain('html[data-r-hero="compact"] .ak-hero');

@@ -25,6 +25,8 @@ export interface DocumentInput {
   ir: IrDocument;
   compilerVersion: string;
   css: string;
+  /** `data:` URLs of the faces to decode before the first paint. */
+  fontPreloads?: readonly string[];
   js: string;
   body: string;
   /** Extra origins a permitted capability needs in the policy, deduplicated. */
@@ -230,6 +232,11 @@ export function assembleDocument(input: DocumentInput): AssembledDocument {
     `<title>${escapeText(meta.title)}</title>`,
     description,
     share,
+    // After the share tags: a link unfurler may read only the start of the file.
+    ...(input.fontPreloads ?? []).map(
+      (url) =>
+        `<link rel="preload" as="font" type="font/woff2" crossorigin="anonymous" href="${url}" />`,
+    ),
     `<style nonce="${escapeAttribute(styleNonce)}">${input.css}</style>`,
     '</head>',
     '<body>',

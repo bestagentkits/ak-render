@@ -8,20 +8,23 @@ constrained as a built-in one.
 
 ## Built-in presets
 
-| Preset | Voice |
+| Preset | Signature |
 | --- | --- |
-| `blueprint` | Technical drawing: cool slate surfaces, precise borders, monospace labels. |
-| `editorial` | Serif headlines, generous whitespace, deep navy with gold accents. |
-| `paper-ink` | Warm cream paper with terracotta and sage. |
-| `terminal-mono` | Near-black terminal with green and amber, monospace throughout. |
-| `swiss-clean` | Neutral high-contrast grid: one red accent, no decoration. |
-| `warm-signal` | Warm neutral surfaces signalling with amber and emerald. |
-| `data-console` | Dense operations console: slate surfaces, a cyan accent, ledger tables and quiet charts. |
-| `executive-report` | White and ink with a navy accent, headline metrics, outlined cards. |
-| `product-studio` | Soft neutral surfaces, a violet accent, framed media and raised cards. |
-| `research-notebook` | Paper with an oxblood accent, serif reading type, ledger tables and outlined notes. |
-| `crimson-press` | Cream paper, black ink and a crimson accent, serif display, square ledger rules. |
-| `newspaper` | Broadsheet: newsprint paper, black ink, an oxblood accent, serif type, double rules, unboxed cards, greyscale press photos, no motion. |
+| `blueprint` | Drafting sheet: grid paper (cobalt blueprint in dark), square corners, registration marks and a dimensioned title frame. |
+| `editorial` | Magazine cover: masthead band, centred light serif, gold ornaments, unboxed gold-ruled cards and italic numerals. |
+| `paper-ink` | Risograph zine: speckled stock, heavy ink outlines, hard offset shadows, hand-cut corners and marker highlights. |
+| `terminal-mono` | Terminal: green-bar printout by day, scanlined phosphor by night, bracketed panels and monospace throughout. |
+| `swiss-clean` | Swiss poster: enormous grotesque type, thick black rules, one red square and block, zero radius and no boxes. |
+| `warm-signal` | Sunrise signal: a solid gradient hero with concentric rings, large radius, pill shapes and tone-washed KPI tiles. |
+| `data-console` | Instrument panel: deep navy, dot matrix, lit panel edges, segmented mono readouts and dense ledger tables. |
+| `executive-report` | Board pack: a solid navy letterhead, one ruled metric ledger, numbered sections and filled table headers. |
+| `product-studio` | Product launch: soft glass panels over a colour mesh, very large radius, centred hero and framed media. |
+| `research-notebook` | Lab notebook: ruled paper with a margin line, taped index cards, italic serif headings and outlined notes. |
+| `crimson-press` | Letterpress poster: crimson masthead bar, uppercase black serif over thick rules, ink-block metrics, square corners. |
+| `newspaper` | Broadsheet front page: centred masthead between rules, newsprint, ruled columns, black-and-white photos, no motion. |
+
+Every preset has its own atmosphere, hero, section voice, panels, KPI style and
+palette in both schemes, so two presets are tellable apart without their labels.
 
 To compare them on the same content, open the
 [theme preview](https://render.agentkit.best/gallery/themes/) (or
@@ -81,6 +84,7 @@ the compiler owns the CSS behind each value. A recipe is never CSS.
 
 | Surface | Values (first is the default) | What a non-default value does |
 | --- | --- | --- |
+| `skin` | `none`, `drafting`, `magazine`, `riso`, `phosphor`, `swiss`, `sunrise`, `console`, `boardroom`, `studio`, `notebook`, `press`, `broadsheet` | A preset's whole signature: page atmosphere, hero, section heads, panels, KPIs, tables and chart strokes. It applies first, so every other recipe overrides it. |
 | `cards` | `raised`, `flat`, `outlined`, `unboxed` | `flat`: a tonal fill with no border or shadow. `outlined`: a firm hairline, no shadow. `unboxed`: no fill, border, radius or shadow; a hairline rule above. |
 | `sections` | `ruled`, `divided`, `plain`, `newspaper` | `divided`: a heavier full-width rule and a larger break. `plain`: no rule and no accent tab. `newspaper`: a double rule over a larger heading, and a drop cap on a lead story. |
 | `tables` | `default`, `ledger`, `minimal` | `ledger`: zebra rows, lining tabular figures, a strong header rule. `minimal`: no frame, a quiet header, compact rows. |
@@ -111,12 +115,21 @@ keeps every default renders the same bytes as one without recipes.
 
 | Preset | Recipes |
 | --- | --- |
-| `data-console` | `hero: compact`, `tables: ledger`, `charts: minimal`, `cards: flat`, `sections: divided` (and `density: compact`) |
-| `executive-report` | `metrics: headline`, `charts: minimal`, `sections: divided`, `cards: outlined` |
-| `product-studio` | `media: framed`, `cards: raised` |
-| `research-notebook` | `callouts: outlined`, `tables: ledger`, `hero: compact`, `cards: flat` |
-| `crimson-press` | `cards: flat`, `tables: ledger`, `metrics: headline`, `callouts: outlined` (and square corners, no card shadow) |
-| `newspaper` | `cards: unboxed`, `sections: newspaper`, `tables: ledger`, `hero: compact`, `metrics: headline`, `media: press-photo`, `callouts: outlined`, `page: broadsheet`, `atmosphere: print` (and square corners, no motion) |
+| `blueprint` | `skin: drafting` |
+| `editorial` | `skin: magazine` |
+| `paper-ink` | `skin: riso` |
+| `terminal-mono` | `skin: phosphor` |
+| `swiss-clean` | `skin: swiss` |
+| `warm-signal` | `skin: sunrise` |
+| `data-console` | `skin: console`, `hero: compact`, `tables: ledger`, `charts: minimal`, `sections: divided` (and `density: compact`) |
+| `executive-report` | `skin: boardroom`, `metrics: headline`, `charts: minimal` |
+| `product-studio` | `skin: studio`, `media: framed`, `cards: raised` |
+| `research-notebook` | `skin: notebook`, `callouts: outlined`, `tables: ledger`, `hero: compact` |
+| `crimson-press` | `skin: press`, `tables: ledger`, `metrics: headline`, `callouts: outlined` (and square corners, no card shadow) |
+| `newspaper` | `skin: broadsheet`, `cards: unboxed`, `sections: newspaper`, `tables: ledger`, `hero: compact`, `metrics: headline`, `media: press-photo`, `callouts: outlined`, `page: broadsheet`, `atmosphere: print` (and square corners, no motion) |
+
+A theme that `extends` a built-in inherits its skin. Set `skin: none` to keep the
+preset's tokens on the plain component styles.
 
 An unknown surface or value is a `SPEC_VALIDATION_ERROR` whose
 `details.allowed` lists the valid choices.
@@ -182,7 +195,8 @@ and an extends cycle is reported as an error rather than recursing.
 ak-render page.yaml --out page.html --theme team-theme
 ak-render page.yaml --theme-file ./themes/team.yaml
 ak-render page.yaml --no-theme-discovery      # built-ins only
-ak-render themes                              # lists presets with their origin
+ak-render themes                              # one line per preset: origin, mood, best use, fonts, colours
+ak-render themes executive-report             # one preset: description, fonts, light and dark colours
 ```
 
 A malformed preset file is reported as a warning and skipped; it does not make
@@ -223,6 +237,12 @@ Vietnamese subset is added only when the page text needs it. The CSP opens
 `font-src data:` on those pages and keeps `font-src 'none'` everywhere else, and
 verification rejects any `@font-face` source that is not inlined.
 
+The heading and body faces are also named in a `<link rel="preload">` in the
+head, so a browser decodes them before the first layout and text does not wrap
+in the fallback and then move. A preload has to carry the same `data:` URL as
+the `@font-face` rule, so those faces are in the file twice. A live preview
+frame carries no preload, because it holds its first paint instead.
+
 A custom stack that names no `AK ` family embeds nothing. A font stack is still
 validated as a list of names only: `url(...)`, `@import`, expressions, and
 backslashes are rejected. A non-colour token set under `tokens` (a font, a
@@ -261,3 +281,9 @@ as a failing hash assertion.
 | `density: gigantic` | `POLICY_VIOLATION` |
 | Unknown field in a preset file | `SPEC_VALIDATION_ERROR` listing allowed fields |
 | `recipes: { tables: spreadsheet }` or an unknown surface | `SPEC_VALIDATION_ERROR` with `details.allowed` |
+
+## Adding a built-in preset
+
+Give it a `mood` and `bestFor` entry in `src/theme/preset-guide.ts` and a row
+in `skills/ak-render/references/themes.md`; the unit tests require both. Fonts
+and colours in `themes` come from the preset's tokens.

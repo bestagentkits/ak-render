@@ -24,6 +24,22 @@
 
 import { FRAMED_KINDS, LIVE_MOTION_LIMITS } from './live-motion.js';
 
+/**
+ * Each revision is a new document that decodes its embedded faces again. Until
+ * they are in, text is laid out in a system fallback; a wider one wraps a title
+ * and everything under it jumps when the face arrives. The frame stays unpainted
+ * for those few milliseconds (a hidden box cannot shift), at most a second.
+ */
+export const LIVE_FONT_HOLD_RUNTIME = `
+function wireLiveFonts() {
+  if (!doc.fonts || !doc.fonts.size) return;
+  var show = function () { root.style.visibility = ''; };
+  root.style.visibility = 'hidden';
+  Promise.all(Array.from(doc.fonts, function (face) { return face.load(); })).then(show, show);
+  window.setTimeout(show, 1000);
+}
+`;
+
 export const LIVE_MOTION_RUNTIME = `
 var LIVE_LIMITS = ${JSON.stringify({
   concurrent: LIVE_MOTION_LIMITS.concurrent,

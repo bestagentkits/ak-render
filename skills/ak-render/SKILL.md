@@ -14,19 +14,20 @@ typography, motion, accessibility, and security.
 
 Use `ak-render` if it is on `PATH`. Otherwise prefix every command with
 `npx -y @bestagentkits/render`. Node.js 20.11 or later is required. This guide
-covers 0.8.0. Check `ak-render --version` before starting. Use 0.8.0 for
-presenter view, the phone remote, deck design commands and video export.
-Slide decks, design frames in pages and agent edits of design files require
-at least 0.7.0.
+covers 0.9.0. Check `ak-render --version` before starting. Selective restore,
+theme descriptions and the MCP `file` argument need 0.9.0. Presenter view, the
+phone remote, deck design commands and video export need at least 0.8.0. Slide
+decks, design frames in pages and agent edits of design files need at least
+0.7.0.
 
-Everything above [Newer than 0.8.0](#newer-than-080) works with 0.8.0, the
+Everything above [Newer than 0.9.0](#newer-than-090) works with 0.9.0, the
 version the plugins pin. Use a command from that section only when
 `--version` reports a newer release.
 
 ## The loop
 
 1. **Find the blocks.** Search by intent, or list one category. The full
-   catalog of block types (108 in 0.8.0) and every action is about 8 kB:
+   catalog of block types (108 in 0.9.0) and every action is about 8 kB:
 
    ```bash
    npx -y @bestagentkits/render search-catalog sortable table
@@ -146,14 +147,26 @@ the compile command:
 
 ```bash
 npx -y @bestagentkits/render themes
+npx -y @bestagentkits/render themes blueprint
 ```
 
-The twelve built-in presets in 0.8.0 are `blueprint`, `crimson-press`,
+The list gives each preset's mood, best use, fonts and light colours;
+`themes <name>` (MCP: `themes` with `name`) gives one in full, with its dark
+scheme. The twelve built-in presets in 0.9.0 are `blueprint`, `crimson-press`,
 `data-console`, `editorial`, `executive-report`, `newspaper`, `paper-ink`,
 `product-studio`, `research-notebook`, `swiss-clean`, `terminal-mono`, and
 `warm-signal`, and
 `themes` also lists any project or user presets it finds. Use only a name it
 lists. Don't try to restyle the page.
+
+## Reference files
+
+Read one only when you need it:
+
+- [themes](references/themes.md): which preset for which page.
+- [recipes](references/recipes.md): which starter spec for which job.
+- [common mistakes](references/errors.md): diagnostics and their fixes.
+- [patch](references/patch.md): iterate without rewriting the spec.
 
 ## Rules
 
@@ -234,8 +247,8 @@ Cue each narrated click. On silent slides clicks are evenly spaced. Include
 the companion WebVTT file when sharing captions, or use `--captions burned-in`.
 
 Use `ak-render docs studio [folder]` for local decks. Cloud documents are
-available on enabled staging servers only. Upload a deck only with permission
-using `ak-render docs cloud push talk.yaml`. Open `ak-render docs cloud studio`
+experimental and need a server that enables them. Upload a deck only with
+permission using `ak-render docs cloud push talk.yaml`. Open `ak-render docs cloud studio`
 locally for review and revisions. If the remote revision changed, keep the
 draft and ask the user which version to use.
 
@@ -260,8 +273,10 @@ and [frames in pages](https://github.com/bestagentkits/ak-render/blob/main/docs/
 `catalog` (optional `category`), `search-catalog` (`query`), `describe`
 (`type`, or `types` with optional `compact`), `recipes`, `recipe` (`name`),
 `validate` (`spec`), `render` (`spec`, `out`, optional `theme`), and `themes`.
-`spec` may be YAML or JSON text, or the parsed object. `render` writes the file
-to `out` and returns only the summary. When these tools are available, use them
+`spec` may be YAML or JSON text, or the parsed object. `render` and `validate`
+also take `file`, a spec file under the working directory, in place of `spec`,
+so after a `patch` you don't send the spec again. `render` writes the file to
+`out` and returns only the summary. When these tools are available, use them
 instead of the shell commands.
 
 ```json
@@ -347,7 +362,9 @@ These go beyond the core loop above. Reach for one when it saves a round trip.
   [live preview](https://github.com/bestagentkits/ak-render/blob/main/docs/live-preview.md).
 - **Saved documents.** For a report a person also edits, use
   `ak-render document` (`outline`, `read --block <ids>`, `patch --base <revision>`)
-  instead of rewriting the spec. On `DOC_CONFLICT`, make the call it names and
+  instead of rewriting the spec. To bring back only some blocks of an older
+  revision and keep every other edit, use `document restore <id> --revision <n>
+  --base <head> --block <ids> --confirm` (MCP: `restore` with `blocks`). On `DOC_CONFLICT`, make the call it names and
   reapply only your change. Pass `--confirm` (restore, undo, overwrite, HTML
   copy) only after the person agrees; a refusal's `next` never carries it. On
   `DOC_FILE_INVALID` or `DOC_FILE_MISSING`, the file was edited or removed
@@ -355,6 +372,6 @@ These go beyond the core loop above. Reach for one when it saves a round trip.
   revision only if they choose it. The MCP `document` tool needs
   `AK_RENDER_DOCUMENTS_DIR`.
 
-## Newer than 0.8.0
+## Newer than 0.9.0
 
 No additional commands yet.

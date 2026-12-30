@@ -72,6 +72,13 @@ whose settings are open. If the browser or a script has since moved the
 selection elsewhere, nothing changes, the status line says so and the block is
 selected again for a second press.
 
+**Reordering.** In Edit, a handle stands beside the block under the pointer, or
+beside the outlined block after a click, tap or key. Drag it with a mouse or a
+finger: a line shows where the block will land, and Escape cancels. One Undo
+takes the move back. Like Move up/down and `Alt+↑↓` (which also work with the
+handle focused as plain `↑↓`), a drag moves a block among its siblings: a block
+in a section stays in that section.
+
 **Narrow screens.** Below 640 px the toolbar is one row; **More** shows the
 formatting, block, history and download actions.
 

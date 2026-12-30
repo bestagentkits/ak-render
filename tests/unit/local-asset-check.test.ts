@@ -364,10 +364,12 @@ describe('the MCP servers', () => {
       diagnostics: { message: string }[];
     };
     expect(missing(reply.diagnostics)).toEqual([]);
-    // Only the local server validates decks, so only it takes their option.
+    // Only the local server reads spec files and validates decks, so only it takes those inputs.
     const local = LOCAL_TOOLS.find((tool) => tool.name === 'validate')?.inputSchema;
-    const { allowOverflow, ...shared } = (local?.properties ?? {}) as Record<string, unknown>;
+    const { allowOverflow, file, ...shared } = (local?.properties ?? {}) as Record<string, unknown>;
     expect(allowOverflow).toMatchObject({ type: 'boolean' });
-    expect({ ...local, properties: shared }).toEqual(VALIDATE_TOOL.inputSchema);
+    expect(file).toMatchObject({ type: 'string' });
+    // `file` can stand in for `spec`, so only the hosted tool requires `spec`.
+    expect({ ...local, properties: shared, required: ['spec'] }).toEqual(VALIDATE_TOOL.inputSchema);
   });
 });

@@ -117,7 +117,7 @@ export function currentBlock(state) {
  */
 export const blockCommands = Extension.create({
   name: 'akBlockCommands',
-  addOptions: () => ({ canRemove: () => true, aim: () => true }),
+  addOptions: () => ({ canRemove: () => true, aim: () => true, onMoved: () => {} }),
   addCommands() {
     const options = this.options;
     return {
@@ -150,6 +150,8 @@ export const blockCommands = Extension.create({
               tr.setSelection(state.selection.constructor.near(tr.doc.resolve(moved + offset)));
             }
             dispatch(tr.scrollIntoView());
+            // Once the view shows the move.
+            requestAnimationFrame(() => options.onMoved(block.node.attrs.blockId));
           }
           return true;
         },

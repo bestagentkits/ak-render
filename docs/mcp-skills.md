@@ -17,7 +17,8 @@ host's decision.
 | Item | Value |
 | --- | --- |
 | Extension | `io.modelcontextprotocol/skills`, beta, specified against base revision `2026-07-28` ([specification](https://github.com/modelcontextprotocol/ext-skills/blob/main/specification/beta/skills.mdx), SEP-2640, Final on 2026-09-13) |
-| Skill | `skill://ak-render/SKILL.md`, byte for byte the file at [`skills/ak-render/SKILL.md`](../skills/ak-render/SKILL.md) |
+| Skill | `skill://ak-render/SKILL.md`: [`mcp-skills/ak-render/SKILL.md`](../mcp-skills/ak-render/SKILL.md) with the server's own section, [`local.md`](../mcp-skills/ak-render/local.md) or [`remote.md`](../mcp-skills/ak-render/remote.md) |
+| Reference files | `skill://ak-render/references/{themes,recipes,errors,patch}.md`, byte for byte the files under [`skills/ak-render/references/`](../skills/ak-render/references/), read only when the skill points at one |
 | Methods | `skills/list`, `skills/get`, `resources/list`, `resources/templates/list` (always empty), `resources/read` |
 | Not offered | `resources/directory/read`: the capability does not set `directoryRead`, because every served skill carries a complete file manifest |
 
@@ -54,15 +55,25 @@ OAuth is on, a request without a token gets the 401 that starts sign-in. They
 take no spec and return static data, so they are not counted against a rate
 limit.
 
-## One source
+## Sources
 
-`skills/` is the only source. `pnpm skills:generate` embeds every file under
-`skills/<name>/` into `src/mcp/skills/skills.generated.ts`, together with its
-digest, size and parsed frontmatter. The npm package and the Worker serve that
-module and never read package files at runtime. `pnpm skills:check` fails when
-the module is stale. `pnpm verify` runs it, and
-`tests/unit/mcp-skills-extension.test.ts` compares the module with the files on
-disk in the unit lane.
+A client that reads a skill from a server has that server's tools, not
+necessarily a shell, so the served `SKILL.md` is not the CLI skill:
+
+- `mcp-skills/<name>/` holds the served `SKILL.md`, with one `{{surface}}`
+  marker, and the `local.md` and `remote.md` sections that replace it. The
+  hosted server's text never tells an agent to run a command.
+- `skills/<name>/` is what `npx skills add` installs. Its reference files are
+  also the served ones, so write them in terms of operation names that are both
+  a CLI command and a tool. A skill without an `mcp-skills/` folder is served
+  as it is.
+
+`pnpm skills:generate` embeds both surfaces into
+`src/mcp/skills/skills.generated.ts`, with each file's digest, size and parsed
+frontmatter. The npm package and the Worker serve that module and never read
+package files at runtime. `pnpm skills:check` fails when the module is stale.
+`pnpm verify` runs it, and `tests/unit/mcp-skills-extension.test.ts` compares
+the module with the files on disk in the unit lane.
 
 The generator refuses a skill whose directory name differs from its
 frontmatter `name`, a skill without a `description`, symbolic links, file types
@@ -87,7 +98,7 @@ extension's published JSON Schema, which is vendored at
 the rules the schema cannot express: digests and sizes of the raw bytes, a
 complete manifest, frontmatter that matches the file, `-32602` for unknown URIs,
 unchanged legacy behaviour, the `Mcp-Name` header on `resources/read` and the
-same reply from the Worker.
+Worker's own variant.
 
 No host has been confirmed to load the skill from this server yet. The
 [extension client matrix](https://modelcontextprotocol.io/extensions/client-matrix)

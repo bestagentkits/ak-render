@@ -50,6 +50,22 @@ describe('embedded fonts', () => {
     ]);
   });
 
+  it('preloads the heading and body faces from the URLs their rules name', () => {
+    const { html } = compile(page('Việt', 'preset: data-console'));
+    const preloads = [...html.matchAll(/<link rel="preload" as="font"[^>]*href="([^"]+)"/gu)].map(
+      (match) => match[1],
+    );
+    const rules = [...html.matchAll(/font-family:"([^"]+)"[^}]*?src:url\(([^)]+)\)/gu)];
+    // Both subsets of Geist; the monospace face is not preloaded.
+    expect(preloads).toEqual(rules.filter((rule) => rule[1] === 'AK Geist').map((rule) => rule[2]));
+    expect(preloads).toHaveLength(2);
+  });
+
+  it('writes the share tags before the preloaded bytes', () => {
+    const { html } = compile(page('An English page.', 'preset: data-console'));
+    expect(html.indexOf('property="og:title"')).toBeLessThan(html.indexOf('rel="preload"'));
+  });
+
   it('keeps fonts closed for a theme that names no bundled face', () => {
     const { html } = compile(
       page(

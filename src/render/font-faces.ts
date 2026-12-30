@@ -20,6 +20,8 @@ import {
 } from './embedded-fonts.generated.js';
 
 const STACK_TOKENS = ['font-heading', 'font-body', 'font-mono'] as const;
+/** The stacks whose text wraps, so a late face would move what follows it. */
+const WRAPPING_TOKENS = ['font-heading', 'font-body'] as const;
 
 /**
  * Characters only the Vietnamese subset covers (its overlap with Latin removed).
@@ -37,10 +39,13 @@ function stackFamilies(stack: string): string[] {
 }
 
 /** Bundled families named by any of the theme's font stacks, in bundle order. */
-export function embeddedFamilies(theme: ResolvedTheme): EmbeddedFont[] {
+export function embeddedFamilies(
+  theme: ResolvedTheme,
+  tokenNames: readonly (typeof STACK_TOKENS)[number][] = STACK_TOKENS,
+): EmbeddedFont[] {
   const named = new Set<string>();
   for (const tokens of [theme.light, theme.dark]) {
-    for (const token of STACK_TOKENS) {
+    for (const token of tokenNames) {
       const stack = tokens[token];
       if (stack !== undefined) for (const family of stackFamilies(stack)) named.add(family);
     }
@@ -48,8 +53,20 @@ export function embeddedFamilies(theme: ResolvedTheme): EmbeddedFont[] {
   return EMBEDDED_FONTS.filter((font) => named.has(font.family));
 }
 
+function dataUrl(data: string): string {
+  return `data:font/woff2;base64,${data}`;
+}
+
+/** The emitted subsets of one family for a page that covers `text`. */
+function subsets(font: EmbeddedFont, text: string): [data: string, range: string][] {
+  const latin: [string, string] = [font.latin, LATIN_RANGE];
+  return VIETNAMESE_ONLY.test(text.normalize('NFC'))
+    ? [latin, [font.vietnamese, VIETNAMESE_RANGE]]
+    : [latin];
+}
+
 function face(font: EmbeddedFont, data: string, range: string): string {
-  return `@font-face{font-family:"${font.family}";font-style:normal;font-weight:${font.weight};font-display:swap;src:url(data:font/woff2;base64,${data}) format("woff2");unicode-range:${range}}`;
+  return `@font-face{font-family:"${font.family}";font-style:normal;font-weight:${font.weight};font-display:swap;src:url(${dataUrl(data)}) format("woff2");unicode-range:${range}}`;
 }
 
 /**
@@ -57,18 +74,25 @@ function face(font: EmbeddedFont, data: string, range: string): string {
  * rendered page text the faces must cover; it only decides the subsets.
  */
 export function embeddedFontCss(theme: ResolvedTheme, text: string): string {
-  const fonts = embeddedFamilies(theme);
-  if (fonts.length === 0) return '';
-  const vietnamese = VIETNAMESE_ONLY.test(text.normalize('NFC'));
-  return fonts
+  return embeddedFamilies(theme)
     .map((font) =>
       [
         `/* ${font.name}: ${font.copyright}. SIL Open Font License 1.1, https://openfontlicense.org */`,
-        face(font, font.latin, LATIN_RANGE),
-        vietnamese ? face(font, font.vietnamese, VIETNAMESE_RANGE) : '',
-      ]
-        .filter((rule) => rule !== '')
-        .join('\n'),
+        ...subsets(font, text).map(([data, range]) => face(font, data, range)),
+      ].join('\n'),
     )
     .join('\n');
+}
+
+/**
+ * The heading and body faces to preload. A face a rule only names is decoded
+ * after the first paint, so text wraps in a system font and then moves the
+ * page; a preloaded one is there for the first layout. The URL has to be the
+ * one the `@font-face` rule names, so the page carries these faces twice.
+ * Monospace-only faces are left out: their fallbacks share one advance width.
+ */
+export function embeddedFontPreloads(theme: ResolvedTheme, text: string): string[] {
+  return embeddedFamilies(theme, WRAPPING_TOKENS).flatMap((font) =>
+    subsets(font, text).map(([data]) => dataUrl(data)),
+  );
 }

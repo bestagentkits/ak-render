@@ -49,9 +49,12 @@ const digest = (content: Content = {}) => ({
 });
 const paths = (input: unknown) => composeSpec(input).diagnostics.map((item) => item.path);
 
-/** The page without its inlined stylesheets and scripts (fonts are base64). */
+/** The page without its inlined stylesheets, scripts and fonts (base64). */
 const visibleText = (html: string) =>
-  html.replace(/<style[\s\S]*?<\/style>|<script[\s\S]*?<\/script>/gu, '');
+  html.replace(
+    /<style[\s\S]*?<\/style>|<script[\s\S]*?<\/script>|<link rel="preload" as="font"[^>]*>/gu,
+    '',
+  );
 
 type Block = Record<string, unknown> & { type: string; id?: string };
 

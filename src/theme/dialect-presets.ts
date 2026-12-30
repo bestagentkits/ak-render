@@ -22,7 +22,7 @@ export const DIALECT_PRESETS: Readonly<Record<string, PresetDefinition>> = {
     name: 'crimson-press',
     icons: 'phosphor',
     description:
-      'Workshop broadsheet: cream paper, black ink and a crimson accent, serif display, square ledger rules.',
+      'Letterpress poster: crimson masthead bar, uppercase black serif over thick rules, ink-block metrics, square corners.',
     typing: {
       'font-heading': face('Fraunces', SYSTEM_SERIF),
       'font-body': face('Inter Tight', SYSTEM_SANS),
@@ -38,7 +38,7 @@ export const DIALECT_PRESETS: Readonly<Record<string, PresetDefinition>> = {
       'elevation-popover': 'subtle',
     },
     recipes: {
-      cards: 'flat',
+      skin: 'press',
       tables: 'ledger',
       metrics: 'headline',
       callouts: 'outlined',
@@ -79,7 +79,7 @@ export const DIALECT_PRESETS: Readonly<Record<string, PresetDefinition>> = {
     name: 'newspaper',
     icons: 'phosphor',
     description:
-      'Broadsheet front page: newsprint cream, near-black ink and an oxblood kicker, serif headlines, double rules, black-and-white photos, no glow or motion.',
+      'Broadsheet front page: centred masthead between rules, newsprint, ruled columns, black-and-white photos, no motion.',
     typing: {
       'font-heading': face('Fraunces', SYSTEM_SERIF),
       'font-body': SYSTEM_SERIF,
@@ -99,6 +99,7 @@ export const DIALECT_PRESETS: Readonly<Record<string, PresetDefinition>> = {
       'motion-policy': 'none',
     },
     recipes: {
+      skin: 'broadsheet',
       cards: 'unboxed',
       sections: 'newspaper',
       tables: 'ledger',
@@ -145,7 +146,7 @@ export const DIALECT_PRESETS: Readonly<Record<string, PresetDefinition>> = {
     name: 'data-console',
     icons: 'codicons',
     description:
-      'Dense operations console: slate surfaces, a cyan accent, ledger tables and quiet charts.',
+      'Instrument panel: deep navy, dot matrix, lit panel edges, segmented mono readouts and dense ledger tables.',
     typing: {
       'font-heading': face('Geist', SYSTEM_SANS),
       'font-body': face('Geist', SYSTEM_SANS),
@@ -159,21 +160,21 @@ export const DIALECT_PRESETS: Readonly<Record<string, PresetDefinition>> = {
       'radius-large': '10px',
     },
     recipes: {
+      skin: 'console',
       hero: 'compact',
       tables: 'ledger',
       charts: 'minimal',
-      cards: 'flat',
       sections: 'divided',
     },
     colors: {
       light: {
-        'color-background': '#f3f6f9',
+        'color-background': '#e4e9f2',
         'color-surface': '#ffffff',
-        'color-surface-raised': '#e9eef3',
-        'color-border': '#cdd6e0',
-        'color-text': '#0d1722',
-        'color-text-muted': '#4a5868',
-        'color-accent': '#0b6b80',
+        'color-surface-raised': '#d9e1ee',
+        'color-border': '#b6c3d8',
+        'color-text': '#0a1530',
+        'color-text-muted': '#3f4d6b',
+        'color-accent': '#0a5f78',
         'color-accent-contrast': '#ffffff',
         'color-info': '#1d5a96',
         'color-success': '#1c6b45',
@@ -181,13 +182,13 @@ export const DIALECT_PRESETS: Readonly<Record<string, PresetDefinition>> = {
         'color-danger': '#a3282a',
       },
       dark: {
-        'color-background': '#0b1118',
-        'color-surface': '#111a24',
-        'color-surface-raised': '#182330',
-        'color-border': '#273646',
-        'color-text': '#dce6ef',
-        'color-text-muted': '#93a4b6',
-        'color-accent': '#4fd1e8',
+        'color-background': '#050d22',
+        'color-surface': '#0b1838',
+        'color-surface-raised': '#12234a',
+        'color-border': '#23386a',
+        'color-text': '#dbe6ff',
+        'color-text-muted': '#93a7d4',
+        'color-accent': '#3fe0f5',
         'color-accent-contrast': '#06222a',
         'color-info': '#7cb7f0',
         'color-success': '#5fcf98',
@@ -200,7 +201,7 @@ export const DIALECT_PRESETS: Readonly<Record<string, PresetDefinition>> = {
   'executive-report': preset({
     name: 'executive-report',
     description:
-      'Board-ready report: white and ink with a navy accent, headline metrics, outlined cards.',
+      'Board pack: a solid navy letterhead, one ruled metric ledger, numbered sections and filled table headers.',
     typing: {
       'font-heading': face('Inter Tight', SYSTEM_SANS),
       'font-body': face('Inter Tight', SYSTEM_SANS),
@@ -212,10 +213,9 @@ export const DIALECT_PRESETS: Readonly<Record<string, PresetDefinition>> = {
       measure: '70ch',
     },
     recipes: {
+      skin: 'boardroom',
       metrics: 'headline',
       charts: 'minimal',
-      sections: 'divided',
-      cards: 'outlined',
     },
     colors: {
       light: {
@@ -252,7 +252,7 @@ export const DIALECT_PRESETS: Readonly<Record<string, PresetDefinition>> = {
   'product-studio': preset({
     name: 'product-studio',
     description:
-      'Product launch page: soft neutral surfaces, a violet accent, framed media and raised cards.',
+      'Product launch: soft glass panels over a colour mesh, very large radius, centred hero and framed media.',
     typing: {
       'font-heading': face('Plus Jakarta Sans', SYSTEM_SANS),
       'font-body': face('Plus Jakarta Sans', SYSTEM_SANS),
@@ -265,7 +265,11 @@ export const DIALECT_PRESETS: Readonly<Record<string, PresetDefinition>> = {
       'elevation-card': 'medium',
       'elevation-popover': 'strong',
     },
-    recipes: { media: 'framed', cards: 'raised' },
+    recipes: {
+      skin: 'studio',
+      media: 'framed',
+      cards: 'raised',
+    },
     colors: {
       light: {
         'color-background': '#f7f6f9',
@@ -301,7 +305,7 @@ export const DIALECT_PRESETS: Readonly<Record<string, PresetDefinition>> = {
   'research-notebook': preset({
     name: 'research-notebook',
     description:
-      'Lab notebook: paper with an oxblood accent, serif reading type, ledger tables and outlined notes.',
+      'Lab notebook: ruled paper with a margin line, taped index cards, italic serif headings and outlined notes.',
     typing: {
       'font-heading': face('Fraunces', SYSTEM_SERIF),
       'font-body': SYSTEM_SERIF,
@@ -314,10 +318,10 @@ export const DIALECT_PRESETS: Readonly<Record<string, PresetDefinition>> = {
       'elevation-card': 'none',
     },
     recipes: {
+      skin: 'notebook',
       callouts: 'outlined',
       tables: 'ledger',
       hero: 'compact',
-      cards: 'flat',
     },
     colors: {
       light: {

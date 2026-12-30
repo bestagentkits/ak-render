@@ -10,7 +10,7 @@ The product's interface is the HTML the compiler emits. Every rule below lives i
 - **Trustworthy.** Numbers use tabular figures, charts always carry a data table, and motion only decorates: every page reads completely with motion reduced, in print and in a screenshot.
 - **One period cue.** Mono uppercase eyebrows and labels act as the "catalog index card" voice. The hero eyebrow carries a short accent rule, which is the repeated brand motif. Every top-level section opens on a hairline that carries the same accent tab.
 - **One depth strategy per surface.** Surfaces use a hairline border plus the `elevation-card` shadow. In dark schemes `--ak-fill` adds a faint top-lit sheen, because the fixed shadows are invisible there. Status blocks use a tinted fill and a tone glyph, never a side stripe.
-- **Offline by contract.** Each preset embeds one SIL OFL display face as an inline `data:` WOFF2 (Latin, plus Vietnamese only when the text needs it) in front of a system stack. Nothing is fetched: no CDN, no remote font, no remote image in CSS. See `docs/themes.md#fonts`.
+- **Offline by contract.** Each preset embeds one SIL OFL display face as an inline `data:` WOFF2 (Latin, plus Vietnamese only when the text needs it) in front of a system stack. Nothing is fetched: no CDN, no remote font, no remote image in CSS. See `docs/themes.md#fonts`. The heading and body faces are also preloaded in the head, so they are decoded before the first layout and text never wraps in the fallback and then moves; the preload has to name the same `data:` URL, so the file carries those faces twice (`tests/browser/font-preload.spec.ts`).
 
 ## Tokens
 
@@ -33,6 +33,11 @@ Themes are typed data (`src/theme/tokens.ts`); the stylesheet consumes these tok
 - A long category axis keeps about eight evenly spaced labels, always including the first and the last category.
 - Area fills are a per-chart vertical gradient (`ak-grad-<node id>-<series>`) that fades to transparent.
 - Every bar and point carries a value label that appears on hover or focus. Hovering a bar dims the other bars.
+- The compiler keeps value labels on screen (`data-ak-labels`) when at most 16 of them collide with neither each other nor the value ticks: bar charts, and line or area charts with one series (`src/render/chart-legibility.ts`).
+- A sparse chart without markers scales to a phone with larger type (`data-ak-fit`) instead of scrolling. A dense one scrolls, with the same edge shades as a wide table.
+- A single line over a zero baseline gets a faint area wash.
+- `metric-breakdown` is a card like a chart, and fills its grid column when it is the only block there.
+- A KPI figure of 5–12 characters shrinks to its card and never wraps; at ≤480px KPI cards sit two to a row.
 - Bars use a per-series vertical gradient, full strength at the cap and 62% at the baseline.
 - Axes end on clean ticks (1, 2, 2.5 or 5 × 10ⁿ) with dashed gridlines and grouped numbers. A step finer than 0.01 gets the decimals it needs, so ticks never repeat.
 - Series colors are classes `ak-chart-s0…s5`. s0 is the accent. Where `oklch(from …)` is supported, s1–s5 are hue rotations of the accent. Otherwise they fall back to the status tokens.
@@ -94,6 +99,22 @@ The signature layer is `src/render/signature-styles.ts`, which ships on every pa
 - **Scheme follows the toggle.** A stored `data-theme` also sets `color-scheme` on the root, so native controls, scrollbars and `<img>` SVGs that carry both palettes behind `prefers-color-scheme` (the gallery's 3D previews) follow the toggle, not only the system setting. Without a stored choice, the `color-scheme` meta (`light dark`) leaves it to the system.
 - **Primary buttons** get a light sweep on hover.
 - Shared pieces that more than one feature uses live here: window dots, the browser frame (`.ak-frame-bar`, `.ak-frame-view`), and the checklist.
+
+## Skins
+
+Each built-in preset has a signature, the `skin` theme recipe (`src/render/skins/`). Tokens alone left the presets looking alike: the same aurora, white cards and layout with a different accent.
+
+- A skin covers atmosphere, hero, section heads, panels, KPIs, tables and chart strokes. It replaces the hero aurora.
+- It is token-driven like any recipe: no colour literal, no `url()`, no animation. Both schemes, token overrides, reduced motion and the night band keep working.
+- It applies before every other recipe, so an explicit recipe wins.
+- Text on a filled surface uses a pair the contrast test already guarantees (accent with `color-accent-contrast`, text with background), and keeps its colours in print.
+- Section heads are those of every titled top-level block, not only `section` blocks; a block that draws its own card keeps its title inside it. A `metric-breakdown` takes the chart's frame.
+- Paper is light: a page's dark rules apply on screen only (`src/render/print-scheme.ts`). A dark rule written as `:root[data-theme="dark"]` must be a flat rule of its own, not share a selector list with a rule print needs.
+- A skin states how large a phone title is (`phone`). Only a title whose longest word would not fit shrinks, with one rule up to 768px, so the size never jumps.
+- A skin never sets the `background` shorthand on a sideways scroller (the table frame): it would drop the scroll-edge shades. Set `--ak-fill` instead.
+- Table heads print in the page's ink on the page's ground, so a filled head stays readable with backgrounds off. Sort buttons take the head's ink.
+- Page grounds are dropped in print. Feature selectors go in that feature's sheet (`skin()` does this), so verification stays clean.
+- A new skin must be tellable from the others on an unlabelled contact sheet, in light and dark, and must read at 375px.
 
 ## Night band
 
