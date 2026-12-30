@@ -2,7 +2,7 @@
   "manifestVersion": 3,
   "package": {
     "name": "@bestagentkits/render",
-    "version": "0.8.0"
+    "version": "0.9.0"
   },
   "surfaces": {
     "stdio": {
@@ -765,7 +765,7 @@
     "claude-plugin": {
       "manifest": "plugins/ak-render/.claude-plugin/plugin.json",
       "surface": "stdio",
-      "package": "@bestagentkits/render@0.8.0",
+      "package": "@bestagentkits/render@0.9.0",
       "pinMatchesSource": true,
       "hidden": [],
       "tools": [
@@ -792,7 +792,7 @@
     "codex-plugin": {
       "manifest": "mcp.json",
       "surface": "stdio",
-      "package": "@bestagentkits/render@0.8.0",
+      "package": "@bestagentkits/render@0.9.0",
       "pinMatchesSource": true,
       "hidden": [],
       "tools": [

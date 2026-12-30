@@ -268,13 +268,13 @@ for (const [width, height] of [
   test(`the unsaved draft card leaves the editor in view at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height });
     await withStudio(page, async () => {
-      await listed(page, 'talk.yaml').click();
+      // Studio opens the only document by itself, and on a phone that hides the
+      // list, so clicking it in the list would race with the automatic open.
       await editor(page).getByLabel('Speaker notes').fill('Not saved yet');
       const status = editor(page).locator('.ak-de-head .ak-ed-status');
       await expect(status).toContainText(/draft/iu);
       page.once('dialog', (dialog) => void dialog.accept());
       await page.reload();
-      await listed(page, 'talk.yaml').click();
       const card = editor(page).locator('.ak-ed-recover');
       await expect(card).toBeVisible();
       const [box, view] = await card.evaluate((node) => [

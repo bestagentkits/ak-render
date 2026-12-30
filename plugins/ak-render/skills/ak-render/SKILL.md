@@ -10,21 +10,22 @@ self-contained HTML file. The page opens from `file://` and makes no network
 request. You describe what the page says; the compiler owns layout, colour,
 typography, accessibility and security.
 
-This plugin pins `@bestagentkits/render@0.8.0`. Everything below works with
+This plugin pins `@bestagentkits/render@0.9.0`. Everything below works with
 that version; don't use commands that it does not list in `--help`.
 
 ## Tools
 
 When the `ak-render` MCP tools are available (`catalog`, `search-catalog`,
 `describe`, `recipes`, `recipe`, `validate`, `render`, `themes`), use them.
-`spec` may be YAML or JSON text. `render` writes the HTML to `out` and returns
-only a summary.
+`spec` may be YAML or JSON text; `render` and `validate` also take `file`, a
+spec file under the working directory, in place of `spec`. `render` writes the
+HTML to `out` and returns only a summary.
 
 For commands outside these tools, use the CLI with the same pinned version.
 Check it before starting.
 
 ```bash
-npx -y @bestagentkits/render@0.8.0 --version
+npx -y @bestagentkits/render@0.9.0 --version
 ```
 
 If `npx` is missing or Node is older than 20.11, stop and tell the user to
@@ -42,8 +43,8 @@ install Node.js 20.11 or later. Don't fall back to hand-written HTML.
    | Architecture or design review | `architecture-review`, `decision-memo` | `examples/architecture.yaml` |
 
    ```bash
-   npx -y @bestagentkits/render@0.8.0 recipes
-   npx -y @bestagentkits/render@0.8.0 recipe dashboard > page.yaml
+   npx -y @bestagentkits/render@0.9.0 recipes
+   npx -y @bestagentkits/render@0.9.0 recipe dashboard > page.yaml
    ```
 
    The examples sit in the `examples/` folder next to this file. Their numbers
@@ -52,8 +53,8 @@ install Node.js 20.11 or later. Don't fall back to hand-written HTML.
 2. **Find and describe only the blocks you need.**
 
    ```bash
-   npx -y @bestagentkits/render@0.8.0 search-catalog sortable table
-   npx -y @bestagentkits/render@0.8.0 describe kpi chart data-table --compact
+   npx -y @bestagentkits/render@0.9.0 search-catalog sortable table
+   npx -y @bestagentkits/render@0.9.0 describe kpi chart data-table --compact
    ```
 
 3. **Write the spec** to a `.yaml` file. Every number, date, name and finding
@@ -63,7 +64,7 @@ install Node.js 20.11 or later. Don't fall back to hand-written HTML.
 4. **Validate and fix.** Exit code 1 means fix and retry:
 
    ```bash
-   npx -y @bestagentkits/render@0.8.0 validate page.yaml --json
+   npx -y @bestagentkits/render@0.9.0 validate page.yaml --json
    ```
 
    The result is `{ ok, diagnostics[] }`. Each diagnostic has a stable `code`
@@ -74,7 +75,7 @@ install Node.js 20.11 or later. Don't fall back to hand-written HTML.
 5. **Render** to an `.html` file:
 
    ```bash
-   npx -y @bestagentkits/render@0.8.0 page.yaml --out page.html --json
+   npx -y @bestagentkits/render@0.9.0 page.yaml --out page.html --json
    ```
 
    Exit code 1 means the spec is invalid and nothing was written; exit code 2
@@ -90,7 +91,7 @@ install Node.js 20.11 or later. Don't fall back to hand-written HTML.
 ## Documents and design files
 
 Use these only when the user wants a document they keep editing, or a design
-file. Prefix each command with `npx -y @bestagentkits/render@0.8.0`, and run
+file. Prefix each command with `npx -y @bestagentkits/render@0.9.0`, and run
 `document --help`, `docs --help`, `docs cloud --help` or `canvas --help` for the
 full arguments.
 
@@ -99,7 +100,8 @@ full arguments.
   edits against the revision you read, with the edit command and `--base` that
   `document --help` lists. On `DOC_CONFLICT`, make
   the call it names and reapply only your change. Pass `--confirm` (restore,
-  undo, overwrite, HTML copy) only after the user agrees.
+  undo, overwrite, HTML copy) only after the user agrees. `document restore`
+  takes `--block <ids>` to bring back only those blocks.
 - **A folder of documents** (`docs`): `docs list`, `docs create <path.yaml>`,
   `docs history <path>`, `docs export <path> --out <file.html>`, and
   `docs studio [folder]` for the user to edit in a browser.
@@ -109,10 +111,9 @@ full arguments.
   `canvas inspect`, then `canvas preview` at a revision, and `canvas apply` only
   after the user agrees; only the user runs `canvas grant`. `canvas frame embed`
   pins a design frame into a page.
-- **Cloud documents** (`docs cloud`): hosted documents are experimental, run in
-  staging only and are off in production. Use this only when the user has set
-  `AK_RENDER_CLOUD_URL` and a token for such an address. `push` uploads the
-  spec, so ask first.
+- **Cloud documents** (`docs cloud`): hosted documents are experimental. Use
+  this only when the user has set `AK_RENDER_CLOUD_URL` and a token for a
+  server that enables them. `push` uploads the spec, so ask first.
 
 `docs studio`, `docs cloud studio` and `canvas studio` keep a local server
 running until stopped; start one only when the user asks to edit.
@@ -127,10 +128,10 @@ Page Spec. Draft one from a report with
 prefix:
 
 ```bash
-npx -y @bestagentkits/render@0.8.0 validate deck.yaml --strict --json
-npx -y @bestagentkits/render@0.8.0 audit-ui deck.yaml --json
-npx -y @bestagentkits/render@0.8.0 deck.yaml --out deck.html
-npx -y @bestagentkits/render@0.8.0 export deck.yaml --format pptx --out deck.pptx
+npx -y @bestagentkits/render@0.9.0 validate deck.yaml --strict --json
+npx -y @bestagentkits/render@0.9.0 audit-ui deck.yaml --json
+npx -y @bestagentkits/render@0.9.0 deck.yaml --out deck.html
+npx -y @bestagentkits/render@0.9.0 export deck.yaml --format pptx --out deck.pptx
 ```
 
 `export` also takes `--format pdf` or `png` with a local browser, and `deck.yaml
@@ -148,8 +149,8 @@ copies private. Share the published `deck.html` with the audience.
   a phone remote when requested on a trusted private LAN. The `present`
   command needs a private IPv4 address, matching TLS certificate and key. The
   presenter scans a one-use QR code and confirms the digits on both screens.
-- **Edit together.** Open the local Studio for a folder of decks. On an enabled
-  staging server, `docs cloud push deck.yaml` uploads a chosen deck and
+- **Edit together.** Open the local Studio for a folder of decks. On a server
+  that enables cloud documents, `docs cloud push deck.yaml` uploads a chosen deck and
   `docs cloud studio` opens the local editor with review and history. Ask
   before uploading. Keep the draft and ask which revision to use on conflict.
 - **Video.** Use a local browser and ffmpeg for MP4 or WebM. Give each slide
@@ -160,13 +161,13 @@ copies private. Share the published `deck.html` with the audience.
 Run only the requested commands, substituting the user's file paths.
 
 ```bash
-npx -y @bestagentkits/render@0.8.0 design brand deck.yaml kit.yaml --out branded.yaml
-npx -y @bestagentkits/render@0.8.0 design repair deck.yaml --out fixed.yaml --json
-npx -y @bestagentkits/render@0.8.0 deck.yaml --presenter --out speaker.html
-npx -y @bestagentkits/render@0.8.0 present --help
-npx -y @bestagentkits/render@0.8.0 docs studio ./decks
-npx -y @bestagentkits/render@0.8.0 export doctor
-npx -y @bestagentkits/render@0.8.0 export deck.yaml --format mp4 --out deck.mp4
+npx -y @bestagentkits/render@0.9.0 design brand deck.yaml kit.yaml --out branded.yaml
+npx -y @bestagentkits/render@0.9.0 design repair deck.yaml --out fixed.yaml --json
+npx -y @bestagentkits/render@0.9.0 deck.yaml --presenter --out speaker.html
+npx -y @bestagentkits/render@0.9.0 present --help
+npx -y @bestagentkits/render@0.9.0 docs studio ./decks
+npx -y @bestagentkits/render@0.9.0 export doctor
+npx -y @bestagentkits/render@0.9.0 export deck.yaml --format mp4 --out deck.mp4
 ```
 
 ## Rules
@@ -176,8 +177,9 @@ npx -y @bestagentkits/render@0.8.0 export deck.yaml --format mp4 --out deck.mp4
   the emitted file. Links accept `https`, `http`, `mailto` and relative paths.
 - **Keep the page offline.** `policy.network` defaults to `deny`; only opt in
   when the user asks for remote media.
-- **Choose a theme by name.** List them with `themes` and set
-  `theme.preset`; don't restyle the page.
+- **Choose a theme by name.** List them with `themes`, which says what each one
+  is for (`themes <name>` gives one in full), and set `theme.preset`; don't
+  restyle the page.
 - **Use supplied media.** Video export records the slides and supplied audio.
   Use only assets the user can distribute.
 
