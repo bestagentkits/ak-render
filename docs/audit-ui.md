@@ -25,9 +25,10 @@ ak-render audit-ui news.yaml --preset publication --rubric editorial   # editori
 | `publication` | Every quick check, plus a headless Chromium at 375×812, 768×1024 and 1440×900 in light and dark, then no-JS, reduced motion and print (A4). | About 1–3 s per page. Local CLI or MCP, or the remote MCP server where it has Browser Run. |
 
 `publication` needs Playwright (`playwright-core`, `playwright` or
-`@playwright/test`) and a Chromium build: install one with
-`npx playwright install chromium`, or point `--chromium <path>` at an existing
-binary. When no browser starts, the report says `audit/browser-unavailable`
+`@playwright/test`) and a Chromium build. It drives the browser export drives:
+`--chromium <path>`, else `AK_RENDER_CHROMIUM`, else an installed Chrome or
+Edge, else a Chromium Playwright manages
+(`npx playwright install chromium`). When no browser starts, the report says `audit/browser-unavailable`
 and is marked incomplete; the quick findings still come with it.
 
 ## Budget and isolation
@@ -55,6 +56,9 @@ Every finding carries a `rule`, a `severity`, a `message`, the block's spec
 `viewport`, `scheme` and `mode` it was measured in, the measured `evidence`
 (selector and numbers, enough to reproduce it), an `evidenceRef` to the
 check's screenshot when `--evidence-dir` is given, and a deterministic `fix`.
+Screenshots are taken at rest, from a second page with reduced motion, as PNG
+export is: no entrance or counting figure is caught half way. Measurements still
+come from the page with motion.
 A report lists at most 20 findings per rule plus one that counts the rest;
 `counts` always covers every finding. Findings are sorted, so the same input,
 compiler and browser build give the same report.

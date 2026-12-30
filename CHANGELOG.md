@@ -38,6 +38,12 @@ Release mechanics and the compatibility contract live in
   prints as `1.234.568 ₫`, and dates and yes/no follow. Words you write are
   never translated, and English pages are unchanged. The 3D runtime, the
   diagram viewer, decks and the editor stay English. (#526)
+- `audit-ui --preset publication` (CLI and local MCP) starts the same browser
+  `export` does, so an installed Chrome or Edge no longer ends in
+  `audit/browser-unavailable`; `AK_RENDER_CHROMIUM` is honoured. (#526)
+- `audit-ui` evidence screenshots are taken at rest: a counting figure is no
+  longer caught half way, and entrance animations no longer hide a title.
+  (#526)
 - The hosted `validate` also refuses a theme preset that is not built in.
 - `validate` (CLI and local MCP) reports a theme preset that `render` would not
   find, at `$.theme.preset` or `$.theme.extends`, naming the closest one. The
