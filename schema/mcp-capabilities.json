@@ -6,7 +6,7 @@
   },
   "surfaces": {
     "stdio": {
-      "hash": "sha256:17991847a9efa4c208718f101156500953214f4ca7fb1f6b826842b6f0c0254f",
+      "hash": "sha256:79b337e52c31f411a2a5ecdd33aefb9eeeea1b3ee37e326242981632c3e97f4f",
       "protocolVersions": [
         "2026-07-28",
         "2025-11-25",
@@ -204,7 +204,7 @@
         },
         {
           "name": "export",
-          "inputSchemaHash": "sha256:e78b3ed110fbafcf0bc2f8831264a5578026c852d049b791353d015aafb7234d",
+          "inputSchemaHash": "sha256:52c977db95022c1616302a1f56b74acc099e9a7dc43fcea7a50bccd2e8059778",
           "resultContract": 1,
           "auth": "none",
           "annotations": {

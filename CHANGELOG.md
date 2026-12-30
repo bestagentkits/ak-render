@@ -23,7 +23,9 @@ Release mechanics and the compatibility contract live in
 - Local MCP `export` writes a spec or deck to PNG, PDF or (deck) PPTX, and
   `show: true` returns the PNG as image content so an agent can look at its
   page. `repair` (in place), `audit-ui`, `audit-motion` and `publish` take
-  `file` like `validate` and `render`. (#527)
+  `file` like `validate` and `render`. `export` writes to exactly the `out`
+  path given, attaches a slide asked for twice once, and refuses `slides`
+  without `show`. (#527)
 - Skills over MCP serve chart and slide-deck references, and the MCP skill
   covers decks and the `document` tool. (#527)
 
@@ -38,9 +40,12 @@ Release mechanics and the compatibility contract live in
 
 ### Fixed
 
+- `validate` and `repair` report a `canvas-frame` whose `widgets` entry has a
+  numeric `layer` or `block` instead of crashing with a `TypeError`.
 - On a phone the presented deck keeps its toolbar on one row, with less used
   controls under "More controls", and shows each slide as a full-height card on
-  a themed backdrop. (#523)
+  a themed backdrop. In a Vietnamese deck (`meta.lang: vi`) the controls in
+  that panel are named in Vietnamese. (#523)
 - Bullets on a centred slide stay beside their words, and a short table no
   longer stretches its rows over the whole frame. (#523)
 - Deck validation reports unknown layouts, slots and theme presets in the same
@@ -49,12 +54,17 @@ Release mechanics and the compatibility contract live in
   display size, title accents, actions and picture, the callout's tone word and
   icon, section heads, and list, table and code titles look as they do in Read.
   Published HTML and saved specs are unchanged. (#524)
+- Edit and Review mode also keep the callout title and code caption styles of
+  presets such as `editorial` and `newspaper`, and on a Vietnamese page a
+  callout added in Edit mode is labelled in Vietnamese. (#524)
 - Table cells in Edit mode sit side by side instead of stacking. (#524)
 - The floating editor bar is opaque, so charts do not show through it, and the
   save options arrow is joined to **Save**, so it no longer reads as part of
   **More**. In Docs Studio the bar stays on one row on a 1440 px screen. (#524)
 - Docs Studio's header takes two rows instead of three on a phone, and the
   "not opened yet" label is no longer coloured as a warning. (#524)
+- On a 320px screen Docs Studio puts the theme button beside the title, so it
+  no longer wraps to a third header row. (#524)
 - Funnel, waterfall, heatmap and gauge charts fit a phone and a narrow card:
   under 560px they switch to a narrow drawing with readable labels, instead of
   scrolling values out of sight or shrinking text. Every value is on screen
@@ -73,6 +83,9 @@ Release mechanics and the compatibility contract live in
 - `audit-ui --preset publication` (CLI and local MCP) starts the same browser
   `export` does, so an installed Chrome or Edge no longer ends in
   `audit/browser-unavailable`; `AK_RENDER_CHROMIUM` is honoured. (#526)
+  An installed browser that will not start (a snap stub) now falls back to
+  Playwright's, and a bad `AK_RENDER_CHROMIUM` is answered with a fix that says
+  to correct it.
 - `audit-ui` evidence screenshots are taken at rest: a counting figure is no
   longer caught half way, and entrance animations no longer hide a title.
   (#526)
@@ -87,6 +100,9 @@ Release mechanics and the compatibility contract live in
   `children` for `blocks` and others), a number where text is wanted and a lone
   string in an object list. A YAML `{ text: Yes, two months }` comma gets a
   quoting hint, and a YAML repair renames keys in place, keeping comments. (#527)
+- `repair` writes only the values it fixes: long lines, numbers such as `007`,
+  flow maps, spacing and integers too large for a JavaScript number keep their
+  source text, in YAML and JSON.
 - `describe --compact` names the `blocks` slot and shows chart `series` fields;
   one unknown type no longer fails a `describe` batch and names close types or
   where a deck or compose intent is described. `search-catalog` finds chart

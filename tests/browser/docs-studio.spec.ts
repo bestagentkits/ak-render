@@ -2676,6 +2676,40 @@ test('a new file is a note, the phone header two rows and the editor bar one', a
       expect(
         await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
       ).toBeLessThanOrEqual(0);
+
+      // The narrowest phone keeps two rows in both languages, nothing overlapping.
+      for (const language of ['en', 'vi']) {
+        await page.setViewportSize({ width: 320, height: 640 });
+        if (language === 'vi')
+          await page.evaluate(() => document.getElementById('language')?.click());
+        const narrow = await page.evaluate(() => {
+          const rect = (node: Element) => node.getBoundingClientRect();
+          const shown = [...document.querySelectorAll('.toolbar .btn')]
+            .map(rect)
+            .filter((box) => box.width > 0);
+          const overlaps = shown.some((one, index) =>
+            shown
+              .slice(index + 1)
+              .some(
+                (two) =>
+                  one.left < two.right - 1 &&
+                  two.left < one.right - 1 &&
+                  one.top < two.bottom - 1 &&
+                  two.top < one.bottom - 1,
+              ),
+          );
+          return {
+            height: (document.querySelector('.toolbar') as Element).getBoundingClientRect().height,
+            rows: new Set(shown.map((box) => Math.round(box.top))).size,
+            inside: shown.every((box) => box.left >= 0 && box.right <= window.innerWidth),
+            small: shown.filter((box) => box.width < 44 || box.height < 44).length,
+            overlaps,
+          };
+        });
+        expect(narrow, language).toMatchObject({ inside: true, small: 0, overlaps: false });
+        expect(narrow.rows, language).toBe(2);
+        expect(narrow.height, language).toBeLessThanOrEqual(120);
+      }
     },
     page,
   );

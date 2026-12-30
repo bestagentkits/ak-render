@@ -196,6 +196,19 @@ describe('MCP server', () => {
     ]);
   });
 
+  it('lists in llms.txt every tool the stdio server serves', async () => {
+    const response = await handleMcpMessage(
+      { jsonrpc: '2.0', id: 2, method: 'tools/list' },
+      context,
+    );
+    const served = (
+      (response?.result as { tools: { name: string }[] } | undefined)?.tools ?? []
+    ).map((tool) => tool.name);
+    const llms = readFileSync(new URL('../../llms.txt', import.meta.url), 'utf8');
+    const list = /as MCP tools over stdio \(([^)]*)\)/u.exec(llms)?.[1] ?? '';
+    expect([...list.matchAll(/`([a-z-]+)`/gu)].map((m) => m[1])).toEqual(served);
+  });
+
   // Only the tools that write into the working directory may change anything.
   it('states every tool hint, marking only the file writers as writes', async () => {
     const response = await handleMcpMessage(

@@ -307,4 +307,11 @@ dialog.wide iframe { flex: 1; border: 0; width: 100%; }
   body.doc-open.list-open .sidebar { grid-template-rows: auto auto minmax(180px, 1fr); }
   body.doc-open.list-open .sidebar { display: grid; }
 }
+/* The narrowest phones: the theme mark sits beside the title, so the document's actions keep one row. */
+@media (max-width: 360px) {
+  body.doc-open .toolbar { position: relative; }
+  body.doc-open .heading { padding-right: 52px; }
+  body.doc-open .actions #theme { position: absolute; top: 8px; right: 12px; width: 44px; }
+  .actions .btn { padding-inline: 2px; font-size: 12px; }
+}
 `;

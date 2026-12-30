@@ -62,7 +62,8 @@ export const EDITOR_CSS = [
   `.ak-ed-doc > .ak-section:not(:first-child),.ak-ed-section > .ak-section{margin-top:calc(var(--ak-gap) * 2.5)}`,
   `.ak-ed-quote{margin:0}`,
   `.ak-ed-quote cite{user-select:none}`,
-  `.ak-ed-doc .ak-ed-callout .ak-ed-callout-title{font-weight:650;color:var(--ak-color-text)}`,
+  // A written title carries the published `strong`; this covers the empty one.
+  `.ak-ed-doc .ak-ed-callout .ak-ed-callout-title:not(:has(strong)){font-weight:650;color:var(--ak-color-text)}`,
   `.ak-ed-doc .ak-ed-titled > .ak-section-head,.ak-ed-doc .ak-ed-callout > .ak-label{user-select:none;-webkit-user-select:none;cursor:default}`,
   `.ak-ed-doc .ak-code-head .ak-label{margin-right:1em;align-self:center}`,
   `.ak-ed-list,.ak-ed-checklist{margin:0;padding:0;list-style:none}`,

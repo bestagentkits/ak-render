@@ -95,6 +95,22 @@ describe('slide details', () => {
     const inside = [...(panel?.[0] ?? '').matchAll(/data-ak-do="(\w+)"/gu)].map((m) => m[1]);
     expect(inside).toEqual(['autoplay', 'loop', 'blackout', 'theme', 'fullscreen', 'help']);
   });
+
+  it('names what the phone menu shows in the deck language', () => {
+    const { html } = compileDeck({ ...deckOf([cover]), meta: { title: 'Skins', lang: 'vi-VN' } });
+    const names = [...html.matchAll(/data-ak-name="([^"]*)"/gu)].map((m) => m[1]);
+    expect(names).toEqual([
+      'Tự động phát',
+      'Lặp lại',
+      'Màn hình đen',
+      'Sáng hoặc tối',
+      'Toàn màn hình',
+      'Phím tắt',
+    ]);
+    expect(html).toContain('data-ak-do="autoplay" aria-label="Tự động phát (A)"');
+    expect(html).toContain('data-ak-do="more" aria-label="Điều khiển khác"');
+    expect(compileDeck(deckOf([cover])).html).toContain('data-ak-name="Black screen"');
+  });
 });
 
 describe('authoring feedback', () => {

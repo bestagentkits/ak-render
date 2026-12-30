@@ -121,49 +121,70 @@ const button = (
   attributes = '',
 ): string =>
   `<button type="button" data-ak-do="${name}" aria-label="${label}" title="${label}"${toggle ? ' aria-pressed="false"' : ''}${attributes}>${inner}</button>`;
-/** A control a phone moves into the "More" panel, where it shows its name. */
-const extra = (name: string, label: string, inner: string, toggle = false): string =>
-  button(name, label, inner, toggle, ` data-ak-name="${label.replace(/ \(.*\)$/u, '')}"`);
+/** What the phone's "More" panel shows, in the languages besides English. */
+const MENU_WORDS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+  vi: {
+    'More controls': 'Điều khiển khác',
+    Autoplay: 'Tự động phát',
+    Loop: 'Lặp lại',
+    'Black screen': 'Màn hình đen',
+    'Light or dark': 'Sáng hoặc tối',
+    Fullscreen: 'Toàn màn hình',
+    'Keyboard shortcuts': 'Phím tắt',
+  },
+};
 
-const CONTROLS = [
-  '<nav class="ak-bar" aria-label="Presentation controls" hidden>',
-  button('prev', 'Previous (Left arrow)', icon('M15 5l-7 7 7 7')),
-  button('jump', 'Jump to a slide', ''),
-  button('next', 'Next (Right arrow or Space)', icon('M9 5l7 7-7 7')),
-  '<i></i>',
-  button(
-    'overview',
-    'Overview (O)',
-    icon('M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z'),
-    true,
-  ),
-  // Ahead of the controls it opens, so Tab goes from it into them.
-  button(
-    'more',
-    'More controls',
-    icon('M5 12h.01M12 12h.01M19 12h.01'),
-    false,
-    ' aria-expanded="false" aria-controls="ak-more-controls"',
-  ),
-  '<span class="ak-extra" id="ak-more-controls" role="group" aria-label="More controls">',
-  extra('autoplay', 'Autoplay (A)', icon('M7 5l12 7-12 7z'), true),
-  extra(
-    'loop',
-    'Loop (L)',
-    icon('M17 3l3 3-3 3M4 11V9a3 3 0 013-3h13M7 21l-3-3 3-3M20 13v2a3 3 0 01-3 3H4'),
-    true,
-  ),
-  extra('blackout', 'Black screen (B)', icon('M3 5h18v12H3zM8 21h8M4 6l16 10'), true),
-  extra(
-    'theme',
-    'Light or dark (T)',
-    icon('M12 3a9 9 0 100 18 9 9 0 000-18zM12 3v18M12 8l6-3M12 13l8-4M12 18l7-4'),
-  ),
-  extra('fullscreen', 'Fullscreen (F)', icon('M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5'), true),
-  extra('help', 'Keyboard shortcuts (?)', '<span aria-hidden="true">?</span>'),
-  '</span>',
-  '</nav>',
-].join('');
+/** The presenting bar, its "More" panel named in the deck's language. */
+function controls(lang: string | undefined): string {
+  const words = MENU_WORDS[(lang ?? '').toLowerCase().split(/[-_]/u)[0] ?? ''];
+  const say = (name: string): string => words?.[name] ?? name;
+  /** A control a phone moves into the "More" panel, where it shows its name. */
+  const extra = (name: string, label: string, inner: string, toggle = false): string => {
+    const [, title = label, key = ''] = /^(.*?)( \(.*\))?$/u.exec(label) ?? [];
+    return button(name, `${say(title)}${key}`, inner, toggle, ` data-ak-name="${say(title)}"`);
+  };
+  return [
+    '<nav class="ak-bar" aria-label="Presentation controls" hidden>',
+    button('prev', 'Previous (Left arrow)', icon('M15 5l-7 7 7 7')),
+    button('jump', 'Jump to a slide', ''),
+    button('next', 'Next (Right arrow or Space)', icon('M9 5l7 7-7 7')),
+    '<i></i>',
+    button(
+      'overview',
+      'Overview (O)',
+      icon('M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z'),
+      true,
+    ),
+    // Ahead of the controls it opens, so Tab goes from it into them.
+    button(
+      'more',
+      say('More controls'),
+      icon('M5 12h.01M12 12h.01M19 12h.01'),
+      false,
+      ' aria-expanded="false" aria-controls="ak-more-controls"',
+    ),
+    '<span class="ak-extra" id="ak-more-controls" role="group" aria-label="' +
+      say('More controls') +
+      '">',
+    extra('autoplay', 'Autoplay (A)', icon('M7 5l12 7-12 7z'), true),
+    extra(
+      'loop',
+      'Loop (L)',
+      icon('M17 3l3 3-3 3M4 11V9a3 3 0 013-3h13M7 21l-3-3 3-3M20 13v2a3 3 0 01-3 3H4'),
+      true,
+    ),
+    extra('blackout', 'Black screen (B)', icon('M3 5h18v12H3zM8 21h8M4 6l16 10'), true),
+    extra(
+      'theme',
+      'Light or dark (T)',
+      icon('M12 3a9 9 0 100 18 9 9 0 000-18zM12 3v18M12 8l6-3M12 13l8-4M12 18l7-4'),
+    ),
+    extra('fullscreen', 'Fullscreen (F)', icon('M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5'), true),
+    extra('help', 'Keyboard shortcuts (?)', '<span aria-hidden="true">?</span>'),
+    '</span>',
+    '</nav>',
+  ].join('');
+}
 
 const SHORTCUTS: readonly (readonly [string, string])[] = [
   ['Right, Space, Page Down', 'Next step or slide'],
@@ -789,7 +810,7 @@ export function compileDeck(input: unknown, options: CompileDeckOptions = {}): C
     '<body>',
     `<main class="ak-doc">${markup}</main>`,
     rendered.sprite,
-    ...(editor === undefined ? [CONTROLS, OVERLAYS] : [editor.data]),
+    ...(editor === undefined ? [controls(deck.meta.lang), OVERLAYS] : [editor.data]),
     `<script nonce="${scriptNonce}">${script}</script>`,
     '</body>',
     '</html>',

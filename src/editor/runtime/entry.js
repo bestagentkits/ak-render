@@ -106,7 +106,8 @@ function slug(title) {
 function codeBlockView(strings) {
   return (node, view, getPos) => {
     const dom = document.createElement('div');
-    dom.className = 'ak-code ak-ed-code';
+    // `ak-block` as published: skins style code through `.ak-block.ak-code`.
+    dom.className = 'ak-block ak-code ak-ed-code';
     const head = document.createElement('div');
     head.className = 'ak-code-head ak-ed-code-head';
     head.contentEditable = 'false';
