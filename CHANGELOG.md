@@ -40,7 +40,8 @@ Release mechanics and the compatibility contract live in
 
 - On a phone the presented deck keeps its toolbar on one row, with less used
   controls under "More controls", and shows each slide as a full-height card on
-  a themed backdrop. (#523)
+  a themed backdrop. In a Vietnamese deck (`meta.lang: vi`) the controls in
+  that panel are named in Vietnamese. (#523)
 - Bullets on a centred slide stay beside their words, and a short table no
   longer stretches its rows over the whole frame. (#523)
 - Deck validation reports unknown layouts, slots and theme presets in the same
