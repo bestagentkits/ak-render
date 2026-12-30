@@ -37,4 +37,13 @@ describe('the published look Edit mode repeats', () => {
       }
     }
   });
+
+  it('speaks Vietnamese for every way a Vietnamese locale is written', () => {
+    for (const locale of ['vi', 'VI', 'vi-VN', 'vi_VN', 'vi-Latn-VN']) {
+      expect(stringsFor(locale), locale).toBe(stringsFor('vi'));
+    }
+    for (const locale of ['en', 'vie', 'video', undefined]) {
+      expect(stringsFor(locale), String(locale)).toBe(stringsFor('en'));
+    }
+  });
 });

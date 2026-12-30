@@ -379,5 +379,5 @@ const VI = {
 VI.glyphs = EN.glyphs;
 
 export function stringsFor(lang) {
-  return /^vi\b/iu.test(lang ?? '') ? VI : EN;
+  return /^vi(?![a-z])/iu.test(lang ?? '') ? VI : EN;
 }
