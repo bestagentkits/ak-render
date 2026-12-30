@@ -143,8 +143,17 @@ export function unsupportedProtocolError(
   });
 }
 
+/** A picture the model can look at, such as an exported slide. */
+export interface ImageContent {
+  type: 'image';
+  /** Base64 of the image bytes. */
+  data: string;
+  mimeType: string;
+  text?: never;
+}
+
 export interface ToolResult {
-  content: { type: 'text'; text: string }[];
+  content: ({ type: 'text'; text: string } | ImageContent)[];
   isError?: boolean;
   /**
    * Data for an MCP App view (`src/mcp/apps/`). Set only when a server serves

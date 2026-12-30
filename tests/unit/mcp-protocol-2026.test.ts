@@ -87,7 +87,7 @@ describe('MCP 2026-07-28 over Streamable HTTP', () => {
   });
 
   it('runs tools/call without a handshake and marks the result complete', async () => {
-    const body = modernRequest('tools/call', { name: 'catalog', arguments: {} });
+    const body = modernRequest('tools/call', { name: 'catalog', arguments: { format: 'json' } });
     const { status, body: reply } = await post(body, modernHeaders(body));
     expect(status).toBe(200);
     expect(reply?.result.resultType).toBe('complete');
@@ -223,7 +223,9 @@ describe('MCP 2026-07-28 over stdio', () => {
     const discover = await handleMcpMessage(modernRequest('server/discover'), context);
     const result = discover?.result as RpcBody;
     expect(result.supportedVersions[0]).toBe(LATEST_PROTOCOL);
-    expect(result.instructions).toBe(LOCAL_INSTRUCTIONS);
+    // Only this revision can read a skill, so only here do they name it.
+    expect(result.instructions.startsWith(`${LOCAL_INSTRUCTIONS}\n`)).toBe(true);
+    expect(result.instructions).toContain('skill://ak-render/SKILL.md');
     const listed = await handleMcpMessage(modernRequest('tools/list', {}, 2), context);
     expect(
       (listed?.result as RpcBody | undefined)?.tools.map((tool: { name: string }) => tool.name),

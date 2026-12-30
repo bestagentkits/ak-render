@@ -10,6 +10,7 @@
 import {
   DiagnosticBag,
   type FixHint,
+  fixHintsOf,
   keepAuthoredIndexes,
   pathIndex,
   pathKey,
@@ -22,6 +23,7 @@ import { isAssetReference } from '../spec/embedded-assets.js';
 import type { MediaCapability } from '../spec/network-policy.js';
 import { CONTROL_CHARACTER, DEFAULT_URL_SCHEMES, isRelativeReference } from '../spec/url-policy.js';
 import { enumFixHints, renameFixHints, wrapBlockFixHints } from './fix-hints.js';
+import { aliasesOf, splitValueNote } from './property-guesses.js';
 
 export type PropSchema =
   | StringPropSchema
@@ -503,6 +505,122 @@ function wrapKeepsMeaning(schema: ListPropSchema, value: unknown, path: string):
   return typeof value !== 'string' || !ITEM_SEPARATOR.test(value);
 }
 
+/** A number where text is expected keeps its meaning when quoted. */
+function numberAsTextHints(value: unknown): FixHint[] {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return [];
+  return [{ rule: 'string/from-number', classification: 'safe', replaceWith: String(value) }];
+}
+
+/** The message tail that shows the quoted form of a number. */
+function quoteNote(value: unknown): string {
+  return typeof value === 'number' && Number.isFinite(value) ? `; quote it: "${value}"` : '';
+}
+
+/** Names a lone string can stand for when it is the one required field. */
+const NAMING_FIELDS: readonly string[] = ['text', 'title', 'label'];
+
+/**
+ * A string written where an item object is expected, such as `- Ship it` in a
+ * list. It is safe to read as `{text}` when no other field is required, or as
+ * the required title or label of an item that also has a `text`. Any other
+ * single required field is a guess left to the author.
+ */
+function objectFromText(
+  fields: Record<string, PropSchema>,
+  value: string,
+  path: string,
+): { field: string; hints: FixHint[] } | undefined {
+  const isText = (name: string) => fields[name]?.kind === 'string' || fields[name]?.kind === 'text';
+  const required = Object.keys(fields).filter((name) => fields[name]?.required === true);
+  const textOnly = isText('text') && required.every((name) => name === 'text');
+  const field = textOnly ? 'text' : required.length === 1 ? required[0] : undefined;
+  if (field === undefined || !isText(field)) return undefined;
+  const probe = new DiagnosticBag();
+  validateProp(fields[field] as PropSchema, value, pathKey(path, field), probe);
+  if (probe.hasErrors) return undefined;
+  const safe = textOnly || (NAMING_FIELDS.includes(field) && isText('text'));
+  return {
+    field,
+    hints: [
+      {
+        rule: 'object/from-text',
+        classification: safe ? 'safe' : 'ambiguous',
+        replaceWith: { [field]: value },
+      },
+    ],
+  };
+}
+
+/** The known fields an unknown key may stand for, given what the object holds. */
+function aliasTargets(
+  fields: Record<string, PropSchema>,
+  record: Readonly<Record<string, unknown>>,
+  key: string,
+  path: string,
+): string[] {
+  return aliasesOf(key).filter((target) => {
+    const schema = Object.hasOwn(fields, target) ? fields[target] : undefined;
+    if (schema === undefined || Object.hasOwn(record, target)) return false;
+    const probe = new DiagnosticBag();
+    validateProp(schema, record[key], pathKey(path, target), probe);
+    // A number where text is wanted does not rule the name out: once renamed it
+    // has its own safe fix, which quotes it.
+    return probe
+      .errors()
+      .every((error) => fixHintsOf(error).some((fix) => fix.rule === 'string/from-number'));
+  });
+}
+
+/** The one target an alias stands for: the only required one, else the only one. */
+function soleTarget(fields: Record<string, PropSchema>, targets: string[]): string | undefined {
+  const required = targets.filter((target) => fields[target]?.required === true);
+  if (required.length === 1) return required[0];
+  return targets.length === 1 ? targets[0] : undefined;
+}
+
+/**
+ * What to say and offer for a key the object does not have. A known alias with
+ * one possible target is a safe rename, unless a second unknown key stands for
+ * the same field; a near spelling is only ever a guess.
+ */
+function unknownKeyAdvice(
+  fields: Record<string, PropSchema>,
+  record: Readonly<Record<string, unknown>>,
+  key: string,
+  path: string,
+): { note: string; fixes: FixHint[] } {
+  const split = splitValueNote(key, record, (value) => JSON.stringify(value.slice(0, 120)));
+  if (split !== undefined) return { note: split, fixes: [] };
+  const targets = aliasTargets(fields, record, key, path);
+  if (targets.length === 0) {
+    const fixes = renameFixHints(key, Object.keys(fields), Object.keys(record));
+    const closest = fixes.flatMap((fix) => ('renameTo' in fix ? [fix.renameTo] : []));
+    return { note: closest.length === 0 ? '' : `; closest: ${closest.join(', ')}`, fixes };
+  }
+  const only = soleTarget(fields, targets);
+  const contested = Object.keys(record).some(
+    (other) =>
+      other !== key &&
+      !Object.hasOwn(fields, other) &&
+      only !== undefined &&
+      aliasesOf(other).includes(only),
+  );
+  if (only !== undefined && !contested) {
+    return {
+      note: `; use "${only}"`,
+      fixes: [{ rule: 'property/alias', classification: 'safe', renameTo: only }],
+    };
+  }
+  return {
+    note: `; closest: ${targets.join(', ')}`,
+    fixes: targets.map((target) => ({
+      rule: 'property/rename',
+      classification: 'ambiguous',
+      renameTo: target,
+    })),
+  };
+}
+
 /**
  * Validate one property value against its schema, appending diagnostics and
  * returning the normalized value (or `undefined` when absent/optional).
@@ -523,7 +641,13 @@ export function validateProp(
   switch (schema.kind) {
     case 'string': {
       if (typeof value !== 'string') {
-        bag.add({ code: 'SPEC_VALIDATION_ERROR', path, message: 'expected a string' });
+        bag.add({
+          code: 'SPEC_VALIDATION_ERROR',
+          path,
+          message: `expected a string${quoteNote(value)}`,
+          // An enum or id takes particular words, which a quoted number is not.
+          fixes: schema.enum === undefined && schema.id !== true ? numberAsTextHints(value) : [],
+        });
         return undefined;
       }
       const maxLength = schema.maxLength ?? 2_000;
@@ -571,10 +695,12 @@ export function validateProp(
         bag.add({
           code: 'SPEC_VALIDATION_ERROR',
           path,
-          message:
+          message: `${
             schema.inline === true
               ? 'expected text: a string, or a list of spans {text, marks?, href?}'
-              : 'expected multiline text',
+              : 'expected multiline text'
+          }${quoteNote(value)}`,
+          fixes: numberAsTextHints(value),
         });
         return undefined;
       }
@@ -715,7 +841,14 @@ export function validateProp(
     }
     case 'object': {
       if (!isPlainObject(value)) {
-        bag.add({ code: 'SPEC_VALIDATION_ERROR', path, message: 'expected an object' });
+        const item =
+          typeof value === 'string' ? objectFromText(schema.fields, value, path) : undefined;
+        bag.add({
+          code: 'SPEC_VALIDATION_ERROR',
+          path,
+          message: `expected an object${item === undefined ? '' : `; write { ${item.field}: … }`}`,
+          fixes: item?.hints ?? [],
+        });
         return undefined;
       }
       const result: PropValues = {};
@@ -725,12 +858,13 @@ export function validateProp(
       }
       for (const key of Object.keys(value)) {
         if (!(key in schema.fields)) {
+          const advice = unknownKeyAdvice(schema.fields, value, key, path);
           bag.add({
             code: 'SPEC_VALIDATION_ERROR',
             path: pathKey(path, key),
-            message: `unknown property "${key}"`,
+            message: `unknown property "${key}"${advice.note}`,
             details: { allowed: Object.keys(schema.fields) },
-            fixes: renameFixHints(key, Object.keys(schema.fields), Object.keys(value)),
+            fixes: advice.fixes,
           });
         }
       }
@@ -855,14 +989,13 @@ export function validateProps(
   }
   for (const key of Object.keys(value)) {
     if (!(key in fields)) {
-      const fixes = renameFixHints(key, Object.keys(fields), Object.keys(value));
-      const closest = fixes.flatMap((fix) => ('renameTo' in fix ? [fix.renameTo] : []));
+      const advice = unknownKeyAdvice(fields, value, key, path);
       bag.add({
         code: 'SPEC_VALIDATION_ERROR',
         path: pathKey(path, key),
-        message: `unknown property "${key}" for this block${closest.length === 0 ? '' : `; closest: ${closest.join(', ')}`}`,
+        message: `unknown property "${key}" for this block${advice.note}`,
         details: { allowed: Object.keys(fields) },
-        fixes,
+        fixes: advice.fixes,
       });
     }
   }

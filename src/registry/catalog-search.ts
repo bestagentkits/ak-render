@@ -11,6 +11,7 @@
  * same hits.
  */
 
+import { CHART_KINDS } from '../blocks/chart/chart-kinds.js';
 import { RenderError } from '../errors.js';
 import { foldText } from '../internal/fold-text.js';
 import type { BlockCategory } from './block-module.js';
@@ -19,11 +20,37 @@ import { BLOCK_DEFINITIONS } from './registry.js';
 import type { BlockDefinition } from './roster.js';
 
 export interface CatalogSearchHit {
+  /** A block type, or `deck` for the document that is not a block. */
   type: string;
-  category: BlockCategory;
+  category: BlockCategory | 'document';
   summary: string;
   score: number;
+  /** How to get what the query named when it is not a block of its own, such as `kind: funnel`. */
+  use?: string;
 }
+
+/**
+ * Chart kinds that have no block of their own, so a search for one finds
+ * `chart` and says which kind to set. `bar`, `line` and the like stay out:
+ * they are words other blocks use too.
+ */
+export const CHART_KIND_WORDS: readonly string[] = CHART_KINDS.filter((kind) =>
+  /^(?:donut|pie|scatter|histogram|heatmap|waterfall|funnel|gauge|treemap)$/u.test(kind),
+);
+
+/** Words that ask for a slide deck, which is a document and not a block. */
+const DECK_WORDS: readonly string[] = [
+  'deck',
+  'slide',
+  'presentation',
+  'pitch',
+  'keynote',
+  'powerpoint',
+  'pptx',
+];
+
+const DECK_SUMMARY =
+  'Slide deck: its own document (kind: deck with slides), not a block of a page.';
 
 /** Input bounds: a query is a short phrase, not a document. */
 export const CATALOG_SEARCH_LIMITS = {
@@ -150,10 +177,26 @@ export function searchCatalog(
   for (const entry of SEARCH_INDEX) {
     let score = 0;
     for (const token of tokens) score += tokenScore(token, entry);
-    if (score === 0) continue;
     const { type, category, summary } = entry.definition;
-    hits.push({ type, category, summary, score });
+    const kinds =
+      type === 'chart'
+        ? CHART_KIND_WORDS.filter((kind) => tokens.some((token) => sameWord(token, kind)))
+        : [];
+    score += kinds.length * WEIGHTS.type;
+    if (score === 0) continue;
+    const use = kinds.length === 0 ? {} : { use: `kind: ${kinds.join(' or ')}` };
+    hits.push({ type, category, summary, score, ...use });
   }
   hits.sort((a, b) => b.score - a.score || (a.type < b.type ? -1 : a.type > b.type ? 1 : 0));
+  if (tokens.some((token) => DECK_WORDS.some((word) => sameWord(token, word)))) {
+    // First: a block that merely mentions slides (carousel) is not a deck.
+    hits.unshift({
+      type: 'deck',
+      category: 'document',
+      summary: DECK_SUMMARY,
+      score: (hits[0]?.score ?? 0) + 1,
+      use: 'describe deck',
+    });
+  }
   return hits.slice(0, limit);
 }

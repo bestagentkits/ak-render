@@ -64,7 +64,12 @@ describe('3D blocks in the JSON catalog', () => {
 
   it('gives the MCP catalog the same listing as the CLI', async () => {
     const response = await handleMcpMessage(
-      { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'catalog', arguments: {} } },
+      {
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'tools/call',
+        params: { name: 'catalog', arguments: { format: 'json' } },
+      },
       { cwd: process.cwd(), home: process.cwd() },
     );
     const text =

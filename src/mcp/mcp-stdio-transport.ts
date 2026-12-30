@@ -30,6 +30,7 @@ import {
   LOCAL_INSTRUCTIONS,
   LOCAL_LIVE_INSTRUCTIONS,
   LOCAL_LIVE_TOOLS,
+  LOCAL_SKILL_NOTE,
   LOCAL_TOOLS,
   type McpContext,
 } from './mcp-local-tools.js';
@@ -72,6 +73,7 @@ export async function handleMcpMessage(
   ].filter((entry) => entry !== undefined);
   const route = routeMcpMessage(message, [...base, ...extra.map((entry) => entry.tool)], {
     instructions: [guide, ...extra.map((entry) => entry.note)].join('\n'),
+    skillNote: LOCAL_SKILL_NOTE,
     skills: SERVED_SKILLS,
     ...(context.apps === undefined ? {} : { apps: context.apps }),
   });

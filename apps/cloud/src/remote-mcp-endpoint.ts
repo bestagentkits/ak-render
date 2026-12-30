@@ -109,10 +109,13 @@ import { REMOTE_PUBLISH_TOOL } from './remote-publish-tool.js';
 import { renderArtifact, renderProfile, retainedSpec } from './render.js';
 import { createArtifact, createShare, storageFailure } from './share.js';
 
+/** Points at the served skill; only a client that can read `skill://` gets it. */
+const REMOTE_SKILL_NOTE =
+  'The ak-render skill (skill://ak-render/SKILL.md) covers theme choice, common diagnostics, charts and the edit loop.';
+
 export const REMOTE_INSTRUCTIONS = `AK Render compiles a Page Spec (YAML or JSON) into one self-contained, offline HTML file.
 Fastest path: compose builds a whole page from a typed intent and content (investment-report, news-digest; describe with intent gives its content schema) in one call; pass dryRun or returnSpec to get the Page Spec back for edits.
 Full control: call catalog once (or search-catalog with a few words), describe only the block types you plan to use (several at once with types, compact: true for the short form), find icons by meaning with search-icons (describe-icon, icon-packs for detail), find motion recipes with motions, optionally start from a recipe (list them with recipes), validate the spec and fix every diagnostic by its JSON path (repair applies the safe fixes; validate with suggest: true lists the rest as JSON Patches; audit-motion checks the motion it names), then render (themes helps choose a preset). publish does the whole loop in one call (compose or validate, safe repair, compile, quick audit, store, read back) and returns a receipt whose artifactUrl is confirmed by a hash readback; visibility: share makes it a public link, and the same idempotencyKey replays instead of storing twice. For a durable report pass destination and path (destination with action list names them): each change becomes an immutable version behind a stable canonicalUrl that outlives preview links; visibility: public exposes it only where the destination allows, and destination versions, rollback, visibility and revoke manage it. For a later edit, send patch ops (paths like /blocks/@<id>/title) instead of rewriting the spec.
-The ak-render skill (skill://ak-render/SKILL.md) covers theme choice, common diagnostics and the edit loop.
 On this remote server render stores the page and returns its artifactUrl and a short summary, never the HTML. Pass share: true for a longer-lived share link, and retainSpec: true to keep the spec for later local editing.
 artifact-export turns an artifactUrl into signed download URLs for html, png, pdf or the retained spec.
 audit-ui quick needs no browser; publication runs a real browser here too, under its own stricter limit.
@@ -639,6 +642,7 @@ export function handleMcp(request: Request, env: Env, now: Date): Promise<Respon
     tools: remoteTools(env),
     context,
     instructions: REMOTE_INSTRUCTIONS,
+    skillNote: REMOTE_SKILL_NOTE,
     skills: REMOTE_SKILLS,
     maxRequestBytes: MAX_REQUEST_BYTES,
     toolError: (error) => remoteToolError(context, error),

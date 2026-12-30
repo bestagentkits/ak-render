@@ -146,7 +146,7 @@ describe('MCP Streamable HTTP: tool calls', () => {
       jsonrpc: '2.0',
       id: 3,
       method: 'tools/call',
-      params: { name: 'catalog', arguments: {} },
+      params: { name: 'catalog', arguments: { format: 'json' } },
     });
     expect(JSON.parse(catalog.body?.result.content[0].text).blockCount).toBeGreaterThan(40);
 

@@ -38,6 +38,8 @@ for the options and the failure codes.
    diacritics (`search-catalog biểu đồ`, `search-catalog bang gia`).
    `ak-render catalog --category <c>` lists one
    category; `ak-render catalog` lists every block and action (about 8 kB).
+   A chart kind (`funnel`, `donut`, `heatmap`) finds `chart`, and words such as
+   `slides` point to `describe deck`.
 2. **Describe only what you use.** `ak-render describe <type...> --compact`
    returns one line per prop for up to 12 types at once. Use
    `ak-render describe <type> --json` for a block whose full contract you need:
@@ -66,6 +68,10 @@ for the options and the failure codes.
    the safe fixes, revalidates and logs each change; it keeps YAML comments
    when it can replay the edit in place (otherwise it re-emits the spec), and
    it never deletes a field, changes data or picks between guesses.
+   Common wrong names are safe renames when exactly one target fits (`time` or
+   `date` to `when`, `description` or `body` to `text`, `checked` to `done`,
+   `children` to `blocks`), a number where text is wanted is quoted as written,
+   and a lone string in an object list becomes `{ text: … }`.
    Icons are named by meaning (`icon: gauge`); find names with
    `ak-render icons search <words>` and see [icons.md](./icons.md).
 5. **Compile.** `ak-render page.yaml --out page.html --json` writes the file and
@@ -337,16 +343,25 @@ to `publish` when you want one call and a receipt you can trust.
 ## MCP server
 
 `ak-render mcp` serves the same loop as MCP tools over stdio: `catalog`
-(optional `category`), `search-catalog` (`query`), `describe` (`type`, or
+(optional `category`; plain text, or `format: "json"`), `search-catalog` (`query`), `describe` (`type`, or
 `types` with optional `compact`, or `intent` for a compose intent's content schema), `search-icons` (`query`, optional `pack`, `limit`),
 `describe-icon` (`icon`), `icon-packs`, `motions` (optional `query`, or `id`
 with `compact`), `recipes`, `recipe` (`name`), `validate` (optional `suggest`), `repair`, `patch` (`ops` with `file`
 or `spec`, optional `baseHash`), `audit-motion`
 (`spec` or `html`, optional `qgp`), `audit-ui` (`spec` or `html`, optional `preset`, `rubric: editorial`, `qgp`), `compose` (`intent`, `content`, optional `theme`, `out`,
 `dryRun`, `returnSpec`), `publish` (`intent` and `content`, or `spec`; `out`;
-optional `quality`, `idempotencyKey`, `retainSpec`, `specOut`), `render` and `themes`
-(optional `name`). `validate` and `render` take `file`, a spec file under the
-server's directory, instead of `spec`.
+optional `quality`, `idempotencyKey`, `retainSpec`, `specOut`), `render`, `export`
+and `themes` (optional `name`). `validate`, `repair`, `audit-ui`, `audit-motion`,
+`publish`, `render` and `export` take `file`, a spec file under the server's
+directory, instead of `spec`; `repair` with `file` writes the safe fixes to that
+file and returns no spec.
+
+`export` writes a spec or a deck to `out` as `png`, `pdf` or (deck) `pptx`
+(`format`), like `ak-render export`; PNG and PDF need a local Chrome, Edge or
+Chromium. Optional: `theme`, `scheme`, `width` (page viewport), `scale`, and for
+a deck `allowOverflow` and `allowFallback` (pptx). With `show: true` the PNG
+also comes back as image content, so the agent can look at what it made: at most
+8 images and 4 MiB per reply, and `slides` picks which deck slides to attach.
 `render`, `compose` and `publish` write the HTML to the
 `out` path and returns only the summary, so the page never enters your context.
 `out` must end in `.html` or `.htm`. A relative path resolves against the

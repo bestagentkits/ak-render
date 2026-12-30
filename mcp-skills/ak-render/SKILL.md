@@ -25,7 +25,16 @@ security. Use the tools of this server; you don't need a shell.
 6. **Edit with `patch`**, not by rewriting ([patch](references/patch.md)).
 
 For an investment report or a news digest, `compose` builds the page from typed
-content in one call; get its schema with `describe` and `intent`.
+content in one call; get its schema with `describe` and `intent`. For numbers,
+read [charts](references/charts.md) before choosing a `kind`.
+
+## Slide decks
+
+A talk is a deck (`kind: deck`, slides instead of blocks), not a page, and only
+a local server takes one. Start with `describe` and `type: deck`; `compose` with
+`intent: deck-outline` drafts one from a report. Read
+[decks](references/decks.md) first: deck charts and layouts differ from the page
+blocks.
 
 ## Minimal spec
 

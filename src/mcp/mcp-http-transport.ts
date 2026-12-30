@@ -54,6 +54,8 @@ export interface McpHttpOptions<C> {
   context: C;
   /** `initialize` instructions for the model. */
   instructions: string;
+  /** Added to the `server/discover` instructions when skills are served. */
+  skillNote?: string;
   /** Skills served over the Skills extension (modern revisions only). */
   skills?: readonly BundledSkill[];
   /**
@@ -190,6 +192,7 @@ async function answer<C>(
 ): Promise<{ response: JsonRpcResponse; status?: number } | undefined> {
   const route = routeMcpMessage(message, options.tools, {
     instructions: options.instructions,
+    ...(options.skillNote === undefined ? {} : { skillNote: options.skillNote }),
     ...(options.skills === undefined ? {} : { skills: options.skills }),
   });
   if (route.kind === 'silent') return undefined;
