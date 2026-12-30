@@ -15,6 +15,7 @@ import { mkdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve } from 'node:path';
 import type { IrDocument } from '../ir.js';
 import { findBrowser } from './browser-discovery.js';
+import { launchDiscovered } from './browser-launch.js';
 import { captureWhenPainted } from './ui-audit-capture.js';
 import {
   asPrintLegibility,
@@ -223,24 +224,16 @@ export async function launchPlaywrightChromium(
   });
 }
 
-/**
- * The audit drives the browser export drives, so a machine that can do one can
- * do both. An installed one that will not start (a distribution's snap stub,
- * say) was nobody's choice, so Playwright's own is tried instead. A path the
- * caller named is used or reported, never replaced.
- */
+/** The audit drives the browser export drives, with the same fallback. */
 async function launchLocalChromium(
   executablePath: string | undefined,
   timeoutMs: number,
 ): Promise<BrowserLike> {
   if (executablePath !== undefined) return launchPlaywrightChromium(executablePath, timeoutMs);
-  const found = await findBrowser();
-  try {
-    return await launchPlaywrightChromium(found?.path, timeoutMs);
-  } catch (error) {
-    if (found?.source !== 'installed') throw error;
-    return launchPlaywrightChromium(undefined, timeoutMs);
-  }
+  const { browser } = await launchDiscovered(await findBrowser(), (path) =>
+    launchPlaywrightChromium(path, timeoutMs),
+  );
+  return browser;
 }
 
 /** What to do when the browser the caller named is the one that failed. */

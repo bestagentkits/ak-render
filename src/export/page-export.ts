@@ -17,6 +17,7 @@ import {
   browserCandidates,
   findBrowser,
 } from '../audit/browser-discovery.js';
+import { launchDiscovered } from '../audit/browser-launch.js';
 import {
   AUDIT_ORIGIN,
   launchPlaywrightChromium,
@@ -179,17 +180,21 @@ export async function launchExportBrowser(
   executablePath: string | undefined,
   timeoutMs: number,
 ): Promise<{ browser: ExportBrowser & { version(): string }; choice: BrowserCandidate }> {
-  const choice = await pickBrowser(executablePath);
+  const picked = await pickBrowser(executablePath);
   if (!(await driverAvailable())) throw new ExportError('driver-unavailable', DRIVER_MISSING);
   try {
-    const browser = (await launchPlaywrightChromium(choice.path, timeoutMs, [...EXPORT_ARGS], {
-      handleSignals: false,
-    })) as unknown as ExportBrowser & { version(): string };
-    return { browser, choice };
+    const { browser, choice } = await launchDiscovered(
+      picked,
+      async (path) =>
+        (await launchPlaywrightChromium(path, timeoutMs, [...EXPORT_ARGS], {
+          handleSignals: false,
+        })) as unknown as ExportBrowser & { version(): string },
+    );
+    return { browser, choice: choice ?? picked };
   } catch (error) {
     throw new ExportError(
       'browser-unavailable',
-      `${choice.path} did not start: ${firstLine(error)}`,
+      `${picked.path} did not start: ${firstLine(error)}`,
     );
   }
 }
@@ -235,7 +240,7 @@ async function exportToFile(options: ExportOptions, signals: SignalGuard): Promi
   const remaining = (): number => Math.max(1, deadline - Date.now());
   const late = (step: string) =>
     new ExportError('timeout', `${step} did not finish within the ${timeoutMs}ms budget`);
-  const choice = await pickBrowser(options.executablePath);
+  let choice = await pickBrowser(options.executablePath);
   if (!(await driverAvailable())) throw new ExportError('driver-unavailable', DRIVER_MISSING);
   // Bytes land through a sibling .partial, so a failed export leaves --out as it was.
   let outIsDir = false;
@@ -247,12 +252,19 @@ async function exportToFile(options: ExportOptions, signals: SignalGuard): Promi
   if (outIsDir) throw new ExportError('write-failed', `${options.out} is a directory, not a file`);
   let browser: ExportBrowser & { version(): string };
   try {
-    browser = (await launchPlaywrightChromium(
-      choice.path,
-      remaining(),
-      [...EXPORT_ARGS, ...(options.launchArgs ?? [])],
-      { handleSignals: false },
-    )) as unknown as ExportBrowser & { version(): string };
+    const started = await launchDiscovered(
+      choice,
+      async (path) =>
+        (await launchPlaywrightChromium(
+          path,
+          remaining(),
+          [...EXPORT_ARGS, ...(options.launchArgs ?? [])],
+          { handleSignals: false },
+        )) as unknown as ExportBrowser & { version(): string },
+      () => Date.now() < deadline,
+    );
+    browser = started.browser;
+    choice = started.choice ?? choice;
   } catch (error) {
     if (Date.now() >= deadline || isTimeout(error)) throw late('launching the browser');
     throw new ExportError(
@@ -715,13 +727,19 @@ export async function exportDoctor(
     return { candidates, driver, chosen, webgl2: false, renderer: '', problem: DRIVER_MISSING };
   }
   try {
-    const browser = (await launchPlaywrightChromium(
-      chosen.path,
-      timeoutMs,
-      EXPORT_ARGS,
-    )) as unknown as ExportBrowser & {
-      version(): string;
-    };
+    const launched = await launchDiscovered(
+      chosen,
+      async (path) =>
+        (await launchPlaywrightChromium(
+          path,
+          timeoutMs,
+          EXPORT_ARGS,
+        )) as unknown as ExportBrowser & {
+          version(): string;
+        },
+    );
+    const { browser } = launched;
+    chosen = launched.choice ?? chosen;
     try {
       const page = await browser.newPage({});
       const probe = await page.evaluate(probeScenes);

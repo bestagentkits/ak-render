@@ -5,6 +5,8 @@ const launched: (string | undefined)[] = [];
 // An installed browser that exists but cannot start, as Ubuntu's snap stub.
 vi.mock('../../src/audit/browser-discovery.js', () => ({
   findBrowser: async () => ({ source: 'installed', path: '/usr/bin/stub', exists: true }),
+  // No Playwright build on disk: its default is started with no path.
+  browserCandidates: async () => [],
 }));
 vi.mock('playwright-core', () => ({
   chromium: {
