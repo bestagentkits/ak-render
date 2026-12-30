@@ -3185,6 +3185,42 @@ test.describe('Cloud slide decks', () => {
     return { open, page, owner, network, errors, id, close, grant, revoke };
   }
 
+  test('the narrowest phone keeps a deck header at two rows with Review', async ({ browser }) => {
+    test.setTimeout(120_000);
+    const it = await fixture(browser);
+    const { page } = it;
+    try {
+      await page.setViewportSize({ width: 320, height: 640 });
+      await it.open();
+      await expect(page.locator('#opening')).toBeHidden({ timeout: 30_000 });
+      for (const language of ['en', 'vi']) {
+        if (language === 'vi') {
+          await page.evaluate(() => document.getElementById('language')?.click());
+          await expect(page.locator('#review-toggle')).toHaveText('Nhận xét');
+        }
+        const header = await page.evaluate(() => {
+          const shown = [...document.querySelectorAll('.toolbar .btn')]
+            .map((node) => ({ id: node.id, box: node.getBoundingClientRect() }))
+            .filter(({ box }) => box.width > 0);
+          return {
+            buttons: shown.map(({ id, box }) => `${id}@${Math.round(box.top)}`),
+            rows: new Set(shown.map(({ box }) => Math.round(box.top))).size,
+            clipped: shown.filter(({ id }) => {
+              const node = document.getElementById(id) as HTMLElement;
+              return id !== 'theme' && node.scrollWidth > node.clientWidth;
+            }).length,
+            small: shown.filter(({ box }) => box.width < 44 || box.height < 44).length,
+            inside: shown.every(({ box }) => box.left >= 0 && box.right <= window.innerWidth),
+          };
+        });
+        expect(header.rows, `${language}: ${header.buttons.join(' ')}`).toBe(2);
+        expect(header, language).toMatchObject({ clipped: 0, small: 0, inside: true });
+      }
+    } finally {
+      await it.close();
+    }
+  });
+
   test('review follows the current slide and a viewer cannot post or restore', async ({
     browser,
   }) => {
