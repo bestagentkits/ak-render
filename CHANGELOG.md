@@ -16,10 +16,12 @@ phones, from a dark scheme and on paper. Editable pages reorder blocks by
 dragging, saved documents can restore single blocks, and agents get theme
 descriptions and clearer errors.
 
-**Pages and slide decks rendered with a built-in preset, including the default
-`editorial`, change their appearance and emitted bytes.** Compiled pages also
-preload their embedded faces, which adds about 50 to 150 KB to a file. Pin
-0.8.0 if you need the earlier output.
+**Pages rendered with a built-in preset, including the default `editorial`, or
+with a custom preset that extends one, change their appearance and emitted
+bytes. Slide decks on those presets may change too.** Compiled pages also
+preload their embedded faces, which adds about 50 to 150 KB to a file.
+`validate` now fails on a theme preset it cannot find, even when you replace it
+with `--theme` at render time. Pin 0.8.0 if you need the earlier behaviour.
 
 This release publishes the npm package and the plugin files. It deploys no Cloud
 Worker, so a hosted server gets the hosted changes listed here only with its next
@@ -31,8 +33,8 @@ Worker deployment.
   and display face. Each has its own page atmosphere, hero, section heads,
   panels, KPIs, tables and light and dark palette, through a new `skin` theme
   recipe (`skin: none` turns it off). Pages rendered with a built-in preset,
-  including the default `editorial`, change their appearance and emitted bytes,
-  and so do slide decks. (#511)
+  including the default `editorial`, or a custom preset that extends one,
+  change their appearance and emitted bytes; slide decks on them may too. (#511)
 - `themes` (CLI and both MCP servers) lists each preset's mood, best use, fonts
   and light colours, one line each, and `themes <name>` (MCP: `name`) gives one
   preset in full. (#512)
