@@ -305,7 +305,7 @@ function notRepaired(spec: JsonValue, report: ValidateResult, fixes: number): Re
         code: 'SPEC_PATCH_ERROR',
         severity: 'warning',
         path: '$',
-        message: `not repaired: ${fixes} safe fix(es) cannot be made in place without rewriting the rest of the file (a YAML alias, a duplicate key or a very large integer is in the way); apply them by hand`,
+        message: `not repaired: ${fixes} safe fix(es) cannot be made in place without rewriting the rest of the file (a YAML alias, a comment inside a value, a duplicate key or a very large integer is in the way); apply them by hand`,
       },
     ],
     summary: report.summary,

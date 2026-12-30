@@ -6,6 +6,7 @@ import { run as runCli } from '../../src/cli.js';
 import { parseSpec } from '../../src/spec/parse.js';
 import { repair } from '../../src/spec/repair.js';
 import { repairSpecFile } from '../../src/spec/repair-file.js';
+import { spliceRepair } from '../../src/spec/repair-text.js';
 
 const LONG = `${'a long plain line that no repair asked to fold '.repeat(4)}end`;
 
@@ -211,5 +212,57 @@ blocks:
     expect(result).toMatchObject({ ok: false, changed: false, changes: [] });
     expect(result.text).toBeUndefined();
     expect(result.diagnostics.map((item) => item.message).join('\n')).toContain('not repaired');
+  });
+});
+
+describe('repair of a flow collection with an alias or a comment', () => {
+  const head = 'version: 1\nmeta: {title: &t T}\nblocks:\n';
+
+  it('wraps it around its own source, keeping both', () => {
+    const items = '{text: *t,  # keep this\n      }';
+    const input = `${head}  - type: checklist\n    items: ${items}\n`;
+    const result = repairInFile('page.yaml', input);
+    expect(result.written).toBe(true);
+    expect(result.after).toBe(input.replace(items, `[${items}]`));
+  });
+
+  it('wraps an aliased item under its key, keeping the alias', () => {
+    const input = `${head}  - type: list\n    items: [*t]\n`;
+    const result = repairInFile('page.yaml', input);
+    expect(result.written).toBe(true);
+    expect(result.after).toBe(input.replace('[*t]', '[{ text: *t }]'));
+  });
+
+  it('leaves a file alone when an aliased value itself has to change', () => {
+    const input = `version: 1\nmeta: {title: T}\ndata:\n  ids: {kind: inline, value: [&n 7]}\nblocks:\n  - {type: badge, text: *n}\n`;
+    const result = repairInFile('page.yaml', input);
+    expect(result.after).toBe(input);
+    expect(result.written).toBe(false);
+    expect(result.diagnostics.map((item) => item.message).join('\n')).toContain('not repaired');
+  });
+
+  it('refuses to write a commented flow collection anew', () => {
+    const input = 'a: {x: 1,  # keep this\n  }\n';
+    expect(spliceRepair(input, [{ op: 'replace', path: '/a', value: { y: 2 } }], 'yaml')).toBe(
+      undefined,
+    );
+  });
+
+  it('does not rewrite the input over itself through the CLI', async () => {
+    const room = mkdtempSync(join(tmpdir(), 'ak-repair-self-'));
+    try {
+      const file = join(room, 'page.yaml');
+      const input = `# keep\nversion: 1\nmeta: {title: T}\ndata:\n  base: {kind: inline, value: &tag {type: badge, text: Hi, tone: INFO}}\nblocks:\n  - *tag\n`;
+      writeFileSync(file, input);
+      let log = '';
+      const write = (chunk: unknown) => {
+        log += String(chunk);
+      };
+      await runCli(['repair', file, '--out', file], { stdout: write, stderr: write });
+      expect(readFileSync(file, 'utf8')).toBe(input);
+      expect(log).toContain('not repaired');
+    } finally {
+      rmSync(room, { recursive: true, force: true });
+    }
   });
 });

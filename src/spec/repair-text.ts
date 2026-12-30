@@ -5,14 +5,18 @@
  */
 
 import {
+  type Document,
+  isAlias,
   isCollection,
   isMap,
   isNode,
   isScalar,
+  Lexer,
   type Node,
   parseDocument,
   Scalar,
   stringify,
+  visit,
 } from 'yaml';
 import type { PatchOperation } from '../diagnostics.js';
 import { isPlainObject, type JsonValue } from '../json.js';
@@ -42,15 +46,30 @@ export function spliceRepair(
   return mark + text;
 }
 
-/** The node a pointer names, in a document that keeps where each was written. */
-function locate(text: string, pointer: string): Node | undefined {
+/**
+ * The node a pointer names, in a document that keeps where each was written,
+ * and that document, which its aliases are read against.
+ */
+function locate(text: string, pointer: string): { node: Node; document: Document } | undefined {
   const document = parseDocument(text, { logLevel: 'error' });
   if (document.errors.length > 0) return undefined;
-  if (pointer === '') return document.contents ?? undefined;
-  const keys = yamlKeys(document.contents, pointer);
+  const keys = pointer === '' ? [] : yamlKeys(document.contents, pointer);
   if (keys === undefined) return undefined;
-  const node = document.getIn(keys, true);
-  return isNode(node) ? node : undefined;
+  const node = pointer === '' ? document.contents : document.getIn(keys, true);
+  return isNode(node) ? { node, document } : undefined;
+}
+
+/** Writing a node anew from its value expands its aliases and drops its comments. */
+function losesWhenRewritten(node: Node, source: string): boolean {
+  let alias = isAlias(node);
+  visit(node, {
+    Alias: () => {
+      alias = true;
+      return visit.BREAK;
+    },
+  });
+  if (alias) return true;
+  return isCollection(node) && [...new Lexer().lex(source)].some((token) => token.startsWith('#'));
 }
 
 /** A rename of one key within its map; its value is not touched. */
@@ -62,7 +81,7 @@ function renameKey(text: string, from: string, to: string, format: Format): stri
       .slice(pointer.lastIndexOf('/') + 1)
       .replace(/~1/gu, '/')
       .replace(/~0/gu, '~');
-  const map = locate(text, parent);
+  const map = locate(text, parent)?.node;
   if (!isMap(map)) return undefined;
   const pair = map.items.find((item) => isScalar(item.key) && item.key.value === name(from));
   const key = pair?.key;
@@ -95,9 +114,10 @@ function replaceValue(
   value: JsonValue,
   format: Format,
 ): string | undefined {
-  const node = locate(text, pointer);
-  if (node === undefined || !node.range) return undefined;
-  const [start, end] = node.range;
+  const found = locate(text, pointer);
+  if (found === undefined || !found.node.range) return undefined;
+  const { node, document } = found;
+  const [start, end] = found.node.range;
   const source = text.slice(start, end);
   const block =
     isScalar(node) && (node.type === Scalar.BLOCK_FOLDED || node.type === Scalar.BLOCK_LITERAL);
@@ -114,7 +134,7 @@ function replaceValue(
     return put(`${written(value, node.type, format, wasNumber)}${tail}`);
   }
 
-  const same = node.toJSON() as JsonValue;
+  const same = node.toJS(document) as JsonValue;
   // Wrapped in a one-item list: the written value becomes the item.
   if (Array.isArray(value) && value.length === 1 && jsonEqual(same, value[0] as JsonValue)) {
     if (isCollection(node) && !node.flow) {
@@ -127,13 +147,14 @@ function replaceValue(
 
   // Wrapped under a key, as a lone title is.
   const [only, more] = isPlainObject(value) ? Object.entries(value) : [];
-  if (isScalar(node) && only !== undefined && more === undefined && jsonEqual(same, only[1])) {
+  const single = isScalar(node) || isAlias(node);
+  if (single && only !== undefined && more === undefined && jsonEqual(same, only[1])) {
     const key = format === 'json' ? JSON.stringify(only[0]) : only[0];
-    return put(`{ ${key}: ${asItem(node, source)} }${tail}`);
+    return put(`{ ${key}: ${isAlias(node) ? source : asItem(node, source)} }${tail}`);
   }
 
   // Any other new value is written inline where the old one stood.
-  if (isCollection(node) && !node.flow) return undefined;
+  if ((isCollection(node) && !node.flow) || losesWhenRewritten(node, source)) return undefined;
   const inline =
     format === 'json'
       ? JSON.stringify(value)
