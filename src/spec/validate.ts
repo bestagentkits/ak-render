@@ -21,6 +21,7 @@ import { documentSegments, toPointer, valueAt } from './json-patch.js';
 import { type LocalAssetCheck, missingLocalAssets } from './local-asset-references.js';
 import { isDeckFile, normalizeSpec } from './normalize.js';
 import { type ParseOptions, parseSpec } from './parse.js';
+import { numberSources } from './source-nodes.js';
 
 export interface ValidateOptions extends ParseOptions {
   /**
@@ -104,7 +105,10 @@ export function validate(input: unknown, options: ValidateOptions = {}): Validat
       : [...found, ...missingLocalAssets(result.ir, DEFAULT_REGISTRY, options.localAssetCheck)];
   return {
     ok: !errors,
-    diagnostics: options.suggest === true ? withFixes(diagnostics, document) : diagnostics,
+    diagnostics:
+      options.suggest === true
+        ? withFixes(diagnostics, document, numberSources(input))
+        : diagnostics,
     summary: {
       title: result.ir.meta.title,
       themePreset: result.ir.theme.preset,
@@ -150,10 +154,14 @@ export function validateOrThrow(input: unknown, options: ParseOptions = {}): Val
 }
 
 /** Copies of the diagnostics with their hints anchored to the document as patches. */
-function withFixes(diagnostics: readonly Diagnostic[], document: unknown): Diagnostic[] {
+function withFixes(
+  diagnostics: readonly Diagnostic[],
+  document: unknown,
+  written: (pointer: string) => string | undefined,
+): Diagnostic[] {
   return diagnostics.map((diagnostic) => {
     const fixes = fixHintsOf(diagnostic)
-      .map((hint) => anchorFix(hint, diagnostic.path, document))
+      .map((hint) => anchorFix(hint, diagnostic.path, document, written))
       .filter((fix): fix is DiagnosticFix => fix !== undefined);
     return fixes.length === 0 ? diagnostic : { ...diagnostic, fixes };
   });
@@ -165,7 +173,12 @@ function withFixes(diagnostics: readonly Diagnostic[], document: unknown): Diagn
  * that has changed since. A hint whose path does not resolve is dropped
  * rather than guessed.
  */
-function anchorFix(hint: FixHint, path: string, document: unknown): DiagnosticFix | undefined {
+function anchorFix(
+  hint: FixHint,
+  path: string,
+  document: unknown,
+  written: (pointer: string) => string | undefined,
+): DiagnosticFix | undefined {
   const segments = documentSegments(path, document);
   if (segments === undefined || segments.length === 0) return undefined;
   const current = valueAt(document, segments);
@@ -173,11 +186,16 @@ function anchorFix(hint: FixHint, path: string, document: unknown): DiagnosticFi
   const pointer = toPointer(segments);
   const base = { rule: hint.rule, classification: hint.classification, path };
   if ('replaceWith' in hint) {
+    // Quote the number as the author wrote it: `1.50` stays "1.50".
+    const value =
+      hint.rule === 'string/from-number'
+        ? (written(pointer) ?? hint.replaceWith)
+        : hint.replaceWith;
     return {
       ...base,
       patch: [
         { op: 'test', path: pointer, value: current },
-        { op: 'replace', path: pointer, value: hint.replaceWith },
+        { op: 'replace', path: pointer, value },
       ],
     };
   }

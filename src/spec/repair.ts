@@ -9,21 +9,13 @@
  * and raises no new error outside the value it edited.
  */
 
-import {
-  type Document,
-  isMap,
-  isNode,
-  isScalar,
-  isSeq,
-  parseDocument,
-  stringify,
-  YAMLSeq,
-} from 'yaml';
+import { type Document, isMap, isNode, isScalar, parseDocument, stringify, YAMLSeq } from 'yaml';
 import type { Diagnostic, DiagnosticFix, PatchOperation } from '../diagnostics.js';
 import { isRenderError } from '../errors.js';
 import { isJsonValue, type JsonValue } from '../json.js';
 import { jsonEqual, patchInPlace } from './json-patch.js';
 import { type ParseOptions, parseSpec } from './parse.js';
+import { numberSources, yamlKeys } from './source-nodes.js';
 import { type ValidateResult, type ValidateSummary, validate } from './validate.js';
 
 /** The only mode: semantics-preserving edits. Named so a wider mode stays additive. */
@@ -105,11 +97,13 @@ export function repair(input: unknown, options: RepairOptions = {}): RepairResul
   let report = validate(spec, { suggest: true });
   const changes: RepairChange[] = [];
 
+  const written = numberSources(input);
   let attempts = 0;
   for (let pass = 0; pass < MAX_PASSES && attempts < REPAIR_MAX_ATTEMPTS; pass += 1) {
     const candidates = report.diagnostics
       .map((diagnostic) => ({ diagnostic, fix: onlySafeFix(diagnostic) }))
-      .filter((candidate): candidate is Candidate => candidate.fix !== undefined);
+      .filter((candidate): candidate is Candidate => candidate.fix !== undefined)
+      .map((candidate) => asWritten(candidate, changes, written));
     if (candidates.length === 0) break;
 
     // The common case costs one revalidation: every fix of the pass at once.
@@ -160,6 +154,43 @@ export function repair(input: unknown, options: RepairOptions = {}): RepairResul
   return result;
 }
 
+/**
+ * A quoted number keeps the author's digits (`1.50`, not 1.5). The source is
+ * read at the pointer the value had before earlier changes renamed or wrapped
+ * what holds it.
+ */
+function asWritten(
+  candidate: Candidate,
+  changes: readonly RepairChange[],
+  written: (pointer: string) => string | undefined,
+): Candidate {
+  const { fix } = candidate;
+  if (fix.rule !== 'string/from-number') return candidate;
+  const patch = fix.patch.map((operation) => {
+    if (operation.op !== 'replace') return operation;
+    const source = written(originalPointer(operation.path, changes));
+    return source === undefined ? operation : { ...operation, value: source };
+  });
+  return { ...candidate, fix: { ...fix, patch } };
+}
+
+function originalPointer(pointer: string, changes: readonly RepairChange[]): string {
+  let current = pointer;
+  for (const operation of changes.flatMap((change) => change.patch).reverse()) {
+    if (operation.op === 'move' && `${current}/`.startsWith(`${operation.path}/`)) {
+      current = `${operation.from}${current.slice(operation.path.length)}`;
+    } else if (
+      operation.op === 'replace' &&
+      Array.isArray(operation.value) &&
+      operation.value.length === 1 &&
+      current.startsWith(`${operation.path}/0/`)
+    ) {
+      current = `${operation.path}${current.slice(operation.path.length + 2)}`;
+    }
+  }
+  return current;
+}
+
 /** The fix to apply: the diagnostic offers exactly one, and it is safe. */
 function onlySafeFix(diagnostic: Diagnostic): DiagnosticFix | undefined {
   const fixes = diagnostic.fixes ?? [];
@@ -197,11 +228,25 @@ function clears(
     if (remains) return false;
   }
   const known = new Set(before.diagnostics.map(errorKey));
+  const edited = candidates.flatMap(({ fix }) => [fix.path, ...renamedTo(fix)]);
   return after.diagnostics.every(
     (item) =>
       item.severity !== 'error' ||
       known.has(errorKey(item)) ||
-      candidates.some(({ fix }) => within(item.path, fix.path)),
+      edited.some((root) => within(item.path, root)),
+  );
+}
+
+/**
+ * Renaming a key validates its value under the new name for the first time, so
+ * what that reports sits under the new name and was there before the rename.
+ */
+function renamedTo(fix: DiagnosticFix): string[] {
+  const parent = fix.path.slice(0, fix.path.lastIndexOf('.'));
+  return fix.patch.flatMap((operation) =>
+    operation.op === 'move'
+      ? [`${parent}.${operation.path.slice(operation.path.lastIndexOf('/') + 1)}`]
+      : [],
   );
 }
 
@@ -221,12 +266,16 @@ function repairedText(
   const document = parseDocument(input, { uniqueKeys: true });
   for (const change of changes) {
     for (const operation of change.patch) {
-      if (operation.op !== 'replace') continue;
+      if (operation.op === 'test') continue;
+      if (operation.op === 'move') {
+        if (!renameKey(document, operation.from, operation.path)) return yamlFallback(spec);
+        continue;
+      }
+      if (operation.op !== 'replace') return yamlFallback(spec);
       const keys = yamlKeys(document.contents, operation.path);
       if (keys === undefined) return yamlFallback(spec);
       replaceNode(document, keys, operation.value);
     }
-    if (change.patch.some((operation) => operation.op === 'move')) return yamlFallback(spec);
   }
   const text = document.toString();
   try {
@@ -244,6 +293,8 @@ function repairedText(
 function replaceNode(document: Document, keys: unknown[], value: JsonValue): void {
   const node = document.getIn(keys, true);
   if (isScalar(node) && (value === null || typeof value !== 'object')) {
+    // A number that becomes text is quoted, so it reads back as text.
+    if (typeof node.value === 'number' && typeof value === 'string') node.type = 'QUOTE_DOUBLE';
     node.value = value;
     return;
   }
@@ -261,27 +312,26 @@ function replaceNode(document: Document, keys: unknown[], value: JsonValue): voi
   document.setIn(keys, document.createNode(value));
 }
 
-/** Pointer tokens as yaml collection keys: numbers for sequence items. */
-function yamlKeys(root: unknown, pointer: string): unknown[] | undefined {
-  const tokens = pointer
-    .slice(1)
-    .split('/')
-    .map((token) => token.replace(/~1/gu, '/').replace(/~0/gu, '~'));
-  const keys: unknown[] = [];
-  let node: unknown = root;
-  for (const token of tokens) {
-    if (isSeq(node)) {
-      const index = Number(token);
-      keys.push(index);
-      node = node.get(index, true);
-    } else if (isMap(node)) {
-      keys.push(token);
-      node = node.get(token, true);
-    } else {
-      return undefined;
-    }
-  }
-  return keys;
+/**
+ * Rename one key in place, keeping its position, value and comments. False when
+ * the move is not a rename within one map.
+ */
+function renameKey(document: Document, from: string, to: string): boolean {
+  const parent = from.slice(0, from.lastIndexOf('/'));
+  if (to.slice(0, to.lastIndexOf('/')) !== parent) return false;
+  const name = (pointer: string) =>
+    pointer
+      .slice(pointer.lastIndexOf('/') + 1)
+      .replace(/~1/gu, '/')
+      .replace(/~0/gu, '~');
+  const keys = parent === '' ? [] : yamlKeys(document.contents, parent);
+  if (keys === undefined) return false;
+  const map = keys.length === 0 ? document.contents : document.getIn(keys, true);
+  if (!isMap(map)) return false;
+  const pair = map.items.find((item) => isScalar(item.key) && item.key.value === name(from));
+  if (pair === undefined || !isScalar(pair.key)) return false;
+  pair.key.value = name(to);
+  return true;
 }
 
 function yamlFallback(spec: JsonValue): string {
