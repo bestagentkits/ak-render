@@ -26,6 +26,47 @@ function charsIn(width: number, advance: number): number {
   return Math.max(3, Math.floor(width / advance));
 }
 
+/** Line step of the wrapped axis titles and marker labels. */
+export const TEXT_LINE = 18;
+// Overestimates of one uppercase mono character of a title or marker label.
+export const TITLE_CHAR = 9;
+
+/** A text that must stay whole, broken at its spaces into lines that fit. */
+export function wrapText(text: string, width = COMPACT_WIDTH, advance = TITLE_CHAR): string[] {
+  const max = charsIn(width, advance);
+  const lines: string[] = [];
+  for (const word of text.split(/\s+/u).filter(Boolean)) {
+    const last = lines.at(-1);
+    if (last !== undefined && last.length + 1 + word.length <= max) {
+      lines[lines.length - 1] = `${last} ${word}`;
+      continue;
+    }
+    // A word longer than a line is cut across lines.
+    for (let at = 0; at < word.length; at += max) lines.push(word.slice(at, at + max));
+  }
+  return lines;
+}
+
+/** The markers of one category on lines of their own, under the row's heading. */
+export function markerLines(
+  markers: readonly ChartMarker[],
+  category: string | undefined,
+  y: number,
+): { body: string; height: number } {
+  const lines = markers
+    .filter((marker) => String(marker.x) === category)
+    .flatMap((marker) => wrapText(marker.label));
+  return {
+    body: lines
+      .map(
+        (line, index) =>
+          `<text class="ak-chart-marker-label" x="0" y="${y + 14 + (index + 1) * TEXT_LINE}" text-anchor="start">${escapeText(line)}</text>`,
+      )
+      .join(''),
+    height: lines.length * TEXT_LINE,
+  };
+}
+
 /** One line per row: the label at the left, its figure at the right. */
 export function rowHeading(
   label: string,
@@ -73,8 +114,8 @@ export interface CompactStep {
 
 /**
  * A waterfall turned on its side: every step is a row, and its bar floats on
- * one horizontal scale shared by all rows. A marker joins its step's label; an
- * annotation keeps its number at its value on that scale.
+ * one horizontal scale shared by all rows. A marker has a line under its step's
+ * label; an annotation keeps its number at its value on that scale.
  */
 export function compactWaterfall(
   steps: readonly CompactStep[],
@@ -86,22 +127,22 @@ export function compactWaterfall(
   const span = bounds.max - bounds.min;
   const xAt = (value: number) =>
     span > 0 ? round(((clampTo(value, bounds) - bounds.min) / span) * COMPACT_WIDTH) : 0;
+  const tops: number[] = [];
+  let height = 0;
   const rows = steps.map((step, index) => {
-    const y = index * STACK_ROW;
-    const marked = markers
-      .filter((marker) => String(marker.x) === categories[index])
-      .map((marker) => marker.label);
+    const marked = markerLines(markers, categories[index], height);
+    const heading = rowHeading(step.label, step.figure, height);
+    // The bar and what sits on it move down past the marker lines.
+    const y = height + marked.height;
+    tops.push(y);
+    height = y + STACK_ROW;
     const start = xAt(step.from);
     const end = xAt(step.to);
     const zero =
       bounds.min < 0
         ? `<line class="ak-chart-axis" x1="${xAt(0)}" y1="${y + 18}" x2="${xAt(0)}" y2="${y + 40}"/>`
         : '';
-    return `<rect class="ak-chart-track" x="0" y="${y + 21}" width="${COMPACT_WIDTH}" height="16" rx="3"/>${rowHeading(
-      marked.length === 0 ? step.label : `${step.label} · ${marked.join(', ')}`,
-      step.figure,
-      y,
-    )}<path class="ak-chart-bar ${step.tone}" tabindex="0" d="${rectPath(
+    return `<rect class="ak-chart-track" x="0" y="${y + 21}" width="${COMPACT_WIDTH}" height="16" rx="3"/>${heading}${marked.body}<path class="ak-chart-bar ${step.tone}" tabindex="0" d="${rectPath(
       Math.min(start, end),
       y + 21,
       Math.max(1, Math.abs(end - start)),
@@ -112,12 +153,12 @@ export function compactWaterfall(
     const index = categories.indexOf(String(note.x));
     if (index < 0) return '';
     const x = Math.min(COMPACT_WIDTH - 10, Math.max(10, xAt(note.y)));
-    const y = index * STACK_ROW + 29;
+    const y = (tops[index] ?? 0) + 29;
     return `<g class="ak-chart-note"><circle class="ak-chart-note-dot" cx="${x}" cy="${y}" r="10"/><text class="ak-chart-note-number" x="${x}" y="${y + 4}" text-anchor="middle">${number + 1}</text></g>`;
   });
   return {
     body: `${rows.join('')}${notes.join('')}`,
-    viewBox: { width: COMPACT_WIDTH, height: Math.max(1, steps.length) * STACK_ROW },
+    viewBox: { width: COMPACT_WIDTH, height: Math.max(STACK_ROW, height) },
   };
 }
 

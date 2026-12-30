@@ -106,7 +106,8 @@ describe('compiler chrome', () => {
       'Tháng 10 năm 2026',
       '>T2<',
       'Sao chép',
-      'Tổng · Chốt sổ',
+      '>Tổng<',
+      '>Chốt sổ<',
       '1.234.568\u00a0₫',
     ]) {
       expect(vietnamese, phrase).toContain(phrase);

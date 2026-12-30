@@ -4,8 +4,15 @@
  * the rest answers to hover, focus and the data table.
  */
 
-import { COMPACT_WIDTH, type CompactDrawing, rowHeading } from './chart-compact.js';
-import { annotationLayer, markerLayer } from './chart-overlays.js';
+import {
+  COMPACT_WIDTH,
+  type CompactDrawing,
+  rowHeading,
+  TEXT_LINE,
+  TITLE_CHAR,
+  wrapText,
+} from './chart-compact.js';
+import { annotationLayer } from './chart-overlays.js';
 import {
   clampTo,
   type Frame,
@@ -18,7 +25,6 @@ import {
   tickValues,
 } from './chart-scales.js';
 import {
-  axisTitles,
   boundedGridAndTicks,
   clipText,
   type NumberFormatter,
@@ -32,8 +38,9 @@ import { escapeText } from './escape.js';
 // Overestimates of one character at the narrow sizes.
 const CHAR = 8.4;
 const VALUE_CHAR = 8.4;
-const LINE_HEIGHT = 230;
-const SCATTER_HEIGHT = 300;
+/** Height of the plot itself; titles and marker labels add to the drawing. */
+const LINE_PLOT = 180;
+const SCATTER_PLOT = 250;
 const CATEGORY_CHARS = 10;
 
 export interface PlotOptions {
@@ -55,15 +62,72 @@ interface Box {
 const meets = (a: Box, b: Box): boolean =>
   a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
 
-function frameFor(options: PlotOptions, height: number, right: number): Frame {
+/** The plot's left and right edges, which every x position follows from. */
+function sides(options: PlotOptions, right: number): Frame {
   const ticks = tickValues(options.bounds).map((value) => options.tick(value).length);
+  const left = Math.ceil(Math.max(1, ...ticks) * CHAR) + 10;
+  return { width: COMPACT_WIDTH, height: 0, top: 0, right, bottom: 0, left };
+}
+
+interface Layout {
+  frame: Frame;
+  /** The y title and the marker labels, stacked above the plot. */
+  head: string;
+  /** The x title under the plot, and the marker rules across it. */
+  foot: string;
+  rules: string;
+}
+
+/**
+ * Titles and marker labels are wrapped onto lines of their own, so none is cut
+ * off or lies over a tick or a figure. A marker's line names where it stands.
+ */
+function layout(
+  options: PlotOptions,
+  edges: Frame,
+  plot: number,
+  xAt: (x: string | number) => number | undefined,
+  xName: (x: string | number) => string,
+): Layout {
+  const yTitle = options.y ? wrapText(options.y) : [];
+  const xTitle = options.x ? wrapText(options.x) : [];
+  const markers = (options.markers ?? []).flatMap((marker) => {
+    const x = xAt(marker.x);
+    return x === undefined ? [] : [{ x, lines: wrapText(`${marker.label} · ${xName(marker.x)}`) }];
+  });
+  const headings = [
+    ...yTitle.map((text) => ({ text, kind: 'ak-chart-axis-title' })),
+    ...markers.flatMap((marker) =>
+      marker.lines.map((text) => ({ text, kind: 'ak-chart-marker-label' })),
+    ),
+  ];
+  // Under the headings, room for the figure above the highest point.
+  const top = headings.length === 0 ? 20 : headings.length * TEXT_LINE + 24;
+  const bottom = 30 + xTitle.length * TEXT_LINE;
+  const frame = { ...edges, top, bottom, height: top + plot + bottom };
+  const centre = frame.left + (frame.width - frame.left - frame.right) / 2;
   return {
-    width: COMPACT_WIDTH,
-    height,
-    top: options.y ? 34 : 20,
-    right,
-    bottom: options.x ? 48 : 30,
-    left: Math.ceil(Math.max(1, ...ticks) * CHAR) + 10,
+    frame,
+    head: headings
+      .map(
+        (line, index) =>
+          `<text class="${line.kind}" x="0" y="${14 + index * TEXT_LINE}" text-anchor="start">${escapeText(line.text)}</text>`,
+      )
+      .join(''),
+    foot: xTitle
+      .map(
+        (text, index) =>
+          `<text class="ak-chart-axis-title" x="${within(centre, text.length * TITLE_CHAR)}" y="${
+            frame.height - 6 - (xTitle.length - 1 - index) * TEXT_LINE
+          }" text-anchor="middle">${escapeText(text)}</text>`,
+      )
+      .join(''),
+    rules: markers
+      .map(
+        (marker) =>
+          `<line class="ak-chart-marker-rule" x1="${marker.x}" y1="${frame.top}" x2="${marker.x}" y2="${frame.height - frame.bottom}"/>`,
+      )
+      .join(''),
   };
 }
 
@@ -144,7 +208,7 @@ function points(marks: readonly Mark[], first: readonly number[], frame: Frame):
     .join('');
 }
 
-function overlays(
+function notes(
   options: PlotOptions,
   frame: Frame,
   xAt: (x: string | number) => number | undefined,
@@ -156,7 +220,7 @@ function overlays(
     xAt,
     yAt: (y: number) => scaleY(clampTo(y, options.bounds), options.bounds, frame),
   };
-  return `${markerLayer(options.markers ?? [], plot)}${annotationLayer(options.annotations ?? [], plot)}`;
+  return annotationLayer(options.annotations ?? [], plot);
 }
 
 export function compactLines(
@@ -168,8 +232,13 @@ export function compactLines(
     title: (label: string, series: ChartSeries, index: number) => string;
   },
 ): CompactDrawing {
-  const frame = frameFor(options, LINE_HEIGHT, 8);
+  const edges = sides(options, 8);
   const count = Math.max(labels.length, ...series.map((entry) => entry.values.length), 1);
+  const xAt = (x: string | number) => {
+    const index = labels.indexOf(String(x));
+    return index < 0 ? undefined : pointX(index, count, edges);
+  };
+  const { frame, head, foot, rules } = layout(options, edges, LINE_PLOT, xAt, String);
   const base = scaleY(clampTo(0, options.bounds), options.bounds, frame);
   const paths: string[] = [];
   const marks: Mark[] = [];
@@ -203,14 +272,7 @@ export function compactLines(
   return {
     body: `${boundedGridAndTicks(options.bounds, frame, options.tick)}${categories(labels, frame)}${paths.join(
       '',
-    )}${points(marks, first, frame)}${axisTitles(frame, options.x, options.y)}${overlays(
-      options,
-      frame,
-      (x) => {
-        const index = labels.indexOf(String(x));
-        return index < 0 ? undefined : pointX(index, count, frame);
-      },
-    )}`,
+    )}${rules}${points(marks, first, frame)}${head}${foot}${notes(options, frame, xAt)}`,
     viewBox: { width: frame.width, height: frame.height },
   };
 }
@@ -231,7 +293,12 @@ export function compactScatter(
 ): CompactDrawing {
   const all = tickValues(xBounds);
   const widest = Math.max(1, ...all.map((value) => xTick(value).length)) * CHAR;
-  const frame = frameFor(options, SCATTER_HEIGHT, Math.ceil(widest / 2));
+  const edges = sides(options, Math.ceil(widest / 2));
+  const xAt = (x: string | number) =>
+    typeof x === 'number' ? scaleX(clampTo(x, xBounds), xBounds, edges) : undefined;
+  const { frame, head, foot, rules } = layout(options, edges, SCATTER_PLOT, xAt, (x) =>
+    typeof x === 'number' ? xTick(x) : x,
+  );
   // Every `every`th tick, so their labels never touch.
   const room = (frame.width - frame.left - frame.right) / Math.max(1, all.length - 1);
   const every = Math.max(1, Math.ceil((widest + 8) / room));
@@ -248,11 +315,7 @@ export function compactScatter(
       frame,
       xTick,
       all.filter((_, index) => index % every === 0),
-    )}${points(marks, [], frame)}${axisTitles(frame, options.x, options.y)}${overlays(
-      options,
-      frame,
-      (x) => (typeof x === 'number' ? scaleX(clampTo(x, xBounds), xBounds, frame) : undefined),
-    )}`,
+    )}${rules}${points(marks, [], frame)}${head}${foot}${notes(options, frame, xAt)}`,
     viewBox: { width: frame.width, height: frame.height },
   };
 }

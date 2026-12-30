@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { validate } from '../../src/index.js';
 import { compile } from '../../src/render/render.js';
 
 const chart = (kind: string, labels: string[], series: number[][], extra = ''): string => {
@@ -173,5 +174,44 @@ blocks:
   it('widens the view box for ticks too long for any screen', () => {
     expect(svg([22000, 14000])).toContain('viewBox="0 0 800 300"');
     expect(svg([999999999999, 1])).toMatch(/viewBox="-\d+ 0 \d+ 300"/u);
+  });
+});
+
+describe('long category names on the wide drawing', () => {
+  const names = (labels: string[]): string[] => {
+    const { html } = compile(
+      `version: 1\nmeta: { title: Names }\nblocks:\n  - { type: chart, kind: bar, labels: [${labels.join(', ')}], series: [{ label: Net, values: [${labels.map((_, i) => i + 1).join(', ')}] }] }\n`,
+    );
+    const wide = /<svg viewBox="[^"]*"[\s\S]*?<\/svg>/u.exec(html)?.[0] ?? '';
+    return [
+      ...wide.matchAll(/<text class="ak-chart-label"[^>]*text-anchor="middle">([^<]*)</gu),
+    ].map((match) => match[1] as string);
+  };
+
+  it('are clipped only where neighbours would run into each other', () => {
+    const long = Array.from({ length: 5 }, (_, i) => `Department of regional operations ${i}`);
+    for (const name of names(long)) expect(name).toMatch(/…$/u);
+  });
+
+  it('stay whole when they fit, however long one of them is', () => {
+    const lone = ['Department of regional operations', 'Department of customer care'];
+    expect(names(lone)).toEqual(lone);
+  });
+});
+
+describe('a donut or pie with a value below zero', () => {
+  const warnings = (kind: string, values: number[]) =>
+    validate(
+      `version: 1\nmeta: { title: Parts }\nblocks:\n  - { type: chart, kind: ${kind}, labels: [A, B, C], series: [{ label: Net, values: [${values.join(', ')}] }] }\n`,
+    )
+      .diagnostics.filter((item) => item.severity === 'warning')
+      .map((item) => item.message);
+
+  it('says the value is left out', () => {
+    expect(warnings('donut', [60, 30, -20])).toContainEqual(
+      expect.stringContaining('left out of the slices and the total'),
+    );
+    expect(warnings('pie', [60, 30, -20]).join()).toMatch(/left out of the slices$/u);
+    expect(warnings('donut', [60, 30, 20]).join()).not.toContain('below zero');
   });
 });

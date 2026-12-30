@@ -107,16 +107,43 @@ export function thinnedLabelIndexes(count: number): number[] {
   return indexes;
 }
 
+// Width of one tick character of the mono label face, in viewBox units.
+const LABEL_ADVANCE = 6.3;
+
+/**
+ * How many characters each label may keep so that no two neighbours touch, or
+ * undefined when they all fit as written. The data table holds them whole.
+ */
+function labelRoom(
+  labels: readonly string[],
+  shown: readonly number[],
+  position: (index: number) => number,
+): number | undefined {
+  let room = Number.POSITIVE_INFINITY;
+  let meet = false;
+  for (let at = 1; at < shown.length; at += 1) {
+    const [before, after] = [shown[at - 1] as number, shown[at] as number];
+    const gap = position(after) - position(before);
+    const reach = ((labels[before] ?? '').length + (labels[after] ?? '').length) / 2;
+    meet ||= reach * LABEL_ADVANCE > gap;
+    room = Math.min(room, gap);
+  }
+  return meet ? Math.max(3, Math.floor((room - 8) / LABEL_ADVANCE)) : undefined;
+}
+
 export function categoryLabels(
   labels: string[],
   position: (index: number) => number,
   frame: Frame,
 ): string {
   const parts: string[] = [];
-  for (const index of thinnedLabelIndexes(labels.length)) {
+  const shown = thinnedLabelIndexes(labels.length);
+  const room = labelRoom(labels, shown, position);
+  for (const index of shown) {
+    const label = labels[index] ?? '';
     parts.push(
       `<text class="ak-chart-label" x="${position(index)}" y="${frame.height - frame.bottom + 20}" text-anchor="middle">${escapeText(
-        labels[index] ?? '',
+        room === undefined ? label : clipText(label, room),
       )}</text>`,
     );
   }

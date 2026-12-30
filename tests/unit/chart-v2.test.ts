@@ -181,7 +181,8 @@ describe('narrow drawings', () => {
           annotations: [{ x: 'Down', y: 12, text: 'Churn' }],
         }),
       ) ?? '';
-    expect(svg).toContain('>Up · Launch<');
+    expect(svg).toContain('>Up<');
+    expect(svg).toContain('class="ak-chart-marker-label" x="0" y="78" text-anchor="start">Launch<');
     expect(svg).toContain('class="ak-chart-note-number"');
     for (const text of ['>+10<', '>-3<', '>Total<', '>12<']) expect(svg).toContain(text);
   });

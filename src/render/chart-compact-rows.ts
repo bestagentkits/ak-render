@@ -4,7 +4,13 @@
  * label or figure can collide however many there are or how long they read.
  */
 
-import { COMPACT_WIDTH, type CompactDrawing, rowHeading, STACK_ROW } from './chart-compact.js';
+import {
+  COMPACT_WIDTH,
+  type CompactDrawing,
+  markerLines,
+  rowHeading,
+  STACK_ROW,
+} from './chart-compact.js';
 import { clampTo, round, type TickBounds } from './chart-scales.js';
 import { rectPath } from './chart-svg-parts.js';
 import type { ChartAnnotation, ChartMarker } from './chart-types.js';
@@ -61,14 +67,6 @@ function bar(mark: RowMark, xAt: (value: number) => number, y: number, bounds: T
   )}"><title>${escapeText(mark.title)}</title></path>${zero}`;
 }
 
-/** The label of a row, with the markers that stand at its category. */
-function marked(label: string, index: number, overlays: RowOverlays): string {
-  const at = overlays.markers
-    .filter((marker) => String(marker.x) === overlays.categories[index])
-    .map((marker) => marker.label);
-  return at.length === 0 ? label : `${label} · ${at.join(', ')}`;
-}
-
 /** The numbered annotations, each at its value on the bar of its row. */
 function notes(
   overlays: RowOverlays,
@@ -89,8 +87,8 @@ function notes(
 
 /**
  * One row per category. A lone bar has its figure beside the label; several
- * share the label and each carries its own figure. A marker joins its row's
- * label; an annotation keeps its number at its value on the shared scale.
+ * share the label and each carries its own figure. A marker has a line under
+ * its row's label; an annotation keeps its number at its value on the shared scale.
  */
 export function compactRows(
   rows: readonly CompactRow[],
@@ -109,10 +107,12 @@ export function compactRows(
   const tops: number[] = [];
   let height = 0;
   const body = rows.map((row, index) => {
-    const y = height;
+    const marked = markerLines(overlays.markers, overlays.categories[index], height);
+    const heading = rowHeading(row.label, several ? '' : (row.marks[0]?.figure ?? ''), height);
+    // The bars and what sits on them move down past the marker lines.
+    const y = height + marked.height;
     tops.push(y);
-    height += several ? 27 + row.marks.length * BAR_ROW : STACK_ROW;
-    const label = marked(row.label, index, overlays);
+    height = y + (several ? 27 + row.marks.length * BAR_ROW : STACK_ROW);
     const bars = row.marks.map((mark, position) => {
       const top = y + 21 + position * BAR_ROW;
       const figure = several
@@ -125,7 +125,7 @@ export function compactRows(
         bounds,
       )}${figure}`;
     });
-    return `${rowHeading(label, several ? '' : (row.marks[0]?.figure ?? ''), y)}${bars.join('')}`;
+    return `${heading}${marked.body}${bars.join('')}`;
   });
   return {
     body: `${body.join('')}${notes(overlays, tops, xAt, width)}`,
@@ -152,7 +152,9 @@ export function compactStacked(
   const tops: number[] = [];
   let height = 0;
   const body = rows.map((row, index) => {
-    const y = height;
+    const marked = markerLines(overlays.markers, overlays.categories[index], height);
+    const heading = rowHeading(row.label, row.total, height);
+    const y = height + marked.height;
     tops.push(y);
     let x = 0;
     let line = y + 53;
@@ -167,7 +169,7 @@ export function compactStacked(
       return key;
     });
     height = line + 13;
-    return `${rowHeading(marked(row.label, index, overlays), row.total, y)}<rect class="ak-chart-track" x="0" y="${y + 21}" width="${COMPACT_WIDTH}" height="${BAR}" rx="3"/>${row.segments
+    return `${heading}${marked.body}<rect class="ak-chart-track" x="0" y="${y + 21}" width="${COMPACT_WIDTH}" height="${BAR}" rx="3"/>${row.segments
       .filter((mark) => mark.from !== mark.to)
       .map((mark) => bar(mark, xAt, y + 21, bounds))
       .join('')}${keys.join('')}`;

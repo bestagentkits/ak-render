@@ -231,3 +231,54 @@ test('a donut keeps its total large in a phone card', async ({ page }) => {
     );
   expect(size).toBeGreaterThanOrEqual(20);
 });
+
+/** Long axis titles, marker labels and category names, in the languages that need the most room. */
+const LONG_WORDS = `version: 1
+meta: { title: Long words, locale: vi }
+blocks:
+  - type: chart
+    kind: scatter
+    title: Độ trễ và chi phí
+    data:
+      - { latency: 100, cost: 2 }
+      - { latency: 400, cost: 5 }
+      - { latency: 900, cost: 9 }
+      - { latency: 1200, cost: 12 }
+    x: { field: latency, label: "Thời gian phản hồi trung bình của yêu cầu (mili giây)" }
+    y: { field: cost, label: "Chi phí trung bình trên mỗi nghìn yêu cầu (đô la)" }
+    markers: [{ x: 120, label: "Ngưỡng cam kết dịch vụ hằng tháng" }]
+  - type: chart
+    kind: stacked-bar
+    title: Doanh thu theo kênh
+    labels: [Quý một năm nay, Quý hai năm nay]
+    series:
+      - { label: Trực tuyến, values: [20, 34] }
+      - { label: Đại lý, values: [12, 18] }
+    markers: [{ x: Quý một năm nay, label: "Ra mắt sản phẩm mới cho doanh nghiệp" }]
+  - type: chart
+    kind: bar
+    title: Phòng ban
+    labels: [Phòng Kinh doanh khu vực miền Bắc, Phòng Chăm sóc khách hàng doanh nghiệp, Phòng Nghiên cứu và Phát triển sản phẩm, Phòng Hành chính Nhân sự tổng hợp, Ban Kiểm soát chất lượng dịch vụ]
+    series: [{ label: Net, values: [6, 9, 3, 4, 5] }]
+`;
+
+for (const width of [320, 375, 470, 1024]) {
+  test(`long titles, markers and labels stay whole and apart at ${width}px`, async ({ page }) => {
+    await open(page, `long-words-${width}`, LONG_WORDS, width);
+    for (const chart of await drawings(page)) expect(chart.cut, `${chart.kind} cut`).toBe(0);
+    expect(await collisions(page)).toEqual([]);
+    if (width >= 1024) return;
+    // A narrow drawing wraps the long names over lines rather than clipping them.
+    const said = await page.$$eval('.ak-chart-compact', (drawn) =>
+      drawn.map((svg) =>
+        [...svg.querySelectorAll('.ak-chart-axis-title, .ak-chart-marker-label')]
+          .map((text) => text.textContent)
+          .join(' '),
+      ),
+    );
+    expect(said[0]).toContain('Ngưỡng cam kết dịch vụ hằng tháng');
+    expect(said[0]).toContain('Chi phí trung bình trên mỗi nghìn yêu cầu (đô la)');
+    expect(said[0]).toContain('Thời gian phản hồi trung bình của yêu cầu (mili giây)');
+    expect(said[1]).toContain('Ra mắt sản phẩm mới cho doanh nghiệp');
+  });
+}
