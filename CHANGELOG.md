@@ -9,6 +9,56 @@ Release mechanics and the compatibility contract live in
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-30
+
+The 12 built-in themes now each look distinct, and pages read and print better on
+phones, from a dark scheme and on paper. Editable pages reorder blocks by
+dragging, saved documents can restore single blocks, and agents get theme
+descriptions and clearer errors.
+
+**Pages and slide decks rendered with a built-in preset, including the default
+`editorial`, change their appearance and emitted bytes.** Compiled pages also
+preload their embedded faces, which adds about 50 to 150 KB to a file. Pin
+0.8.0 if you need the earlier output.
+
+This release publishes the npm package and the plugin files. It deploys no Cloud
+Worker, so a hosted server gets the hosted changes listed here only with its next
+Worker deployment.
+
+### Changed
+
+- The 12 built-in theme presets now look clearly different, not only in accent
+  and display face. Each has its own page atmosphere, hero, section heads,
+  panels, KPIs, tables and light and dark palette, through a new `skin` theme
+  recipe (`skin: none` turns it off). Pages rendered with a built-in preset,
+  including the default `editorial`, change their appearance and emitted bytes,
+  and so do slide decks. (#511)
+- `themes` (CLI and both MCP servers) lists each preset's mood, best use, fonts
+  and light colours, one line each, and `themes <name>` (MCP: `name`) gives one
+  preset in full. (#512)
+- MCP servers now serve a tool-based `ak-render` skill, with a section for the
+  local or the hosted server, plus reference files for themes, recipes, common
+  diagnostics and `patch`. `npx skills add` still installs the CLI skill, which
+  gains the same references. (#512, #295)
+- The local MCP `render` and `validate` tools also take `file`, a spec file, in
+  place of `spec`. Errors name the next step: a path passed as `spec`, a missing argument, and
+  near names for an unknown theme, block type or motion recipe. A `patch` that
+  applies nothing no longer echoes the spec back. (#512)
+- Pages read better without a pointer or a wide screen: uncrowded charts show
+  their values, a single line gets an area wash, sparse charts scale to phones,
+  `metric-breakdown` is a card, long KPI figures such as "182 ms" no longer
+  wrap, four KPI cards sit in one row where they fit and pair up on phones, and
+  long title words fit a 320 px screen. Phone tables lose a stray header
+  underline and a doubled card border. (#513)
+- The landing page clarifies OAuth inactivity expiry, the local MCP
+  `publish` tool and the minimum Node.js version. (#504)
+- The AK Render landing page now opens a sample slide deck and an editable
+  document, shows Canvas Studio and links to 3D and social post demos. (#502)
+- Canvas Studio keeps offscreen clipped artboards out of the browser's paint
+  work, reuses unchanged SVG roots and narrows pointer picks before checking
+  geometry and locks. [Stage measurements](./docs/canvas-profile.md) cover
+  100 to 20,000 layers on software rendering. Hardware checks remain open. (#263)
+
 ### Added
 
 - The 3D benchmark reports measured live-model tokens and round-trips for the
@@ -21,76 +71,14 @@ Release mechanics and the compatibility contract live in
 - `document restore` takes `blocks` (CLI `--block`), locally and hosted, to
   bring back only those blocks from a revision. The hosted `document` tool and
   REST API also read single blocks (`blocks`), and their diff and conflict
-  answers name changed blocks inside other blocks.
-
-### Fixed
-
-- The hosted `validate` also refuses a theme preset that is not built in.
-- `validate` (CLI and local MCP) reports a theme preset that `render` would not
-  find, at `$.theme.preset` or `$.theme.extends`, naming the closest one. The
-  local MCP `file` argument now says which file is a directory or empty, and what
-  to pass instead.
-- A page printed or exported to PDF from a dark scheme, by the system setting or
-  the theme toggle, uses the light palette, so text stays readable on white
-  paper. `export --format pdf --scheme dark` of a page now gives a light PDF;
-  decks keep the chosen scheme. (#515)
-- With background graphics off, primary button labels and the recommended plan
-  badge keep their fill, the feature matrix's "not included" cross prints, and
-  wrapped metric breakdown shares stay right-aligned.
-- Every preset keeps the edge shade that shows a table scrolls sideways.
-- A live preview frame paints once its embedded faces are ready, so a title no
-  longer wraps in a system font and then shifts the page.
-- A compiled page preloads its embedded heading and body faces, so a long title
-  no longer paints in a system font and then moves the page. Those faces appear
-  twice in the file (about 50 to 150 KB more).
-- Gradient figures, call-to-action titles and outlined marquee words print in
-  solid ink, so they no longer vanish when background graphics are off.
-- KPI figures in one grid share one size, a long hero title word shrinks the
-  title only as far as it needs to on a phone, metric breakdown labels no longer
-  break inside a word in print, and `newspaper` pads its bordered comparison.
-
-### Changed
-
-- The 12 built-in theme presets now look clearly different, not only in accent
-  and display face. Each has its own page atmosphere, hero, section heads,
-  panels, KPIs, tables and light and dark palette, through a new `skin` theme
-  recipe (`skin: none` turns it off). Pages rendered with a built-in preset,
-  including the default `editorial`, change their appearance. (#511)
-- `themes` (CLI and both MCP servers) lists each preset's mood, best use, fonts
-  and light colours, one line each, and `themes <name>` (MCP: `name`) gives one
-  preset in full. (#512)
-
-- MCP servers now serve a tool-based `ak-render` skill, with a section for the
-  local or the hosted server, plus reference files for themes, recipes, common
-  diagnostics and `patch`. `npx skills add` still installs the CLI skill, which
-  gains the same references. (#512, #295)
-
-- The local MCP `render` and `validate` tools take `file` instead of `spec`.
-  Errors name the next step: a path passed as `spec`, a missing argument, and
-  near names for an unknown theme, block type or motion recipe. A `patch` that
-  applies nothing no longer echoes the spec back. (#512)
-- Pages read better without a pointer or a wide screen: uncrowded charts show
-  their values, a single line gets an area wash, sparse charts scale to phones,
-  `metric-breakdown` is a card, and long KPI figures such as "182 ms" no longer
-  wrap. Phone tables lose a stray header underline and a doubled card border.
-  (#513)
-
-- The landing page clarifies OAuth inactivity expiry, the local MCP
-  `publish` tool and the minimum Node.js version. (#504)
-
-- The AK Render landing page now opens a sample slide deck and an editable
-  document, shows Canvas Studio and links to 3D and social post demos. (#502)
-
-- Canvas Studio keeps offscreen clipped artboards out of the browser's paint
-  work, reuses unchanged SVG roots and narrows pointer picks before checking
-  geometry and locks. [Stage measurements](./docs/canvas-profile.md) cover
-  100 to 20,000 layers on software rendering. Hardware checks remain open. (#263)
-
-### Added
-
-- Production enables Cloud Documents for pages, slide decks and Canvas designs.
-  Live preview supports hosted media, and report destinations default to
-  private access. Local files still require an explicit upload. (#508)
+  answers name changed blocks inside other blocks. A block without a written
+  `id` is matched by its content, so the restore is refused when it may have
+  been rewritten or moved, and a changed asset left in place is listed in
+  `keptAssets`.
+- The Cloud Worker configuration enables Cloud Documents for pages, slide decks
+  and Canvas designs in production. Live preview supports hosted media, and
+  report destinations default to private access. Local files still require an
+  explicit upload. (#508)
 - [Canvas prototypes](./docs/canvas-prototype.md) connect screens with typed
   links, transitions, overlays and Back. The optional local command writes a
   standalone keyboard-accessible HTML preview with static routes for print and
@@ -106,7 +94,6 @@ Release mechanics and the compatibility contract live in
   its position and affected connectors in place. Wide uppercase and mixed
   labels fit the cards in both the editor and published diagrams.
   (#273, #483, #484, #485, #489)
-
 - The opt-in [local Canvas registry](./experiments/canvas-registry/README.md)
   supports private and community libraries, independent review, caller-scoped
   discovery, offline pins, rollback and revocation. Each extension release
@@ -126,18 +113,15 @@ Release mechanics and the compatibility contract live in
 - Optional local [Canvas task branches](./docs/canvas-tasks.md) let a human
   review each agent's proposed artboard edits, detect changes to shared tokens
   and components, cancel work, approve a merge or undo it. (#266)
-
 - Optional Canvas Cloud collaboration keeps Studio on the user's machine.
   Explicit uploads, document grants, layer comments, recent activity, revision
   checks and local copies let people compare concurrent edits before choosing
   what to save. The Cloud panel omits empty change notices. Editors can
   download a separate draft when a newer lock prevents restoration. [Guide](./docs/canvas-cloud.md) (#265, #461, #466)
-
 - A separate [Canvas graphics experiment](./experiments/canvas-graphics/README.md)
   adds Boolean paths, editable masks and networks, explicit outline and raster
   effects, and a bounded static PDF reader. Each import keeps the original
   PDF and reports conversion limits per object. (#269)
-
 - A [local Canvas import experiment](./experiments/canvas-import/README.md)
   converts approved HTML and static TSX snapshots into editable layers and
   reusable components. It records private source mappings and omissions,
@@ -150,7 +134,6 @@ Release mechanics and the compatibility contract live in
   embedded editing, offline handoff and reader output before a Canvas
   release. The [release matrix](./docs/canvas-matrix.md) records the open
   hardware, native input and Figma checks. (#264)
-
 - `canvas export --format editable-html` creates a private offline editor for
   the whole design. Edit plain text, move layers, save an independent copy or
   download the native source. Publish a single frame without the editor or
@@ -166,9 +149,33 @@ Release mechanics and the compatibility contract live in
 
 ### Fixed
 
+- The hosted `validate` also refuses a theme preset that is not built in.
+- `validate` (CLI and local MCP) reports a theme preset that `render` would not
+  find, at `$.theme.preset` or `$.theme.extends`, naming the closest one. The
+  local MCP `file` argument now says which file is a directory or empty, and what
+  to pass instead.
+- A page printed or exported to PDF from a dark scheme, by the system setting or
+  the theme toggle, uses the light palette, so text stays readable on white
+  paper. `export --format pdf --scheme dark` of a page now gives a light PDF;
+  decks keep the chosen scheme. (#515)
+- With background graphics off, primary button labels and the recommended plan
+  badge keep their fill, the feature matrix's "not included" cross prints, and
+  wrapped metric breakdown shares stay right-aligned.
+- Charts print whole, phone chart canvases stay clear and their labels no longer
+  stack.
+- Every preset keeps the edge shade that shows a table scrolls sideways.
+- A live preview frame paints once its embedded faces are ready, so a title no
+  longer wraps in a system font and then shifts the page.
+- A compiled page preloads its embedded heading and body faces, so a long title
+  no longer paints in a system font and then moves the page. Those faces appear
+  twice in the file (about 50 to 150 KB more). (#517)
+- Gradient figures, call-to-action titles and outlined marquee words print in
+  solid ink, so they no longer vanish when background graphics are off.
+- KPI figures in one grid share one size, a long hero title word shrinks the
+  title only as far as it needs to on a phone, metric breakdown labels no longer
+  break inside a word in print, and `newspaper` pads its bordered comparison.
 - Cloud smoke tests check the registered OAuth audience on staging and
   the official Worker fallback hostname. (#509)
-
 - The Canvas Studio import test now uses enough refused files to scroll
   60 pixels with different system fonts. It checks the exact position before
   and after the list is rebuilt. Studio behavior is unchanged. (#499)
@@ -181,7 +188,6 @@ Release mechanics and the compatibility contract live in
 - Frame exports now judge clipping against the artboard’s position on the canvas.
   An artboard far from the origin could incorrectly report its visible layers as
   outside the frame. (#482)
-
 - Canvas command help lists local commands first again and includes the
   optional Cloud commands at the end. (#470)
 - The suggested-command check distinguishes static Canvas CLI usage and
@@ -192,7 +198,6 @@ Release mechanics and the compatibility contract live in
 - The graphics experiment keeps hard edges on bounded integer enlargements
   of pixel-aligned PDF images at 1:1. Each fractional placement reports the
   risk of interpolation even at 1:1. (#464)
-
 - Static Canvas import now flags encoded JSX text for review even after
   repeated spaces or line breaks. HTML entities still decode as read-only
   text in the source map. (#471)

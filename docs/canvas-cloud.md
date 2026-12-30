@@ -14,22 +14,18 @@ this. Hidden layers, embedded assets and preserved extension data travel too.
 A shared design is independent of the original. Changes to either one never
 update the other or refresh a [pinned frame](./canvas-bridge.md).
 
-## Get the current CLI
+## Get the CLI
 
-The npm 0.8.0 release predates `canvas cloud`. Build the CLI from the main
-branch with Node.js 20.11 or newer and pnpm 9.15.0.
+`canvas cloud` ships in `@bestagentkits/render` 0.9.0 and later. Version 0.8.0
+does not have it. Install it with Node.js 20.11 or newer.
 
 ```sh
-git clone --branch main --depth 1 https://github.com/bestagentkits/ak-render.git
-cd ak-render
-pnpm install --frozen-lockfile
-pnpm build
-node dist/cli.js canvas cloud --help
+npm install -g @bestagentkits/render@0.9.0
+ak-render canvas cloud --help
 ```
 
-In the examples below, replace `ak-render` with `node dist/cli.js` from
-that directory. Set `AK_RENDER_CLOUD_URL=https://render.agentkit.best`
-and supply your personal API key through your environment after the build.
+Set `AK_RENDER_CLOUD_URL=https://render.agentkit.best` and supply your personal
+API key through your environment after the install.
 
 ## Start a collaboration
 

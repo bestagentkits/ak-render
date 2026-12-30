@@ -27,7 +27,7 @@ Inside a session, `/plugin` opens the same marketplace and install flow.
 | Component | What it does |
 | --- | --- |
 | Skill `ak-render` | Teaches Claude the loop: brief, Page Spec, validate, render, inspect. Includes three example specs (report, dashboard, architecture review) and instructions for slide decks, presenter view and video export. |
-| Local MCP server `ak-render` | Runs `npx -y @bestagentkits/render@0.8.0 mcp` on your machine and exposes its tools, among them `catalog`, `search-catalog`, `describe`, `recipes`, `recipe`, `validate`, `render` and `themes`, which the skill uses. |
+| Local MCP server `ak-render` | Runs `npx -y @bestagentkits/render@0.9.0 mcp` on your machine and exposes its tools, among them `catalog`, `search-catalog`, `describe`, `recipes`, `recipe`, `validate`, `render` and `themes`, which the skill uses. |
 
 There are no hooks, commands, agents or remote servers.
 
@@ -47,7 +47,7 @@ AK Render service needs an AgentKit account and is not part of this plugin.
 
 - Node.js 20.11 or later, with `npx` on `PATH`.
 - Network access to the npm registry the first time `npx` fetches
-  `@bestagentkits/render@0.8.0`. After that, compiling is fully offline.
+  `@bestagentkits/render@0.9.0`. After that, compiling is fully offline.
 
 If Node is missing or too old, the MCP server fails to start and the skill
 tells you to install Node.js; it does not fall back to hand-written HTML.
@@ -79,7 +79,7 @@ data.
 ## What runs, what is sent, and privacy
 
 - **Local compilation.** `npx` downloads the pinned package
-  `@bestagentkits/render@0.8.0` and its runtime dependencies from npm. The
+  `@bestagentkits/render@0.9.0` and its runtime dependencies from npm. The
   compiler reads specs and writes HTML locally without an account or uploads.
   The plugin collects no telemetry. A page can load remote media only when
   its spec opts in through `policy.network`.
@@ -90,7 +90,7 @@ data.
   Standalone decks and `--presenter` files start no listener.
 - **Docs Studio.** Studio runs locally and can retain unsaved drafts in your
   browser. On a shared device, discard drafts before leaving.
-- **Cloud Docs.** On an enabled staging server, use `docs cloud push` only
+- **Cloud Docs.** On a server that enables them, use `docs cloud push` only
   with permission to upload the selected source, including any notes, hidden
   slides and embedded media. Cloud Studio reads from that service and sends
   saved revisions and posted comments to it. Share the published copy if the
