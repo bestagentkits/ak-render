@@ -103,9 +103,6 @@ function readRequest(args: Record<string, unknown>, cwd: string): Request {
     throw new ToolArgumentError('"allowFallback" only applies to format pptx');
   }
   const show = optionalBoolean(args, 'show');
-  if (slides !== undefined && !show) {
-    throw new ToolArgumentError('"slides" picks the pictures to attach; add show: true');
-  }
   const theme = optionalTheme(args);
   const width = numberWithin(args, 'width', 320, 3840);
   return {
@@ -209,6 +206,9 @@ async function exportPicture(request: Request, context: McpContext): Promise<Too
   }
   if (!deck && request.slides !== undefined) {
     throw new ToolArgumentError('"slides" picks slides of a deck; a page is one picture');
+  }
+  if (request.slides !== undefined && !request.show) {
+    throw new ToolArgumentError('"slides" picks the pictures to attach; add show: true');
   }
   const deckSpec = deck ? themedDeck(request) : undefined;
   const compiled = deck
