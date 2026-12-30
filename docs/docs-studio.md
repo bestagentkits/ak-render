@@ -78,7 +78,9 @@ anything inside `.ak-docs/`, and never writes a page over an existing `.yaml`,
 can open only that file. It lists and searches documents, opens them in the
 same editor an editable page carries, shows history with preview, changes and
 restore, imports an editable page with its history, and exports. Press `/` to
-search and use the arrow keys to move through the list.
+search and use the arrow keys to move through the list. On a narrow screen the
+header takes two rows: the list button and title, then the actions, with the
+theme switch drawn as a half circle.
 
 The app speaks English or Vietnamese, following the browser's language, with a
 switch in the sidebar; new documents take that language. A file broken or

@@ -69,6 +69,10 @@ export const DOCS_STUDIO_HTML = `<!doctype html>
       <p class="eyebrow kicker" data-t="welcomeEyebrow">Local and offline</p>
       <h2 data-t="welcomeTitle">Pick a document, or start one.</h2>
       <p data-t="welcomeText">Files stay in this folder as plain YAML or JSON. Every save is kept in history.</p>
+      <div class="welcome-actions">
+        <button type="button" id="welcome-new" class="btn primary" data-t="newDocument">New document</button>
+        <button type="button" id="welcome-import" class="btn" data-t="importPage">Import a page</button>
+      </div>
     </div>
     <div id="problem" class="welcome" role="alert" hidden>
       <h2 id="problem-title" tabindex="-1"></h2>
@@ -200,6 +204,8 @@ input[type="search"], input:not([type]) { width: 100%; min-height: 34px; padding
 .doc[aria-current="true"] { background: var(--soft); border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
 .doc b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pill { justify-self: start; margin-top: 2px; padding: 0 7px; border-radius: 99px; background: var(--warn); color: var(--warn-ink); font-size: 11px; }
+/* A file Studio has no history for yet is as it should be: a note, not a warning. */
+.pill[data-status="untracked"] { background: color-mix(in srgb, var(--ink) 7%, transparent); color: var(--muted); }
 .hint { margin: 4px 0; color: var(--muted); font-size: 12px; }
 .stage { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 10px 16px; border-bottom: 1px solid var(--line); background: var(--panel); }
@@ -207,7 +213,7 @@ input[type="search"], input:not([type]) { width: 100%; min-height: 34px; padding
 .heading h2 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .banner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 16px; background: var(--warn); color: var(--warn-ink); }
-body.cloud :is(#new, #import, #rename, #duplicate) { display: none; }
+body.cloud :is(#new, #import, .welcome-actions, #rename, #duplicate) { display: none; }
 .opening-slot { position: relative; height: 0; z-index: 4; }
 .opening.passing { pointer-events: none; }
 .opening { position: absolute; top: 0; left: 0; right: 0; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 16px; background: var(--soft); border-bottom: 1px solid var(--line); }
@@ -225,6 +231,8 @@ body.cloud :is(#new, #import, #rename, #duplicate) { display: none; }
 .welcome { border-top: 1px solid var(--line); }
 .welcome h2 { font-size: 32px; line-height: 1.12; margin: 10px 0; text-wrap: balance; }
 .welcome p { color: var(--muted); }
+.welcome-actions { display: grid; gap: 8px; width: min(100%, 220px); margin: 20px auto 0; }
+.welcome-actions .btn { min-height: 44px; }
 #problem { max-width: 46ch; overflow-wrap: anywhere; }
 #problem h2 { font-size: 24px; }
 #problem-next { white-space: pre-wrap; }
@@ -278,6 +286,16 @@ dialog.wide iframe { flex: 1; border: 0; width: 100%; }
   .history { position: fixed; inset: 0 0 0 auto; width: min(340px, 100vw); z-index: 10; box-shadow: var(--shadow); }
   .btn { min-height: 44px; }
   #list-toggle { display: inline-block; }
+  /* Two rows: the list button with the title, then every action on one line. */
+  .toolbar { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px; padding: 8px 12px; }
+  .actions { grid-column: 1 / -1; gap: 4px; }
+  .actions .btn { flex: 1 1 auto; min-width: 44px; padding: 6px 3px; font-size: 13px; white-space: nowrap; }
+  .actions #theme { flex: 0 0 44px; font-size: 0; }
+  .actions #theme::after { content: "◐" / ""; font-size: 18px; }
+  /* Without a document there is nothing to act on: one row is enough. */
+  body:not(.doc-open) .actions .btn:disabled { display: none; }
+  body:not(.doc-open) .toolbar { grid-template-columns: auto minmax(0, 1fr) auto; }
+  body:not(.doc-open) .actions { grid-column: auto; }
   body:not(.doc-open), body.with-history:not(.doc-open) { grid-template-rows: minmax(0, 1fr) auto; }
   body:not(.doc-open) .frame-host { display: none; }
   body.doc-open { grid-template-rows: minmax(0, 1fr); }

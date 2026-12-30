@@ -11,6 +11,8 @@ Release mechanics and the compatibility contract live in
 
 ### Added
 
+- Docs Studio's empty state has **New document** and **Import a page**
+  buttons. (#524)
 - The 3D benchmark reports measured live-model tokens and round-trips for the
   bars, network and globe tasks, naming their source; the other fixtures keep
   the labelled estimate. (#183)
@@ -33,6 +35,8 @@ Release mechanics and the compatibility contract live in
 - The floating editor bar is opaque, so charts do not show through it, and the
   save options arrow is joined to **Save**, so it no longer reads as part of
   **More**. In Docs Studio the bar stays on one row on a 1440 px screen. (#524)
+- Docs Studio's header takes two rows instead of three on a phone, and the
+  "not opened yet" label is no longer coloured as a warning. (#524)
 - The hosted `validate` also refuses a theme preset that is not built in.
 - `validate` (CLI and local MCP) reports a theme preset that `render` would not
   find, at `$.theme.preset` or `$.theme.extends`, naming the closest one. The
