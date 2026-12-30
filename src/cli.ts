@@ -400,6 +400,11 @@ function repairCommand(args: string[], io: CliIo, flags: Flags): number {
     io.stderr(`repaired: ${change.path}: ${change.rule}\n`);
   }
   const errors = result.diagnostics.filter((item) => item.severity === 'error');
+  // A repair that could not be written is why nothing changed: say it too.
+  reportDiagnostics(
+    io,
+    result.diagnostics.filter((item) => item.code === 'SPEC_PATCH_ERROR'),
+  );
   reportDiagnostics(io, errors);
   reportFixes(io, errors);
   const where = flags.out === undefined ? '' : ` to ${flags.out}`;

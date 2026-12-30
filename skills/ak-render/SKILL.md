@@ -377,7 +377,8 @@ These go beyond the core loop above. Reach for one when it saves a round trip.
 ## Newer than 0.9.0
 
 - **More MCP `file`, and `export`.** On a local server `repair` (fixes the file
-  in place), `audit-ui`, `audit-motion` and `publish` take `file` too. `export`
+  in place, keeping comments and layout; a file it cannot edit in place is
+  left unwritten with a warning), `audit-ui`, `audit-motion` and `publish` take `file` too. `export`
   writes a spec or deck to PNG, PDF or (deck) PPTX with a local browser, and
   `show: true` returns the PNG so you can look at the page.
 - **Fixes for common guesses.** `validate` with `suggest` and `repair` rename

@@ -66,8 +66,10 @@ for the options and the failure codes.
    several items) for you to choose. Apply one fix per diagnostic, then
    validate again. `ak-render repair page.yaml --out page.yaml` applies only
    the safe fixes, revalidates and logs each change; it keeps YAML comments
-   when it can replay the edit in place (otherwise it re-emits the spec), and
-   it never deletes a field, changes data or picks between guesses.
+   when it can replay the edit in place (otherwise it re-emits the spec; the
+   MCP `repair` with `file` leaves the file unwritten instead, as does any
+   repair that would round a very large integer), and it never deletes a
+   field, changes data or picks between guesses.
    Common wrong names are safe renames when exactly one target fits (`time` or
    `date` to `when`, `description` or `body` to `text`, `checked` to `done`,
    `children` to `blocks`), a number where text is wanted is quoted as written,

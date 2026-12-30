@@ -24,6 +24,11 @@ export type RepairMode = 'safe';
 
 export interface RepairOptions extends ParseOptions {
   mode?: RepairMode;
+  /**
+   * The text will replace its own source: when the fixes cannot be made in
+   * place, report the spec as not repaired instead of re-emitting it.
+   */
+  inPlace?: boolean;
 }
 
 export interface RepairChange {
@@ -50,7 +55,8 @@ export interface RepairResult {
    * The repaired spec as text in the input's format, present when the input
    * was text and something changed. Only the fixed values are written anew;
    * an edit that cannot be made in place (through a YAML alias, say) re-emits
-   * YAML without comments.
+   * YAML without comments, unless `inPlace` was asked for. When no faithful
+   * text can be written, nothing is changed and a warning says so.
    */
   text?: string;
 }
@@ -96,7 +102,8 @@ export function repair(input: unknown, options: RepairOptions = {}): RepairResul
   }
 
   let spec: JsonValue = parsed;
-  let report = validate(spec, { suggest: true });
+  const first = validate(spec, { suggest: true });
+  let report = first;
   const changes: RepairChange[] = [];
 
   const written = numberSources(input);
@@ -152,7 +159,8 @@ export function repair(input: unknown, options: RepairOptions = {}): RepairResul
   };
   if (typeof input === 'string' && changes.length > 0) {
     const text = repairedText(input, spec, changes, options);
-    if (text !== undefined) result.text = text;
+    if (text === undefined) return notRepaired(parsed, first, changes.length);
+    result.text = text;
   }
   return result;
 }
@@ -256,14 +264,15 @@ function renamedTo(fix: DiagnosticFix): string[] {
 /**
  * Serialize the repaired spec in the input's format. The fixes are spliced into
  * the source, so only the values they change are written anew. Should that not
- * reproduce the repaired spec (an edit through a YAML alias, for one), YAML is
- * re-emitted; JSON with integers too large to keep is left alone.
+ * reproduce the repaired spec (an edit through a YAML alias, for one), the spec
+ * is re-emitted, except over its own source (`inPlace`) or when integers too
+ * large to keep would be rounded: then there is no text to offer.
  */
 function repairedText(
   input: string,
   spec: JsonValue,
   changes: readonly RepairChange[],
-  options: ParseOptions,
+  options: RepairOptions,
 ): string | undefined {
   const format = options.format ?? (/^\s*[[{]/u.test(input) ? 'json' : 'yaml');
   const text = spliceRepair(
@@ -276,9 +285,30 @@ function repairedText(
   } catch {
     // Not readable as spliced; re-emit below.
   }
-  if (format === 'yaml') return stringify(spec, { lineWidth: 0 });
+  if (options.inPlace) return undefined;
   const large = [...input.matchAll(/(?<![\w."])-?\d{16,}(?![\w."])/gu)];
-  return large.some(([digits]) => !Number.isSafeInteger(Number(digits)))
-    ? undefined
+  if (large.some(([digits]) => !Number.isSafeInteger(Number(digits)))) return undefined;
+  return format === 'yaml'
+    ? stringify(spec, { lineWidth: 0 })
     : `${JSON.stringify(spec, null, 2)}\n`;
+}
+
+/** The result for fixes that have no faithful text: the input stands as it was. */
+function notRepaired(spec: JsonValue, report: ValidateResult, fixes: number): RepairResult {
+  return {
+    ok: report.ok,
+    changed: false,
+    changes: [],
+    diagnostics: [
+      ...report.diagnostics,
+      {
+        code: 'SPEC_PATCH_ERROR',
+        severity: 'warning',
+        path: '$',
+        message: `not repaired: ${fixes} safe fix(es) cannot be made in place without rewriting the rest of the file (a YAML alias, a duplicate key or a very large integer is in the way); apply them by hand`,
+      },
+    ],
+    summary: report.summary,
+    spec,
+  };
 }

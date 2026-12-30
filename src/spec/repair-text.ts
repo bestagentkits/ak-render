@@ -53,9 +53,6 @@ function locate(text: string, pointer: string): Node | undefined {
   return isNode(node) ? node : undefined;
 }
 
-const splice = (text: string, start: number, end: number, value: string): string =>
-  `${text.slice(0, start)}${value}${text.slice(end)}`;
-
 /** A rename of one key within its map; its value is not touched. */
 function renameKey(text: string, from: string, to: string, format: Format): string | undefined {
   const parent = from.slice(0, from.lastIndexOf('/'));
@@ -71,7 +68,7 @@ function renameKey(text: string, from: string, to: string, format: Format): stri
   const key = pair?.key;
   if (!isScalar(key) || !key.range) return undefined;
   const renamed = written(name(to), key.type, format, false);
-  return splice(text, key.range[0], key.range[1], renamed);
+  return `${text.slice(0, key.range[0])}${renamed}${text.slice(key.range[1])}`;
 }
 
 /** A string or other scalar as source, in the quoting the replaced one had. */
@@ -102,36 +99,37 @@ function replaceValue(
   if (node === undefined || !node.range) return undefined;
   const [start, end] = node.range;
   const source = text.slice(start, end);
-  // A block scalar's range takes its last line break with it.
-  const tail = source.endsWith('\n') ? '\n' : '';
+  const block =
+    isScalar(node) && (node.type === Scalar.BLOCK_FOLDED || node.type === Scalar.BLOCK_LITERAL);
+  // A block scalar's range takes its closing line breaks, and the comment after
+  // its indicator, with it. Both stay behind the value written in its place.
+  const comment = block ? (/^[|>][^\s#]*([ \t]+#[^\r\n]*)/u.exec(source)?.[1] ?? '') : '';
+  const tail = `${comment}${/(?:[ \t]*\r?\n)*$/u.exec(source)?.[0] ?? ''}`;
+  // The range starts after a tag, which would retype what replaces the node.
+  const head = node.tag === undefined ? text.slice(0, start) : withoutTag(text.slice(0, start));
+  const put = (written: string): string => `${head}${written}${text.slice(end)}`;
 
   if (isScalar(node) && (value === null || typeof value !== 'object')) {
     const wasNumber = typeof node.value === 'number' && typeof value === 'string';
-    return splice(text, start, end, `${written(value, node.type, format, wasNumber)}${tail}`);
+    return put(`${written(value, node.type, format, wasNumber)}${tail}`);
   }
 
   const same = node.toJSON() as JsonValue;
   // Wrapped in a one-item list: the written value becomes the item.
   if (Array.isArray(value) && value.length === 1 && jsonEqual(same, value[0] as JsonValue)) {
     if (isCollection(node) && !node.flow) {
-      return splice(text, start, end, `- ${source.replace(/\n(?=[^\r\n])/gu, '\n  ')}`);
+      return put(`- ${source.replace(/\n(?=[^\r\n])/gu, '\n  ')}`);
     }
-    const item =
-      isScalar(node) && node.type === Scalar.PLAIN && /[[\]{},]/u.test(source)
-        ? JSON.stringify(node.value)
-        : source.trimEnd();
-    return splice(text, start, end, `[${item}]${tail}`);
+    return put(
+      isScalar(node) ? `[${asItem(node, source)}]${tail}` : `[${source.trimEnd()}]${tail}`,
+    );
   }
 
   // Wrapped under a key, as a lone title is.
   const [only, more] = isPlainObject(value) ? Object.entries(value) : [];
   if (isScalar(node) && only !== undefined && more === undefined && jsonEqual(same, only[1])) {
     const key = format === 'json' ? JSON.stringify(only[0]) : only[0];
-    const item =
-      node.type === Scalar.PLAIN && /[[\]{},]/u.test(source)
-        ? JSON.stringify(node.value)
-        : source.trimEnd();
-    return splice(text, start, end, `{ ${key}: ${item} }${tail}`);
+    return put(`{ ${key}: ${asItem(node, source)} }${tail}`);
   }
 
   // Any other new value is written inline where the old one stood.
@@ -140,5 +138,32 @@ function replaceValue(
     format === 'json'
       ? JSON.stringify(value)
       : stringify(value, { collectionStyle: 'flow', lineWidth: 0 }).trimEnd();
-  return splice(text, start, end, `${inline}${tail}`);
+  return put(`${inline}${tail}`);
+}
+
+/**
+ * A scalar as the source of a flow item. A block scalar has no flow form and a
+ * tagged string loses its tag, so both are quoted; so is a plain scalar that
+ * brackets would cut apart. A number keeps the digits the author wrote.
+ */
+function asItem(node: Scalar, source: string): string {
+  if (typeof node.value === 'string') {
+    const block = node.type === Scalar.BLOCK_FOLDED || node.type === Scalar.BLOCK_LITERAL;
+    const cut = node.type === Scalar.PLAIN && /[[\]{},]/u.test(source);
+    if (block || cut || node.tag !== undefined) return JSON.stringify(node.value);
+  }
+  return source.trimEnd();
+}
+
+/** The text before a node, without the tag written for that node. */
+function withoutTag(before: string): string {
+  const tag = /(?<=^|[\s[{,])!(?:<[^>\s]*>|[^\s,[\]{}]*)(?=(?:\s+&[^\s,[\]{}]+)?\s*$)/u.exec(
+    before,
+  );
+  if (tag === null) return before;
+  const rest = before.slice(tag.index + tag[0].length);
+  const lead = before.slice(0, tag.index);
+  return /^[ \t]*\r?\n/u.test(rest)
+    ? `${lead.replace(/[ \t]+$/u, '')}${rest}`
+    : `${lead}${rest.replace(/^[ \t]+/u, '')}`;
 }
