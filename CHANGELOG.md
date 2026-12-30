@@ -56,12 +56,14 @@ Release mechanics and the compatibility contract live in
 - Docs Studio's header takes two rows instead of three on a phone, and the
   "not opened yet" label is no longer coloured as a warning. (#524)
 - Funnel, waterfall, heatmap and gauge charts fit a phone and a narrow card:
-  under 560px they switch to a narrow drawing with readable labels and every
-  value on screen, instead of scrolling values out of sight or shrinking text.
+  under 560px they switch to a narrow drawing with readable labels, instead of
+  scrolling values out of sight or shrinking text. Every value is on screen
+  except a heatmap cell's, which shows on hover or focus as on the wide drawing.
   The wide drawing is unchanged. (#526)
-- A KPI card with a signed `delta` and no `trend` shows the arrow and verdict
-  its sign states, not a neutral arrow. A written `trend` is kept as it is.
-  (#526)
+- A KPI card with a signed `delta` and no `trend` shows the arrow its sign
+  states, not a neutral arrow. It is judged good or bad only when `good` is
+  written, and a delta without a digit states no direction. A written `trend` is
+  kept as it is. (#526)
 - A page with a Vietnamese `meta.locale` no longer mixes English into its own
   chrome: badges, chart and table labels, buttons, the calendar, the words the
   page script writes after load and screen-reader text are in Vietnamese, VND
@@ -76,8 +78,8 @@ Release mechanics and the compatibility contract live in
   (#526)
 - A diagram without an adapter names nodes by label instead of repeating raw
   ids, gathers each node's outgoing connections under it, numbers a sequence,
-  turns long or narrow chains vertical, and drops a drawing title that repeats
-  the block heading. Slides keep their compact list. (#525)
+  turns long or narrow chains vertical, and drops a drawing title or `caption`
+  that repeats the block heading. Slides keep their compact list. (#525)
 - The still picture of a 3D scene (no JavaScript, no WebGL, print, export) shows
   its floor, contact shadows and shaded solids instead of flat circles. (#525)
 - `validate` suggests and `repair` applies safe fixes for common wrong names
