@@ -40,6 +40,8 @@ Release mechanics and the compatibility contract live in
 
 ### Fixed
 
+- `validate` and `repair` report a `canvas-frame` whose `widgets` entry has a
+  numeric `layer` or `block` instead of crashing with a `TypeError`.
 - On a phone the presented deck keeps its toolbar on one row, with less used
   controls under "More controls", and shows each slide as a full-height card on
   a themed backdrop. In a Vietnamese deck (`meta.lang: vi`) the controls in

@@ -43,8 +43,18 @@ interface WidgetLink {
   block: string;
 }
 
-function widgetLinks(node: IrNode): WidgetLink[] {
-  return (node.props.widgets ?? []) as unknown as WidgetLink[];
+/**
+ * The well-formed entries of `widgets`, each with its place in the list. An
+ * entry of the wrong shape already has its own diagnostic, so it is left out.
+ */
+function widgetLinks(node: IrNode): (WidgetLink & { index: number })[] {
+  const widgets: unknown = node.props.widgets;
+  if (!Array.isArray(widgets)) return [];
+  return widgets.flatMap((entry, index) =>
+    typeof entry?.layer === 'string' && typeof entry?.block === 'string'
+      ? [{ layer: entry.layer, block: entry.block, index }]
+      : [],
+  );
 }
 
 // Checking a block draws it, so the drawing is kept for the render that follows.
@@ -180,7 +190,7 @@ function check(node: IrNode, { bag, byId, assets }: CheckContext): void {
   const pinned = loadSnapshot(readSnapshotAsset(reference, assets)).frameId;
   if (source?.frame !== undefined && source.frame !== pinned)
     refuse('source', `source.frame is "${source.frame}" but the pinned copy is of "${pinned}"`);
-  for (const [index, { layer, block }] of widgetLinks(node).entries()) {
+  for (const { layer, block, index } of widgetLinks(node)) {
     const at = `widgets[${index}]`;
     const shown = drawn.text.some(
       // A layer drawn through instances is keyed by their path.
