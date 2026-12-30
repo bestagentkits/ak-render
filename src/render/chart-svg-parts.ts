@@ -77,13 +77,14 @@ export function numericXTicks(
   frame: Frame,
   format: NumberFormatter,
   ticks: readonly number[] = tickValues(bounds),
+  drop = 20,
 ): string {
   return ticks
     .map((value) => {
       const x = scaleX(value, bounds, frame);
       return `<line class="ak-chart-grid" x1="${x}" y1="${frame.top}" x2="${x}" y2="${
         frame.height - frame.bottom
-      }"/><text class="ak-chart-label" x="${x}" y="${frame.height - frame.bottom + 20}" text-anchor="middle">${escapeText(
+      }"/><text class="ak-chart-label" x="${x}" y="${frame.height - frame.bottom + drop}" text-anchor="middle">${escapeText(
         format(value),
       )}</text>`;
     })

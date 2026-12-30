@@ -42,6 +42,11 @@ const VALUE_CHAR = 8.4;
 const LINE_PLOT = 180;
 const SCATTER_PLOT = 250;
 const CATEGORY_CHARS = 10;
+/**
+ * The x labels' baseline below the plot. The lowest y tick hangs a few units
+ * under the plot, and a first category centred on the axis reaches across to it.
+ */
+const X_LABEL_DROP = 24;
 
 export interface PlotOptions {
   bounds: TickBounds;
@@ -103,7 +108,7 @@ function layout(
   ];
   // Under the headings, room for the figure above the highest point.
   const top = headings.length === 0 ? 20 : headings.length * TEXT_LINE + 24;
-  const bottom = 30 + xTitle.length * TEXT_LINE;
+  const bottom = X_LABEL_DROP + 10 + xTitle.length * TEXT_LINE;
   const frame = { ...edges, top, bottom, height: top + plot + bottom };
   const centre = frame.left + (frame.width - frame.left - frame.right) / 2;
   return {
@@ -155,7 +160,7 @@ function categories(labels: readonly string[], frame: Frame): string {
   return kept
     .map(
       (item) =>
-        `<text class="ak-chart-label" x="${item.x}" y="${frame.height - frame.bottom + 20}" text-anchor="middle">${escapeText(item.text)}</text>`,
+        `<text class="ak-chart-label" x="${item.x}" y="${frame.height - frame.bottom + X_LABEL_DROP}" text-anchor="middle">${escapeText(item.text)}</text>`,
     )
     .join('');
 }
@@ -315,6 +320,7 @@ export function compactScatter(
       frame,
       xTick,
       all.filter((_, index) => index % every === 0),
+      X_LABEL_DROP,
     )}${rules}${points(marks, [], frame)}${head}${foot}${notes(options, frame, xAt)}`,
     viewBox: { width: frame.width, height: frame.height },
   };

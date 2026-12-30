@@ -136,6 +136,26 @@ describe('narrow drawings', () => {
   const NARROW_KINDS = CHART_KINDS.filter((kind) => kind !== 'pie' && kind !== 'sparkline');
   const narrow = (html: string) => html.match(/<svg class="ak-chart-compact"[\s\S]*?<\/svg>/u)?.[0];
 
+  it('keeps the x labels clear of the lowest y tick', () => {
+    // The first category sits on the axis and reaches under the `0` tick, so
+    // only the height between their baselines keeps the two apart.
+    for (const kind of ['line', 'scatter'] as const) {
+      const svg = narrow(figure({ kind, ...SPECS[kind] })) ?? '';
+      const baselines = (anchor: 'end' | 'middle') =>
+        [
+          ...svg.matchAll(
+            new RegExp(
+              `<text class="ak-chart-label" x="[\\d.]+" y="([\\d.]+)" text-anchor="${anchor}"`,
+              'gu',
+            ),
+          ),
+        ].map((match) => Number(match[1]));
+      const lowestTick = Math.max(...baselines('end'));
+      const xLabel = Math.min(...baselines('middle'));
+      expect(xLabel - lowestTick, kind).toBeGreaterThanOrEqual(18);
+    }
+  });
+
   it('adds one for every kind that holds text', () => {
     const narrowed: readonly string[] = NARROW_KINDS;
     for (const kind of CHART_KINDS) {
