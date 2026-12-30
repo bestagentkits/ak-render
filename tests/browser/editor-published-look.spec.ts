@@ -92,6 +92,56 @@ test('Edit keeps what the published page shows, and changes nothing', async ({ p
   });
 });
 
+const MATCHED = ['editorial', 'crimson-press', 'newspaper', 'research-notebook', 'swiss-clean'];
+
+/** The type and colour a skin gives the first element a selector matches. */
+const voice = (page: Page, selector: string) =>
+  page
+    .locator(selector)
+    .first()
+    .evaluate((node) => {
+      const style = getComputedStyle(node);
+      return [
+        style.fontFamily,
+        style.fontSize,
+        style.fontStyle,
+        style.fontWeight,
+        style.letterSpacing,
+        style.textTransform,
+        style.color,
+      ];
+    });
+
+for (const preset of MATCHED) {
+  test(`Edit keeps the callout title and code caption of ${preset}`, async ({ page }) => {
+    const spec = {
+      version: 1,
+      meta: { title: 'Notes', locale: 'en' },
+      theme: { preset },
+      blocks: [
+        { type: 'callout', id: 'risk', tone: 'warning', title: 'Freight', text: 'Costs rose.' },
+        { type: 'code', id: 'run', title: 'Run it', language: 'sh', text: 'echo ok' },
+      ],
+    };
+    const { html } = compileEditable(spec as unknown as JsonValue, { editorCompiler: bundle });
+    await page.goto(`file://${workspace.write(`voice-${preset}.html`, html)}`);
+    const title = await voice(page, 'main:not(.ak-ed-doc) .ak-callout p > strong');
+    const caption = await voice(page, 'main:not(.ak-ed-doc) .ak-code-head .ak-label');
+    await edit(page);
+    expect(await voice(page, '.ak-ed-doc .ak-ed-callout-title > strong')).toEqual(title);
+    expect(await voice(page, '.ak-ed-doc .ak-code-head .ak-label')).toEqual(caption);
+    expect(JSON.stringify(await editorSpec(page))).not.toContain('<strong>');
+
+    // Typing into the title stays plain text, drawn the same way.
+    await page.locator('.ak-ed-callout-title').click();
+    await page.keyboard.press('End');
+    await page.keyboard.type(' costs');
+    await expect(page.locator('.ak-ed-callout-title > strong')).toHaveText('Freight costs');
+    const typed = (await editorSpec(page)) as { blocks: Record<string, unknown>[] };
+    expect(typed.blocks[0]).toMatchObject({ title: 'Freight costs' });
+  });
+}
+
 test('the floating bar is solid, and Save keeps its options beside it', async ({ browser }) => {
   for (const colorScheme of ['light', 'dark'] as const) {
     const context = await browser.newContext({

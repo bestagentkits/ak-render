@@ -49,6 +49,9 @@ Release mechanics and the compatibility contract live in
   display size, title accents, actions and picture, the callout's tone word and
   icon, section heads, and list, table and code titles look as they do in Read.
   Published HTML and saved specs are unchanged. (#524)
+- Edit and Review mode also keep the callout title and code caption styles of
+  presets such as `editorial` and `newspaper`, and on a Vietnamese page a
+  callout added in Edit mode is labelled in Vietnamese. (#524)
 - Table cells in Edit mode sit side by side instead of stacking. (#524)
 - The floating editor bar is opaque, so charts do not show through it, and the
   save options arrow is joined to **Save**, so it no longer reads as part of

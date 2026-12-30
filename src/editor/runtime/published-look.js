@@ -10,6 +10,7 @@
 import { Extension } from '@tiptap/core';
 import { Plugin, PluginKey } from '@tiptap/pm/state';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
+import { stringsFor } from './strings.js';
 
 /**
  * The compiled class names each editor block takes, so base, skin and recipe
@@ -21,9 +22,6 @@ const PUBLISHED_CLASS = {
   callout: 'ak-block',
   section: 'ak-block ak-section',
 };
-
-/** The words the compiler writes above a callout (`callout` in `render/blocks.ts`). */
-export const TONE_WORDS = { danger: 'Danger', warning: 'Warning', success: 'Done' };
 
 function el(tag, className, text) {
   const element = document.createElement(tag);
@@ -140,15 +138,15 @@ function heroDecorations(node, pos, { block, compiled, published }, out) {
 }
 
 /** The tone word and icon above a callout; the compiled ones while the tone holds. */
-function toneLabel(published, tone) {
+function toneLabel(published, tone, words) {
   if (published !== null && (published.dataset.tone ?? 'info') === tone) {
     const label = published.querySelector(':scope > .ak-label');
     if (label !== null) return label.cloneNode(true);
   }
-  return el('p', 'ak-label', TONE_WORDS[tone] ?? 'Note');
+  return el('p', 'ak-label', words[tone] ?? words.info);
 }
 
-function decorate(doc, { blocks, compiledBlocks, published }) {
+function decorate(doc, { blocks, compiledBlocks, published, words }) {
   const out = [];
   doc.descendants((node, pos) => {
     const name = node.type.name;
@@ -164,7 +162,13 @@ function decorate(doc, { blocks, compiledBlocks, published }) {
     } else if (name === 'callout') {
       const tone = node.attrs.tone ?? 'info';
       const copy = published(id);
-      out.push(fixed(pos + 1, -1, `tone-${id}-${tone}`, () => toneLabel(copy, tone)));
+      out.push(fixed(pos + 1, -1, `tone-${id}-${tone}`, () => toneLabel(copy, tone, words)));
+      // The published title is `p > strong`, which is what a skin styles.
+      const title = node.firstChild;
+      if (title !== null && title.content.size > 0) {
+        const from = pos + 2;
+        out.push(Decoration.inline(from, from + title.content.size, { nodeName: 'strong' }));
+      }
     } else if (name === 'paragraph') {
       const variant = blocks.get(id)?.variant;
       if (variant === 'lead' || variant === 'caption') {
@@ -252,10 +256,13 @@ function sectionHead() {
  * page (`snapshot.js`).
  */
 export function publishedLook({ spec, compiled, snapshot }) {
+  // The words the compiler writes above a callout, in the page's language.
+  const words = stringsFor(spec?.meta?.locale).tones;
   // One copy per block: the page as saved never changes, and drawing a view
   // runs on every keystroke.
   const copies = new Map();
   const source = {
+    words,
     blocks: specBlocks(spec),
     compiledBlocks: specBlocks(compiled),
     published: (id) => {
