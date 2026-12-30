@@ -48,6 +48,17 @@ describe('spec files', () => {
   });
 
   it.each([
+    ['patch', (path: string) => patchSpecFile(path, RETITLE)],
+    ['repair', (path: string) => repairSpecFile(path)],
+  ])('keeps the byte order mark through a %s', (_, edit) => {
+    writeFileSync(file, `\uFEFF# kept\n${SPEC}`);
+    expect(edit(file).written).toBe(true);
+    const written = readFileSync(file, 'utf8');
+    expect(written.startsWith('\uFEFF# kept\n')).toBe(true);
+    expect(written.lastIndexOf('\uFEFF')).toBe(0);
+  });
+
+  it.each([
     ['repair', () => ['repair', file, '--out', file]],
     ['patch', () => ['patch', file, JSON.stringify(RETITLE)]],
   ])('is refused by the CLI %s', async (_, args) => {
@@ -83,6 +94,33 @@ describe('the document store', () => {
     writeFileSync(file, VALID_LATIN1);
     const patched = await run(patch);
     expect(patched.ok).toBe(false);
+    expect(bytes().equals(VALID_LATIN1)).toBe(true);
+  });
+
+  it('says why a tracked file in another encoding cannot be used', async () => {
+    writeFileSync(file, VALID);
+    await run({ action: 'get', documentId: 'page.yaml' });
+    writeFileSync(file, VALID_LATIN1);
+    const got = await run({ action: 'get', documentId: 'page.yaml' });
+    expect(got.warning).toContain('not UTF-8 text');
+    expect((await run(patch)).message).toContain('not UTF-8 text');
+    const store = createFileDocumentStore({ root });
+    const [found] = await store.list();
+    const { id } = found as { id: string };
+    const head = (await store.load(id)) as unknown as {
+      document: { spec: never; revision: { id: string } };
+    };
+    const saved = await store.save({
+      id,
+      spec: head.document.spec,
+      baseRevision: head.document.revision.id,
+      actor: { kind: 'person' },
+    });
+    expect(saved).toMatchObject({
+      ok: false,
+      message: expect.stringContaining('not UTF-8 text'),
+      diagnostics: [{ message: expect.stringContaining('not UTF-8 text') }],
+    });
     expect(bytes().equals(VALID_LATIN1)).toBe(true);
   });
 

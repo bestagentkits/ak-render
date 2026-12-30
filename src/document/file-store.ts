@@ -177,7 +177,7 @@ export interface FileDocumentInfo {
   /** The newest revision; null while untracked. */
   revision: RevisionMeta | null;
   revisions: number;
-  /** With `unreadable`: what is wrong with the file. */
+  /** With `unreadable`, and with `invalid` in another encoding: what is wrong. */
   reason?: string;
   /** The number of the revision a write must be based on; 0 before the first. */
   headRevision: number;
@@ -1693,6 +1693,7 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
     // A large file is not parsed to be listed, however new it is.
     let unparsed = false;
     let unfit: 'missing' | 'invalid' | undefined;
+    let reason: string | undefined;
     if (damaged(entry, bytes)) {
       status = 'damaged';
       unparsed = bytes !== undefined && tooLarge(bytes);
@@ -1727,8 +1728,10 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
       unparsed = true;
     } else if (fileSha(bytes) !== head.fileSha256) {
       const found = judged(() => judgeEdited(bytes, head));
-      if (found.is === 'invalid') status = 'invalid';
-      else if (found.is === 'changed') {
+      if (found.is === 'invalid') {
+        status = 'invalid';
+        if (!isUtf8(bytes)) reason = NOT_UTF8;
+      } else if (found.is === 'changed') {
         status = 'changed';
         title = found.title;
         records = true;
@@ -1752,6 +1755,7 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
         ? { unversioned: true as const }
         : {}),
       ...(unfit === undefined ? {} : { file: unfit }),
+      ...(reason === undefined ? {} : { reason }),
     };
     // Something that is no file stands where the file was; nothing can be written.
     const there = status === 'missing' || status === 'damaged' ? standing(entry.file) : undefined;
@@ -2041,6 +2045,8 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
           };
         }
         let external: External | undefined;
+        // Why a file in another encoding cannot be used, which "does not validate" hides.
+        let encoding: Diagnostic[] = [];
         if (entry === undefined) {
           if (request.baseRevision !== null) {
             return failure(
@@ -2073,6 +2079,7 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
           const synced = reconcile(entry, writable, true);
           if (!synced.ok) return synced;
           external = synced.external;
+          encoding = synced.diagnostics?.filter((item) => item.message === NOT_UTF8) ?? [];
           if (external === 'damaged') return unreadable(entry);
         }
         const headId = entry.head?.meta.id ?? null;
@@ -2094,7 +2101,8 @@ export function createFileDocumentStore(options: FileDocumentStoreOptions): File
               'REVISION_CONFLICT',
               external === 'missing'
                 ? `${entry.path} was deleted outside AK Render; nothing was written. Bring the file back, or restore a revision and confirm that the file is written again`
-                : `${entry.path} was edited outside AK Render and does not validate; nothing was written. Fix the file, or restore a revision and confirm that it is replaced`,
+                : `${entry.path} was edited outside AK Render and does not validate${encoding.length > 0 ? ` (${NOT_UTF8})` : ''}; nothing was written. Fix the file, or restore a revision and confirm that it is replaced`,
+              encoding,
             ),
             ...(entry.head === undefined ? {} : { head: headMeta(entry) }),
           };
