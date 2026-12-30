@@ -23,7 +23,9 @@ Release mechanics and the compatibility contract live in
 - Local MCP `export` writes a spec or deck to PNG, PDF or (deck) PPTX, and
   `show: true` returns the PNG as image content so an agent can look at its
   page. `repair` (in place), `audit-ui`, `audit-motion` and `publish` take
-  `file` like `validate` and `render`. (#527)
+  `file` like `validate` and `render`. `export` writes to exactly the `out`
+  path given, attaches a slide asked for twice once, and refuses `slides`
+  without `show`. (#527)
 - Skills over MCP serve chart and slide-deck references, and the MCP skill
   covers decks and the `document` tool. (#527)
 

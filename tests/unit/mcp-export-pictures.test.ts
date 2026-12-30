@@ -81,6 +81,28 @@ describe('pictures in an export reply', () => {
     expect(reply.notShown).toEqual(['40: there are 12']);
   });
 
+  it('attaches a slide asked for twice once', async () => {
+    const { reply, images } = await show({ spec: DECK, slides: [2, 9, 2, 2, 2] });
+    expect(reply.shown).toEqual([2, 9]);
+    expect(images).toHaveLength(2);
+  });
+
+  it('refuses "slides" that would be ignored', async () => {
+    const response = await handleMcpMessage(
+      {
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'tools/call',
+        params: {
+          name: 'export',
+          arguments: { format: 'png', out: 'out.png', spec: DECK, slides: [2] },
+        },
+      },
+      { cwd: workspace, home: workspace },
+    );
+    expect(JSON.stringify(response)).toContain('add show: true');
+  });
+
   it('leaves out a picture too large to read', async () => {
     slide.height = 9000;
     const { reply, images } = await show({ spec: PAGE });

@@ -103,6 +103,9 @@ function readRequest(args: Record<string, unknown>, cwd: string): Request {
     throw new ToolArgumentError('"allowFallback" only applies to format pptx');
   }
   const show = optionalBoolean(args, 'show');
+  if (slides !== undefined && !show) {
+    throw new ToolArgumentError('"slides" picks the pictures to attach; add show: true');
+  }
   const theme = optionalTheme(args);
   const width = numberWithin(args, 'width', 320, 3840);
   return {
@@ -115,7 +118,8 @@ function readRequest(args: Record<string, unknown>, cwd: string): Request {
     // A picture to look at needs no retina pixels, and they would not fit.
     scale: numberWithin(args, 'scale', 1, 3) ?? (show ? 1 : 2),
     show,
-    ...(slides === undefined ? {} : { slides: slides as number[] }),
+    // A slide asked for twice is one picture, not two of the eight a reply holds.
+    ...(slides === undefined ? {} : { slides: [...new Set(slides as number[])] }),
     allowOverflow: optionalBoolean(args, 'allowOverflow'),
     allowFallback: optionalBoolean(args, 'allowFallback'),
   };
@@ -269,7 +273,7 @@ export function exportTool(
     name: 'export',
     annotations: LOCAL_FILE_WRITE,
     description:
-      'Export a spec or deck to PNG, PDF or (deck) PPTX. PNG and PDF need a local Chrome, Edge or Chromium. A deck PNG is one file per slide. show: true also returns the PNG to look at.',
+      'Export a spec or deck to PNG, PDF or (deck) PPTX at the path given in `out`. PNG and PDF need a local Chrome, Edge or Chromium. Deck PNG: one file per slide. show: true returns the PNG to view.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -282,7 +286,7 @@ export function exportTool(
         out: {
           type: 'string',
           description:
-            'File to write, ending in the format (.png, .pdf, .pptx). A relative path resolves against the server working directory.',
+            'File to write, ending in the format (.png, .pdf, .pptx). It is written to exactly the path given, anywhere on this machine; a relative path resolves against the server working directory.',
         },
         theme: { type: 'string', description: 'Optional preset name overriding the spec theme.' },
         scheme: { type: 'string', enum: ['light', 'dark'], description: 'Default light.' },
@@ -302,7 +306,7 @@ export function exportTool(
         slides: {
           type: 'array',
           items: { type: 'integer', minimum: 1 },
-          description: 'Deck with show: which slides to attach, from 1.',
+          description: 'Deck only, needs show: true: which slides to attach, from 1.',
         },
         allowOverflow: {
           type: 'boolean',
