@@ -43,14 +43,16 @@ export function compactFunnel(stages: readonly CompactStage[], max: number): Com
   const body = stages
     .map((stage, index) => {
       const y = index * STACK_ROW;
-      const width =
-        max <= 0 ? 0 : Math.max(2, (COMPACT_WIDTH * Math.max(0, stage.value)) / max);
+      const width = max <= 0 ? 0 : Math.max(2, (COMPACT_WIDTH * Math.max(0, stage.value)) / max);
       return `${rowHeading(stage.label, stage.figure, y)}<rect class="ak-chart-bar ${seriesClass(0)}" tabindex="0" x="${round(
         (COMPACT_WIDTH - width) / 2,
       )}" y="${y + 20}" width="${round(width)}" height="18" rx="4"><title>${escapeText(stage.title)}</title></rect>`;
     })
     .join('');
-  return { body, viewBox: { width: COMPACT_WIDTH, height: Math.max(1, stages.length) * STACK_ROW } };
+  return {
+    body,
+    viewBox: { width: COMPACT_WIDTH, height: Math.max(1, stages.length) * STACK_ROW },
+  };
 }
 
 export interface CompactStep {

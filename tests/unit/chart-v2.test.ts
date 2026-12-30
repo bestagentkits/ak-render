@@ -133,7 +133,7 @@ describe('chart v2 kinds', () => {
 
 describe('narrow drawings', () => {
   const NARROW_KINDS = ['funnel', 'gauge', 'heatmap', 'waterfall'];
-  const narrow = (html: string) => html.match(/<svg class="ak-chart-compact"[^]*?<\/svg>/u)?.[0];
+  const narrow = (html: string) => html.match(/<svg class="ak-chart-compact"[\s\S]*?<\/svg>/u)?.[0];
 
   it('adds one only for the kinds whose wide drawing cannot shrink', () => {
     for (const kind of CHART_KINDS) {

@@ -130,15 +130,13 @@ test.describe('audit-ui publication preset', () => {
                 await page.evaluate(
                   () => ({
                     figure: document.querySelector('.ak-kpi-value')?.textContent ?? '',
-                    moving: document
-                      .getAnimations()
-                      .filter(
-                        (animation) =>
-                          animation.playState === 'running' &&
-                          // A scroll-linked reading rail moves with the reader, not in time.
-                          animation.timeline === document.timeline &&
-                          animation.effect?.getComputedTiming().iterations !== Infinity,
-                      ).length,
+                    moving: document.getAnimations().filter(
+                      (animation) =>
+                        animation.playState === 'running' &&
+                        // A scroll-linked reading rail moves with the reader, not in time.
+                        animation.timeline === document.timeline &&
+                        animation.effect?.getComputedTiming().iterations !== Infinity,
+                    ).length,
                   }),
                   undefined,
                 ),

@@ -14,7 +14,7 @@ export function deltaTrend(delta: string): 'up' | 'down' | undefined {
   if (sign !== '+' && sign !== '-' && sign !== '−') return undefined;
   // "+0%" and "-0.0" state no change, whatever sign they carry.
   const digits = text.match(/\d/gu);
-  if (digits !== null && digits.every((digit) => digit === '0')) return undefined;
+  if (digits?.every((digit) => digit === '0')) return undefined;
   return sign === '+' ? 'up' : 'down';
 }
 
