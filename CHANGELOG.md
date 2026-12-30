@@ -150,7 +150,9 @@ Release mechanics and the compatibility contract live in
   their own lines, and narrow stacked bar, bar and waterfall drawings give a
   marker its own line, so nothing is cut or drawn over a value. (#530)
 - Long category names on a wide chart are clipped only where they would run
-  into each other. (#530)
+  into each other, between whole characters, and marker labels that would
+  overlap take separate lines. (#530)
+- `patch` on a spec file keeps its byte order mark. (#530)
 - A pie or donut with a negative value warns that the value is left out of the
   slices and the total. (#530)
 
