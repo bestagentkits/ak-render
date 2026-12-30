@@ -22,6 +22,13 @@ export const KPI_FIT_LENGTHS: readonly number[] = [
 /** Past this many characters a card needs a wider column to keep a figure readable. */
 export const KPI_WIDE_LENGTH = 10;
 
+/**
+ * Past this many characters a figure shrinks on its own. Up to it, the figures
+ * of a grid share the size of the longest, so none reads as ranked above
+ * another; one very long value would otherwise make all of them unreadable.
+ */
+export const KPI_SHARED_LENGTH = 16;
+
 /** A value without a digit is a phrase once it is longer than this. */
 const WORDS_MAX = 12;
 /** A word of a sentence this long is sized to the card rather than left to spill. */

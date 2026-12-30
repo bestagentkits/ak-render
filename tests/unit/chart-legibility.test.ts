@@ -93,6 +93,25 @@ blocks:
     );
   });
 
+  const sizes = (...values: string[]): string[] => {
+    const items = values.map((item) => `      - { label: Figure, value: '${item}' }`).join('\n');
+    const { html } = compile(
+      `version: 1\nmeta: { title: Sizes }\nblocks:\n  - type: kpi\n    items:\n${items}\n`,
+    );
+    return [...html.matchAll(/<p class="ak-kpi-value"(?: data-ak-len="(\d+)")?/gu)].map(
+      (match) => match[1] ?? '',
+    );
+  };
+
+  it('shrinks only the very long figure of a row, not its neighbours', () => {
+    expect(sizes('128', '1'.repeat(30), '4.8%')).toEqual(['5', '32', '5']);
+    expect(sizes('1'.repeat(23), '1'.repeat(40), '42')).toEqual(['24', '40', '2']);
+  });
+
+  it('keeps one size across figures of ordinary length', () => {
+    expect(sizes('128', '1'.repeat(14))).toEqual(['14', '14']);
+  });
+
   it('counts a wide glyph for more than a digit', () => {
     expect(value('99.9%')).toContain('data-ak-len="6"');
   });

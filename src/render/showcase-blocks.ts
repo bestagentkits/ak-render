@@ -12,7 +12,7 @@
  * screenshot, or with script disabled.
  */
 
-import { KPI_WIDE_LENGTH, type KpiFit, kpiFit } from '../data/kpi-fit.js';
+import { KPI_SHARED_LENGTH, KPI_WIDE_LENGTH, type KpiFit, kpiFit } from '../data/kpi-fit.js';
 import { isRightToLeft } from '../deck/direction.js';
 import type { IrNode, NetworkPolicy } from '../ir.js';
 import { isPlainObject, type JsonValue } from '../json.js';
@@ -385,9 +385,14 @@ function kpi(node: IrNode, context: ShowcaseContext): string {
   const chrome = chromeFor(context.ir.meta.locale);
   const items = objectListProp(node, 'items');
   // One size per grid, set by its longest figure: metrics sized one by one
-  // would read as ranked by the length of their text.
+  // would read as ranked by the length of their text. A very long one is the
+  // exception, and shrinks alone.
   const fits = items.map((item) => kpiFit(str(item.value)));
   const longest = Math.max(0, ...fits.map((fit) => fit.length));
+  const shared = Math.max(
+    0,
+    ...fits.map((fit) => fit.length).filter((length) => length <= KPI_SHARED_LENGTH),
+  );
   const cards = items.map((item, index) => {
     const fit = fits[index] as KpiFit;
     const trend = str(item.trend, 'flat');
@@ -421,7 +426,7 @@ function kpi(node: IrNode, context: ShowcaseContext): string {
     return [
       `<li class="ak-kpi-card" data-verdict="${judged}">`,
       `<p class="ak-kpi-label">${escapeText(str(item.label))}</p>`,
-      `<p class="ak-kpi-value"${fit.length === 0 ? '' : ` data-ak-len="${longest}"`}${fit.words === undefined ? '' : ' data-ak-wrap'} data-ak-count>${kpiValue(str(item.value), fit)}</p>`,
+      `<p class="ak-kpi-value"${fit.length === 0 ? '' : ` data-ak-len="${fit.length > KPI_SHARED_LENGTH ? fit.length : shared}"`}${fit.words === undefined ? '' : ' data-ak-wrap'} data-ak-count>${kpiValue(str(item.value), fit)}</p>`,
       deltaMarkup,
       spark,
       paragraph('ak-caption', str(item.caption)),
