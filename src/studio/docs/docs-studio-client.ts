@@ -301,7 +301,12 @@ function renderList() {
     if (current && current.id === info.id) node.setAttribute('aria-current', 'true');
     node.append(el('b', '', info.title), el('span', 'eyebrow', line(info)));
     var label = statusLabel(info.status === 'untracked' && info.unwritable ? 'unrecorded' : info.status);
-    if (label) node.append(el('span', 'pill', label));
+    if (label) {
+      var pill = el('span', 'pill', label);
+      // A file that cannot be written stays a warning, whatever its status.
+      pill.dataset.status = info.unwritable ? 'unrecorded' : info.status;
+      node.append(pill);
+    }
     if (info.unversioned) node.append(el('span', 'eyebrow', t('unversioned')));
     node.addEventListener('click', function () { open(info.id, false, info.path); });
     item.append(node);
@@ -1793,17 +1798,21 @@ function importAs(html, stem, n) {
   });
 }
 var importing = false;
+function setImporting(on) {
+  importing = on;
+  $('import').disabled = $('welcome-import').disabled = on;
+}
 function importEnded() {
-  importing = false;
-  $('import').disabled = false;
+  setImporting(false);
 }
 $('import').addEventListener('click', function () { $('import-file').click(); });
+$('welcome-new').addEventListener('click', function () { nameDialog('new'); });
+$('welcome-import').addEventListener('click', function () { $('import-file').click(); });
 $('import-file').addEventListener('change', function () {
   var file = $('import-file').files[0];
   $('import-file').value = '';
   if (!file || importing) return;
-  importing = true;
-  $('import').disabled = true;
+  setImporting(true);
   var stem = slug(file.name.replace(/\\.[^.]+$/, '')) || 'page';
   var made = picks;
   file.text().then(function (html) { return importAs(html, stem, 1); }).then(function (reply) {

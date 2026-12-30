@@ -79,7 +79,8 @@ export const EDITOR_WIDGET_CSS = [
   `.ak-ed-group-fields{padding:${U(1.5)};border:var(--ak-border-width) solid var(--ak-color-border);border-radius:var(--ak-radius-medium)}`,
   `.ak-ed-group-fields > legend,.ak-ed-rows > legend{padding:0 .3em;margin-bottom:.4em}`,
   `.ak-ed-row-list{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:${U(1)}}`,
-  `.ak-ed-row{display:flex;flex-direction:column;gap:${U(1)};padding:${U(1.25)} ${U(1.5)} ${U(1.5)};border:var(--ak-border-width) solid var(--ak-color-border);border-radius:var(--ak-radius-medium);background:var(--ak-color-surface)}`,
+  // Scoped to the settings panel: a table row in the document is `ak-ed-row` too.
+  `.ak-ed-row-list > .ak-ed-row{display:flex;flex-direction:column;gap:${U(1)};padding:${U(1.25)} ${U(1.5)} ${U(1.5)};border:var(--ak-border-width) solid var(--ak-color-border);border-radius:var(--ak-radius-medium);background:var(--ak-color-surface)}`,
   `.ak-ed-row-head{display:flex;align-items:center;justify-content:space-between}`,
   `.ak-ed-row-index{${MONO_LABEL}}`,
   `.ak-ed-row-remove{min-width:32px;min-height:32px;font-size:1.1rem}`,
