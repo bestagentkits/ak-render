@@ -12,6 +12,7 @@
  * screenshot, or with script disabled.
  */
 
+import { KPI_WIDE_LENGTH, type KpiFit, kpiFit } from '../data/kpi-fit.js';
 import { isRightToLeft } from '../deck/direction.js';
 import type { IrNode, NetworkPolicy } from '../ir.js';
 import { isPlainObject, type JsonValue } from '../json.js';
@@ -365,24 +366,19 @@ export function sparkPaths(series: number[]): {
   };
 }
 
-/** The kpi sheet has a `data-ak-len` rule up to one and three quarters times this. */
-const KPI_FIT_MAX = 12;
-
 function verdict(trend: string, good: string): 'good' | 'bad' | 'neutral' {
-  if (trend !== 'up' && trend !== 'down') return 'neutral';
+  if ((trend !== 'up' && trend !== 'down') || good === '') return 'neutral';
   return trend === good ? 'good' : 'bad';
 }
 
-/**
- * A figure of up to twelve characters is sized to its card, so neither "238k"
- * nor "182 ms" ever breaks; a longer one is a phrase and wraps like text. A
- * wide glyph counts for one and three quarters.
- */
-function fitLength(value: string): number {
-  const glyphs = [...value];
-  if (glyphs.length === 0 || glyphs.length > KPI_FIT_MAX) return 0;
-  const wide = glyphs.filter((glyph) => /[MWmw%@]/u.test(glyph)).length;
-  return glyphs.length + Math.ceil(wide * 0.75);
+/** The value as written, each word that holds a number kept from breaking. */
+function kpiValue(value: string, fit: KpiFit): string {
+  if (fit.words === undefined) return escapeText(value);
+  return fit.words
+    .map((word) =>
+      /\d/u.test(word) ? `<span class="ak-kpi-num">${escapeText(word)}</span>` : escapeText(word),
+    )
+    .join(' ');
 }
 
 function kpi(node: IrNode, context: ShowcaseContext): string {
@@ -390,10 +386,13 @@ function kpi(node: IrNode, context: ShowcaseContext): string {
   const items = objectListProp(node, 'items');
   // One size per grid, set by its longest figure: metrics sized one by one
   // would read as ranked by the length of their text.
-  const longest = Math.max(0, ...items.map((item) => fitLength(str(item.value))));
+  const fits = items.map((item) => kpiFit(str(item.value)));
+  const longest = Math.max(0, ...fits.map((fit) => fit.length));
   const cards = items.map((item, index) => {
+    const fit = fits[index] as KpiFit;
     const trend = str(item.trend, 'flat');
-    const judged = verdict(trend, str(item.good, 'up'));
+    // No `good` means the direction was inferred and nothing says which way is better.
+    const judged = verdict(trend, str(item.good));
     const delta = str(item.delta);
     const series = (Array.isArray(item.series) ? item.series : [])
       .map((value) => numProp(value, Number.NaN))
@@ -422,7 +421,7 @@ function kpi(node: IrNode, context: ShowcaseContext): string {
     return [
       `<li class="ak-kpi-card" data-verdict="${judged}">`,
       `<p class="ak-kpi-label">${escapeText(str(item.label))}</p>`,
-      `<p class="ak-kpi-value"${fitLength(str(item.value)) === 0 ? '' : ` data-ak-len="${longest}"`} data-ak-count>${escapeText(str(item.value))}</p>`,
+      `<p class="ak-kpi-value"${fit.length === 0 ? '' : ` data-ak-len="${longest}"`}${fit.words === undefined ? '' : ' data-ak-wrap'} data-ak-count>${kpiValue(str(item.value), fit)}</p>`,
       deltaMarkup,
       spark,
       paragraph('ak-caption', str(item.caption)),
@@ -432,7 +431,7 @@ function kpi(node: IrNode, context: ShowcaseContext): string {
   return element(
     'section',
     nodeAttributes(node, { class: 'ak-block ak-kpis', 'data-ak-animate': '' }),
-    `${titleHeader(node)}<ul class="ak-kpi-grid">${cards.join('')}</ul>`,
+    `${titleHeader(node)}<ul class="ak-kpi-grid"${longest > KPI_WIDE_LENGTH ? ' data-ak-wide' : ''}>${cards.join('')}</ul>`,
   );
 }
 
