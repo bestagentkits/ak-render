@@ -134,6 +134,20 @@ Release mechanics and the compatibility contract live in
   comment" hint. (#530)
 - The `kpi` `good` description says that an inferred delta without `good` shows
   only an arrow. (#530)
+- `repair` no longer rewrites a flow collection that holds a YAML alias or a
+  comment when it would expand the alias or drop the comment: it wraps the
+  source where it can, and otherwise reports the fix as not applied. (#530)
+- A file that is not UTF-8 is refused instead of being written back with
+  replacement characters, by `repair` and `patch` on a file, the CLI, the
+  document store, and the Motion and Canvas studios. Backups in the document
+  store keep the exact bytes. (#530)
+- Narrow scatter and line drawings wrap long axis titles and marker labels onto
+  their own lines, and narrow stacked bar, bar and waterfall drawings give a
+  marker its own line, so nothing is cut or drawn over a value. (#530)
+- Long category names on a wide chart are clipped only where they would run
+  into each other. (#530)
+- A pie or donut with a negative value warns that the value is left out of the
+  slices and the total. (#530)
 
 ## [0.9.0] - 2026-12-30
 
