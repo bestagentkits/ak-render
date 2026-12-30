@@ -25,6 +25,10 @@ Release mechanics and the compatibility contract live in
 
 ### Fixed
 
+- Funnel, waterfall, heatmap and gauge charts fit a phone and a narrow card:
+  under 560px they switch to a narrow drawing with readable labels and every
+  value on screen, instead of scrolling values out of sight or shrinking text.
+  The wide drawing is unchanged. (#526)
 - A KPI card with a signed `delta` and no `trend` shows the arrow and verdict
   its sign states, not a neutral arrow. A written `trend` is kept as it is.
   (#526)

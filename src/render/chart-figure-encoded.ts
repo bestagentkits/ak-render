@@ -72,6 +72,15 @@ export function renderEncodedChart(input: ChartInput, encoded: EncodedChart): st
   const table = drawn.table ?? encoded.table ?? seriesTable(input, yFormat);
   const caption =
     input.title === undefined ? '' : `<figcaption>${escapeText(input.title)}</figcaption>`;
+  const labelledBy = `${base}-title ${base}-desc`;
+  // Named by the wide drawing's title and description; only one of the two is
+  // ever displayed, so the name is read once.
+  const compact =
+    drawn.compact === undefined
+      ? ''
+      : `<svg class="ak-chart-compact" viewBox="0 0 ${drawn.compact.viewBox.width} ${drawn.compact.viewBox.height}" role="img"${renderAttributes(
+          { 'aria-labelledby': labelledBy },
+        )}>${drawn.compact.body}</svg>`;
 
   return [
     `<figure class="ak-chart"${renderAttributes({
@@ -83,18 +92,19 @@ export function renderEncodedChart(input: ChartInput, encoded: EncodedChart): st
         drawn.viewBox.width,
         overlays !== '',
       ),
+      'data-ak-compact': compact === '' ? undefined : 'on',
     })}>`,
     caption,
     `<div class="ak-chart-canvas"><svg viewBox="0 0 ${drawn.viewBox.width} ${drawn.viewBox.height}" role="img"${renderAttributes(
       {
-        'aria-labelledby': `${base}-title ${base}-desc`,
+        'aria-labelledby': labelledBy,
         'data-ak-chart': input.id,
       },
     )}><title${renderAttributes({ id: `${base}-title` })}>${escapeText(
       input.title ?? 'Chart',
     )}</title><desc${renderAttributes({ id: `${base}-desc` })}>${escapeText(summary)}</desc>${
       drawn.body
-    }${overlays}</svg></div>`,
+    }${overlays}</svg>${compact}</div>`,
     renderLegend(drawn.legend),
     annotationList(annotations, xFormat, yFormat),
     `<p class="ak-sr">${escapeText(summary)}</p>`,

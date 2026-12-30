@@ -3,6 +3,7 @@
  * waterfall. Bins snap to clean steps; a waterfall closes with a computed total.
  */
 
+import { type CompactStep, compactWaterfall } from './chart-compact.js';
 import {
   axisBounds,
   bandCentre,
@@ -164,6 +165,7 @@ export function waterfallChart(input: ChartInput, encoded: EncodedChart): KindRe
   const width = round(Math.max(4, Math.min(MAX_BAR_WIDTH, band * 0.62)));
   const parts: string[] = [];
   let previous = 0;
+  const rows: CompactStep[] = [];
   const bar = (
     index: number,
     from: number,
@@ -176,6 +178,7 @@ export function waterfallChart(input: ChartInput, encoded: EncodedChart): KindRe
     const y1 = scaleY(clampTo(from, bounds), bounds, frame);
     const y2 = scaleY(clampTo(to, bounds), bounds, frame);
     const top = Math.min(y1, y2);
+    rows.push({ label: labels[index] ?? '', from, to, tone, figure: text, title });
     parts.push(
       `<path class="ak-chart-bar ${tone}" tabindex="0" d="${rectPath(x, top, width, Math.max(1, Math.abs(y1 - y2)))}"><title>${escapeText(
         title,
@@ -208,6 +211,7 @@ export function waterfallChart(input: ChartInput, encoded: EncodedChart): KindRe
       frame,
     )}${parts.join('')}${axisTitles(frame, encoded.x.label, encoded.y.label)}`,
     viewBox: frame,
+    compact: compactWaterfall(rows, bounds, encoded.markers, encoded.annotations, labels),
     legend: [
       { label: 'Increase', swatch: 'ak-chart-up' },
       { label: 'Decrease', swatch: 'ak-chart-down' },

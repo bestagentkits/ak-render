@@ -3,6 +3,7 @@
  * treemap is a squarified layout of tinted, labelled cells.
  */
 
+import { COMPACT_WIDTH } from './chart-compact.js';
 import { numberFormatter, round, seriesClass, WIDTH } from './chart-scales.js';
 import { clipText, rectPath } from './chart-svg-parts.js';
 import { squarify } from './chart-treemap-layout.js';
@@ -25,22 +26,35 @@ function band(cx: number, cy: number, outer: number, inner: number, from: number
   )} A${inner},${inner} 0 0 0 ${arcPoint(cx, cy, inner, from)} Z`;
 }
 
-export function gaugeChart(input: ChartInput, encoded: EncodedChart): KindRender {
-  const format = numberFormatter(encoded.value.format);
-  const min = encoded.value.min ?? 0;
-  const max = encoded.value.max ?? 100;
-  const value = input.series[0]?.values[0] ?? 0;
-  const ratio = max > min ? Math.min(1, Math.max(0, (value - min) / (max - min))) : 0;
-  const cx = WIDTH / 2;
-  const cy = 200;
-  const outer = 160;
-  const inner = 118;
+interface GaugeDial {
+  cx: number;
+  cy: number;
+  outer: number;
+  inner: number;
+}
+
+interface GaugeReading {
+  label: string;
+  ratio: number;
+  value: string;
+  min: string;
+  max: string;
+  /** The tooltip on the filled band. */
+  title: string;
+  target?: { ratio: number; text: string };
+}
+
+/**
+ * The band, target tick and figures of one dial. The target is named beside its
+ * tick, or on its own line under the dial where the sides have no room for it.
+ */
+function gaugeBody(dial: GaugeDial, reading: GaugeReading, targetBelow: boolean): string {
+  const { cx, cy, outer, inner } = dial;
   const start = Math.PI;
-  const label = input.labels[0] ?? input.series[0]?.label ?? '';
   const parts = [
     `<path class="ak-chart-track" d="${band(cx, cy, outer, inner, start, 2 * Math.PI)}"/>`,
   ];
-  if (ratio > 0) {
+  if (reading.ratio > 0) {
     parts.push(
       `<path class="ak-chart-slice ak-chart-gauge ${seriesClass(0)}" tabindex="0" d="${band(
         cx,
@@ -48,39 +62,73 @@ export function gaugeChart(input: ChartInput, encoded: EncodedChart): KindRender
         outer,
         inner,
         start,
-        start + Math.PI * ratio,
-      )}"><title>${escapeText(`${label}: ${format(value)} of ${format(max)}`)}</title></path>`,
+        start + Math.PI * reading.ratio,
+      )}"><title>${escapeText(reading.title)}</title></path>`,
     );
   }
-  const target = encoded.target;
-  let targetText = '';
-  if (target !== undefined && max > min) {
-    const angle = start + Math.PI * Math.min(1, Math.max(0, (target - min) / (max - min)));
+  const target = reading.target;
+  if (target !== undefined) {
+    const angle = start + Math.PI * target.ratio;
     parts.push(
       `<line class="ak-chart-target" x1="${round(cx + (inner - 8) * Math.cos(angle))}" y1="${round(
         cy + (inner - 8) * Math.sin(angle),
       )}" x2="${round(cx + (outer + 8) * Math.cos(angle))}" y2="${round(cy + (outer + 8) * Math.sin(angle))}"/>`,
-      `<text class="ak-chart-label" x="${round(cx + (outer + 16) * Math.cos(angle))}" y="${round(
-        cy + (outer + 16) * Math.sin(angle),
-      )}" text-anchor="${Math.cos(angle) < -0.2 ? 'end' : Math.cos(angle) > 0.2 ? 'start' : 'middle'}">${escapeText(
-        `Target ${format(target)}`,
-      )}</text>`,
+      targetBelow
+        ? `<text class="ak-chart-label" x="${cx}" y="${cy + 46}" text-anchor="middle">${escapeText(target.text)}</text>`
+        : `<text class="ak-chart-label" x="${round(cx + (outer + 16) * Math.cos(angle))}" y="${round(
+            cy + (outer + 16) * Math.sin(angle),
+          )}" text-anchor="${Math.cos(angle) < -0.2 ? 'end' : Math.cos(angle) > 0.2 ? 'start' : 'middle'}">${escapeText(
+            target.text,
+          )}</text>`,
     );
-    targetText = `; target ${format(target)}`;
   }
   parts.push(
-    `<text class="ak-chart-total" x="${cx}" y="${cy - 14}" text-anchor="middle">${escapeText(format(value))}</text>`,
-    `<text class="ak-chart-label" x="${cx}" y="${cy + 6}" text-anchor="middle">${escapeText(label)}</text>`,
+    `<text class="ak-chart-total" x="${cx}" y="${cy - 14}" text-anchor="middle">${escapeText(reading.value)}</text>`,
+    `<text class="ak-chart-label" x="${cx}" y="${cy + 6}" text-anchor="middle">${escapeText(reading.label)}</text>`,
     `<text class="ak-chart-label" x="${cx - (outer + inner) / 2}" y="${cy + 22}" text-anchor="middle">${escapeText(
-      format(min),
+      reading.min,
     )}</text>`,
     `<text class="ak-chart-label" x="${cx + (outer + inner) / 2}" y="${cy + 22}" text-anchor="middle">${escapeText(
-      format(max),
+      reading.max,
     )}</text>`,
   );
+  return parts.join('');
+}
+
+export function gaugeChart(input: ChartInput, encoded: EncodedChart): KindRender {
+  const format = numberFormatter(encoded.value.format);
+  const min = encoded.value.min ?? 0;
+  const max = encoded.value.max ?? 100;
+  const value = input.series[0]?.values[0] ?? 0;
+  const share = (amount: number) =>
+    max > min ? Math.min(1, Math.max(0, (amount - min) / (max - min))) : 0;
+  const label = input.labels[0] ?? input.series[0]?.label ?? '';
+  const target = encoded.target;
+  const reading: GaugeReading = {
+    label,
+    ratio: share(value),
+    value: format(value),
+    min: format(min),
+    max: format(max),
+    title: `${label}: ${format(value)} of ${format(max)}`,
+  };
+  let targetText = '';
+  if (target !== undefined && max > min) {
+    reading.target = { ratio: share(target), text: `Target ${format(target)}` };
+    targetText = `; target ${format(target)}`;
+  }
   return {
-    body: parts.join(''),
+    body: gaugeBody({ cx: WIDTH / 2, cy: 200, outer: 160, inner: 118 }, reading, false),
     viewBox: { width: WIDTH, height: 232 },
+    compact: {
+      body: gaugeBody(
+        { cx: COMPACT_WIDTH / 2, cy: 160, outer: 140, inner: 104 },
+        // The label sits inside the band, so it is clipped to the hole.
+        { ...reading, label: clipText(label, 22) },
+        true,
+      ),
+      viewBox: { width: COMPACT_WIDTH, height: reading.target === undefined ? 190 : 214 },
+    },
     legend: [],
     summary: `${label}: ${format(value)} on a scale of ${format(min)} to ${format(max)}${targetText}.`,
     table: {

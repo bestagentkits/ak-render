@@ -131,6 +131,60 @@ describe('chart v2 kinds', () => {
   }
 });
 
+describe('narrow drawings', () => {
+  const NARROW_KINDS = ['funnel', 'gauge', 'heatmap', 'waterfall'];
+  const narrow = (html: string) => html.match(/<svg class="ak-chart-compact"[^]*?<\/svg>/u)?.[0];
+
+  it('adds one only for the kinds whose wide drawing cannot shrink', () => {
+    for (const kind of CHART_KINDS) {
+      const html = figure({ kind, ...SPECS[kind] });
+      expect(narrow(html) !== undefined, kind).toBe(NARROW_KINDS.includes(kind));
+      expect(html.includes(' data-ak-compact="on"'), kind).toBe(NARROW_KINDS.includes(kind));
+    }
+  });
+
+  it('names each one by the wide drawing and keeps its geometry inside 360 units', () => {
+    for (const kind of NARROW_KINDS) {
+      const html = figure({ kind, ...SPECS[kind] });
+      const svg = narrow(html) ?? '';
+      expect(svg).toMatch(
+        /^<svg class="ak-chart-compact" viewBox="0 0 360 \d+" role="img" aria-labelledby="ak-chart-[a-z0-9-]+-title ak-chart-[a-z0-9-]+-desc">/u,
+      );
+      expect(svg).not.toContain(' id="');
+      for (const [, x, width] of svg.matchAll(/<rect [^>]*x="([\d.]+)"[^>]*width="([\d.]+)"/gu)) {
+        expect(Number(x) + Number(width), kind).toBeLessThanOrEqual(360);
+      }
+      for (const [, x] of svg.matchAll(/<text [^>]*x="(-?[\d.]+)"/gu)) {
+        expect(Number(x), kind).toBeGreaterThanOrEqual(0);
+        expect(Number(x), kind).toBeLessThanOrEqual(360);
+      }
+    }
+  });
+
+  it('states every funnel stage and its share', () => {
+    const svg = narrow(figure({ kind: 'funnel', ...SPECS.funnel })) ?? '';
+    for (const text of ['>Visit<', '>100<', '>Trial<', '>40 · 40%<', '>Paid<', '>9 · 9%<']) {
+      expect(svg).toContain(text);
+    }
+  });
+
+  it('keeps the gauge target and the waterfall notes and markers', () => {
+    expect(narrow(figure({ kind: 'gauge', ...SPECS.gauge }))).toContain('>Target 90<');
+    const svg =
+      narrow(
+        figure({
+          kind: 'waterfall',
+          ...SPECS.waterfall,
+          markers: [{ x: 'Up', label: 'Launch' }],
+          annotations: [{ x: 'Down', y: 12, text: 'Churn' }],
+        }),
+      ) ?? '';
+    expect(svg).toContain('>Up · Launch<');
+    expect(svg).toContain('class="ak-chart-note-number"');
+    for (const text of ['>+10<', '>-3<', '>Total<', '>12<']) expect(svg).toContain(text);
+  });
+});
+
 /** Every numeric field of the shared rows multiplied by `factor`. */
 function scaledRows(factor: number) {
   return ROWS.map((row) => ({
