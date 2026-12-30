@@ -3,9 +3,22 @@
 import type { RecipeSheet } from '../recipe-scope.js';
 import {
   blend,
+  CALLOUT,
+  CALLOUT_GLYPH,
+  CALLOUT_LABEL,
+  CALLOUT_TITLE,
+  CODE,
+  CODE_HEAD,
+  CODE_LABEL,
+  CODE_MARK,
+  DIAGRAM,
+  DIAGRAM_NODE,
+  DIAGRAM_PILL,
+  DIAGRAM_WIRES,
   EXACT,
   EYEBROW,
   EYEBROW_DASH,
+  filledHead,
   filledKpi,
   LEDE,
   PANELS,
@@ -14,6 +27,8 @@ import {
   SECTION_TITLE,
   skin,
   TITLE,
+  TONE_INK,
+  tint,
   unit,
   wash,
 } from './helpers.js';
@@ -38,7 +53,7 @@ const MAGAZINE = skin('magazine', {
     ],
     [TITLE, 'font-weight:350;line-height:1.04;letter-spacing:-.035em;max-width:16ch'],
     [LEDE, 'font-style:italic;font-size:calc(var(--ak-font-size-base) * 1.3)'],
-    [SECTION_HEAD, `${CENTRED};border-top:0;padding-top:${unit(4)}`],
+    [SECTION_HEAD, `border-top:0;padding-top:${unit(4)}`],
     [
       SECTION_TAB,
       'content:"\\25C6";position:static;width:auto;height:auto;background:none;color:var(--ak-color-accent);font-size:.8rem',
@@ -49,7 +64,39 @@ const MAGAZINE = skin('magazine', {
       `--ak-fill:transparent;border:0;border-top:2px solid ${ACCENT};border-bottom:2px solid ${ACCENT};border-radius:0;box-shadow:none`,
     ],
     ['thead th', 'background:transparent;color:var(--ak-color-accent)'],
-    ['.ak-code', 'background:var(--ak-color-surface)'],
+    // A pull quote between two fine rules.
+    [
+      CALLOUT,
+      `border:0;border-top:1px solid var(--ak-tone);border-bottom:1px solid var(--ak-tone);border-radius:0;background:transparent;padding:${unit(3)} 0 ${unit(3)} ${unit(6)}`,
+    ],
+    [
+      CALLOUT_GLYPH,
+      `content:"\\25C6";left:0;top:${unit(3)};background:none;box-shadow:none;color:var(--ak-tone);font-size:1.1rem`,
+    ],
+    [CALLOUT_LABEL, `color:${TONE_INK};letter-spacing:.3em`],
+    [
+      CALLOUT_TITLE,
+      'font-family:var(--ak-font-heading);font-style:italic;font-weight:500;font-size:1.4em;line-height:1.3',
+    ],
+    [
+      CODE,
+      `background:var(--ak-color-surface);border:0;border-left:2px solid ${ACCENT};border-radius:0`,
+    ],
+    [CODE_HEAD, 'background:transparent'],
+    [CODE_LABEL, 'font-family:var(--ak-font-heading);font-style:italic;font-size:.95rem'],
+    [CODE_MARK, 'content:none'],
+  ],
+  diagram: [
+    [
+      DIAGRAM,
+      `background:none;border:0;border-top:2px solid ${ACCENT};border-bottom:2px solid ${ACCENT};border-radius:0;box-shadow:none;padding-left:0;padding-right:0`,
+    ],
+    [
+      DIAGRAM_NODE,
+      `background:var(--ak-color-background);border:0;border-bottom:2px solid ${ACCENT};border-radius:0;box-shadow:none`,
+    ],
+    [`${DIAGRAM} .ak-flow-name`, 'font-weight:400;font-style:italic;font-size:1.1em'],
+    [DIAGRAM_PILL, `background:var(--ak-color-background);border:0;color:${ACCENT}`],
   ],
   kpi: [
     ['.ak-kpi-card', 'align-items:center;text-align:center'],
@@ -93,7 +140,27 @@ const RISO = skin('riso', {
       `border:2px solid ${TEXT};border-radius:${CUT};box-shadow:7px 7px 0 ${wash('accent', 70)}`,
     ],
     ['thead th', `background:${blend('accent', 16)};color:${TEXT};border-bottom:2px solid ${TEXT}`],
-    ['.ak-btn,.ak-callout', `border:2px solid ${TEXT};box-shadow:4px 4px 0 ${TEXT}`],
+    ['.ak-btn', `border:2px solid ${TEXT};box-shadow:4px 4px 0 ${TEXT}`],
+    // A sticky note slapped on slightly askew.
+    [
+      CALLOUT,
+      `border:2px solid ${TEXT};border-radius:4px 4px 26px 4px;background:${tint(22)};box-shadow:7px 7px 0 var(--ak-tone);rotate:-.5deg;padding-left:${unit(9)}`,
+    ],
+    [
+      CALLOUT_GLYPH,
+      `border-radius:6px 2px;width:32px;height:32px;border:2px solid ${TEXT};box-shadow:none;font-size:1.05rem;rotate:-4deg`,
+    ],
+    [CALLOUT_LABEL, `color:${TEXT};font-weight:800`],
+    ...filledHead(TEXT, 'var(--ak-color-background)'),
+  ],
+  diagram: [
+    [
+      DIAGRAM,
+      `background:radial-gradient(${wash('accent', 30)} 1px,transparent 1.8px) 0 0/9px 9px,var(--ak-color-surface);border:2px solid ${TEXT};border-radius:${CUT};box-shadow:7px 7px 0 ${TEXT}`,
+    ],
+    [DIAGRAM_NODE, `border:2px solid ${TEXT};border-radius:${CUT};box-shadow:3px 3px 0 ${TEXT}`],
+    [DIAGRAM_PILL, `border:1.5px solid ${TEXT};border-radius:4px;color:${TEXT}`],
+    [DIAGRAM_WIRES, `--ak-wire:${TEXT}`],
   ],
   chart: [
     ['.ak-chart .ak-chart-line', 'stroke-width:4'],
@@ -140,6 +207,37 @@ const NOTEBOOK = skin('notebook', {
       'thead th',
       'background:transparent;font-family:var(--ak-font-heading);font-style:italic;font-size:.9rem;text-transform:none;letter-spacing:0',
     ],
+    // A taped note, outranking the outlined recipe.
+    [
+      `.ak-main ${CALLOUT}`,
+      `position:relative;border:0;border-radius:2px;background:${tint(13)};box-shadow:0 1px 2px ${wash('text', 16)},0 14px 22px -16px ${wash('text', 60)};rotate:.35deg;margin-top:calc(var(--ak-gap) + 6px)`,
+    ],
+    [
+      `.ak-main ${CALLOUT}::after`,
+      `content:"";position:absolute;top:-11px;left:${unit(3)};width:76px;height:22px;rotate:-3deg;background:${wash('warning', 30)};${EXACT}`,
+    ],
+    [CALLOUT_LABEL, `color:${TONE_INK}`],
+    [CALLOUT_TITLE, 'font-family:var(--ak-font-heading);font-style:italic;font-size:1.15em'],
+    [CODE, 'border:1px dashed var(--ak-color-border);border-radius:0'],
+    [CODE_HEAD, 'border-bottom-style:dashed'],
+    [CODE_LABEL, 'font-family:var(--ak-font-heading);font-style:italic;font-size:.95rem'],
+    [
+      CODE_MARK,
+      'content:"\\270E";width:auto;height:auto;background:none;color:var(--ak-color-accent)',
+    ],
+  ],
+  // Graph paper and hand-drawn boxes.
+  diagram: [
+    [
+      DIAGRAM,
+      `background:linear-gradient(${wash('info', 14)} 1px,transparent 1px) 0 0/22px 22px,linear-gradient(90deg,${wash('info', 14)} 1px,transparent 1px) 0 0/22px 22px,var(--ak-color-surface);border-radius:2px`,
+    ],
+    [
+      DIAGRAM_NODE,
+      `border:1.5px solid ${wash('text', 62)};border-radius:255px 14px 225px 14px/14px 225px 14px 255px;box-shadow:none;padding-inline:${unit(2.5)}`,
+    ],
+    [DIAGRAM_PILL, 'border:0;border-radius:0;font-style:italic'],
+    [DIAGRAM_WIRES, `--ak-wire:${wash('text', 55)}`],
   ],
   kpi: [
     ['.ak-kpi-card', `position:relative;overflow:visible;border-radius:2px`],
@@ -192,7 +290,42 @@ const PRESS = skin('press', {
       `border:0;border-bottom:5px solid ${TEXT};border-radius:0;box-shadow:none;--ak-fill:transparent`,
     ],
     ['thead th', `background:${TEXT};color:var(--ak-color-background);${EXACT}`],
-    ['.ak-btn,.ak-badge,.ak-callout,.ak-toolbar', 'border-radius:0'],
+    ['.ak-btn,.ak-badge,.ak-toolbar', 'border-radius:0'],
+    [
+      CALLOUT,
+      `border:0;border-top:8px solid var(--ak-tone);border-bottom:2px solid ${TEXT};border-radius:0;background:var(--ak-color-surface);padding-left:${unit(11)}`,
+    ],
+    [
+      CALLOUT_GLYPH,
+      `left:${unit(2.5)};width:46px;height:46px;border-radius:0;border:0;background:var(--ak-tone);color:var(--ak-color-surface);font:900 1.8rem/1 var(--ak-font-heading);box-shadow:none;${EXACT}`,
+    ],
+    [CALLOUT_LABEL, `color:${TONE_INK}`],
+    [CALLOUT_TITLE, 'font-family:var(--ak-font-heading);font-weight:900;text-transform:uppercase'],
+    [CODE, `border:0;border-bottom:2px solid ${TEXT};border-radius:0`],
+    ...filledHead(TEXT, 'var(--ak-color-background)'),
+  ],
+  // Solid ink blocks set between heavy rules.
+  diagram: [
+    [
+      DIAGRAM,
+      `background:var(--ak-color-surface);border:0;border-top:5px solid ${TEXT};border-bottom:5px solid ${TEXT};border-radius:0;box-shadow:none`,
+    ],
+    [DIAGRAM_NODE, `border:2px solid ${TEXT};border-radius:0;box-shadow:none`],
+    [
+      `${DIAGRAM} :is(.ak-flow-node,.ak-flow-map .ak-flow-from)`,
+      `background:${TEXT};border-color:${TEXT};${EXACT}`,
+    ],
+    [
+      `${DIAGRAM} :is(.ak-flow-node,.ak-flow-map .ak-flow-from) :is(.ak-flow-name,code)`,
+      'color:var(--ak-color-background)',
+    ],
+    [
+      `${DIAGRAM} .ak-flow > li:last-child .ak-flow-node`,
+      `background:${ACCENT};border-color:${ACCENT}`,
+    ],
+    [`${DIAGRAM} .ak-flow > li:last-child .ak-flow-name`, 'color:var(--ak-color-accent-contrast)'],
+    [DIAGRAM_PILL, `border-radius:0;border-color:${TEXT};color:${TEXT}`],
+    [DIAGRAM_WIRES, `--ak-wire:${TEXT}`],
   ],
   kpi: [
     ['.ak-kpi-card', 'border-radius:0'],
@@ -236,6 +369,41 @@ const BROADSHEET = skin('broadsheet', {
       'max-width:100%;text-transform:uppercase;font-weight:900;letter-spacing:-.015em',
     ],
     ['.ak-main .ak-hero p:not(.ak-eyebrow)', `font-style:italic;color:${TEXT}`],
+    // An editor's note boxed in a double rule, its kicker centred.
+    [
+      CALLOUT,
+      `border:4px double ${TEXT};border-radius:0;background:transparent;padding:${unit(2)} ${unit(3)};text-align:center;align-items:center`,
+    ],
+    [CALLOUT_GLYPH, 'content:none'],
+    [`${CALLOUT} p`, 'max-width:none'],
+    [
+      CALLOUT_LABEL,
+      `align-self:stretch;padding-bottom:.6em;margin-bottom:.4em;border-bottom:1px solid ${TEXT};color:${TEXT};letter-spacing:.4em;text-transform:uppercase`,
+    ],
+    [CALLOUT_TITLE, 'font-family:var(--ak-font-heading);font-size:1.3em'],
+    [
+      CODE,
+      `background:transparent;border:0;border-top:3px solid ${TEXT};border-bottom:1px solid ${TEXT};border-radius:0`,
+    ],
+    [CODE_HEAD, `background:transparent;border-bottom:1px solid ${TEXT}`],
+    [
+      CODE_LABEL,
+      'font-family:var(--ak-font-heading);font-weight:700;text-transform:uppercase;letter-spacing:.14em',
+    ],
+    [CODE_MARK, 'content:none'],
+  ],
+  diagram: [
+    [
+      DIAGRAM,
+      `background:none;border:0;border-top:4px double ${TEXT};border-bottom:4px double ${TEXT};border-radius:0;box-shadow:none;padding-left:0;padding-right:0`,
+    ],
+    [
+      DIAGRAM_NODE,
+      `background:var(--ak-color-background);border:0;border-bottom:1px solid ${TEXT};border-radius:0;box-shadow:none`,
+    ],
+    [DIAGRAM_PILL, 'background:var(--ak-color-background);border:0;font-style:italic'],
+    [`${DIAGRAM} .ak-flow-group`, `background:none;border:1px solid ${TEXT};border-radius:0`],
+    [DIAGRAM_WIRES, `--ak-wire:${TEXT}`],
   ],
   kpi: [
     ['.ak-kpi-grid', 'gap:0'],

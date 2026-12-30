@@ -163,7 +163,7 @@ export const PRESETS: Readonly<Record<string, PresetDefinition>> = {
     name: 'terminal-mono',
     icons: 'codicons',
     description:
-      'Terminal: green-bar printout by day, scanlined phosphor by night, bracketed panels and monospace throughout.',
+      'Terminal: plain printout by day, phosphor glow by night under a scanlined title, bracketed panels and monospace throughout.',
     typing: {
       'font-heading': face('JetBrains Mono', SYSTEM_MONO),
       'font-body': face('JetBrains Mono', SYSTEM_MONO),

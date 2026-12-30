@@ -40,6 +40,8 @@ export interface SkinParts {
   panel?: string;
   chart?: readonly Rule[];
   kpi?: readonly Rule[];
+  /** The diagram fallback; emitted only on pages with a diagram. */
+  diagram?: readonly Rule[];
   filter?: readonly Rule[];
   cta?: readonly Rule[];
   /** Declarations of bento tiles. */
@@ -65,6 +67,47 @@ export const EYEBROW = '.ak-hero .ak-eyebrow';
 export const EYEBROW_DASH = '.ak-hero .ak-eyebrow::before';
 export const LEDE = '.ak-hero p:not(.ak-eyebrow)';
 export const TITLE = '.ak-hero h1';
+
+/*
+ * The three framed blocks a memo stacks on each other: status note, source
+ * listing and diagram. Each skin gives them its own shapes so a reader can tell
+ * them apart, and one preset from another.
+ */
+export const CALLOUT = '.ak-block:is(.ak-callout,.ak-alert)';
+export const CALLOUT_GLYPH = `${CALLOUT}::before`;
+export const CALLOUT_LABEL = `${CALLOUT} .ak-label`;
+export const CALLOUT_TITLE = `${CALLOUT} p > strong`;
+export const CODE = '.ak-block.ak-code';
+export const CODE_HEAD = `${CODE} .ak-code-head`;
+export const CODE_LABEL = `${CODE_HEAD} .ak-label`;
+export const CODE_MARK = `${CODE_LABEL}::before`;
+export const DIAGRAM = '.ak-diagram-fallback';
+export const DIAGRAM_NODE = `${DIAGRAM} :is(.ak-flow-node,.ak-flow-map .ak-flow-from,.ak-flow-map .ak-flow-to)`;
+export const DIAGRAM_PILL = `${DIAGRAM} :is(.ak-flow-edge-label,.ak-flow-map .ak-flow-link-label)`;
+export const DIAGRAM_WIRES = `${DIAGRAM} .ak-flow-links`;
+
+/** The tone of a callout as ink, deep enough to read on its own tint. */
+export const TONE_INK = 'color-mix(in srgb,var(--ak-tone) 65%,var(--ak-color-text))';
+/** A step of the callout's tone over the surface. */
+export const tint = (percent: number): string =>
+  `color-mix(in srgb,var(--ak-tone) ${percent}%,var(--ak-color-surface))`;
+
+/** A code header bar filled with `fill`, its label and controls written in `ink`. */
+export function filledHead(fill: string, ink: string): Rule[] {
+  return [
+    [CODE_HEAD, `background:${fill};border-bottom-color:transparent;${EXACT}`],
+    [`${CODE_HEAD} :is(.ak-label,.ak-code-lang,.ak-code-copy)`, `color:${ink}`],
+    [
+      `${CODE_HEAD} :is(.ak-code-lang,.ak-code-copy)`,
+      `background:transparent;border-color:color-mix(in srgb,${ink} 45%,transparent)`,
+    ],
+    [CODE_MARK, `background:${ink}`],
+    [
+      `${CODE_HEAD} .ak-code-copy::before`,
+      `box-shadow:2.5px -2.5px 0 -1px ${fill},2.5px -2.5px 0 .5px currentColor`,
+    ],
+  ];
+}
 
 /** Exact colours in print, for filled surfaces whose text would otherwise vanish. */
 export const EXACT = '-webkit-print-color-adjust:exact;print-color-adjust:exact';
@@ -122,7 +165,13 @@ export function skin(value: string, parts: SkinParts): RecipeSheet[] {
     ...HEAD_FRAME,
     ...(parts.base ?? []),
   ];
-  const print: Rule[] = [['body', 'background:none'], ...(parts.print ?? []), PRINT_HEAD];
+  const print: Rule[] = [
+    ['body', 'background:none'],
+    // A status glyph is light ink on its tone: without the fill it vanishes on paper.
+    [CALLOUT_GLYPH, EXACT],
+    ...(parts.print ?? []),
+    PRINT_HEAD,
+  ];
   if (parts.ground !== undefined) base.unshift(['body', `background:${parts.ground}`]);
   if (parts.panel !== undefined) base.push([PANELS, parts.panel]);
   // A breakdown is a figure beside charts, so it takes the chart's frame.
@@ -145,6 +194,7 @@ export function skin(value: string, parts: SkinParts): RecipeSheet[] {
     if (all.length > 0) sheets.push({ feature: name, css: write(all) });
   };
   feature('chart', '.ak-chart', parts.chart);
+  feature('diagram', '', parts.diagram);
   feature('kpi', '.ak-kpi-card', parts.kpi);
   feature('filter-bar', '.ak-filter-bar', parts.filter);
   if (base.some(([selectors]) => selectors === 'thead th')) {
