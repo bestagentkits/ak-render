@@ -40,6 +40,11 @@ Release mechanics and the compatibility contract live in
 
 ### Fixed
 
+- In Canvas Studio, a picture that was still being read when a design failed to
+  load no longer clears the message about another file that was not added.
+  (#532)
+- A black screen set in the audience window just as the presenter connects
+  stays up, instead of being undone while the presenter shows it as on. (#532)
 - `validate` and `repair` report a `canvas-frame` whose `widgets` entry has a
   numeric `layer` or `block` instead of crashing with a `TypeError`.
 - On a phone the presented deck keeps its toolbar on one row, with less used
