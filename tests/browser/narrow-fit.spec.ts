@@ -138,3 +138,21 @@ test('value ticks and the last weekday label stay inside a narrow drawing', asyn
     expect(past, `${width}`).toEqual([]);
   }
 });
+
+test('a skin that tilts KPI cards keeps them inside the page in print', async ({ page }) => {
+  const items = [
+    { label: 'Revenue', value: '$1,248,000' },
+    { label: 'Uptime', value: '98.6%' },
+    { label: 'Accounts', value: '12,480' },
+    { label: 'Rating', value: '4.8/5' },
+  ];
+  await page.emulateMedia({ media: 'print' });
+  // The printed widths of A4 and Letter, portrait.
+  for (const width of [642, 703, 718, 794]) {
+    await open(page, 'kpi-print', spec('paper-ink', [{ type: 'kpi', items }]), width);
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    );
+    expect(overflow, `at ${width}px`).toBe(0);
+  }
+});

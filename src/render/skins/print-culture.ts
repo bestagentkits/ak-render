@@ -168,9 +168,12 @@ const RISO = skin('riso', {
   ],
   kpi: [
     ['.ak-kpi-card .ak-kpi-value', `color:${ACCENT}`],
-    ['.ak-kpi-card:nth-child(even)', 'rotate:.8deg'],
-    ['.ak-kpi-card:nth-child(odd)', 'rotate:-.8deg'],
+    ['.ak-kpi-card:nth-child(even)', 'rotate:var(--ak-tilt,.8deg)'],
+    ['.ak-kpi-card:nth-child(odd)', 'rotate:var(--ak-tilt,-.8deg)'],
   ],
+  // Paper has no room to spare: a tilted card reaches past the row's edge.
+  // Set on the body so a page without figures ships no KPI selector.
+  print: [['body', '--ak-tilt:0deg']],
 });
 
 /* Research notebook: ruled paper with a margin line, taped index cards. */
