@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { validate } from '../../src/index.js';
+import { wrapText } from '../../src/render/chart-compact.js';
+import { clipText } from '../../src/render/chart-svg-parts.js';
 import { compile } from '../../src/render/render.js';
 
 const chart = (kind: string, labels: string[], series: number[][], extra = ''): string => {
@@ -213,5 +215,85 @@ describe('a donut or pie with a value below zero', () => {
     );
     expect(warnings('pie', [60, 30, -20]).join()).toMatch(/left out of the slices$/u);
     expect(warnings('donut', [60, 30, 20]).join()).not.toContain('below zero');
+  });
+});
+
+describe('clipping only what collides', () => {
+  const names = (labels: string[]): string[] => {
+    const { html } = compile(
+      `version: 1\nmeta: { title: Names }\nblocks:\n  - { type: chart, kind: bar, labels: [${labels.map((label) => JSON.stringify(label)).join(', ')}], series: [{ label: Net, values: [${labels.map((_, i) => i + 1).join(', ')}] }] }\n`,
+    );
+    const wide = /<svg viewBox="[^"]*"[\s\S]*?<\/svg>/u.exec(html)?.[0] ?? '';
+    return [
+      ...wide.matchAll(/<text class="ak-chart-label"[^>]*text-anchor="middle">([^<]*)</gu),
+    ].map((match) => match[1] as string);
+  };
+
+  it('leaves a label that reaches no neighbour whole', () => {
+    const labels = [
+      'Chăm sóc khách hàng doanh nghiệp',
+      'Phát triển sản phẩm',
+      'Vận hành hệ thống',
+      'Tài chính kế toán',
+      'Nhân sự',
+      'Pháp chế và tuân thủ',
+    ];
+    const shown = names(labels);
+    expect(shown[0]).toMatch(/…$/u);
+    expect(shown.slice(2)).toEqual(labels.slice(2));
+  });
+
+  it('measures decomposed Vietnamese as the letters a reader sees', () => {
+    const labels = Array.from({ length: 5 }, (_, i) => `Chăm sóc khách hàng ${i}`);
+    expect(names(labels)).toEqual(labels);
+    const decomposed = labels.map((label) => label.normalize('NFD'));
+    expect(names(decomposed).join()).not.toContain('…');
+  });
+});
+
+describe('cutting text', () => {
+  const lone = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/u;
+  const family = '👨‍👩‍👧';
+
+  it('never splits an emoji or a letter from its marks', () => {
+    for (let max = 1; max < 16; max += 1) {
+      const clipped = clipText(`ab${family}${family}ế`.normalize('NFD'), max);
+      expect(clipped).not.toMatch(lone);
+      expect(clipped.replaceAll(family, '')).not.toMatch(/[\u200d👨👩👧]/u);
+    }
+  });
+
+  it('wraps a long word between whole characters', () => {
+    const word = `a${family.repeat(12)}🇻🇳🇻🇳`;
+    const lines = wrapText(word, 90, 9);
+    expect(lines.join('')).toBe(word);
+    for (const line of lines) {
+      expect(line).not.toMatch(lone);
+      expect(line.replaceAll(family, '').replaceAll('🇻🇳', '')).toMatch(/^a?$/u);
+    }
+  });
+});
+
+describe('markers that stand close on a wide chart', () => {
+  const heights = (markers: string): string[] => {
+    const { html } = compile(
+      `version: 1\nmeta: { title: Marks }\nblocks:\n  - { type: chart, kind: line, labels: [Jan, Feb, Mar, Apr, May, Jun], series: [{ label: Net, values: [1, 2, 3, 4, 5, 6] }], markers: [${markers}] }\n`,
+    );
+    const wide = /<svg viewBox="[^"]*"[\s\S]*?<\/svg>/u.exec(html)?.[0] ?? '';
+    return [...wide.matchAll(/<text class="ak-chart-marker-label" x="[\d.]+" y="([\d.]+)"/gu)].map(
+      (match) => match[1] as string,
+    );
+  };
+
+  it('put their labels on separate lines', () => {
+    const [first, second] = heights(
+      '{ x: Feb, label: Public launch of the new plan }, { x: Mar, label: Price change }',
+    );
+    expect(first).not.toBe(second);
+  });
+
+  it('share the top line when the labels fit', () => {
+    const [first, second] = heights('{ x: Jan, label: Launch }, { x: Apr, label: Price }');
+    expect(first).toBe(second);
   });
 });

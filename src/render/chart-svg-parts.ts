@@ -5,6 +5,7 @@
  */
 
 import { type NumberMarks, withMarks } from '../data/number-marks.js';
+import { graphemeBoundaries, snapOffset } from '../graphemes.js';
 import {
   clampTo,
   type Frame,
@@ -111,24 +112,39 @@ export function thinnedLabelIndexes(count: number): number[] {
 const LABEL_ADVANCE = 6.3;
 
 /**
- * How many characters each label may keep so that no two neighbours touch, or
- * undefined when they all fit as written. The data table holds them whole.
+ * How many characters the labels of a pair that would run into each other may
+ * keep; the shorter one keeps what it needs. Labels that reach no neighbour
+ * are not listed and stay whole. The data table holds them all.
  */
-function labelRoom(
+function labelRooms(
   labels: readonly string[],
   shown: readonly number[],
   position: (index: number) => number,
-): number | undefined {
-  let room = Number.POSITIVE_INFINITY;
-  let meet = false;
+  width: number,
+): ReadonlyMap<number, number> {
+  const rooms = new Map<number, number>();
+  // Decomposed text counts each mark; a reader sees one letter.
+  const length = (index: number) =>
+    rooms.get(index) ?? (labels[index] ?? '').normalize('NFC').length;
   for (let at = 1; at < shown.length; at += 1) {
     const [before, after] = [shown[at - 1] as number, shown[at] as number];
     const gap = position(after) - position(before);
-    const reach = ((labels[before] ?? '').length + (labels[after] ?? '').length) / 2;
-    meet ||= reach * LABEL_ADVANCE > gap;
-    room = Math.min(room, gap);
+    const [first, second] = [length(before), length(after)];
+    if (((first + second) / 2) * LABEL_ADVANCE <= gap) continue;
+    const both = Math.floor((2 * (gap - 8)) / LABEL_ADVANCE);
+    const half = Math.floor(both / 2);
+    for (const [index, own, other] of [
+      [before, first, second],
+      [after, second, first],
+    ] as const) {
+      // What a short neighbour leaves over is used only inside the drawing.
+      const x = position(index);
+      const inside = Math.floor((2 * Math.min(x, width - x)) / LABEL_ADVANCE);
+      const keep = Math.max(3, half, Math.min(both - other, inside));
+      if (keep < own) rooms.set(index, keep);
+    }
   }
-  return meet ? Math.max(3, Math.floor((room - 8) / LABEL_ADVANCE)) : undefined;
+  return rooms;
 }
 
 export function categoryLabels(
@@ -138,9 +154,10 @@ export function categoryLabels(
 ): string {
   const parts: string[] = [];
   const shown = thinnedLabelIndexes(labels.length);
-  const room = labelRoom(labels, shown, position);
+  const rooms = labelRooms(labels, shown, position, frame.width);
   for (const index of shown) {
     const label = labels[index] ?? '';
+    const room = rooms.get(index);
     parts.push(
       `<text class="ak-chart-label" x="${position(index)}" y="${frame.height - frame.bottom + 20}" text-anchor="middle">${escapeText(
         room === undefined ? label : clipText(label, room),
@@ -229,7 +246,11 @@ export function plotFor(
   };
 }
 
-/** Shorten text to `max` characters with an ellipsis. */
+/** Shorten text to `max` characters with an ellipsis, cut between whole graphemes. */
 export function clipText(text: string, max: number): string {
-  return text.length <= max ? text : `${text.slice(0, Math.max(1, max - 1))}…`;
+  // Measured composed, so decomposed Vietnamese is not cut for its marks.
+  const whole = text.normalize('NFC');
+  if (whole.length <= max) return text;
+  const end = snapOffset(graphemeBoundaries(whole), Math.max(1, max - 1));
+  return `${whole.slice(0, end)}…`;
 }

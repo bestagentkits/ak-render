@@ -55,11 +55,13 @@ export function patchSpecFile(
   const before = readUtf8File(file);
   if (!isSpecText(before, file)) throw new TypeError(`${file} is not a Page Spec or a deck`);
   const { dryRun = false, expect, ...patchOptions } = options;
+  // The byte order mark some editors write is not part of the spec, and stays.
+  const bom = before.startsWith('\uFEFF') ? '\uFEFF' : '';
   const {
     spec: _spec,
     text,
     ...result
-  } = patchSpecText(before, ops, {
+  } = patchSpecText(before.slice(bom.length), ops, {
     source: file,
     ...patchOptions,
   });
@@ -84,7 +86,7 @@ export function patchSpecFile(
 
   const changed = new Error('changed');
   try {
-    replaceFile(file, text, () => {
+    replaceFile(file, text.startsWith(bom) ? text : `${bom}${text}`, () => {
       if (readFileSync(file, 'utf8') !== before) throw changed;
     });
   } catch (error) {

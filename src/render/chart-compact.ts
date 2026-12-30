@@ -8,6 +8,7 @@
  * reference into a hidden drawing paints nothing.
  */
 
+import { graphemeBoundaries, snapOffset } from '../graphemes.js';
 import { clampTo, round, seriesClass, type TickBounds } from './chart-scales.js';
 import { clipText, rectPath, textValueLabel } from './chart-svg-parts.js';
 import type { ChartAnnotation, ChartMarker, KindRender } from './chart-types.js';
@@ -35,14 +36,21 @@ export const TITLE_CHAR = 9;
 export function wrapText(text: string, width = COMPACT_WIDTH, advance = TITLE_CHAR): string[] {
   const max = charsIn(width, advance);
   const lines: string[] = [];
-  for (const word of text.split(/\s+/u).filter(Boolean)) {
+  for (const word of text.normalize('NFC').split(/\s+/u).filter(Boolean)) {
     const last = lines.at(-1);
     if (last !== undefined && last.length + 1 + word.length <= max) {
       lines[lines.length - 1] = `${last} ${word}`;
       continue;
     }
-    // A word longer than a line is cut across lines.
-    for (let at = 0; at < word.length; at += max) lines.push(word.slice(at, at + max));
+    // A word longer than a line is cut across lines, between whole graphemes.
+    const cuts = graphemeBoundaries(word);
+    for (let at = 0; at < word.length; ) {
+      let end = snapOffset(cuts, at + max);
+      // One grapheme longer than a line keeps a line to itself.
+      if (end <= at) end = snapOffset(cuts, at + 1, true);
+      lines.push(word.slice(at, end));
+      at = end;
+    }
   }
   return lines;
 }

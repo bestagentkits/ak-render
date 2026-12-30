@@ -282,3 +282,21 @@ for (const width of [320, 375, 470, 1024]) {
     expect(said[1]).toContain('Ra mắt sản phẩm mới cho doanh nghiệp');
   });
 }
+
+test('markers that stand close keep their labels apart on a wide chart', async ({ page }) => {
+  const spec = `version: 1
+meta: { title: Close markers }
+blocks:
+  - type: chart
+    kind: line
+    title: Net
+    labels: [Jan, Feb, Mar, Apr, May, Jun]
+    series: [{ label: Net, values: [1, 2, 3, 4, 5, 6] }]
+    markers:
+      - { x: Feb, label: Public launch of the new plan }
+      - { x: Mar, label: Price change for teams }
+      - { x: Apr, label: Second region opens }
+`;
+  await open(page, 'close-markers', spec, 1440);
+  expect(await collisions(page)).toEqual([]);
+});
