@@ -9,6 +9,89 @@ Release mechanics and the compatibility contract live in
 
 ## [Unreleased]
 
+### Added
+
+- Each theme preset now has its own deck design: cover, section, title, panel
+  and table treatments follow the preset's `skin` recipe in the web deck, PDF,
+  PNG and video. `theme.recipes.skin: none` keeps the plain layouts, and
+  PowerPoint export is unchanged. (#523)
+- `describe deck` says what each slot takes and what one object of a
+  `kpi.metrics`, `process.steps` or `roadmap.phases` row stands for, and deck
+  audit findings carry the JSON `paths` of the objects they name. (#523)
+- Docs Studio's empty state has **New document** and **Import a page**
+  buttons. (#524)
+- Local MCP `export` writes a spec or deck to PNG, PDF or (deck) PPTX, and
+  `show: true` returns the PNG as image content so an agent can look at its
+  page. `repair` (in place), `audit-ui`, `audit-motion` and `publish` take
+  `file` like `validate` and `render`. (#527)
+- Skills over MCP serve chart and slide-deck references, and the MCP skill
+  covers decks and the `document` tool. (#527)
+
+### Changed
+
+- Every built-in preset now draws callouts, code panels and diagram fallbacks in
+  its own way. `editorial` and `product-studio` align section headings with the
+  content below, and `terminal-mono` keeps its scanlines on the title only.
+  (#525)
+- MCP `catalog` answers with the compact text the CLI prints (about a third of
+  the size); `format: "json"` returns the previous listing. (#527)
+
+### Fixed
+
+- On a phone the presented deck keeps its toolbar on one row, with less used
+  controls under "More controls", and shows each slide as a full-height card on
+  a themed backdrop. (#523)
+- Bullets on a centred slide stay beside their words, and a short table no
+  longer stretches its rows over the whole frame. (#523)
+- Deck validation reports unknown layouts, slots and theme presets in the same
+  pass as shape errors, and names the accepted values. (#523)
+- Edit and Review mode keep the page's design: the hero's eyebrow, frame,
+  display size, title accents, actions and picture, the callout's tone word and
+  icon, section heads, and list, table and code titles look as they do in Read.
+  Published HTML and saved specs are unchanged. (#524)
+- Table cells in Edit mode sit side by side instead of stacking. (#524)
+- The floating editor bar is opaque, so charts do not show through it, and the
+  save options arrow is joined to **Save**, so it no longer reads as part of
+  **More**. In Docs Studio the bar stays on one row on a 1440 px screen. (#524)
+- Docs Studio's header takes two rows instead of three on a phone, and the
+  "not opened yet" label is no longer coloured as a warning. (#524)
+- Funnel, waterfall, heatmap and gauge charts fit a phone and a narrow card:
+  under 560px they switch to a narrow drawing with readable labels and every
+  value on screen, instead of scrolling values out of sight or shrinking text.
+  The wide drawing is unchanged. (#526)
+- A KPI card with a signed `delta` and no `trend` shows the arrow and verdict
+  its sign states, not a neutral arrow. A written `trend` is kept as it is.
+  (#526)
+- A page with a Vietnamese `meta.locale` no longer mixes English into its own
+  chrome: badges, chart and table labels, buttons, the calendar, the words the
+  page script writes after load and screen-reader text are in Vietnamese, VND
+  prints as `1.234.568 ₫`, and dates and yes/no follow. Words you write are
+  never translated, and English pages are unchanged. The 3D runtime, the
+  diagram viewer, decks and the editor stay English. (#526)
+- `audit-ui --preset publication` (CLI and local MCP) starts the same browser
+  `export` does, so an installed Chrome or Edge no longer ends in
+  `audit/browser-unavailable`; `AK_RENDER_CHROMIUM` is honoured. (#526)
+- `audit-ui` evidence screenshots are taken at rest: a counting figure is no
+  longer caught half way, and entrance animations no longer hide a title.
+  (#526)
+- A diagram without an adapter names nodes by label instead of repeating raw
+  ids, gathers each node's outgoing connections under it, numbers a sequence,
+  turns long or narrow chains vertical, and drops a drawing title that repeats
+  the block heading. Slides keep their compact list. (#525)
+- The still picture of a 3D scene (no JavaScript, no WebGL, print, export) shows
+  its floor, contact shadows and shaded solids instead of flat circles. (#525)
+- `validate` suggests and `repair` applies safe fixes for common wrong names
+  (`time` for `when`, `description` for `text`, `checked` for `done`,
+  `children` for `blocks` and others), a number where text is wanted and a lone
+  string in an object list. A YAML `{ text: Yes, two months }` comma gets a
+  quoting hint, and a YAML repair renames keys in place, keeping comments. (#527)
+- `describe --compact` names the `blocks` slot and shows chart `series` fields;
+  one unknown type no longer fails a `describe` batch and names close types or
+  where a deck or compose intent is described. `search-catalog` finds chart
+  kinds and slide decks, and a mistyped command suggests the command. (#527)
+- The `initialize` instructions of the local and hosted servers no longer
+  point older MCP clients at a skill they cannot read. (#527)
+
 ## [0.9.0] - 2026-12-30
 
 The 12 built-in themes now each look distinct, and pages read and print better on
