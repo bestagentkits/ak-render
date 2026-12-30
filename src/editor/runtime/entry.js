@@ -36,6 +36,7 @@ import {
   reviewExtension,
   reviewKey,
 } from './plugins.js';
+import { publishedLook } from './published-look.js';
 import { createSave } from './save.js';
 import { createSaveMenu } from './save-menu.js';
 import { allowedHref, editorExtensions } from './schema.js';
@@ -115,6 +116,13 @@ function codeBlockView(strings) {
     language.placeholder = 'text';
     language.spellcheck = false;
     language.maxLength = 32;
+    // The published block's caption, shown beside the editable language.
+    if (node.attrs.title) {
+      const title = document.createElement('span');
+      title.className = 'ak-label';
+      title.textContent = node.attrs.title;
+      head.append(title);
+    }
     head.append(language);
     const pre = document.createElement('pre');
     const code = document.createElement('code');
@@ -158,6 +166,7 @@ function boot() {
   let baseById = blocksById(origin);
   // What the compiled `<main>` shows. Saving moves `origin`, not `<main>`.
   const compiledJson = baseJson;
+  const compiled = origin;
   const manifest = readManifest();
   let base = origin;
   let baseBlocks = projectBlocks(base, { inspector: manifest.inspector });
@@ -435,6 +444,8 @@ function boot() {
 
   // A host that owns saves owns the history too; showing both would confuse.
   const host = connectHost();
+  // A host has its own History and Export, so its bar is shorter (see the CSS).
+  if (host !== null) bar.dataset.hosted = '';
 
   const docHistory = createHistory({
     documentId: identity,
@@ -603,6 +614,7 @@ function boot() {
           onMoved: (id) => drag?.reveal(id),
         }),
         blockTargetExtension(),
+        publishedLook({ spec: base, compiled, snapshot }),
         Extension.create({
           name: 'akRestoreLock',
           addProseMirrorPlugins: () => [
@@ -636,7 +648,8 @@ function boot() {
         scrollThreshold: aboveBar,
         scrollMargin: aboveBar,
         attributes: {
-          class: 'ak-ed-doc',
+          // `ak-main`: the theme and its skin style the editor as they do the page.
+          class: 'ak-ed-doc ak-main',
           'aria-label': document.title,
           'aria-multiline': 'true',
           role: 'textbox',
