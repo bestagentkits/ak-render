@@ -123,4 +123,27 @@ describe('diagram fallback', () => {
     expect(page('How a page ships')).toContain(own);
     expect(page(undefined)).toContain(own);
   });
+
+  it('prints no caption that only repeats the block heading', () => {
+    const page = (caption: string, title?: string) =>
+      compile(
+        JSON.stringify({
+          version: 1,
+          meta: { title: 'Page' },
+          blocks: [
+            {
+              type: 'diagram-panel',
+              ...(title === undefined ? {} : { title }),
+              caption,
+              spec: { meta: { title: 'Publish pipeline' }, nodes },
+            },
+          ],
+        }),
+      ).html;
+    const figcaption = (text: string) => `<figcaption>${text}</figcaption>`;
+    expect(page('Trust boundary', 'Trust boundary')).not.toContain('<figcaption');
+    // With no block heading, the drawing's own title is the line already printed.
+    expect(page('publish  pipeline')).not.toContain('<figcaption');
+    expect(page('Who trusts whom', 'Trust boundary')).toContain(figcaption('Who trusts whom'));
+  });
 });

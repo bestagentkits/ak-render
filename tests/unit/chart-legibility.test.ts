@@ -68,10 +68,61 @@ blocks:
   });
 
   it('lets a phrase of thirteen characters wrap', () => {
-    expect(value('1'.repeat(13))).not.toContain('data-ak-len');
+    expect(value('a'.repeat(13))).not.toContain('data-ak-len');
+  });
+
+  it.each(['1.250.000.000 ₫', 'US$ 12,480,000.50', '1 250 000 000 ₫'])(
+    'keeps the long figure %s on one line',
+    (figure) => {
+      const paragraph = value(figure);
+      expect(paragraph).toContain('data-ak-len=');
+      expect(paragraph).not.toContain('data-ak-wrap');
+    },
+  );
+
+  it('wraps a sentence with figures between words, never inside a number', () => {
+    const { html } = compile(`version: 1
+meta: { title: Phrase }
+blocks:
+  - type: kpi
+    items:
+      - { label: Figure, value: '3 of 5 regions live' }
+`);
+    expect(html).toContain(
+      '<span class="ak-kpi-num">3</span> of <span class="ak-kpi-num">5</span> regions live</p>',
+    );
   });
 
   it('counts a wide glyph for more than a digit', () => {
     expect(value('99.9%')).toContain('data-ak-len="6"');
+  });
+});
+
+describe('text past the edge of a drawing', () => {
+  const svg = (heights: number[]): string => {
+    const { html } = compile(`version: 1
+meta: { title: Gutter }
+blocks:
+  - type: chart
+    kind: bar
+    title: Gutter
+    labels: [A, B]
+    series:
+      - label: S
+        values: [${heights.join(', ')}]
+`);
+    const figure = /<figure class="ak-chart"[^>]*>/u.exec(html)?.[0] ?? '';
+    return `${figure}${/<svg viewBox="[^"]*"/u.exec(html)?.[0] ?? ''}`;
+  };
+
+  it('pads a phone drawing for value ticks wider than the gutter', () => {
+    // "30,000" at the phone size is 94 units wide; the ticks end at x=48.
+    expect(svg([22000, 14000])).toContain('data-ak-room-start="3"');
+    expect(svg([22, 14])).not.toContain('data-ak-room');
+  });
+
+  it('widens the view box for ticks too long for any screen', () => {
+    expect(svg([22000, 14000])).toContain('viewBox="0 0 800 300"');
+    expect(svg([999999999999, 1])).toMatch(/viewBox="-\d+ 0 \d+ 300"/u);
   });
 });

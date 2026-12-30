@@ -729,6 +729,10 @@ const RENDERERS: Record<string, Renderer> = {
     // The drawing's own title only earns its line when the heading above does not already say it.
     const plain = (value: string): string => value.trim().replace(/\s+/gu, ' ').toLowerCase();
     const repeated = plain(diagramTitle) === plain(stringProp(node, 'title'));
+    // The drawing's title counts as said only where the fallback prints it in the open.
+    const said = (value: string): boolean =>
+      plain(value) === plain(stringProp(node, 'title')) ||
+      (!accepted && plain(value) === plain(diagramTitle));
     const description = `${
       repeated ? '' : `<p class="ak-diagram-title">${escapeText(diagramTitle)}</p>`
     }${fallbackBody}`;
@@ -767,7 +771,8 @@ const RENDERERS: Record<string, Renderer> = {
               : ''
           }<details class="ak-diagram-details" data-ak-diagram-fallback><summary>${chromeFor(context.ir.meta.locale)('Text description')}</summary><div class="ak-diagram-fallback">${description}</div></details>`
         : `<div class="ak-diagram-fallback" data-ak-diagram-fallback>${description}<p class="ak-caption">${chromeFor(context.ir.meta.locale)('Rendered as a structured fallback because no diagram adapter is configured.')}</p></div>`,
-      figureCaption(node.props.caption),
+      // A caption that only says the heading again would print the title twice.
+      said(str(node.props.caption)) ? '' : figureCaption(node.props.caption),
       '</figure>',
     ]
       .filter((part) => part !== '')

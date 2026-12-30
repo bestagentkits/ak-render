@@ -37,7 +37,9 @@ Themes are typed data (`src/theme/tokens.ts`); the stylesheet consumes these tok
 - A sparse chart without markers scales to a phone with larger type (`data-ak-fit`) instead of scrolling. A dense one scrolls, with the same edge shades as a wide table.
 - A single line over a zero baseline gets a faint area wash.
 - `metric-breakdown` is a card like a chart, and fills its grid column when it is the only block there.
-- A KPI figure of 5–12 characters shrinks to its card and never wraps; at ≤480px KPI cards sit two to a row.
+- A KPI figure shrinks to its card and never breaks inside a number; a sentence with figures wraps between words. At ≤480px KPI cards sit two to a row, and a grid holding a figure longer than 10 characters takes at most two wide columns, one on a phone (`src/data/kpi-fit.ts`).
+- A direction inferred from a signed delta shows its arrow only; the good or bad verdict needs `good` or a written `trend`.
+- Value ticks and edge labels are never cut: the view box widens for ticks too long for the gutter, and a phone drawing is padded for its larger type (`data-ak-room-*`).
 - Bars use a per-series vertical gradient, full strength at the cap and 62% at the baseline.
 - Axes end on clean ticks (1, 2, 2.5 or 5 × 10ⁿ) with dashed gridlines and grouped numbers. A step finer than 0.01 gets the decimals it needs, so ticks never repeat.
 - Series colors are classes `ak-chart-s0…s5`. s0 is the accent. Where `oklch(from …)` is supported, s1–s5 are hue rotations of the accent. Otherwise they fall back to the status tokens.

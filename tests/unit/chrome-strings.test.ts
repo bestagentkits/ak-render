@@ -38,7 +38,7 @@ blocks:
     labels: [Quý một, Quý hai]
     series: [{ label: Thu, values: [1200, 1500] }]
   - type: kpi
-    items: [{ label: Người dùng, value: '41', delta: '+31%' }]
+    items: [{ label: Người dùng, value: '41', delta: '+31%', good: up }]
   - type: checklist
     items: [{ text: Viết tài liệu, done: true }, { text: Phát hành }]
   - type: calendar

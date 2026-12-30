@@ -134,7 +134,21 @@ export function compactHeatmap(
   const longest = Math.max(0, ...rowLabels.map((label) => label.length));
   const left = Math.min(100, Math.max(36, Math.ceil(longest * ROW_CHAR) + 10));
   const columns = Math.max(columnLabels.length, 1);
-  const cellWidth = (COMPACT_WIDTH - left) / columns;
+  const across = COMPACT_WIDTH - left;
+  const widest = Math.min(8, Math.max(1, ...columnLabels.map((label) => label.length)));
+  // Every `every`th column is labelled. The last labelled one is centred under a
+  // column that may be narrower than it, so the grid gives up enough of the
+  // right edge to keep that label whole.
+  const cellFor = (every: number): number => {
+    const last = columns - 1 - ((columns - 1) % every);
+    const half = (Math.min(columnLabels[last]?.length ?? 0, widest) * TICK_CHAR) / 2;
+    const share = (last + 0.5) / columns;
+    return (across - Math.max(0, (half - across * (1 - share)) / share)) / columns;
+  };
+  // Every column label that has room: a long one takes the space of several cells.
+  let every = 1;
+  while (every < columns && every * cellFor(every) < widest * TICK_CHAR + 4) every += 1;
+  const cellWidth = cellFor(every);
   const filled = new Set(cells.map((cell) => `${cell.row}:${cell.column}`));
   const parts: string[] = [];
   const box = (row: number, column: number) =>
@@ -166,9 +180,6 @@ export function compactHeatmap(
       ),
     );
   }
-  // Every column label that has room: a long one takes the space of several cells.
-  const widest = Math.min(8, Math.max(1, ...columnLabels.map((label) => label.length)));
-  const every = Math.max(1, Math.ceil((widest * TICK_CHAR + 4) / cellWidth));
   const axis = Math.max(1, rowLabels.length) * HEAT_ROW;
   columnLabels.forEach((label, column) => {
     if (column % every !== 0) return;
