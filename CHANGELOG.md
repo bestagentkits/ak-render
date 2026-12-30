@@ -40,8 +40,8 @@ Release mechanics and the compatibility contract live in
   one unknown type no longer fails a `describe` batch and names close types or
   where a deck or compose intent is described. `search-catalog` finds chart
   kinds and slide decks, and a mistyped command suggests the command. (#527)
-- The local server's `initialize` instructions no longer point older MCP
-  clients at a skill they cannot read. (#527)
+- The `initialize` instructions of the local and hosted servers no longer
+  point older MCP clients at a skill they cannot read. (#527)
 - The hosted `validate` also refuses a theme preset that is not built in.
 - `validate` (CLI and local MCP) reports a theme preset that `render` would not
   find, at `$.theme.preset` or `$.theme.extends`, naming the closest one. The

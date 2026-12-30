@@ -201,7 +201,10 @@ describe('remote MCP: discovery', () => {
     const discover = await handleRequest(request('server/discover', {}), env);
     expect(discover.status).toBe(200);
     const discovered = ((await discover.json()) as { result: Record<string, unknown> }).result;
-    expect(discovered.instructions).toBe(REMOTE_INSTRUCTIONS);
+    // Only this revision can read a skill, so only here do they name it.
+    expect(String(discovered.instructions).startsWith(`${REMOTE_INSTRUCTIONS}\n`)).toBe(true);
+    expect(discovered.instructions).toContain('skill://ak-render/SKILL.md');
+    expect(REMOTE_INSTRUCTIONS).not.toContain('skill://');
     expect(discovered.supportedVersions).toEqual(remoteVersion(env).protocolVersions);
     const listed = await handleRequest(request('tools/list', {}), env);
     const tools = (
