@@ -339,3 +339,73 @@ for (const rail of [false, true]) {
     }
   });
 }
+
+// Words and figures wider than the narrowest column a story can take. The third
+// word fits a phone's column, so it keeps its line there.
+const WIDE = {
+  type: 'stats',
+  items: [
+    { label: 'Telekommunikationsinfrastrukturanbieterverband', value: '12' },
+    { label: 'Downloads', value: '$1,250,000,000,000', href: 'https://example.com/figures' },
+    { label: 'Internationalisation', value: '$1,250,000,000,000' },
+    { label: 'Served', value: '42,000', icon: 'rocket' },
+  ],
+};
+
+for (const preset of [undefined, 'newspaper']) {
+  test(`a long word or figure in a story column is never clipped (${preset ?? 'default'})`, async ({
+    page,
+  }) => {
+    const spec = {
+      version: 1,
+      meta: { title: 'Wide evidence' },
+      ...(preset === undefined ? {} : { theme: { preset } }),
+      blocks: [
+        {
+          type: 'editorial-layout',
+          rail: [story('railed', 'feature', [WIDE])],
+          lead: [story('lead', 'lead', [WIDE])],
+          aside: [story('side', 'feature', [WIDE]), story('brief', 'brief', [WIDE])],
+        },
+      ],
+    };
+    await open(page, `wide-${preset ?? 'default'}`, spec, 320);
+    for (const width of [320, 390, 700, 1100, 1200, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      const parts = await page.$$eval('.ak-story-exhibits .ak-stat :is(dt,dd)', (found) =>
+        found.map((part) => {
+          const range = document.createRange();
+          range.selectNodeContents(part.querySelector('a') ?? part);
+          const rects = [...range.getClientRects()].filter((rect) => rect.width > 0);
+          const cell = part.closest('.ak-stat')?.getBoundingClientRect();
+          const list = part.closest('.ak-stats')?.getBoundingClientRect();
+          const title = part.closest('.ak-story')?.querySelector('.ak-story-title');
+          return {
+            text: part.textContent ?? '',
+            figure: part.tagName === 'DD',
+            story: part.closest('.ak-story')?.getAttribute('data-prominence'),
+            lines: new Set(rects.map((rect) => Math.round(rect.top))).size,
+            over: Math.max(...rects.map((rect) => rect.right)) - Math.min(cell?.right ?? 0, list?.right ?? 0),
+            size: Number.parseFloat(getComputedStyle(part).fontSize),
+            headline: title ? Number.parseFloat(getComputedStyle(title).fontSize) : 0,
+          };
+        }),
+      );
+      expect(parts).toHaveLength(32);
+      for (const part of parts) {
+        const at = `${part.text} in a ${part.story} story at ${width}px`;
+        expect(part.over, `${at} is clipped`).toBeLessThanOrEqual(1);
+        if (part.figure) {
+          expect(part.size, `${at} over the headline`).toBeLessThanOrEqual(part.headline + 0.5);
+        }
+        if (width <= 390 && ['Internationalisation', '42,000', '12'].includes(part.text)) {
+          expect(part.lines, `${at} keeps its line`).toBe(1);
+        }
+      }
+      const over = await page.evaluate(
+        () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      );
+      expect(over, `sideways scroll at ${width}px`).toBeLessThanOrEqual(0);
+    }
+  });
+}

@@ -49,6 +49,9 @@ const RAIL_CSS = [
   `.ak-bs-rail .ak-stats > .ak-stat{container-type:inline-size;min-width:0;padding:${unit(1.5)} ${unit(2)}}`,
   `.ak-bs-rail .ak-stats .ak-stat dd{font-size:min(var(--ak-figure,calc(var(--ak-font-size-base) * 1.75)),12cqi);overflow-wrap:anywhere}`,
   `.ak-bs-rail .ak-stats .ak-stat dd > a{max-width:100%;overflow-wrap:anywhere}`,
+  // A label word wider than its cell wraps rather than run out of it.
+  `.ak-bs-rail .ak-stats .ak-stat dt{overflow-wrap:anywhere}`,
+  `.ak-bs-rail .ak-stats .ak-stat dt::before{flex-shrink:0}`,
   `@media (min-width:700px){`,
   `${RAIL}{grid-template-columns:minmax(0,1fr) minmax(0,2fr)}`,
   `${RAIL} > .ak-bs-rail{padding-right:${unit(3)}}`,

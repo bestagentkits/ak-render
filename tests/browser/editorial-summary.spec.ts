@@ -169,3 +169,29 @@ for (const preset of ['newspaper', 'editorial', 'executive-report']) {
     }
   });
 }
+
+test('a long word in a rail label is not clipped', async ({ page }) => {
+  const spec = railFigures('newspaper');
+  const label = 'Telekommunikationsinfrastrukturanbieterverband';
+  Object.assign(spec.blocks[0]?.rail?.[1] ?? {}, { items: [{ label, value: '12' }] });
+  const target = workspace.write('rail-label', compile(spec as never).html);
+  await page.goto(`file://${target}`, { waitUntil: 'load' });
+  for (const width of [320, 700, 1100, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    const over = await page.$$eval(
+      '.ak-bs-rail .ak-stat dt',
+      (labels, wanted) =>
+        labels
+          .filter((found) => found.textContent === wanted)
+          .map((found) => {
+            const range = document.createRange();
+            range.selectNodeContents(found);
+            const right = Math.max(...[...range.getClientRects()].map((rect) => rect.right));
+            return right - (found.closest('.ak-stat')?.getBoundingClientRect().right ?? 0);
+          }),
+      label,
+    );
+    expect(over).toHaveLength(1);
+    expect(over[0], `label past its cell at ${width}px`).toBeLessThanOrEqual(1);
+  }
+});

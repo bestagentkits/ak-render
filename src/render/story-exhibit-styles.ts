@@ -27,6 +27,9 @@ const WIDE_KINDS = ['bar', 'line', 'area', 'scatter', 'histogram', 'stacked-bar'
   .map((kind) => `[data-ak-kind="${kind}"]`)
   .join(',');
 
+/** The label of a figure a story holds. */
+const LABEL = '.ak-story-exhibits .ak-stats .ak-stat dt';
+
 /** A story's figure size before the headline above it caps it. */
 const FIGURE = 'calc(var(--ak-font-size-base) * 1.75)';
 
@@ -71,12 +74,24 @@ export const STORY_EXHIBIT_CSS = [
   `.ak-story-exhibits{--ak-figure:min(${FIGURE},clamp(1.35rem,2.6vw,1.95rem))}`,
   `.ak-story[data-prominence="lead"] .ak-story-exhibits{--ak-figure:min(${FIGURE},1.6rem)}`,
   `.ak-story[data-prominence="brief"] .ak-story-exhibits{--ak-figure:1.12rem}`,
-  `@media (min-width:1100px){.ak-broadsheet[data-regions~="secondary"] .ak-bs-aside .ak-story-exhibits{--ak-figure:min(${FIGURE},clamp(1.2rem,1.7vw,1.5rem))}}`,
+  // The aside is the narrow third column with a middle column or a rail. A
+  // brief's headline is smaller still, so its figures keep their own cap.
+  `@media (min-width:1100px){.ak-broadsheet:is([data-regions~="secondary"],[data-regions~="rail"]) .ak-bs-aside .ak-story:not([data-prominence="brief"]) .ak-story-exhibits{--ak-figure:min(${FIGURE},clamp(1.2rem,1.7vw,1.5rem))}}`,
   // Figures run as many across as the column holds, two on a phone when they
   // are short. A flex item is never narrower than its longest word, so a long
   // figure moves to its own row.
   `.ak-story-exhibits .ak-stats{display:flex;flex-wrap:wrap}`,
   `.ak-story-exhibits .ak-stats > .ak-stat{flex:1 1 8.5rem;max-width:100%;padding:${unit(1.5)} ${unit(2)}}`,
+  // A flex label is never narrower than its longest word, which the cell then
+  // clips. As a block it still widens its cell first, and breaks a word only
+  // when the column is narrower than the word. The dot or icon hangs beside it.
+  `${LABEL}{display:block;position:relative;padding-inline-start:calc(.4rem + .6em)}`,
+  `${LABEL}::before{position:absolute;inset-inline-start:0;top:calc(.5lh - .2rem)}`,
+  // An icon is 1.05em wide and stands .6em before the label.
+  `${LABEL}:has(> .ak-icon){padding-inline-start:1.65em;text-indent:-1.65em}`,
+  `${LABEL} > .ak-icon{display:inline-block;vertical-align:middle;margin-inline-end:.6em}`,
+  // A linked figure is as wide as its text until the column is narrower.
+  `.ak-story-exhibits .ak-stats .ak-stat dd > a{width:max-content;max-width:100%;overflow-wrap:anywhere}`,
   // The extra classes outrank the larger figures of a theme.
   `.ak-story-exhibits .ak-stats .ak-stat dd{font-size:var(--ak-figure)}`,
   `.ak-story-exhibits figure[data-ak-kind]{padding:${unit(2)}}`,
