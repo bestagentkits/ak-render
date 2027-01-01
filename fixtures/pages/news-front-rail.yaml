@@ -1,7 +1,7 @@
 version: 1
 
 meta:
-  title: The Morning Rail
+  title: The Dawn Rail
   description: A technology front page that opens with numbered highlights and linked figures beside the lead
   locale: en
 
@@ -13,7 +13,7 @@ policy:
 
 blocks:
   - type: publication-header
-    name: The Morning Rail
+    name: The Dawn Rail
     date: '2026-10-22'
     issue: No. 14
     tagline: The short version first
@@ -24,11 +24,11 @@ blocks:
     blocks:
       - type: text
         id: note-text
-        text: Three things moved this week, and one of them changes what is worth automating. Start with the numbers on the left.
+        text: Three things moved this week, and one of them changes what is worth automating. Start with the numbers.
 
   - type: editorial-layout
     id: front
-    label: In brief
+    label: More news
     rail:
       - type: digest-list
         id: highlights
@@ -68,6 +68,7 @@ blocks:
         title: Build cache adds a free tier
         source: Operations desk
         summary: Small teams get a shared cache without a card on file.
+    aside:
       - type: story
         id: registry
         category: Supply chain
@@ -75,7 +76,6 @@ blocks:
         source: Operations desk
         summary: Installs failed for about two hours while mirrors kept serving cached packages.
         caveat: The registry has not published its own account yet.
-    aside:
       - type: digest-list
         id: briefs
         title: In brief
