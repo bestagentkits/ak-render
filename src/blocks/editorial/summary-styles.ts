@@ -34,6 +34,13 @@ const EXACT = 'print-color-adjust:exact;-webkit-print-color-adjust:exact';
 // Doubled class: these outrank the two-region rules of the `broadsheet` sheet.
 const RAIL = '.ak-block.ak-broadsheet[data-regions~="rail"]';
 const RAIL_ASIDE = `${RAIL}[data-regions~="aside"]`;
+// Only a rail with a link in it travels. Its scroll box is then worked from the
+// keyboard through what it holds; one with nothing to focus would hide its lower
+// part from a reader without a pointer, so it stays in the flow of the page.
+const TRAVELLING = `${RAIL} > .ak-bs-rail:has(a[href])`;
+// Room inside the scroll box for the focus ring of a link on its edge, taken
+// back by a margin so that nothing moves.
+const RING = unit(1);
 
 const RAIL_CSS = [
   `.ak-bs-rail{display:flex;flex-direction:column;gap:var(--ak-gap);min-width:0}`,
@@ -67,8 +74,14 @@ const RAIL_CSS = [
   `${RAIL_ASIDE}{grid-template-columns:minmax(0,24fr) minmax(0,52fr) minmax(0,24fr)}`,
   `${RAIL_ASIDE} > .ak-bs-lead{padding-right:${unit(3)}}`,
   // The rail is the short column, so its links and figures travel with the
-  // reader instead of leaving it empty beside a long lead.
-  `@media screen and (min-height:800px){${RAIL} > .ak-bs-rail{align-self:start;position:sticky;top:${unit(2)}}}`,
+  // reader instead of leaving it empty beside a long lead. A rail taller than
+  // the window is capped to it and scrolls by itself, then hands the scroll
+  // back to the page, so none of it is ever held out of sight.
+  `@media screen and (min-height:600px){`,
+  `${TRAVELLING}{align-self:start;position:sticky;top:${unit(2)};max-height:calc(100vh - ${unit(4)});overflow-y:auto;margin:calc(-1 * ${RING}) 0 calc(-1 * ${RING}) calc(-1 * ${RING});padding-block:${RING};padding-left:${RING};scroll-padding-block:${RING};scrollbar-width:thin;scrollbar-color:color-mix(in srgb,${INK} 28%,transparent) transparent}`,
+  // A capped column would otherwise squeeze a block that clips its own corners.
+  `${TRAVELLING} > *{flex-shrink:0}`,
+  `}`,
   // The two-across strip aligns to the start; the column stretches its blocks again.
   `${RAIL} > .ak-bs-aside{grid-column:auto;display:flex;flex-direction:column;align-items:stretch;margin-top:0;padding:0 0 0 ${unit(3)};border-top:0;border-left:${HAIRLINE}}`,
   `${RAIL} > .ak-bs-aside .ak-story[data-prominence="feature"] .ak-story-title{font-size:clamp(1.2rem,1.7vw,1.5rem)}`,

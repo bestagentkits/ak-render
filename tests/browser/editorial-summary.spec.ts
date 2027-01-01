@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { AxeBuilder } from '@axe-core/playwright';
 import { expect, type Page, test } from '@playwright/test';
 import { compile } from '../../src/render/render.js';
 import { browserWorkspace } from './browser-workspace.js';
@@ -224,4 +225,193 @@ test('a linked highlight is marked as a link without hovering', async ({ page })
     { linked: true, underlined: true },
     { linked: false, underlined: false },
   ]);
+});
+
+/** A front page whose columns run far past the window, beside the given rail. */
+const longFront = (preset: string, rail: object[]) => {
+  const body = Array.from(
+    { length: 5 },
+    () =>
+      'The maintainers describe a snapshot taken after module initialisation. A new instance maps that snapshot and continues from it, so the work of starting is paid once.',
+  ).join('\n\n');
+  const story = (number: number) => ({
+    type: 'story',
+    id: `story-${number}`,
+    title: `Story ${number}: a release changes how short functions start`,
+    body,
+  });
+  return {
+    version: 1,
+    meta: { title: 'A long front page' },
+    theme: { preset },
+    blocks: [
+      {
+        type: 'editorial-layout',
+        rail,
+        lead: [1, 2, 3, 4].map(story),
+        secondary: [5, 6, 7, 8].map(story),
+      },
+    ],
+  };
+};
+
+const highlights = (count: number, linked = true) => ({
+  type: 'digest-list',
+  variant: 'highlights',
+  title: 'Highlights',
+  items: Array.from({ length: count }, (_, index) => ({
+    title: `A shared result format lets one lab re-score another, part ${index + 1}`,
+    ...(linked ? { href: `#story-${index + 1}` } : {}),
+  })),
+});
+
+const linkedFigures = {
+  type: 'stats',
+  items: AMOUNTS.map((value, index) => ({
+    label: 'Revenue this quarter',
+    value,
+    href: `#story-${index + 1}`,
+  })),
+};
+
+async function show(
+  page: Page,
+  name: string,
+  spec: object,
+  width: number,
+  height: number,
+): Promise<void> {
+  const target = workspace.write(name, compile(spec as never).html);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.setViewportSize({ width, height });
+  await page.goto(`file://${target}`, { waitUntil: 'load' });
+  await page.evaluate(() => document.fonts.ready);
+}
+
+/**
+ * Focuses each link of the rail from the top of the page and says where it came
+ * to rest: its place in the window, and its focus ring's place in the rail.
+ */
+const focusEachRailLink = (page: Page) =>
+  page.evaluate(() => {
+    const rail = document.querySelector('.ak-bs-rail') as HTMLElement;
+    return [...rail.querySelectorAll<HTMLAnchorElement>('a[href]')].map((link) => {
+      (document.activeElement as HTMLElement | null)?.blur();
+      window.scrollTo(0, 0);
+      rail.scrollTop = 0;
+      link.focus();
+      const style = getComputedStyle(link);
+      const ring = Number.parseFloat(style.outlineWidth) + Number.parseFloat(style.outlineOffset);
+      const box = link.getBoundingClientRect();
+      const frame = rail.getBoundingClientRect();
+      const clips = getComputedStyle(rail).overflowY !== 'visible';
+      return {
+        text: link.textContent,
+        ringed: style.outlineStyle !== 'none',
+        above: -box.top,
+        below: box.bottom - innerHeight,
+        cut: clips
+          ? Math.max(
+              frame.left - (box.left - ring),
+              box.right + ring - (frame.left + rail.clientWidth),
+              frame.top - (box.top - ring),
+              box.bottom + ring - (frame.top + rail.clientHeight),
+            )
+          : 0,
+      };
+    });
+  });
+
+const railBox = (page: Page) =>
+  page.evaluate(() => {
+    const rail = document.querySelector('.ak-bs-rail') as HTMLElement;
+    const style = getComputedStyle(rail);
+    return {
+      position: style.position,
+      maxHeight: style.maxHeight,
+      overflowY: style.overflowY,
+      hidden: rail.scrollHeight - rail.clientHeight,
+      sideways: rail.scrollWidth - rail.clientWidth,
+    };
+  });
+
+for (const preset of ['newspaper', 'executive-report']) {
+  for (const [width, height] of [
+    [1100, 800],
+    [1440, 800],
+    [1440, 900],
+  ] as const) {
+    test(`every link of a tall rail comes into the window (${preset}, ${width}x${height})`, async ({
+      page,
+    }) => {
+      await show(
+        page,
+        `tall-${preset}-${width}x${height}`,
+        longFront(preset, [highlights(8), linkedFigures]),
+        width,
+        height,
+      );
+      const links = await focusEachRailLink(page);
+      expect(links).toHaveLength(12);
+      for (const link of links) {
+        expect(link.ringed, `${link.text} shows focus`).toBe(true);
+        expect(link.above, `${link.text} is not above the window`).toBeLessThanOrEqual(0.5);
+        expect(link.below, `${link.text} is not below the window`).toBeLessThanOrEqual(0.5);
+        expect(link.cut, `${link.text} keeps its focus ring whole`).toBeLessThanOrEqual(0.5);
+      }
+      const box = await railBox(page);
+      expect(box.position).toBe('sticky');
+      expect(box.sideways).toBeLessThanOrEqual(0);
+      const audit = await new AxeBuilder({ page })
+        .withRules(['scrollable-region-focusable'])
+        .analyze();
+      expect(audit.violations).toEqual([]);
+    });
+  }
+}
+
+test('a focus ring at the edge of a scrolling rail is not clipped', async ({ page }) => {
+  const opening = { type: 'story', title: 'First', href: '#story-1' };
+  const closing = { type: 'story', title: 'Last', href: '#story-2' };
+  await show(
+    page,
+    'rail-edges',
+    longFront('newspaper', [opening, highlights(8), linkedFigures, closing]),
+    1440,
+    800,
+  );
+  for (const link of await focusEachRailLink(page)) {
+    expect(link.cut, `${link.text} keeps its focus ring whole`).toBeLessThanOrEqual(0.5);
+  }
+});
+
+test('a short rail rides down the page without a scroll box', async ({ page }) => {
+  await show(page, 'short-rail', longFront('newspaper', [highlights(3)]), 1440, 780);
+  await page.evaluate(() => window.scrollTo(0, 1200));
+  const top = await page.evaluate(
+    () => (document.querySelector('.ak-bs-rail') as Element).getBoundingClientRect().top,
+  );
+  expect(top).toBeGreaterThanOrEqual(0);
+  expect(top).toBeLessThanOrEqual(20);
+  expect(await railBox(page)).toMatchObject({ position: 'sticky', hidden: 0 });
+});
+
+test('a tall rail prints whole and in place', async ({ page }) => {
+  await show(page, 'rail-print', longFront('newspaper', [highlights(8), linkedFigures]), 1100, 800);
+  await page.emulateMedia({ media: 'print' });
+  expect(await railBox(page)).toMatchObject({
+    position: 'static',
+    maxHeight: 'none',
+    overflowY: 'visible',
+    hidden: 0,
+  });
+});
+
+test('a rail with nothing to focus never becomes a scroll box', async ({ page }) => {
+  await show(page, 'rail-unlinked', longFront('newspaper', [highlights(8, false)]), 1440, 600);
+  expect(await railBox(page)).toMatchObject({
+    position: 'static',
+    maxHeight: 'none',
+    overflowY: 'visible',
+  });
 });

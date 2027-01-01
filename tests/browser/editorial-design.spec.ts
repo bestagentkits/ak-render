@@ -426,3 +426,27 @@ for (const scheme of ['light', 'dark'] as const) {
     for (const ratio of ratios) expect(ratio).toBeGreaterThanOrEqual(3);
   });
 }
+
+test('the digest rail stays in sight all the way down a laptop window', async ({ page }) => {
+  await open(page, 'digest', 1440);
+  await page.setViewportSize({ width: 1440, height: 780 });
+  const seen = await page.evaluate(() => {
+    const layout = (document.querySelector('.ak-broadsheet') as Element).getBoundingClientRect();
+    const rail = document.querySelector('.ak-bs-rail') as Element;
+    const from = layout.top + window.scrollY;
+    const to = layout.bottom + window.scrollY - innerHeight;
+    const steps: { at: number; top: number; bottom: number }[] = [];
+    for (let at = from; at < to + 100; at += 100) {
+      window.scrollTo(0, Math.min(at, to));
+      const box = rail.getBoundingClientRect();
+      steps.push({ at: window.scrollY, top: box.top, bottom: box.bottom - innerHeight });
+    }
+    return { travel: to - from, height: rail.getBoundingClientRect().height, steps };
+  });
+  // The layout is long enough that a rail left in place would scroll away.
+  expect(seen.travel).toBeGreaterThan(seen.height);
+  for (const step of seen.steps) {
+    expect(step.top, `rail top at ${step.at}`).toBeGreaterThanOrEqual(-0.5);
+    expect(step.bottom, `rail bottom at ${step.at}`).toBeLessThanOrEqual(0.5);
+  }
+});
