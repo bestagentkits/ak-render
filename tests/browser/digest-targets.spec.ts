@@ -27,6 +27,7 @@ const SPEC = {
             { text: 'Read ' },
             { text: 'the full minutes', href: href('minutes') },
             { text: ' before the meeting.' },
+            { text: ` ${'Every member is welcome to add a point of their own. '.repeat(4)}` },
           ],
           href: href('four'),
         },
@@ -91,6 +92,17 @@ for (const width of [320, 390, 768]) {
     const hit = await inner.evaluate((link) => {
       const box = link.getClientRects()[0] as DOMRect;
       return document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2) === link;
+    });
+    expect(hit).toBe(true);
+  });
+
+  test(`an item's words past its target stay its own at ${width}px`, async ({ page }) => {
+    await open(page, width);
+    const hit = await page.$eval('.ak-digest-text', (text) => {
+      text.scrollIntoView({ block: 'center' });
+      const box = text.getBoundingClientRect();
+      const under = document.elementFromPoint(box.left + 4, box.bottom - 4);
+      return under === text;
     });
     expect(hit).toBe(true);
   });

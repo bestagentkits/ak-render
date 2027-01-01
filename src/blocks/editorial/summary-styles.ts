@@ -107,11 +107,13 @@ const BRIEFS_CSS = [
 
 const LINKED = `.ak-digest[${DIGEST_LINKS_MARKUP}]`;
 /**
- * On narrow screens a headline link of a plain list answers over its whole
- * item, so no word moves. Only an item shorter than a target grows to one, as
- * two of them could not otherwise keep their targets apart.
+ * On narrow screens a headline link of a plain list answers over the first 44px
+ * of its item, so no word moves and the item's text past that stays its own to
+ * select.
+ * Only an item shorter than a target grows to one, as two of them could not
+ * otherwise keep their targets apart.
  */
-const LINKS_CSS = `@media (max-width:768px){${LINKED} .ak-digest-item[data-ak-link]{position:relative;min-height:calc(44px + var(--ak-border-width))}${LINKED} .ak-digest-title-line a::after{content:"";position:absolute;inset:0}${LINKED} .ak-digest-text a{position:relative;z-index:1}}`;
+const LINKS_CSS = `@media (max-width:768px){${LINKED} .ak-digest-item[data-ak-link]{position:relative;min-height:calc(44px + var(--ak-border-width))}${LINKED} .ak-digest-title-line a::after{content:"";position:absolute;inset:0 0 auto;height:44px}${LINKED} .ak-digest-text a{position:relative;z-index:1}}`;
 
 const digestFeature = (variant: DigestVariant, css: string): FeatureModule => ({
   name: `digest-${variant}`,

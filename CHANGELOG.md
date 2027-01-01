@@ -81,10 +81,11 @@ Release mechanics and the compatibility contract live in
   no place to break in a stats label, a stats value or a `quote` attribution no
   longer makes the page scroll sideways. Only pages holding text that long
   change bytes. (#547)
-- A headline link of a plain `digest-list` takes a tap over its whole item on
-  screens up to 768px, at least 44px tall, and no word moves; only an item that
-  is a linked headline alone grows to that height. Only pages with such a link
-  change bytes. (#548)
+- A headline link of a plain `digest-list` takes a tap over the first 44px of
+  its item on screens up to 768px, and no word moves; the text past that can
+  still be selected. An item shorter than that, such as a bare headline, grows
+  to it, so a list of bare headlines stands taller on phones. Only pages with
+  such a link change bytes. (#548)
 - Timeline dates on `paper-ink` and `data-console` slides read clearly over the
   patterned stage: they take the accent mixed toward the text colour. Only deck
   output in those two themes changes bytes. (#549)
