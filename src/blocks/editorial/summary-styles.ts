@@ -1,7 +1,7 @@
 /**
  * Sheets for the summary parts of the editorial blocks: the three
- * `digest-list` variants and the `editorial-layout` rail. Each is a feature of
- * its own, turned on by the markup that needs it, so a page that uses none of
+ * `digest-list` variants, the links of a plain digest list and the
+ * `editorial-layout` rail. Each is a feature of its own, turned on by the markup that needs it, so a page that uses none of
  * them carries none of their rules.
  *
  * - `broadsheet-rail`: a summary column before the lead. Three columns from
@@ -11,6 +11,7 @@
  * - `digest-ranked`: a ranked list whose bars measure each item against the
  *   largest value in the same list.
  * - `digest-briefs`: a strip of short items, each under its own rule.
+ * - `digest-links`: touch targets for the headline links of a plain list.
  */
 
 import type { FeatureModule } from '../../registry/block-module.js';
@@ -23,6 +24,8 @@ export type DigestVariant = (typeof DIGEST_VARIANTS)[number];
 export const RAIL_MARKUP = 'class="ak-bs-rail"';
 /** Marks a digest list that takes a variant. */
 export const digestMarkup = (variant: DigestVariant): string => `data-ak-digest="${variant}"`;
+/** Marks a plain digest list that holds a headline link. */
+export const DIGEST_LINKS_MARKUP = 'data-ak-linked="digest"';
 
 const INK = 'var(--ak-color-text)';
 const MUTED = 'var(--ak-color-text-muted)';
@@ -102,6 +105,14 @@ const BRIEFS_CSS = [
   touchTarget('briefs'),
 ].join('\n');
 
+const LINKED = `.ak-digest[${DIGEST_LINKS_MARKUP}]`;
+/**
+ * On narrow screens a headline link of a plain list answers over its whole
+ * item, so no word moves. Only an item shorter than a target grows to one, as
+ * two of them could not otherwise keep their targets apart.
+ */
+const LINKS_CSS = `@media (max-width:768px){${LINKED} .ak-digest-item[data-ak-link]{position:relative;min-height:calc(44px + var(--ak-border-width))}${LINKED} .ak-digest-title-line a::after{content:"";position:absolute;inset:0}${LINKED} .ak-digest-text a{position:relative;z-index:1}}`;
+
 const digestFeature = (variant: DigestVariant, css: string): FeatureModule => ({
   name: `digest-${variant}`,
   marker: `${sheet(variant)} `,
@@ -119,4 +130,5 @@ export const SUMMARY_FEATURES: readonly FeatureModule[] = [
   digestFeature('highlights', HIGHLIGHTS_CSS),
   digestFeature('ranked', RANKED_CSS),
   digestFeature('briefs', BRIEFS_CSS),
+  { name: 'digest-links', marker: `${LINKED} `, markup: DIGEST_LINKS_MARKUP, css: LINKS_CSS },
 ];

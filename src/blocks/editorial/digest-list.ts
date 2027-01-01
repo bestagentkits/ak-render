@@ -122,6 +122,8 @@ export const digestListBlock: BlockModule = {
     const ordered = ranked ? byValue(written) : written;
     const scale = ranked ? barScale(written) : 0;
     const anyValue = written.some((item) => measured(item) !== undefined);
+    // A variant sizes its own link targets.
+    const linked = variant === '' && written.some((item) => str(item.href) !== '');
     const items = ordered
       .map((item, index) => {
         const date = str(item.date);
@@ -133,7 +135,7 @@ export const digestListBlock: BlockModule = {
         const rank = ranked && (value !== undefined || !anyValue) ? index + 1 : undefined;
         const kicker = variant === 'highlights' ? targetCategory(href, context) : '';
         return [
-          `<li class="ak-digest-item"${rank === undefined ? '' : ` data-ak-rank="${rank}"`}>`,
+          `<li class="ak-digest-item"${rank === undefined ? '' : ` data-ak-rank="${rank}"`}${linked && href !== '' ? ' data-ak-link' : ''}>`,
           date === '' ? '' : timeElement(date, 'ak-digest-date'),
           kicker === '' ? '' : `<span class="ak-digest-kicker">${escapeText(kicker)}</span>`,
           `<span class="ak-digest-title-line">${href === '' ? label : anchor(href, label)}</span>`,
@@ -156,6 +158,7 @@ export const digestListBlock: BlockModule = {
       nodeAttributes(node, {
         class: 'ak-block ak-digest',
         'data-ak-digest': variant === '' ? undefined : variant,
+        'data-ak-linked': linked ? 'digest' : undefined,
         'aria-labelledby': title === '' ? undefined : titleId,
       }),
       [

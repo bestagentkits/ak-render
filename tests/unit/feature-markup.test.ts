@@ -16,6 +16,7 @@ const LITERALS = [
   'data-ak-digest="highlights"',
   'class="ak-stats" data-ak-fit',
   'data-ak-break="cite"',
+  'data-ak-linked="digest"',
 ];
 
 // The first rule of each sheet those literals belong to.
@@ -32,6 +33,7 @@ const SHEETS = [
   '.ak-digest[data-ak-digest="highlights"]',
   '.ak-stats[data-ak-fit]{',
   '.ak-quote cite[data-ak-break]{',
+  '.ak-digest[data-ak-linked="digest"]',
 ];
 
 const STATS = { type: 'stats', items: [{ label: 'Score', value: '60' }] };

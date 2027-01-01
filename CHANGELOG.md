@@ -81,6 +81,10 @@ Release mechanics and the compatibility contract live in
   no place to break in a stats label, a stats value or a `quote` attribution no
   longer makes the page scroll sideways. Only pages holding text that long
   change bytes. (#547)
+- A headline link of a plain `digest-list` takes a tap over its whole item on
+  screens up to 768px, at least 44px tall, and no word moves; only an item that
+  is a linked headline alone grows to that height. Only pages with such a link
+  change bytes. (#548)
 - A `timeline-3d` block no longer makes its page scroll sideways on a 320px
   screen (#543).
 - Pages with `lang: vi` no longer show English compiler labels in data tables,
