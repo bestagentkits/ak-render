@@ -1,0 +1,93 @@
+version: 1
+
+meta:
+  title: Alert Fatigue in the On-call Rota
+  description: A research note whose findings each say how settled they are, why they matter and where they stop
+  locale: en
+
+theme:
+  preset: research-notebook
+
+policy:
+  network: deny
+
+blocks:
+  - type: hero
+    eyebrow: Research note · 9 interviews
+    title: Alert fatigue in the on-call rota
+    description: Engineers mute what they cannot act on, then miss the alert that mattered.
+
+  - type: digest-list
+    title: Read first
+    items:
+      - title: Most pages need no action
+        href: '#no-action'
+      - title: Night pages are judged differently
+        href: '#night-pages'
+      - title: What the study does not show
+        href: '#limits'
+
+  - type: section
+    id: findings
+    title: Findings
+    blocks:
+      - type: card
+        id: no-action
+        title: Most pages need no action
+        status: [updated]
+        text: Seven of nine engineers said that more than half of their pages resolved without any change.
+        why: A page that needs nothing teaches the reader to wait, and the habit carries over to the pages that do.
+        caveat: The share is self-reported from memory; nobody checked it against the paging log.
+      - type: card-grid
+        items:
+          - title: Duplicate alerts
+            text: One failing dependency raised a page for every service that called it.
+            why: Grouping by cause would have removed most of the night's messages.
+          - title: Missing runbooks
+            text: Engineers acknowledged and watched when no next step was written down.
+            status: [corrected]
+            caveat: The first draft counted two services that did have a runbook.
+          - title: Threshold drift
+            text: Limits set at launch had not been reviewed since traffic grew.
+            status: [developing]
+      - type: story
+        id: night-pages
+        prominence: feature
+        title: A page at night is held to a higher bar than the same page by day
+        status: [unconfirmed]
+        summary: Participants described muting a daytime alert without hesitation and escalating the same one at night.
+        why: One threshold for both hours will be wrong for one of them.
+        cites: [interview-notes, sre-workbook, paging-study]
+
+  - type: section
+    id: limits-section
+    title: Limits
+    blocks:
+      - type: card
+        id: limits
+        title: What the study does not show
+        text: Nine volunteers from one company are not a sample of the trade.
+        caveat: Read the findings as questions to test, not as measured rates.
+
+  - type: section
+    id: sources
+    title: Sources
+    blocks:
+      - type: references
+        items:
+          - id: interview-notes
+            title: Interview notes and coding sheet
+            source: Internal research repository
+            year: 2026
+          - id: sre-workbook
+            title: Alerting on service level objectives
+            source: Reliability workbook
+            href: https://example.org/workbook/alerting
+            year: 2018
+            kind: official
+          - id: paging-study
+            title: How on-call engineers triage under interruption
+            authors: Okafor, N.
+            source: Journal of Operations Research
+            year: 2024
+            kind: research

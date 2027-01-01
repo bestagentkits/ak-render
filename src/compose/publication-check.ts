@@ -9,10 +9,12 @@
 import { type DiagnosticBag, pathIndex, pathKey } from '../diagnostics.js';
 import { propMaxLength as capOf } from './block-limits.js';
 import { platformKey } from './publication-engagement.js';
+import { isReservedId, storyIds, storyNamed } from './publication-ids.js';
 import {
   PUBLICATION_LIMITS as L,
   type PublicationContent,
   type PublicationDataset,
+  type PublicationStory,
 } from './publication-slots.js';
 
 function error(bag: DiagnosticBag, path: string, message: string): void {
@@ -31,6 +33,39 @@ function checkCitations(
       error(bag, pathIndex(path, index), `no source has id "${id}"; add it to sources`);
   });
 }
+
+/** A comparison names each item once, and highlights one of them. */
+function checkCompare(
+  compare: NonNullable<PublicationStory['compare']>,
+  path: string,
+  bag: DiagnosticBag,
+): void {
+  const labels = new Set<string>();
+  compare.items.forEach((item, index) => {
+    if (labels.has(item.label)) {
+      error(
+        bag,
+        pathKey(pathIndex(pathKey(path, 'items'), index), 'label'),
+        `label "${item.label}" is given twice`,
+      );
+    }
+    labels.add(item.label);
+  });
+  if (compare.highlight !== undefined && !labels.has(compare.highlight)) {
+    error(bag, pathKey(path, 'highlight'), `names no item label: "${compare.highlight}"`);
+  }
+}
+
+/** What a story says that a line in the brief rail has no place for. */
+const NOT_IN_A_BRIEF = [
+  'why',
+  'caveat',
+  'status',
+  'figures',
+  'compare',
+  'quote',
+  'signals',
+] as const;
 
 function checkDataset(
   dataset: PublicationDataset,
@@ -117,8 +152,27 @@ export function checkPublication(
 
   const counts = { lead: 0, top: 0, brief: 0 };
   const briefText = capOf('digest-list', 'items', 'text');
+  const given = new Set<string>();
+  const pageIds = new Set(storyIds(content));
   content.stories.forEach((story, index) => {
     const storyPath = pathIndex(pathKey(path, 'stories'), index);
+    if (story.id !== undefined) {
+      const at = pathKey(storyPath, 'id');
+      if (isReservedId(story.id, pageIds))
+        error(bag, at, `"${story.id}" is an id the composer gives its own blocks; pick another`);
+      else if (given.has(story.id)) error(bag, at, `duplicate story id "${story.id}"`);
+      given.add(story.id);
+    }
+    if (story.prominence === 'brief') {
+      for (const field of NOT_IN_A_BRIEF) {
+        if (story[field] !== undefined)
+          error(
+            bag,
+            pathKey(storyPath, field),
+            `a brief shows no ${field}; raise its prominence to keep it`,
+          );
+      }
+    }
     if (story.prominence === 'lead' || story.prominence === 'top' || story.prominence === 'brief') {
       counts[story.prominence] += 1;
     }
@@ -145,6 +199,8 @@ export function checkPublication(
       );
     }
     checkCitations(story.sources, sourceIds, pathKey(storyPath, 'sources'), bag);
+    if (story.compare !== undefined)
+      checkCompare(story.compare, pathKey(storyPath, 'compare'), bag);
     const platforms = new Set<string>();
     story.engagement?.forEach((observation, at) => {
       const observationPath = pathIndex(pathKey(storyPath, 'engagement'), at);
@@ -185,6 +241,16 @@ export function checkPublication(
     error(bag, stories, `at most ${L.tops} top stories; mark the rest standard`);
   if (counts.brief > L.briefs)
     error(bag, stories, `at most ${L.briefs} briefs; mark the rest standard`);
+
+  content.highlights?.forEach(({ story: reference }, index) => {
+    if (reference === undefined) return;
+    const at = pathKey(pathIndex(pathKey(path, 'highlights'), index), 'story');
+    const place = storyNamed(content, reference);
+    if (place < 0)
+      error(bag, at, `no story has id "${reference}"; use a story's id, or story-N for the Nth`);
+    else if (content.stories[place]?.prominence === 'brief')
+      error(bag, at, 'a brief has no headline to link to; raise its prominence');
+  });
 
   content.insights?.forEach((insight, index) => {
     const insightPath = pathIndex(pathKey(path, 'insights'), index);

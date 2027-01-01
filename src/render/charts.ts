@@ -20,10 +20,11 @@
  */
 
 import { withMarks } from '../data/number-marks.js';
-import type { CompactDrawing } from './chart-compact.js';
+import { type CompactDrawing, SLIM_WIDTH } from './chart-compact.js';
 import { compactLines } from './chart-compact-plot.js';
 import { COMPACT_MAX_BARS, compactRows, type RowOverlays } from './chart-compact-rows.js';
 import { renderEncodedChart } from './chart-figure-encoded.js';
+import { textClass, toneClass, withHighlightNote } from './chart-highlight.js';
 import { chartHints, chartViewBox } from './chart-legibility.js';
 import {
   bandCentre,
@@ -110,7 +111,7 @@ export function barChart(input: ChartInput, options = defaultCartesian(input)): 
   // baseline, so a bar reads as lit from above instead of a flat slab.
   const defs = input.series.map(
     (_, seriesIndex) =>
-      `<linearGradient id="${gradientId(input, seriesIndex)}" class="${seriesClass(seriesIndex)}" x1="0" y1="0" x2="0" y2="1"><stop class="ak-chart-stop ak-chart-stop--bar" offset="0"/><stop class="ak-chart-stop ak-chart-stop--bar ak-chart-stop--end" offset="1"/></linearGradient>`,
+      `<linearGradient id="${gradientId(input, seriesIndex)}" class="${toneClass(input.highlight, seriesIndex)}" x1="0" y1="0" x2="0" y2="1"><stop class="ak-chart-stop ak-chart-stop--bar" offset="0"/><stop class="ak-chart-stop ak-chart-stop--bar ak-chart-stop--end" offset="1"/></linearGradient>`,
   );
 
   input.series.forEach((series, seriesIndex) => {
@@ -127,7 +128,7 @@ export function barChart(input: ChartInput, options = defaultCartesian(input)): 
       const inside = value < 0 && top + height + 14 > frame.height - frame.bottom + 8;
       const below = inside ? top + height - 7 : top + height + 14;
       parts.push(
-        `<rect class="ak-chart-bar ${seriesClass(seriesIndex)}" tabindex="0" x="${x}" y="${top}" width="${barWidth}" height="${height}" rx="${round(
+        `<rect class="ak-chart-bar ${toneClass(input.highlight, seriesIndex, index)}" tabindex="0" x="${x}" y="${top}" width="${barWidth}" height="${height}" rx="${round(
           Math.min(4, barWidth / 4),
         )}" fill="url(#${gradientId(input, seriesIndex)})"><title>${escapeText(options.title(label, series, index))}</title></rect>`,
         textValueLabel(
@@ -144,6 +145,7 @@ export function barChart(input: ChartInput, options = defaultCartesian(input)): 
     input.labels,
     (index) => bandCentre(index, groups, frame),
     frame,
+    input.highlight?.label,
   )}${parts.join('')}`;
 }
 
@@ -172,7 +174,7 @@ export function lineChart(
   const baseY = scaleY(clampTo(0, bounds), bounds, frame);
   const defs: string[] = [];
   input.series.forEach((series, seriesIndex) => {
-    const colour = seriesClass(seriesIndex);
+    const colour = toneClass(input.highlight, seriesIndex);
     const path = linePath(series.values, bounds, frame);
     // A lone line over a zero baseline gets a faint wash under it, so the trend
     // has weight; several lines would muddy one another.
@@ -198,7 +200,7 @@ export function lineChart(
       const cx = pointX(index, series.values.length, frame);
       const cy = scaleY(clampTo(value, bounds), bounds, frame);
       parts.push(
-        `<circle class="ak-chart-point ${colour}" tabindex="0" cx="${cx}" cy="${cy}" r="4"><title>${escapeText(
+        `<circle class="ak-chart-point ${toneClass(input.highlight, seriesIndex, index)}" tabindex="0" cx="${cx}" cy="${cy}" r="4"><title>${escapeText(
           options.title(label, series, index),
         )}</title></circle>`,
         textValueLabel(
@@ -219,6 +221,7 @@ export function lineChart(
     input.labels,
     (index) => pointX(index, count, frame),
     frame,
+    input.highlight?.label,
   )}${parts.join('')}`;
 }
 
@@ -253,19 +256,22 @@ export function sparkline(input: ChartInput): string {
 }
 
 /** The narrow donut: a ring that fills its 360 units, so the total stays large. */
-const NARROW_RING = { width: 360, height: 260, radius: 124, inner: 84 };
+const NARROW_RING = { width: 360, height: 260, radius: 124, inner: 84, whole: 8, name: 18 };
+/** The slim ring keeps nearly the same hole in fewer units. */
+const SLIM_RING = { width: SLIM_WIDTH, height: 216, radius: 104, inner: 78, whole: 6, name: 15 };
 
 export function narrowDonut(input: ChartInput): CompactDrawing {
+  const ring = input.compactWidth === SLIM_WIDTH ? SLIM_RING : NARROW_RING;
   return {
-    body: radialChart(input, true, NARROW_RING),
-    viewBox: { width: NARROW_RING.width, height: NARROW_RING.height },
+    body: radialChart(input, true, ring),
+    viewBox: { width: ring.width, height: ring.height },
   };
 }
 
 /** A total too long for the hole at full size is set smaller. */
-function totalClass(text: string, narrow: boolean): string {
-  if (!narrow || text.length <= 8) return 'ak-chart-total';
-  return `ak-chart-total ak-chart-total--${text.length <= 11 ? 'long' : 'longest'}`;
+export function totalClass(text: string, whole: number): string {
+  if (text.length <= whole) return 'ak-chart-total';
+  return `ak-chart-total ak-chart-total--${text.length <= whole + 3 ? 'long' : 'longest'}`;
 }
 
 /** A narrow row drawing of single bars from zero, or none when there are too many. */
@@ -280,12 +286,13 @@ export function barRows(
   return compactRows(
     input.labels.map((label, index) => ({
       label,
+      named: input.highlight?.label === index,
       marks: input.series.map((series, seriesIndex) => {
         const value = series.values[index] ?? 0;
         return {
           from: 0,
           to: value,
-          tone: seriesClass(seriesIndex),
+          tone: toneClass(input.highlight, seriesIndex, index),
           figure: format(value),
           title: title(label, series, index),
         };
@@ -293,6 +300,7 @@ export function barRows(
     })),
     bounds,
     overlays,
+    input.compactWidth,
   );
 }
 
@@ -326,7 +334,7 @@ export function radialChart(
     const y2 = round(centreY + radius * Math.sin(end));
     const label = input.labels[index] ?? '';
     const title = `<title>${escapeText(`${label}: ${withMarks(String(value), input.marks)} (${withMarks(String(round((value / total) * 100)), input.marks)}%)`)}</title>`;
-    const colour = `ak-chart-slice ${seriesClass(index)}`;
+    const colour = `ak-chart-slice ${toneClass(input.highlight, index, index)}`;
     if (inner > 0) {
       const ix1 = round(centreX + inner * Math.cos(start));
       const iy1 = round(centreY + inner * Math.sin(start));
@@ -344,10 +352,10 @@ export function radialChart(
   if (donut) {
     const figure = formatNumber(sum, input.marks);
     parts.push(
-      `<text class="${totalClass(figure, narrow !== undefined)}" x="${centreX}" y="${centreY - 2}" text-anchor="middle">${escapeText(
+      `<text class="${totalClass(figure, narrow?.whole ?? Number.POSITIVE_INFINITY)}" x="${centreX}" y="${centreY - 2}" text-anchor="middle">${escapeText(
         figure,
       )}</text><text class="ak-chart-label" x="${centreX}" y="${centreY + (narrow ? 22 : 16)}" text-anchor="middle">${escapeText(
-        narrow ? clipText(series.label, 18) : series.label,
+        narrow ? clipText(series.label, narrow.name) : series.label,
       )}</text>`,
     );
   }
@@ -380,18 +388,18 @@ export function progressChart(
     const centre = index * PROGRESS_ROW + PROGRESS_ROW / 2;
     const filled = round((trackWidth * Math.max(0, Math.min(value, max))) / max);
     parts.push(
-      `<text class="ak-chart-label ak-chart-label--row" x="0" y="${centre + 4}" text-anchor="start">${escapeText(label)}</text>`,
+      `<text class="${textClass('ak-chart-label ak-chart-label--row', input.highlight?.label === index)}" x="0" y="${centre + 4}" text-anchor="start">${escapeText(label)}</text>`,
     );
     parts.push(
       `<rect class="ak-chart-track" x="${trackStart}" y="${centre - 5}" width="${trackWidth}" height="10" rx="5"/>`,
     );
     parts.push(
-      `<rect class="ak-chart-bar ${seriesClass(0)}" tabindex="0" x="${trackStart}" y="${centre - 5}" width="${filled}" height="10" rx="5"><title>${escapeText(
+      `<rect class="ak-chart-bar ${toneClass(input.highlight, 0, index)}" tabindex="0" x="${trackStart}" y="${centre - 5}" width="${filled}" height="10" rx="5"><title>${escapeText(
         `${label}: ${withMarks(String(value), input.marks)}`,
       )}</title></rect>`,
     );
     parts.push(
-      `<text class="ak-chart-label" x="${WIDTH}" y="${centre + 4}" text-anchor="end">${escapeText(
+      `<text class="${textClass('ak-chart-label', input.highlight?.label === index)}" x="${WIDTH}" y="${centre + 4}" text-anchor="end">${escapeText(
         format(value),
       )}</text>`,
     );
@@ -408,7 +416,7 @@ function legend(input: ChartInput): string {
   return `<ul class="ak-chart-legend" aria-hidden="true">${entries
     .map(
       (entry, index) =>
-        `<li><span class="ak-chart-swatch ${seriesClass(index)}"></span>${escapeText(entry)}</li>`,
+        `<li><span class="ak-chart-swatch ${toneClass(input.highlight, index, radial ? index : undefined)}"></span>${escapeText(entry)}</li>`,
     )
     .join('')}</ul>`;
 }
@@ -480,6 +488,8 @@ function narrowBody(input: ChartInput): CompactDrawing | undefined {
         tick: format,
         format,
         title,
+        highlight: input.highlight,
+        width: input.compactWidth,
       });
     case 'donut':
       return input.series.length === 0 ? undefined : narrowDonut(input);
@@ -496,13 +506,32 @@ function narrowBody(input: ChartInput): CompactDrawing | undefined {
   }
 }
 
+/** The narrow drawing of a figure and, for a very narrow column, the slim one. */
+export function narrowSvgs(
+  narrow: CompactDrawing | undefined,
+  slim: CompactDrawing | undefined,
+  names: Record<string, string>,
+): string {
+  return [narrow, slim]
+    .map((drawing, index) =>
+      drawing === undefined
+        ? ''
+        : `<svg class="ak-chart-compact${index === 0 ? '' : ' ak-chart-slim'}" viewBox="0 0 ${drawing.viewBox.width} ${drawing.viewBox.height}" role="img"${renderAttributes(names)}>${drawing.body}</svg>`,
+    )
+    .join('');
+}
+
 /** Render one chart block as a figure containing SVG, a summary, and a table. */
 export function renderChart(input: ChartInput): string {
   if (input.encoded !== undefined) return renderEncodedChart(input, input.encoded);
   const { body, frame } = chartBody(input);
   const narrow = narrowBody(input);
-  const summary = textSummary(input);
+  const slim =
+    input.slim && narrow !== undefined
+      ? narrowBody({ ...input, compactWidth: SLIM_WIDTH })
+      : undefined;
   const chrome = chromeFor(input.marks?.language);
+  const summary = withHighlightNote(textSummary(input), input.highlight, chrome);
   const ariaLabel = input.title === undefined ? summary : `${input.title}. ${summary}`;
   const caption =
     input.title === undefined ? '' : `<figcaption>${escapeText(input.title)}</figcaption>`;
@@ -512,6 +541,7 @@ export function renderChart(input: ChartInput): string {
       'data-ak-kind': input.kind,
       ...chartHints(input.kind, input.series.length, body, frame.width, false),
       'data-ak-compact': narrow === undefined ? undefined : 'on',
+      'data-ak-highlight': input.highlight?.mode,
     })}>`,
     caption,
     `<div class="ak-chart-canvas"><svg viewBox="${chartViewBox(body, frame.width, frame.height)}" role="img"${renderAttributes(
@@ -519,13 +549,11 @@ export function renderChart(input: ChartInput): string {
         'aria-label': ariaLabel,
         'data-ak-chart': input.id,
       },
-    )}><title>${escapeText(input.title ?? chrome('Chart'))}</title>${body}</svg>${
-      narrow === undefined
-        ? ''
-        : `<svg class="ak-chart-compact" viewBox="0 0 ${narrow.viewBox.width} ${narrow.viewBox.height}" role="img"${renderAttributes(
-            { 'aria-label': ariaLabel },
-          )}>${narrow.body}</svg>`
-    }</div>`,
+    )}><title>${escapeText(input.title ?? chrome('Chart'))}</title>${body}</svg>${narrowSvgs(
+      narrow,
+      slim,
+      { 'aria-label': ariaLabel },
+    )}</div>`,
     legend(input),
     `<p class="ak-sr">${escapeText(summary)}</p>`,
     `<details class="ak-details"><summary>${chrome('Chart data table')}</summary><div class="ak-chart-table-scroll">${dataTable(input)}</div></details>`,

@@ -4,6 +4,7 @@
  * named by its headline, so it stays navigable out of its layout slot.
  */
 
+import { numberMarks } from '../../data/number-marks.js';
 import type { IrNode } from '../../ir.js';
 import type { BlockModule } from '../../registry/block-module.js';
 import {
@@ -14,6 +15,7 @@ import {
   txt,
   urlProp,
 } from '../../registry/define-helpers.js';
+import { annotationProps, entryNotes, statusFlags } from '../../render/annotations.js';
 import {
   blockedReason,
   element,
@@ -23,10 +25,29 @@ import {
   stringProp,
 } from '../../render/block-helpers.js';
 import { type ChromeKey, chromeFor } from '../../render/chrome-strings.js';
-import { citationLinks, citeIds, citesProp } from '../../render/citations.js';
+import { citeIds, citesProp, sourceChips } from '../../render/citations.js';
 import { escapeAttribute, escapeText, inlineHtml, inlineParagraphs } from '../../render/escape.js';
 import type { RenderContext } from '../../render/render-context.js';
+import { signalList, signalProps } from '../../render/signals.js';
+import {
+  STORY_CHART_MARKUP,
+  STORY_EXHIBIT_MARKUP,
+  STORY_KPI_ATTRIBUTE,
+} from '../../render/story-exhibit-styles.js';
 import { anchor, keepTokensWhole } from './editorial-helpers.js';
+
+/** The blocks that can illustrate a story. */
+const EXHIBIT_TYPES = [
+  'chart',
+  'stats',
+  'data-table',
+  'quote',
+  'benchmark-comparison',
+  'kpi',
+  'image',
+  'callout',
+  'text',
+];
 
 /**
  * A body that opens with a label ("Why it matters: …") takes no drop cap: the
@@ -41,7 +62,16 @@ function citations(node: IrNode, context: RenderContext): string {
   const cites = citeIds(node.props.cites);
   if (cites.length === 0) return '';
   const sources = chromeFor(context.ir.meta.locale)('Sources');
-  return `<p class="ak-story-cites"><span class="ak-story-cites-label">${sources}</span> ${citationLinks(cites, context)}</p>`;
+  return `<p class="ak-story-cites"><span class="ak-story-cites-label">${sources}</span> ${sourceChips(cites, context)}</p>`;
+}
+
+function exhibits(node: IrNode, context: RenderContext): string {
+  const blocks = context.renderChildren(node);
+  const holds = (type: string): boolean =>
+    node.children.some((id) => context.byId(id)?.type === type);
+  const marked = holds('chart') ? STORY_CHART_MARKUP : STORY_EXHIBIT_MARKUP;
+  const opening = holds('kpi') ? `${marked} ${STORY_KPI_ATTRIBUTE}` : marked;
+  return blocks === '' ? '' : `<div ${opening}>${blocks}</div>`;
 }
 
 function photo(node: IrNode, context: RenderContext): string {
@@ -101,12 +131,16 @@ export const storyBlock: BlockModule = {
       caption: txt({ maxLength: 300 }),
       credit: strProp({ maxLength: 120, description: 'Photo credit, shown after the caption.' }),
       cites: citesProp('Ids of `references` entries the story draws on; each links to #ref-<id>.'),
+      ...annotationProps,
+      ...signalProps,
       ...anchorProps,
     },
+    // Written as `blocks`: what illustrates the story, in the order written.
+    slots: { children: { accepts: EXHIBIT_TYPES, min: 0, max: 4 } },
     network: 'optional',
     assets: ['media'],
     runtimeFeatures: ['story'],
-    a11y: 'An <article> labelled by its headline (<h2>, or <h3> inside a titled section); the photo keeps its alt text and a figcaption.',
+    a11y: 'An <article> labelled by its headline (<h2>, or <h3> inside a titled section); titles of its blocks sit one level below; the photo keeps its alt text and a figcaption.',
   }),
   check: (node, { bag }) => {
     if (typeof node.props.image === 'string' && typeof node.props.alt !== 'string') {
@@ -133,6 +167,7 @@ export const storyBlock: BlockModule = {
     // between items and the separator stays with the item it follows.
     const byLine = [source, byline, ...meta.split(/\s+\u00b7\s+/u)].filter((part) => part !== '');
     const level = nestedHeadingLevel(node, context.byId);
+    const chrome = chromeFor(context.ir.meta.locale);
     return element(
       'article',
       nodeAttributes(node, {
@@ -143,16 +178,20 @@ export const storyBlock: BlockModule = {
       [
         category === '' ? '' : `<p class="ak-story-kicker">${escapeText(category)}</p>`,
         `<h${level} class="ak-story-title" id="${escapeAttribute(titleId)}">${href === '' ? title : anchor(href, title)}</h${level}>`,
+        statusFlags(node.props, chrome),
         byLine.length === 0
           ? ''
           : `<p class="ak-story-meta">${byLine.map((part) => `<span>${keepTokensWhole(escapeText(part))}</span>`).join(' ')}</p>`,
         summary === '' ? '' : `<p class="ak-story-summary">${inlineHtml(node.props.summary)}</p>`,
         photo(node, context),
+        exhibits(node, context),
         paragraphs.length === 0
           ? ''
           : `<div class="ak-story-body">${paragraphs
               .map((part, index) => `<p${index === 0 ? openingMark(part) : ''}>${part}</p>`)
               .join('')}</div>`,
+        entryNotes(node.props, chrome),
+        signalList(node.props, chrome, numberMarks(context.ir.meta.locale)),
         citations(node, context),
       ].join(''),
     );

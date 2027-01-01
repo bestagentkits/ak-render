@@ -73,16 +73,17 @@ required; every other section appears only when its slot is filled.
 | --- | --- | --- |
 | `title`, `subtitle`, `eyebrow` | strings | `hero` (eyebrow defaults to "Investment report") |
 | `locale` | BCP 47 tag, e.g. `vi` | `meta.locale`; headings and labels compose writes are Vietnamese for `vi`, English for any other tag |
+| `highlights` | up to 8 `{text}` | a numbered "Highlights" `digest-list` under the hero |
 | `facts` | up to 12 `{label, value}` | `key-value` sidebar beside the thesis |
 | `thesis` | `{summary, recommendation?, points?}` | `callout` titled "Recommendation: Invest", plus a "Why" `list` |
 | `metrics` | up to 8 `{label, value, delta?, trend?, good?, caption?}` | `kpi` |
 | `scenarios` | `{title?, metric?, format?, periods, items}` | `section` with a line `chart` and a `data-table` over shared datasets |
 | `risks` | up to 12 `{area, impact, likelihood, mitigation?}` | `risk-matrix` |
 | `milestones` | up to 12 `{when, title, text?}` | `timeline` |
-| `sources` | up to 20 `{title, href?, authors?, publisher?, year?, note?}` | `references` |
+| `sources` | up to 20 `{title, href?, authors?, publisher?, year?, note?, kind?}` | `references` |
 | `currency` | ISO code | currency of scenario values when `format: currency` |
 
-Both intents write a few words themselves ("Why", "Risks", "In brief",
+Both intents write a few words themselves ("Why", "Risks", "Highlights", "In brief",
 "Takeaways"), including the labels on claims. Compose writes them in Vietnamese
 or in English only: set `locale: vi` with Vietnamese content, and expect English
 labels for every other language. `compose` and `validate` warn when the text
@@ -135,16 +136,18 @@ and is in the gallery as `compose-news-digest.html`.
 
 | Slot | Shape | Becomes |
 | --- | --- | --- |
-| `issue` | `{name, date?, number?, edition?, tagline?, description?}` | `publication-header` (the masthead and page h1) |
+| `issue` | `{name, date?, number?, edition?, tagline?, description?, note?}` | `publication-header` (the masthead and page h1); `note` on a dark band under it |
+| `highlights` | up to 8 `{text, story?}` | a numbered "Highlights" `digest-list` in the front-page `rail` |
 | `sections` | up to 12 `{title, description?}` | topic order; masthead navigation; one `section` per topic with standard stories |
 | `stories` | 1 to 40, in editorial order | `story` blocks and briefs, placed by `prominence` (below) |
 | `locale` | BCP 47 tag, e.g. `vi` | `meta.locale`; the words compose writes are Vietnamese for `vi`, English otherwise |
 | `insights` | up to 12 `{text, basis, sources?}` | a "Takeaways" `list` on the front page, in the column that keeps the columns even, each item badged |
 | `datasets` | up to 6 `{id, title, description?, columns, rows, chart?, sources?}` | a "By the numbers" section: a `chart`, a `data-table`, or both, over one shared dataset |
-| `sources` | up to 60 `{id, title, url?, publisher?, author?, publishedAt?, note?}` | numbered `references`; stories cite them by id |
+| `sources` | up to 60 `{id, title, url?, publisher?, author?, publishedAt?, note?, kind?}` | numbered `references`; stories cite them by id |
 
-A story is `{title, url?, publishedAt?, source?, author?, section?,
-prominence?, summary?, body?, image?, sources?, engagement?}`.
+A story is `{id?, title, url?, publishedAt?, source?, author?, section?,
+prominence?, summary?, body?, image?, sources?, engagement?, why?, caveat?,
+status?, figures?, compare?, quote?, signals?}`.
 
 ### Meaning, not placement
 
@@ -192,6 +195,87 @@ source link.
   `text` block's `cites`), so every source number on the page is a link.
 - A cited id may appear once per list: a repeat is refused at its path
   (`uniqueItems` in the schema).
+
+### Highlights and the editors' note
+
+- `highlights` are the points a reader gets first, at most 200 characters each,
+  numbered in the order given. In `news-digest`, `story` names the story a
+  point links to: its `id`, or `story-N` for the Nth story of the input. A
+  name that matches no story, or a brief (which has no headline), is an error at
+  its path. They sit in a column before the lead; the other front-page stories
+  then run under the lead, and the briefs, with any last top stories, stay in
+  the right column. With no story to head a front page, the list stands alone.
+- `issue.note` is a short word from the editors (at most 600 characters), set
+  on a dark band under the masthead.
+
+Compose writes neither: both are the author's text, shown as supplied.
+
+### Why, caveat, status and source kind
+
+These say what the text alone does not. Each is the author's statement: compose
+never infers one from wording.
+
+- `why` is why the story matters (inline text, at most 600 characters) and
+  `caveat` is a limit or doubt (at most 400). Both show under the story body.
+- `status` is 1 to 3 different labels: `new`, `updated`, `developing`,
+  `unconfirmed`, `rumor`, `vendor-reported`, `corrected`, `beta` or
+  `deprecated`. They show as text labels under the headline.
+- A source's `kind` is `official`, `press`, `community` or `research`. The
+  source list shows it, and a story that cites the source shows a chip with its
+  number, name and kind in place of the bare number.
+
+A brief shows only its headline and summary, so `why`, `caveat` or `status` on
+one is an error at its path; give the story a higher `prominence` to keep them.
+The same four fields work on hand-written `story`, `card` and `card-grid` items
+and `references` items (`kind`), with labels in the page language.
+
+### Figures, comparison, quote and signals
+
+A story can carry the evidence next to its text. Compose shows it under the
+summary in this order and computes nothing from it:
+
+- `figures`: 1 to 6 `{label, value}`, both text as the source states them. They
+  become a `stats` block.
+- `compare`: `{title, unit?, items: [{label, value}], highlight?}` with 2 to 12
+  items and numeric values. It becomes a bar chart titled `title (unit)`.
+  `highlight` names the item to draw in the accent; a name that matches no item,
+  or a label given twice, is an error at its path.
+- `quote`: `{text, attribution}`. The attribution is required.
+- `signals`: 1 to 4 `{source, value, unit?, basis}` with `basis` `reported` or
+  `inferred`, such as points on a forum. Each shows with its own source and
+  basis, and counts from different sources are never added or compared. The
+  number prints as written (below).
+
+A signal value, and the value of a ranked `digest-list` item, prints with every
+digit, grouped in the page language (`1,554`, `0.000000005`), while that takes 12
+characters or fewer, sign and marks included. A longer one of a thousand or more
+is compacted (`1.2T`); a longer smaller one keeps three significant digits, in
+exponent form (`1e-15`) when that is still too long. A value that is not zero
+never prints as zero.
+
+A brief takes none of them. A hand-written `story` takes the same `signals`, and
+holds its figures, chart, quote or table in `blocks` (at most four of `chart`,
+`stats`, `kpi`, `data-table`, `benchmark-comparison`, `quote`, `image`,
+`callout` and `text`). A `chart` takes `highlight`, the name of a series or
+category.
+
+### Story ids
+
+`id` is a lasting id: a link to `#<id>` reaches the story's headline. It uses
+lowercase letters, digits and hyphens, does not start with a hyphen, and is at
+most 48 characters.
+Compose refuses, at `content.stories[i].id`, a duplicate, an id it gives its
+own blocks (such as `masthead`, `note`, `highlights`, `sources`, `takeaways` or
+`story-3`), an id that starts with `ref-` or `ak-`, and `<id>-title` of another
+story or block, which its headline already takes. A brief has no headline of its
+own to link to.
+
+An input that uses none of `highlights`, `issue.note`, `id`, `why`, `caveat`,
+`status`, `figures`, `compare`, `quote`, `signals` or a source `kind` expands
+exactly as before, with positional ids (`story-1`, `story-2`). Once it
+uses any of them, a story with no `id` gets one from its `url`, or its title
+when it has none, so adding or reordering stories does not move it. Changing
+that url or title changes the id: set `id` on any story other pages link to.
 
 ### Engagement
 

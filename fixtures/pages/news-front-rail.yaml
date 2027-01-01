@@ -1,0 +1,111 @@
+version: 1
+
+meta:
+  title: The Dawn Rail
+  description: A technology front page that opens with numbered highlights and linked figures beside the lead
+  locale: en
+
+theme:
+  preset: newspaper
+
+policy:
+  network: deny
+
+blocks:
+  - type: publication-header
+    name: The Dawn Rail
+    date: '2026-10-22'
+    issue: No. 14
+    tagline: The short version first
+
+  - type: section
+    id: note
+    surface: inverse
+    blocks:
+      - type: text
+        id: note-text
+        text: Three things moved this week, and one of them changes what is worth automating. Start with the numbers.
+
+  - type: editorial-layout
+    id: front
+    label: More news
+    rail:
+      - type: digest-list
+        id: highlights
+        variant: highlights
+        title: Highlights
+        items:
+          - title: Open weights close the gap on long coding tasks
+            href: '#open-weights'
+          - title: A shared build cache gets a free tier
+            href: '#build-cache'
+          - title: An expired certificate took the registry down
+            href: '#registry'
+      - type: stats
+        id: numbers
+        items:
+          - { label: Long-task score, value: '60%', href: '#open-weights' }
+          - { label: API price change, value: '-50%', href: '#open-weights' }
+          - { label: Registry outage, value: 2 hours, href: '#registry' }
+    lead:
+      - type: story
+        id: open-weights
+        prominence: lead
+        category: Models
+        title: Open-weights release narrows the gap on long coding tasks, its authors report
+        source: Technology desk
+        status: [vendor-reported]
+        summary: The authors put their model within five points of the strongest closed one on a long-running benchmark.
+        body: |
+          The release ships the weights and the harness used to score them, so anyone can repeat the run.
+
+          Nobody outside the team has published a result yet, and the comparison leaves out two of the newest closed models.
+        why: Teams that run long agent jobs pay per token, so a cheaper model that finishes them changes what is worth automating.
+    secondary:
+      - type: story
+        id: build-cache
+        category: Tools
+        title: Build cache adds a free tier
+        source: Operations desk
+        summary: Small teams get a shared cache without a card on file.
+    aside:
+      - type: story
+        id: registry
+        category: Supply chain
+        title: Registry outage traced to an expired certificate
+        source: Operations desk
+        summary: Installs failed for about two hours while mirrors kept serving cached packages.
+        caveat: The registry has not published its own account yet.
+      - type: digest-list
+        id: briefs
+        title: In brief
+        items:
+          - date: 21 Oct
+            title: Formatter 3 preview
+            text: A rewrite that formats a large repository in one pass.
+          - date: 20 Oct
+            title: Legacy command line
+            text: The maintainers stop security fixes at the end of the year.
+      - type: digest-list
+        id: most-read
+        variant: ranked
+        title: Most discussed
+        items:
+          - { title: Open-weights release, href: '#open-weights', value: 1260 }
+          - { title: Registry outage, href: '#registry', value: 630 }
+          - { title: Build cache free tier, href: '#build-cache', value: 210 }
+
+  - type: digest-list
+    id: diary
+    variant: briefs
+    title: Diary
+    items:
+      - date: 27 Oct
+        title: Language server office hours
+        text: Open to anyone who maintains an editor plugin.
+      - date: 3 Nov
+        title: Supply chain working group
+        text: The certificate renewal checklist is on the agenda.
+      - date: 10 Nov
+        title: Cache pricing review
+        text: The free tier limits are reviewed after one month.

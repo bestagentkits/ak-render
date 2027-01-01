@@ -360,7 +360,9 @@ file and returns no spec.
 
 `export` writes a spec or a deck to `out` as `png`, `pdf` or (deck) `pptx`
 (`format`), like `ak-render export`; PNG and PDF need a local Chrome, Edge or
-Chromium. Optional: `theme`, `scheme`, `width` (page viewport), `scale`, and for
+Chromium. A page PNG holds the whole page: a summary rail that scrolls on screen
+stands at its full height, and charts and tables in its editorial columns are
+fitted to them instead of scrolling. Optional: `theme`, `scheme`, `width` (page viewport), `scale`, and for
 a deck `allowOverflow` and `allowFallback` (pptx). With `show: true` the PNG
 also comes back as image content, so the agent can look at what it made: at most
 8 images and 4 MiB per reply, and `slides` picks which deck slides to attach.
@@ -492,6 +494,27 @@ rendering never needs the token or the network.
   `summary`, `body`, `cites` for the `references` ids it draws on); the
   compiler picks the columns, rules and drop cap. Start from
   `ak-render recipe newspaper`.
+- When an item needs more than its text, state it: `why` (why it matters),
+  `caveat` (a limit or doubt) and `status` (`new`, `updated`, `beta`,
+  `deprecated`, `unconfirmed` and so on) on a `story`, a `card` or a
+  `card-grid` item, and `kind` (`official`, `press`, `community`, `research`)
+  on a `references` item. Only state what the source supports; the compiler
+  never infers a label from wording. `compose` takes the same fields (see
+  [compose](compose.md#why-caveat-status-and-source-kind)). A link to `#<id>`
+  of a story or titled card reaches its headline.
+- Put a story's evidence inside it. A `story` holds up to four `blocks`
+  (`chart`, `stats`, `kpi`, `data-table`, `benchmark-comparison`, `quote`,
+  `image`, `callout`, `text`) and up to four `signals`
+  (`{source, value, unit?, basis}`). Set `highlight` on a `chart` to the series
+  or category the headline is about; a name that matches neither is a warning.
+  In `compose` write `figures`, `compare`, `quote` and `signals` instead.
+- To open a page with its points, give `editorial-layout` a `rail`: up to four
+  blocks in a column read before the lead, with the `secondary` blocks under
+  the lead. Put a `digest-list` with `variant: highlights` there, each item's
+  `href` a `#<id>` on the page, and `stats` whose items take `href`. A
+  `variant: ranked` list orders items by `value` and draws bars that compare
+  that list only, so keep one measure per list; `variant: briefs` sets short
+  items in a strip. In `compose` write `highlights` and `issue.note`.
 - For community buzz or reactions, quote posts in a `social-feed` (or one
   `social-post`) instead of retyping them into cards. Supply what the post
   says; the compiler draws a static card with no frame or platform script and

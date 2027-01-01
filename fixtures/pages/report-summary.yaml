@@ -1,0 +1,74 @@
+version: 1
+
+meta:
+  title: Support Quarter in Review
+  description: A support report that opens with its points and figures and ranks what customers asked for
+  locale: en
+
+theme:
+  preset: executive-report
+
+policy:
+  network: deny
+
+blocks:
+  - type: hero
+    eyebrow: Quarterly report
+    title: Support quarter in review
+    description: Replies got faster, billing questions grew, and one request leads all others by a wide margin.
+
+  - type: editorial-layout
+    id: overview
+    label: Requests
+    rail:
+      - type: digest-list
+        id: highlights
+        variant: highlights
+        title: Highlights
+        items:
+          - title: First replies now arrive within the hour
+            href: '#response'
+          - title: Billing questions grew after the price change
+            href: '#billing'
+          - title: Export is the most requested feature
+      - type: stats
+        id: numbers
+        items:
+          - { label: Median first reply, value: 42 min, href: '#response' }
+          - { label: Tickets about billing, value: '31%', href: '#billing' }
+    lead:
+      - type: story
+        id: response
+        prominence: lead
+        category: Response times
+        title: The median first reply fell below one hour
+        summary: Routing by product area removed a manual triage step that used to take most of a morning.
+        why: A fast first reply is what customers mention most in the follow-up survey.
+      - type: story
+        id: billing
+        category: Billing
+        title: Billing questions rose after the price change
+        summary: Most of them ask when the new price starts for an account that already pays yearly.
+        caveat: The tags are set by hand, so a ticket can be counted under the wrong topic.
+    aside:
+      - type: digest-list
+        id: requests
+        variant: ranked
+        title: Most requested
+        items:
+          - { title: Export to spreadsheet, value: 184, text: Asked for by teams that report upwards. }
+          - { title: Single sign-on, value: 97 }
+          - { title: Audit log, value: 41 }
+          - { title: Dark mode, value: 12 }
+
+  - type: digest-list
+    id: next
+    variant: briefs
+    title: Next quarter
+    items:
+      - title: Ship the export
+        text: Spreadsheet and plain text first.
+      - title: Publish the billing answers
+        text: One page, linked from every invoice.
+      - title: Review routing
+        text: Check where tickets still change owners.

@@ -191,15 +191,22 @@ describe('a tag read as quoted that may be a real one', () => {
   });
 });
 
-/** CPU time in milliseconds. */
+/**
+ * CPU time in milliseconds of the thread that runs `run`. The process total
+ * also counts the parallel garbage collector, which charges one run and not
+ * the next and so can look like growth. Node before 22.19 has only that total.
+ */
 const cpu = (run: () => void) => {
-  const start = process.cpuUsage();
+  const read: (since?: NodeJS.CpuUsage) => NodeJS.CpuUsage =
+    (process as { threadCpuUsage?: typeof process.cpuUsage }).threadCpuUsage?.bind(process) ??
+    process.cpuUsage.bind(process);
+  const start = read();
   try {
     run();
   } catch (error) {
     if (!(error instanceof ReportTooCostly)) throw error;
   }
-  const spent = process.cpuUsage(start);
+  const spent = read(start);
   return (spent.user + spent.system) / 1000;
 };
 

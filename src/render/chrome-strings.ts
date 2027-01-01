@@ -4,7 +4,9 @@
  *
  * A fixed table keyed by the English wording, never `Intl` or the host locale,
  * so a document reads the same on every machine. English, and a language with
- * no table, get the key itself, which keeps their output unchanged.
+ * no table, get the key itself, which keeps their output unchanged. Where one
+ * English wording needs two translations, a key names its context after `|`,
+ * which English leaves out.
  */
 
 const VI = {
@@ -189,6 +191,22 @@ const VI = {
   Limitations: 'Hạn chế',
   Source: 'Nguồn',
   Sources: 'Nguồn',
+  // Entry annotations and source kinds.
+  'Why it matters': 'Vì sao đáng chú ý',
+  Caveat: 'Lưu ý',
+  New: 'Mới',
+  Updated: 'Đã cập nhật',
+  Developing: 'Đang diễn biến',
+  Unconfirmed: 'Chưa xác nhận',
+  Rumor: 'Tin đồn',
+  'Vendor-reported': 'Theo nhà cung cấp',
+  Corrected: 'Đã đính chính',
+  Beta: 'Bản beta',
+  Deprecated: 'Sắp ngừng hỗ trợ',
+  Official: 'Chính thức',
+  Press: 'Báo chí',
+  Community: 'Cộng đồng',
+  Research: 'Nghiên cứu',
   Metric: 'Chỉ số',
   Verdict: 'Kết luận',
   'compared with': 'so với',
@@ -200,6 +218,8 @@ const VI = {
   regressed: 'giảm sút',
   unchanged: 'không đổi',
   Briefs: 'Tin vắn',
+  'Bars show relative interest within this list.':
+    'Độ dài thanh thể hiện mức quan tâm tương đối trong danh sách này.',
   Sections: 'Chuyên mục',
   Download: 'Tải xuống',
   'Open link': 'Mở liên kết',
@@ -247,7 +267,11 @@ const VI = {
   'Reader engagement': 'Tương tác của độc giả',
   Assessment: 'Nhận định',
   Sourced: 'Có nguồn',
+  Signals: 'Tín hiệu',
+  'Highlighted: {name}.': 'Nổi bật: {name}.',
   reported: 'nền tảng công bố',
+  // A story's signal may come from any source, not only a platform.
+  'reported|signal': 'nguồn công bố',
   inferred: 'ước tính',
   'another platform': 'nền tảng khác',
   '{count} {noun} on {platform}': '{count} {noun} trên {platform}',
@@ -524,7 +548,7 @@ const TABLES: ReadonlyMap<string, Readonly<Record<string, string>>> = new Map([[
 export function chromeFor(lang: string | undefined): Chrome {
   const table = TABLES.get((lang ?? '').toLowerCase().split(/[-_]/u)[0] ?? '');
   return (key, values) => {
-    const template = table?.[key] ?? key;
+    const template = table?.[key] ?? (key.split('|', 1)[0] as string);
     if (values === undefined) return template;
     return template.replace(/\{(\w+)\}/gu, (slot, name: string) =>
       Object.hasOwn(values, name) ? String(values[name]) : slot,

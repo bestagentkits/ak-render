@@ -399,6 +399,8 @@ function placementFindings(
     regions.set(region.layout, words);
   }
   for (const [layout, words] of regions) {
+    // With a rail the secondary blocks run under the lead, in one column.
+    if ((layout.slots?.rail ?? []).length > 0) continue;
     const lead = words.lead ?? 0;
     const secondary = words.secondary ?? 0;
     if (secondary < SECONDARY_MIN_WORDS || secondary <= lead * SECONDARY_RATIO) continue;

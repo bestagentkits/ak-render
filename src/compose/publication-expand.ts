@@ -19,11 +19,14 @@ import { type Chrome, type ChromeKey, chromeFor } from '../render/chrome-strings
 import { propMaxLength as cap } from './block-limits.js';
 import {
   briefsEstimate,
+  type Estimate,
   listEstimate,
   planFrontPage,
+  planRailedPage,
   storyEstimate,
 } from './publication-balance.js';
 import { engagementBlocks, platformName } from './publication-engagement.js';
+import { storyIds, storyNamed } from './publication-ids.js';
 import type {
   EngagementObservation,
   Prominence,
@@ -33,6 +36,7 @@ import type {
   PublicationStory,
 } from './publication-slots.js';
 import { PUBLICATION_LIMITS } from './publication-slots.js';
+import { highlightsBlock } from './summary-slots.js';
 
 /**
  * Section titles and fixed labels; a variant renames them, never the layout.
@@ -114,6 +118,30 @@ function storyMeta(story: PublicationStory, language: PublicationLanguage): stri
   return line === '' ? undefined : line;
 }
 
+/** The blocks that illustrate a story: its figures, the comparison, then the quote. */
+function exhibitBlocks(story: PublicationStory): JsonValue[] | undefined {
+  const { figures, compare, quote } = story;
+  const out: JsonValue[] = [];
+  if (figures !== undefined) out.push({ type: 'stats', items: figures });
+  if (compare !== undefined) {
+    const { title, unit, items, highlight } = compare;
+    out.push(
+      present({
+        type: 'chart',
+        kind: 'bar',
+        title: unit === undefined ? title : `${title} (${unit})`,
+        labels: items.map((item) => item.label),
+        series: [{ label: unit ?? title, values: items.map((item) => item.value) }],
+        highlight,
+      }),
+    );
+  }
+  if (quote !== undefined) {
+    out.push({ type: 'quote', text: quote.text, cite: quote.attribution });
+  }
+  return out.length === 0 ? undefined : out;
+}
+
 function storyBlock(
   story: PublicationStory,
   id: string,
@@ -139,6 +167,11 @@ function storyBlock(
     caption: story.image?.caption,
     credit: story.image?.credit,
     cites: story.sources === undefined || story.sources.length === 0 ? undefined : story.sources,
+    why: story.why,
+    caveat: story.caveat,
+    status: story.status,
+    blocks: exhibitBlocks(story),
+    signals: story.signals?.map((signal) => present({ ...signal })),
   });
 }
 
@@ -272,10 +305,85 @@ function referencesBlock(
         href: source.url,
         authors: source.author,
         source: source.publisher,
+        kind: source.kind,
         note: note === '' ? undefined : note,
       });
     }),
   };
+}
+
+/** A story of the front page and its place in the input. */
+interface Placed {
+  story: PublicationStory;
+  index: number;
+}
+
+/** A block of the front page and how tall it is likely to be. */
+interface Sized {
+  block: JsonValue;
+  height: Estimate;
+}
+
+interface FrontPage {
+  lead: JsonValue[];
+  secondary: JsonValue[];
+  aside: JsonValue[];
+  /** Top stories that went to the aside. */
+  moved: number;
+}
+
+/**
+ * The composer balances the front page from the content: a prefix of the top
+ * stories may run under the lead, a suffix may close the aside, and the
+ * takeaways go where the columns come out most even (publication-balance.ts).
+ * A page with a rail reads lead and top stories as one column, so there the
+ * only choices are what closes the aside.
+ */
+function frontPage(
+  parts: {
+    leads: Placed[];
+    tops: Placed[];
+    briefs: Sized | undefined;
+    insights: Sized | undefined;
+  },
+  toBlock: (story: PublicationStory, index: number, prominence: 'lead' | 'feature') => JsonValue,
+  railed: boolean,
+): FrontPage {
+  const { leads, tops, briefs, insights } = parts;
+  const leadHeights = leads.map(({ story }, order) => storyEstimate(story, order === 0));
+  const topHeights = tops.map(({ story }) => storyEstimate(story, false));
+  const lead = leads.map(({ story, index }, order) =>
+    toBlock(story, index, order === 0 ? 'lead' : 'feature'),
+  );
+  const feature = (placed: Placed[]): JsonValue[] =>
+    placed.map(({ story, index }) => toBlock(story, index, 'feature'));
+  const aside: JsonValue[] = briefs === undefined ? [] : [briefs.block];
+
+  if (railed) {
+    const plan = planRailedPage(leadHeights, topHeights, briefs?.height, insights?.height);
+    const secondary = feature(tops.slice(0, tops.length - plan.toAside));
+    aside.push(...feature(tops.slice(tops.length - plan.toAside)));
+    if (insights !== undefined && lead.length > 0) {
+      (plan.insights === 'aside' ? aside : secondary).push(insights.block);
+    }
+    return { lead, secondary, aside, moved: plan.toAside };
+  }
+
+  const plan = planFrontPage(leadHeights, topHeights, briefs?.height, insights?.height);
+  const end = tops.length - plan.toRail;
+  lead.push(...feature(tops.slice(0, plan.toLead)));
+  const secondary = feature(tops.slice(plan.toLead, end));
+  if (briefs !== undefined) aside.push(...feature(tops.slice(end)));
+  if (insights !== undefined && lead.length > 0) {
+    const target =
+      plan.insights === 'rail' && aside.length > 0
+        ? aside
+        : plan.insights === 'secondary' && secondary.length > 0
+          ? secondary
+          : lead;
+    target.push(insights.block);
+  }
+  return { lead, secondary, aside, moved: plan.toRail };
 }
 
 /** Expand an accepted publication input into a Page Spec object. */
@@ -290,7 +398,8 @@ export function expandPublication(
   };
   const { chrome } = language;
   const prominence = resolveProminence(content.stories);
-  const storyId = (index: number) => `story-${index + 1}`;
+  const ids = storyIds(content);
+  const storyId = (index: number) => ids[index] as string;
   const groups = topics(content, prominence, chrome(labels.more as ChromeKey));
   const topicId = (title: string) =>
     `topic-${groups.findIndex((topic) => topic.title === title) + 1}`;
@@ -337,82 +446,89 @@ export function expandPublication(
     }),
   ];
 
+  if (content.issue.note !== undefined) {
+    blocks.push({
+      type: 'section',
+      id: 'note',
+      surface: 'inverse',
+      blocks: [{ type: 'text', id: 'note-text', text: content.issue.note }],
+    });
+  }
+
   const insights =
     content.insights === undefined || content.insights.length === 0
       ? undefined
       : insightBlock(content, labels, language);
-  // The composer balances the front page from the content: a prefix of the top
-  // stories may run under the lead, a suffix may close the rail, and the
-  // takeaways go where the columns come out most even (publication-balance.ts).
-  const plan = planFrontPage(
-    leadStories.map(({ story }, order) => storyEstimate(story, order === 0)),
-    topStories.map(({ story }) => storyEstimate(story, false)),
-    briefStories.length === 0 ? undefined : briefsEstimate(briefStories),
-    content.insights === undefined || content.insights.length === 0
+  const highlights =
+    content.highlights === undefined
       ? undefined
-      : listEstimate(content.insights.map((insight) => insight.text)),
+      : highlightsBlock(
+          content.highlights,
+          chrome,
+          (reference) => `#${storyId(storyNamed(content, reference))}`,
+        );
+  const page = frontPage(
+    {
+      leads: leadStories,
+      tops: topStories,
+      briefs:
+        briefStories.length === 0
+          ? undefined
+          : {
+              block: {
+                type: 'digest-list',
+                id: 'briefs',
+                title: chrome(labels.briefs as ChromeKey),
+                items: briefs,
+              },
+              height: briefsEstimate(briefStories),
+            },
+      insights:
+        insights === undefined
+          ? undefined
+          : {
+              block: insights,
+              height: listEstimate((content.insights ?? []).map((insight) => insight.text)),
+            },
+    },
+    (story, index, prominence) => storyBlock(story, storyId(index), prominence, language),
+    highlights !== undefined,
   );
-  const railTops = topStories.length - plan.toRail;
-  const lead: JsonValue[] = [
-    ...leadStories.map(({ story, index }, order) =>
-      storyBlock(story, storyId(index), order === 0 ? 'lead' : 'feature', language),
-    ),
-    ...topStories
-      .slice(0, plan.toLead)
-      .map(({ story, index }) => storyBlock(story, storyId(index), 'feature', language)),
-  ];
-  const secondary: JsonValue[] = topStories
-    .slice(plan.toLead, railTops)
-    .map(({ story, index }) => storyBlock(story, storyId(index), 'feature', language));
-  const rail: JsonValue[] =
-    briefs.length === 0
-      ? []
-      : [
-          {
-            type: 'digest-list',
-            id: 'briefs',
-            title: chrome(labels.briefs as ChromeKey),
-            items: briefs,
-          },
-          ...topStories
-            .slice(railTops)
-            .map(({ story, index }) => storyBlock(story, storyId(index), 'feature', language)),
-        ];
-  if (insights !== undefined && lead.length > 0) {
-    const target =
-      plan.insights === 'rail' && rail.length > 0
-        ? rail
-        : plan.insights === 'secondary' && secondary.length > 0
-          ? secondary
-          : lead;
-    target.push(insights);
-  }
 
-  if (lead.length > 0) {
+  if (page.lead.length > 0) {
+    // The aside is named for what it holds: briefs, then stories, then takeaways.
+    const aside =
+      page.moved > 0
+        ? labels.more
+        : briefs.length > 0
+          ? labels.briefs
+          : page.aside.length > 0
+            ? labels.insights
+            : undefined;
     blocks.push(
       present({
         type: 'editorial-layout',
         id: 'front-page',
-        // The rail is named for the briefs unless it also carries stories.
-        label:
-          briefs.length === 0
-            ? undefined
-            : chrome((plan.toRail > 0 ? labels.more : labels.briefs) as ChromeKey),
-        lead,
-        secondary: secondary.length === 0 ? undefined : secondary,
-        aside: rail.length === 0 ? undefined : rail,
+        label: aside === undefined ? undefined : chrome(aside as ChromeKey),
+        rail: highlights === undefined ? undefined : [highlights],
+        lead: page.lead,
+        secondary: page.secondary.length === 0 ? undefined : page.secondary,
+        aside: page.aside.length === 0 ? undefined : page.aside,
       }),
     );
-  } else if (briefs.length > 0) {
-    blocks.push({
-      type: 'digest-list',
-      id: 'briefs',
-      title: chrome(labels.briefs as ChromeKey),
-      items: briefs,
-    });
+  } else {
+    if (highlights !== undefined) blocks.push(highlights);
+    if (briefs.length > 0) {
+      blocks.push({
+        type: 'digest-list',
+        id: 'briefs',
+        title: chrome(labels.briefs as ChromeKey),
+        items: briefs,
+      });
+    }
   }
 
-  if (insights !== undefined && lead.length === 0) {
+  if (insights !== undefined && page.lead.length === 0) {
     blocks.push({
       type: 'section',
       id: 'takeaways',

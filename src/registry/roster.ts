@@ -13,6 +13,7 @@
  */
 
 import { KPI_CITE_SCHEMA } from '../data/kpi-cite.js';
+import { annotationProps } from '../render/annotations.js';
 import { citesProp } from '../render/citations.js';
 import { EMBED_PROVIDER_NAMES } from '../spec/providers.js';
 import type { ActionType } from './actions.js';
@@ -91,6 +92,14 @@ export const CORE_RUNTIME_FEATURES = [
   'state',
   'motion',
   'cite',
+  'annotation',
+  'source-kind',
+  'story-exhibit',
+  'story-chart',
+  'story-kpi',
+  'signal',
+  'chart-highlight',
+  'stat-link',
 ] as const;
 
 export type CoreRuntimeFeature = (typeof CORE_RUNTIME_FEATURES)[number];
@@ -350,7 +359,13 @@ export const CORE_BLOCK_DEFINITIONS: readonly BlockDefinition[] = [
     useCases: ['boxed summary', 'feature card'],
     purpose: 'Bounded content container.',
     summary: 'Card: titled container that holds child blocks.',
-    props: { title: OPTIONAL_TITLE, text: txt(), icon: iconProp(), ...anchorProps },
+    props: {
+      title: OPTIONAL_TITLE,
+      text: txt(),
+      icon: iconProp(),
+      ...annotationProps,
+      ...anchorProps,
+    },
     slots: { children: { accepts: '*', min: 0, max: 40 } },
   }),
   define({
@@ -431,6 +446,7 @@ export const CORE_BLOCK_DEFINITIONS: readonly BlockDefinition[] = [
         label: LABEL,
         value: str({ required: true, maxLength: 60 }),
         icon: iconProp(),
+        href: urlProp(),
       }),
       ...anchorProps,
     },
@@ -517,7 +533,7 @@ export const CORE_BLOCK_DEFINITIONS: readonly BlockDefinition[] = [
     summary: 'CardGrid: titled cards in a responsive grid.',
     props: {
       title: OPTIONAL_TITLE,
-      items: itemsOf({ title: LABEL, text: txt() }),
+      items: itemsOf({ title: LABEL, text: txt(), ...annotationProps }),
       ...anchorProps,
     },
   }),

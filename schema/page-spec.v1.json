@@ -1966,6 +1966,53 @@
             }
           ]
         },
+        "why": {
+          "type": [
+            "string",
+            "array"
+          ],
+          "maxLength": 600,
+          "minItems": 1,
+          "maxItems": 200,
+          "items": {
+            "$ref": "#/$defs/inlineSpan"
+          },
+          "description": "Why it matters."
+        },
+        "caveat": {
+          "type": [
+            "string",
+            "array"
+          ],
+          "maxLength": 400,
+          "minItems": 1,
+          "maxItems": 200,
+          "items": {
+            "$ref": "#/$defs/inlineSpan"
+          },
+          "description": "A limit or doubt."
+        },
+        "status": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 2000,
+            "enum": [
+              "new",
+              "updated",
+              "developing",
+              "unconfirmed",
+              "rumor",
+              "vendor-reported",
+              "corrected",
+              "beta",
+              "deprecated"
+            ]
+          },
+          "minItems": 1,
+          "maxItems": 3,
+          "uniqueItems": true
+        },
         "id": {
           "type": "string",
           "maxLength": 2000,
@@ -2350,6 +2397,10 @@
                     }
                   }
                 ]
+              },
+              "href": {
+                "type": "string",
+                "description": "Relative path (local asset) or an absolute URL with an allowlisted scheme."
               }
             },
             "additionalProperties": false,
@@ -2795,6 +2846,53 @@
                   "$ref": "#/$defs/inlineSpan"
                 },
                 "description": "Plain text; `code` and **bold** spans render inline."
+              },
+              "why": {
+                "type": [
+                  "string",
+                  "array"
+                ],
+                "maxLength": 600,
+                "minItems": 1,
+                "maxItems": 200,
+                "items": {
+                  "$ref": "#/$defs/inlineSpan"
+                },
+                "description": "Why it matters."
+              },
+              "caveat": {
+                "type": [
+                  "string",
+                  "array"
+                ],
+                "maxLength": 400,
+                "minItems": 1,
+                "maxItems": 200,
+                "items": {
+                  "$ref": "#/$defs/inlineSpan"
+                },
+                "description": "A limit or doubt."
+              },
+              "status": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 2000,
+                  "enum": [
+                    "new",
+                    "updated",
+                    "developing",
+                    "unconfirmed",
+                    "rumor",
+                    "vendor-reported",
+                    "corrected",
+                    "beta",
+                    "deprecated"
+                  ]
+                },
+                "minItems": 1,
+                "maxItems": 3,
+                "uniqueItems": true
               }
             },
             "additionalProperties": false,
@@ -5596,6 +5694,10 @@
             }
           ]
         },
+        "highlight": {
+          "type": "string",
+          "maxLength": 80
+        },
         "x": {
           "type": "object",
           "properties": {
@@ -7099,6 +7201,16 @@
                 "minimum": 1,
                 "maximum": 9999
               },
+              "kind": {
+                "type": "string",
+                "maxLength": 2000,
+                "enum": [
+                  "official",
+                  "press",
+                  "community",
+                  "research"
+                ]
+              },
               "note": {
                 "type": [
                   "string",
@@ -8506,10 +8618,97 @@
           "maxItems": 12,
           "uniqueItems": true
         },
+        "why": {
+          "type": [
+            "string",
+            "array"
+          ],
+          "maxLength": 600,
+          "minItems": 1,
+          "maxItems": 200,
+          "items": {
+            "$ref": "#/$defs/inlineSpan"
+          },
+          "description": "Why it matters."
+        },
+        "caveat": {
+          "type": [
+            "string",
+            "array"
+          ],
+          "maxLength": 400,
+          "minItems": 1,
+          "maxItems": 200,
+          "items": {
+            "$ref": "#/$defs/inlineSpan"
+          },
+          "description": "A limit or doubt."
+        },
+        "status": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 2000,
+            "enum": [
+              "new",
+              "updated",
+              "developing",
+              "unconfirmed",
+              "rumor",
+              "vendor-reported",
+              "corrected",
+              "beta",
+              "deprecated"
+            ]
+          },
+          "minItems": 1,
+          "maxItems": 3,
+          "uniqueItems": true
+        },
+        "signals": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "source": {
+                "type": "string",
+                "maxLength": 40
+              },
+              "value": {
+                "type": "number",
+                "minimum": -1000000000000000,
+                "maximum": 1000000000000000
+              },
+              "unit": {
+                "type": "string",
+                "maxLength": 24
+              },
+              "basis": {
+                "type": "string",
+                "maxLength": 2000,
+                "enum": [
+                  "reported",
+                  "inferred"
+                ]
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "source",
+              "value",
+              "basis"
+            ]
+          },
+          "minItems": 1,
+          "maxItems": 4
+        },
         "id": {
           "type": "string",
           "maxLength": 2000,
           "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
+        },
+        "blocks": {
+          "$ref": "#/$defs/blockList"
         },
         "visibleWhen": {
           "$ref": "#/$defs/condition"
@@ -8534,6 +8733,15 @@
         "title": {
           "type": "string",
           "maxLength": 200
+        },
+        "variant": {
+          "type": "string",
+          "maxLength": 2000,
+          "enum": [
+            "briefs",
+            "highlights",
+            "ranked"
+          ]
         },
         "items": {
           "type": "array",
@@ -8564,6 +8772,12 @@
               "href": {
                 "type": "string",
                 "description": "Relative path (local asset) or an absolute URL with an allowlisted scheme."
+              },
+              "value": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1000000000000000,
+                "description": "ranked only: one measure."
               }
             },
             "additionalProperties": false,
@@ -8605,6 +8819,14 @@
           "enum": [
             "broadsheet"
           ]
+        },
+        "rail": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 4,
+          "items": {
+            "$ref": "#/$defs/block"
+          }
         },
         "lead": {
           "type": "array",

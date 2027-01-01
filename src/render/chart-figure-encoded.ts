@@ -7,6 +7,8 @@
  * summary and the fallback table, so every value is readable without the plot.
  */
 
+import { SLIM_WIDTH } from './chart-compact.js';
+import { withHighlightNote } from './chart-highlight.js';
 import { encodedSeriesChart, scatterChart, stackedBarChart } from './chart-kinds-cartesian.js';
 import { encodedOriginalKind, funnelChart, heatmapChart } from './chart-kinds-composite.js';
 import { gaugeChart, treemapChart } from './chart-kinds-gauge-treemap.js';
@@ -16,6 +18,7 @@ import { annotationLayer, annotationList, markerLayer, overlaySummary } from './
 import { numberFormatter, safeId } from './chart-scales.js';
 import { renderLegend, renderTable, seriesTable } from './chart-text.js';
 import type { ChartInput, EncodedChart, KindRender } from './chart-types.js';
+import { narrowSvgs } from './charts.js';
 import { chromeFor } from './chrome-strings.js';
 import { escapeText, renderAttributes } from './escape.js';
 
@@ -64,12 +67,16 @@ export function renderEncodedChart(input: ChartInput, encoded: EncodedChart): st
   const overlays =
     plot === undefined ? '' : `${markerLayer(markers, plot)}${annotationLayer(annotations, plot)}`;
   const authored = input.description !== undefined && input.description !== '';
-  const summary = [
-    authored ? input.description : drawn.summary,
-    overlaySummary(markers, annotations, xFormat, yFormat, chrome),
-  ]
-    .filter((part) => part !== undefined && part !== '')
-    .join(' ');
+  const summary = withHighlightNote(
+    [
+      authored ? input.description : drawn.summary,
+      overlaySummary(markers, annotations, xFormat, yFormat, chrome),
+    ]
+      .filter((part) => part !== undefined && part !== '')
+      .join(' '),
+    input.highlight,
+    chrome,
+  );
   const base = `ak-chart-${safeId(input.id)}`;
   const table = drawn.table ?? encoded.table ?? seriesTable(input, yFormat);
   const caption =
@@ -77,12 +84,11 @@ export function renderEncodedChart(input: ChartInput, encoded: EncodedChart): st
   const labelledBy = `${base}-title ${base}-desc`;
   // Named by the wide drawing's title and description; only one of the two is
   // ever displayed, so the name is read once.
-  const compact =
-    drawn.compact === undefined
-      ? ''
-      : `<svg class="ak-chart-compact" viewBox="0 0 ${drawn.compact.viewBox.width} ${drawn.compact.viewBox.height}" role="img"${renderAttributes(
-          { 'aria-labelledby': labelledBy },
-        )}>${drawn.compact.body}</svg>`;
+  const slim =
+    input.slim && drawn.compact !== undefined
+      ? drawKind({ ...input, compactWidth: SLIM_WIDTH }, encoded).compact
+      : undefined;
+  const compact = narrowSvgs(drawn.compact, slim, { 'aria-labelledby': labelledBy });
 
   return [
     `<figure class="ak-chart"${renderAttributes({
@@ -95,6 +101,7 @@ export function renderEncodedChart(input: ChartInput, encoded: EncodedChart): st
         overlays !== '',
       ),
       'data-ak-compact': compact === '' ? undefined : 'on',
+      'data-ak-highlight': input.highlight?.mode,
     })}>`,
     caption,
     `<div class="ak-chart-canvas"><svg viewBox="${chartViewBox(drawn.body, drawn.viewBox.width, drawn.viewBox.height)}" role="img"${renderAttributes(

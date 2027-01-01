@@ -73,6 +73,14 @@ const FEATURE_MARKERS: Readonly<Partial<Record<RuntimeFeature, string>>> = {
   state: '.ak-when',
   motion: '[data-ak-motion]',
   cite: '.ak-cite{',
+  annotation: '.ak-annot{',
+  'source-kind': '.ak-kind{',
+  'story-exhibit': '.ak-story-exhibits{',
+  'story-chart': '.ak-story-exhibits[data-ak-charted]',
+  'story-kpi': '.ak-story-exhibits .ak-kpi-grid',
+  signal: '.ak-signals{',
+  'chart-highlight': '.ak-chart[data-ak-highlight]{',
+  'stat-link': '.ak-stat-link{',
 };
 
 /** Features whose behavior requires emitted JavaScript. */

@@ -12,9 +12,13 @@
 
 import { DATA_LIMITS } from '../data/dataset-types.js';
 import { NODE_ID_PATTERN } from '../registry/prop-schema.js';
+import { ENTRY_STATUSES, type EntryStatus, MAX_STATUSES } from '../render/annotations.js';
+import { SOURCE_KINDS, type SourceKind } from '../render/citations.js';
+import { MAX_SIGNALS, SIGNAL_BASES, type Signal } from '../render/signals.js';
 import { LOCALE_PATTERN, META_LIMITS } from '../spec/normalize.js';
 import { propMaxLength as cap } from './block-limits.js';
 import type { SlotField } from './slot-schema.js';
+import { type Highlight, highlightsSlot, STORY_ID_MAX } from './summary-slots.js';
 
 export const PROMINENCES = ['lead', 'top', 'standard', 'brief'] as const;
 export type Prominence = (typeof PROMINENCES)[number];
@@ -56,6 +60,9 @@ const L = PUBLICATION_LIMITS;
 
 /** A masthead section label's cap (a `oneOf` prop, so not read by `propMaxLength`). */
 const SECTION_LABEL_MAX = 40;
+
+/** An editors' note longer than this is a story. */
+const NOTE_MAX = 600;
 
 /** Largest magnitude of a dataset number; far beyond any reported figure. */
 export const VALUE_LIMIT = 1e15;
@@ -114,6 +121,86 @@ const ENGAGEMENT: SlotField = {
   },
 };
 
+/** Bars of one comparison; more read as a table, which `datasets` is for. */
+const COMPARE_ITEMS = 12;
+/** Longest unit of a comparison; the chart title carries it in brackets. */
+const UNIT_MAX = 24;
+
+const FIGURES: SlotField = {
+  kind: 'list',
+  min: 1,
+  max: 6,
+  description: 'Key figures as the source states them; never computed.',
+  of: {
+    kind: 'object',
+    fields: {
+      label: { kind: 'string', required: true, max: cap('stats', 'items', 'label') },
+      value: { kind: 'string', required: true, max: cap('stats', 'items', 'value') },
+    },
+  },
+};
+
+const COMPARE: SlotField = {
+  kind: 'object',
+  description: 'One measure across named items, drawn as bars.',
+  fields: {
+    title: {
+      kind: 'string',
+      required: true,
+      max: cap('chart', 'title') - UNIT_MAX - ' ()'.length,
+    },
+    unit: { kind: 'string', max: UNIT_MAX },
+    items: {
+      kind: 'list',
+      required: true,
+      min: 2,
+      max: COMPARE_ITEMS,
+      of: {
+        kind: 'object',
+        fields: {
+          label: { kind: 'string', required: true, max: cap('chart', 'labels') },
+          value: { kind: 'number', required: true, min: -VALUE_LIMIT, max: VALUE_LIMIT },
+        },
+      },
+    },
+    highlight: {
+      kind: 'string',
+      max: cap('chart', 'highlight'),
+      description: 'Label of the item the story is about.',
+    },
+  },
+};
+
+const QUOTE: SlotField = {
+  kind: 'object',
+  description: 'Words someone said, exactly, and who said them.',
+  fields: {
+    text: { kind: 'text', required: true, max: 600 },
+    attribution: { kind: 'string', required: true, max: cap('quote', 'cite') },
+  },
+};
+
+const SIGNALS: SlotField = {
+  kind: 'list',
+  min: 1,
+  max: MAX_SIGNALS,
+  description: 'Counts or measures one source gave about the story; never added or ranked.',
+  of: {
+    kind: 'object',
+    fields: {
+      source: { kind: 'string', required: true, max: cap('story', 'signals', 'source') },
+      value: { kind: 'number', required: true, min: -VALUE_LIMIT, max: VALUE_LIMIT },
+      unit: { kind: 'string', max: cap('story', 'signals', 'unit') },
+      basis: {
+        kind: 'string',
+        required: true,
+        enum: SIGNAL_BASES,
+        description: 'reported: the source said it; inferred: the author estimated it.',
+      },
+    },
+  },
+};
+
 const STORY: SlotField = {
   kind: 'object',
   fields: {
@@ -162,6 +249,26 @@ const STORY: SlotField = {
     },
     sources: SOURCE_IDS(L.storySources, 'Ids from `sources` this story cites.'),
     engagement: { kind: 'list', max: L.engagement, of: ENGAGEMENT },
+    id: {
+      kind: 'string',
+      max: STORY_ID_MAX,
+      pattern: NODE_ID_PATTERN,
+      description: 'Lasting id; a `#<id>` link reaches the story.',
+    },
+    why: { kind: 'text', max: cap('story', 'why'), description: 'Why it matters.' },
+    caveat: { kind: 'text', max: cap('story', 'caveat'), description: 'A limit or doubt.' },
+    status: {
+      kind: 'list',
+      min: 1,
+      max: MAX_STATUSES,
+      unique: true,
+      of: { kind: 'string', enum: ENTRY_STATUSES },
+      description: 'Only what the author states; never inferred.',
+    },
+    figures: FIGURES,
+    compare: COMPARE,
+    quote: QUOTE,
+    signals: SIGNALS,
   },
 };
 
@@ -250,8 +357,14 @@ export const PUBLICATION_SLOTS: SlotField = {
           kind: 'text',
           max: Math.min(cap('publication-header', 'description'), META_LIMITS.description),
         },
+        note: {
+          kind: 'text',
+          max: NOTE_MAX,
+          description: 'A short word from the editors, on a dark band under the masthead.',
+        },
       },
     },
+    highlights: highlightsSlot(true),
     sections: {
       kind: 'list',
       max: L.sections,
@@ -303,6 +416,11 @@ export const PUBLICATION_SLOTS: SlotField = {
           publisher: { kind: 'string', max: cap('references', 'items', 'source') },
           author: { kind: 'string', max: cap('references', 'items', 'authors') },
           publishedAt: { kind: 'string', max: 40, description: 'Shown as written.' },
+          kind: {
+            kind: 'string',
+            enum: SOURCE_KINDS,
+            description: 'What the author says the source is.',
+          },
           note: {
             kind: 'text',
             max: cap('references', 'items', 'note') - 'Published . '.length - 40,
@@ -339,6 +457,19 @@ export interface PublicationStory {
   image?: { src: string; alt: string; caption?: string; credit?: string };
   sources?: string[];
   engagement?: EngagementObservation[];
+  id?: string;
+  why?: string;
+  caveat?: string;
+  status?: EntryStatus[];
+  figures?: { label: string; value: string }[];
+  compare?: {
+    title: string;
+    unit?: string;
+    items: { label: string; value: number }[];
+    highlight?: string;
+  };
+  quote?: { text: string; attribution: string };
+  signals?: Signal[];
 }
 
 export interface PublicationDataset {
@@ -363,6 +494,7 @@ export interface PublicationSource {
   publisher?: string;
   author?: string;
   publishedAt?: string;
+  kind?: SourceKind;
   note?: string;
 }
 
@@ -376,7 +508,9 @@ export interface PublicationContent {
     edition?: string;
     tagline?: string;
     description?: string;
+    note?: string;
   };
+  highlights?: Highlight[];
   sections?: { title: string; description?: string }[];
   stories: PublicationStory[];
   insights?: { text: string; basis: (typeof INSIGHT_BASES)[number]; sources?: string[] }[];

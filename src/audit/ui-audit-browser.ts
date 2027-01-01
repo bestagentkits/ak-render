@@ -13,6 +13,7 @@
 
 import { mkdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve } from 'node:path';
+import { withStillMark } from '../export/export-ready.js';
 import type { IrDocument } from '../ir.js';
 import { findBrowser } from './browser-discovery.js';
 import { launchDiscovered } from './browser-launch.js';
@@ -507,17 +508,19 @@ export async function runBrowserAudit(input: BrowserAuditInput): Promise<Browser
   /**
    * Evidence is shot on a second page held at rest, as PNG export holds it: with
    * reduced motion from the first frame, no entrance or count-up is caught half
-   * way. The measured page keeps its motion, and reports its own requests and
-   * errors, so this one reports none.
+   * way, and marked as a still, so nothing is left behind a scroll position. The
+   * measured page is the page as it is read; it keeps its motion, and reports its
+   * own requests and errors, so this one reports none.
    */
   const resting = new Map<string, PageLike>();
+  const still = withStillMark(input.html);
   const atRest = async (plan: CheckPlan): Promise<PageLike> => {
     const scripts = input.scripts && plan.mode !== 'no-js';
     const key = `${plan.scheme} ${scripts}`;
     let page = resting.get(key);
     if (page === undefined) {
       const context = await newContext(plan.scheme, scripts, 'reduce');
-      await context.route('**/*', (handle) => serveVirtualPage(handle, input.html, input.baseDir));
+      await context.route('**/*', (handle) => serveVirtualPage(handle, still, input.baseDir));
       page = await context.newPage();
       await load(page);
       resting.set(key, page);

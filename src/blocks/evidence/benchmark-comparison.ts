@@ -25,6 +25,7 @@ import {
 } from '../../registry/define-helpers.js';
 import {
   element,
+  exhibitTitleLevel,
   nodeAttributes,
   objectListProp,
   str,
@@ -304,7 +305,12 @@ function render(node: IrNode, context: RenderContext): string {
   return element(
     'section',
     nodeAttributes(node, { class: 'ak-block ak-bench' }),
-    [titleHeader(node), summary, table, notes(node, chrome)].join(''),
+    [
+      titleHeader(node, exhibitTitleLevel(node, context.byId)),
+      summary,
+      table,
+      notes(node, chrome),
+    ].join(''),
   );
 }
 

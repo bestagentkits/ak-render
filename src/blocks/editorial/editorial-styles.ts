@@ -6,7 +6,8 @@
  * `space-unit`. The look is print-first (hairlines, double rules, flat fills),
  * so it reads the same in light and dark and in print.
  *
- * Three features, each emitted only when a page uses it:
+ * Three features here, each emitted only when a page uses it, and the summary
+ * variants and rail from `summary-styles.ts`:
  * - `masthead`: `publication-header`.
  * - `story`: `story` and `digest-list`.
  * - `broadsheet`: `editorial-layout`. Three columns from 1100px, two from
@@ -18,6 +19,7 @@
  */
 
 import type { FeatureModule } from '../../registry/block-module.js';
+import { SUMMARY_FEATURES } from './summary-styles.js';
 
 const unit = (factor: number): string => `calc(var(--ak-space-unit) * ${factor})`;
 const INK = 'var(--ak-color-text)';
@@ -139,4 +141,6 @@ export const EDITORIAL_FEATURES: readonly FeatureModule[] = [
   { name: 'masthead', marker: '.ak-masthead{', css: MASTHEAD_CSS },
   { name: 'story', marker: '.ak-story{', css: STORY_CSS },
   { name: 'broadsheet', marker: '.ak-broadsheet{', css: BROADSHEET_CSS },
+  // One sheet per variant or slot, after the sheets they build on.
+  ...SUMMARY_FEATURES,
 ];

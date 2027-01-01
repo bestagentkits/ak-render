@@ -11,6 +11,33 @@ Release mechanics and the compatibility contract live in
 
 ### Added
 
+- `digest-list` takes `variant`: `briefs` (a strip), `highlights` (numbered
+  links) or `ranked` (ordered by each item's `value`, with bars that compare the
+  items of that list only). `editorial-layout` takes `rail`, a summary column
+  read before the lead, and a `stats` item takes `href`. (#545)
+- The `news-digest` intent of `compose` takes `highlights`, placed in the
+  front-page rail, and `issue.note`; `investment-report` takes `highlights`.
+  (#545)
+- A `story` holds up to four blocks in `blocks` (chart, stats, KPI cards, data
+  table, benchmark comparison, quote, image, callout or text) and up to four
+  `signals`, each with its source and a `reported` or `inferred` basis. (#545)
+- `chart` takes `highlight`, a series or category to pick out; a name that
+  matches neither is a warning. A single series takes the accent while the rest
+  turn muted; where the legend colour is the only key (pie, donut, several
+  series) the marks keep their colours and the others fade. (#545)
+- The `news-digest` intent of `compose` takes `figures`, `compare`, `quote` and
+  `signals` on a story and turns them into stats, a highlighted bar chart, a
+  quote and story signals. (#545)
+- `story`, `card` and `card-grid` items take `why`, `caveat` and `status`, and
+  `references` items take `kind`. The page shows them as labelled lines, text
+  flags and source chips, in the page language. They are what the author
+  states; nothing is inferred. A deck outline composed from the page carries
+  the status, why, caveat and signal lines of its stories and cards. (#545)
+- The `news-digest` intent of `compose` takes a lasting story `id`, `why`,
+  `caveat`, `status` and `sources[].kind`, and `investment-report` takes
+  `sources[].kind`. An id that repeats, is reserved (the compiler's own ids and
+  the `ref-` and `ak-` prefixes) or would take another heading's anchor is
+  refused at its path. Inputs that use none of these expand as before. (#545)
 - `compose` takes `content.locale` for both intents and writes its own headings
   and labels in Vietnamese for `vi`. (#534)
 - Quick audit reports `ui/broken-anchor`, a warning for an in-page link whose
@@ -60,6 +87,8 @@ Release mechanics and the compatibility contract live in
   that cannot hold it, such as `sources` to `source` on a story. (#537)
 - An in-page link to a section `id` (`#stories`, as a masthead section link)
   now reaches that section instead of going nowhere. (#533)
+- An in-page link to a story or titled card `id` now reaches its headline
+  instead of going nowhere. Pages with no such link are unchanged. (#545)
 - `validate`, `repair` and `compose` warn when the text reads as Vietnamese but
   the page language is not, so chrome is no longer silently English. (#534)
 - Publication pages: a front-page lead far shorter than the column beside it

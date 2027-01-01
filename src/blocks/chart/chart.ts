@@ -73,6 +73,7 @@ export const chartBlock: BlockModule = {
         description: 'Required unless rows are bound.',
       }),
       series: SERIES_PROP,
+      highlight: strProp({ maxLength: 80, description: 'Series or category to draw in accent.' }),
       ...CHART_ENCODING_PROPS,
       ...anchorProps,
     },
@@ -82,10 +83,14 @@ export const chartBlock: BlockModule = {
     a11y: 'SVG carries role="img" plus a generated text summary; the same values are available as a table for assistive technology.',
     serializer: 'Serializes to the labels/series data or the encodings, never to rendered SVG.',
   }),
-  render: (node, context) =>
-    `<div${renderAttributes(nodeAttributes(node, { class: 'ak-block' }))}>${renderChart(
-      buildChartInput(node, numberMarks(context.ir.meta.locale)),
-    )}</div>`,
+  render: (node, context) => {
+    const input = buildChartInput(node, numberMarks(context.ir.meta.locale));
+    // A story column can be too narrow for the usual narrow drawing.
+    const inStory = context.byId(node.parentId ?? '')?.type === 'story';
+    return `<div${renderAttributes(nodeAttributes(node, { class: 'ak-block' }))}>${renderChart(
+      inStory ? { ...input, slim: true } : input,
+    )}</div>`;
+  },
   check(node, { bag }) {
     checkSeriesLengths(node, bag);
     checkChart(node, bag);

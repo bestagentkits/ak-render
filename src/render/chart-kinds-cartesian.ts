@@ -8,6 +8,7 @@
 
 import { compactLines, compactScatter } from './chart-compact-plot.js';
 import { COMPACT_MAX_BARS, compactStacked, type StackedRow } from './chart-compact-rows.js';
+import { toneClass } from './chart-highlight.js';
 import {
   axisBounds,
   bandCentre,
@@ -19,7 +20,6 @@ import {
   round,
   scaleX,
   scaleY,
-  seriesClass,
   type TickBounds,
   tickFormatter,
 } from './chart-scales.js';
@@ -74,6 +74,8 @@ export function encodedSeriesChart(input: ChartInput, encoded: EncodedChart): Ki
         title: options.title,
         x: encoded.x.label,
         y: encoded.y.label,
+        highlight: input.highlight,
+        width: input.compactWidth,
       });
   return {
     ...(narrow === undefined ? {} : { compact: narrow }),
@@ -116,12 +118,13 @@ export function stackedBarChart(
   const rows: StackedRow[] = [];
   input.labels.forEach((label, index) => {
     const segments: StackedRow['segments'][number][] = [];
+    const edges: number[] = [];
     let up = 0;
     let down = 0;
     const x = round(bandCentre(index, groups, frame) - width / 2);
     input.series.forEach((series, seriesIndex) => {
       const value = series.values[index] ?? 0;
-      const tone = seriesClass(seriesIndex);
+      const tone = toneClass(input.highlight, seriesIndex, index);
       if (value === 0) {
         const figure = percent ? share(0) : raw(0);
         segments.push({
@@ -143,6 +146,7 @@ export function stackedBarChart(
       const y2 = scaleY(clampTo(end, bounds), bounds, frame);
       const top = Math.min(y1, y2);
       const height = Math.abs(y1 - y2);
+      edges.push(y1, y2);
       const shown = percent ? `${raw(value)} (${share(amount)})` : raw(value);
       segments.push({
         from: start,
@@ -152,7 +156,7 @@ export function stackedBarChart(
         title: `${label}: ${series.label} ${shown}`,
       });
       parts.push(
-        `<path class="ak-chart-bar ${seriesClass(seriesIndex)}" tabindex="0" d="${rectPath(x, top, width, height)}"><title>${escapeText(
+        `<path class="ak-chart-bar ${tone}" tabindex="0" d="${rectPath(x, top, width, height)}"><title>${escapeText(
           `${label}: ${series.label} ${shown}`,
         )}</title></path>`,
         textValueLabel(
@@ -164,22 +168,35 @@ export function stackedBarChart(
       );
     });
     const sum = input.series.reduce((total, series) => total + (series.values[index] ?? 0), 0);
-    rows.push({ label, total: raw(sum), segments });
+    const named = input.highlight?.label === index;
+    rows.push({ label, named, total: raw(sum), segments });
+    if (named && edges.length > 0) {
+      const top = Math.min(...edges);
+      parts.push(
+        `<rect class="ak-chart-frame" x="${x}" y="${top}" width="${width}" height="${round(Math.max(1, Math.max(...edges) - top))}"/>`,
+      );
+    }
   });
   return {
     ...(input.labels.length * input.series.length > COMPACT_MAX_BARS
       ? {}
       : {
-          compact: compactStacked(rows, bounds, {
-            markers: encoded.markers,
-            annotations: encoded.annotations,
-            categories: input.labels,
-          }),
+          compact: compactStacked(
+            rows,
+            bounds,
+            {
+              markers: encoded.markers,
+              annotations: encoded.annotations,
+              categories: input.labels,
+            },
+            input.compactWidth,
+          ),
         }),
     body: `${boundedGridAndTicks(bounds, frame, percent ? share : tickFormatter(encoded.y.format, bounds))}${categoryLabels(
       input.labels,
       (index) => bandCentre(index, groups, frame),
       frame,
+      input.highlight?.label,
     )}${parts.join('')}${axisTitles(
       frame,
       encoded.x.label,
@@ -217,7 +234,7 @@ export function scatterChart(input: ChartInput, encoded: EncodedChart): KindRend
     const cy = scaleY(clampTo(point.y, yBounds), yBounds, frame);
     const name = input.series[point.series]?.label;
     const text = `${xFormat(point.x)}, ${yFormat(point.y)}`;
-    return `<circle class="ak-chart-point ${seriesClass(point.series)}" tabindex="0" cx="${cx}" cy="${cy}" r="5"><title>${escapeText(
+    return `<circle class="ak-chart-point ${toneClass(input.highlight, point.series)}" tabindex="0" cx="${cx}" cy="${cy}" r="5"><title>${escapeText(
       `${name === undefined || input.series.length < 2 ? '' : `${name}: `}${encoded.x.label ?? 'x'} ${xFormat(point.x)}, ${encoded.y.label ?? 'y'} ${yFormat(point.y)}`,
     )}</title></circle>${textValueLabel(cx, cy - 12, text)}`;
   });
@@ -239,6 +256,8 @@ export function scatterChart(input: ChartInput, encoded: EncodedChart): KindRend
       y: encoded.y.label,
       markers: encoded.markers,
       annotations: encoded.annotations,
+      highlight: input.highlight,
+      width: input.compactWidth,
     },
   );
   const xs = points.map((point) => point.x);

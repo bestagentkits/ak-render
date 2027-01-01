@@ -5,11 +5,15 @@
  * from, and the slide times add up to the requested duration exactly.
  */
 
+import { numberMarks } from '../../data/number-marks.js';
 import { type Diagnostic, DiagnosticBag } from '../../diagnostics.js';
 import { spansOf } from '../../document/inline-spans.js';
 import { isRenderError } from '../../errors.js';
 import { isPlainObject, type JsonValue } from '../../json.js';
 import { getBlockDefinition } from '../../registry/registry.js';
+import { statusWords } from '../../render/annotations.js';
+import { chromeFor } from '../../render/chrome-strings.js';
+import { signalLines } from '../../render/signals.js';
 import { materializeIds } from '../../spec/block-identity.js';
 import { LOCALE_PATTERN } from '../../spec/normalize.js';
 import { parseSpec } from '../../spec/parse.js';
@@ -172,8 +176,17 @@ function markdownLines(report: string): Omit<ReportBlocks, 'blocks'> & { lines: 
 
 const PROSE_KEYS = ['title', 'text', 'summary', 'body', 'items'];
 
-/** The same lines from a Page Spec: titled sections and headings, then prose. */
-function pageLines(spec: Record<string, unknown>): Line[] {
+/** Blocks whose own words, or whose items, carry an author's entry notes. */
+const ENTRY_BLOCKS: readonly string[] = ['story', 'card', 'card-grid'];
+
+/**
+ * The same lines from a Page Spec: titled sections and headings, then prose.
+ * An entry keeps its status by its headline and says why it matters, its limit
+ * and its signals, in the deck's language.
+ */
+function pageLines(spec: Record<string, unknown>, lang: string | undefined): Line[] {
+  const chrome = chromeFor(lang);
+  const marks = numberMarks(lang);
   const out: Line[] = [];
   // As the page shows it: only code and bold markers are markup there.
   const shown = (value: string) =>
@@ -185,7 +198,7 @@ function pageLines(spec: Record<string, unknown>): Line[] {
   const say = (text: string) => {
     if (text !== '') out.push({ level: 0, text, line: 0 });
   };
-  const prose = (value: unknown, below: number, depth = 0): void => {
+  const prose = (value: unknown, below: number, depth = 0, entry = false): void => {
     if (depth > LIMIT.depth) return;
     if (typeof value === 'string') say(shown(value));
     else if (Array.isArray(value)) {
@@ -194,12 +207,31 @@ function pageLines(spec: Record<string, unknown>): Line[] {
         (span) => isPlainObject(span) && typeof span.text === 'string' && 'marks' in span,
       );
       if (spans) say(tidy(value.map((span) => (span as { text: string }).text).join('')));
-      else for (const item of value) prose(item, below, depth + 1);
+      else for (const item of value) prose(item, below, depth + 1, entry);
     } else if (isPlainObject(value)) {
-      for (const key of PROSE_KEYS) prose(value[key], below, depth + 1);
+      const first = out.length;
+      for (const key of PROSE_KEYS) prose(value[key], below, depth + 1, entry);
+      if (entry) noted(value, first);
       // An item's blocks follow its own words; `walk` reads the block's own.
       if (depth > 0) walk(value.blocks, below);
     }
+  };
+  const noted = (entry: Record<string, unknown>, first: number): void => {
+    const statuses = statusWords(entry.status, chrome);
+    const head = out[first];
+    if (statuses.length > 0 && head !== undefined && typeof entry.title === 'string') {
+      head.text = `${head.text} (${statuses.join(', ')})`;
+    }
+    for (const [label, value] of [
+      ['Why it matters', entry.why],
+      ['Caveat', entry.caveat],
+    ] as const) {
+      const before = out.length;
+      prose(value, 0);
+      const line = out[before];
+      if (line !== undefined) line.text = `${chrome(label)}: ${line.text}`;
+    }
+    for (const line of signalLines(entry.signals, chrome, marks)) say(line);
   };
   const walk = (blocks: unknown, depth: number): void => {
     if (!Array.isArray(blocks) || depth > LIMIT.depth) return;
@@ -215,7 +247,7 @@ function pageLines(spec: Record<string, unknown>): Line[] {
         const level = typeof block.level === 'number' ? block.level : depth;
         out.push({ level, text: shown(title), line: 0, ref: String(block.id) });
         for (const key of ['summary', 'body', 'items']) prose(block[key], depth + 1);
-      } else if (lost === undefined) prose(block, depth + 1);
+      } else if (lost === undefined) prose(block, depth + 1, 0, ENTRY_BLOCKS.includes(type));
       walk(block.blocks, depth + 1);
       // Then the block lists under its own props, such as `lead` or `aside`.
       for (const [key, schema] of Object.entries(getBlockDefinition(type)?.props ?? {})) {
@@ -722,7 +754,7 @@ function compose(input: unknown): DeckOutlineResult {
     const stated = meta.locale ?? meta.lang;
     if (language === undefined && typeof stated === 'string' && LOCALE_PATTERN.test(stated))
       language = stated;
-    lines = pageLines(spec);
+    lines = pageLines(spec, language);
   } else {
     try {
       ({ lines, parts, unclosed, mayBeStruck = [] } = markdownLines(report as string));

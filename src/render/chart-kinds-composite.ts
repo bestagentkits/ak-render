@@ -6,15 +6,8 @@
  */
 
 import { type CompactStage, compactFunnel, compactHeatmap } from './chart-compact.js';
-import {
-  type Frame,
-  numberFormatter,
-  RADIAL,
-  round,
-  SPARK,
-  seriesClass,
-  WIDTH,
-} from './chart-scales.js';
+import { toneClass } from './chart-highlight.js';
+import { type Frame, numberFormatter, RADIAL, round, SPARK, WIDTH } from './chart-scales.js';
 import { clipText, textValueLabel } from './chart-svg-parts.js';
 import { categoryLegend, seriesSummary } from './chart-text.js';
 import type { ChartInput, EncodedChart, KindRender } from './chart-types.js';
@@ -164,6 +157,7 @@ export function heatmapChart(input: ChartInput, encoded: EncodedChart): KindRend
       figure: format(cell.value),
       title: `${encoded.rowLabels[cell.row] ?? ''} × ${input.labels[cell.column] ?? ''}: ${format(cell.value)}`,
     })),
+    input.compactWidth,
   );
   return {
     body: `${parts.join('')}${rowText}${columnText}`,
@@ -209,12 +203,13 @@ export function funnelChart(input: ChartInput, encoded: EncodedChart): KindRende
     const y = index * FUNNEL_ROW + 6;
     const rate = index === 0 ? '' : ` · ${conversion(value)}`;
     const title = `${label}: ${format(value)}${index === 0 ? '' : ` (${ofFirst(value)})`}`;
-    stages.push({ label, value, figure: `${format(value)}${rate}`, title });
+    const tone = toneClass(input.highlight, 0, index);
+    stages.push({ label, value, figure: `${format(value)}${rate}`, title, tone });
     parts.push(
       `<text class="ak-chart-label ak-chart-label--row" x="0" y="${y + 21}" text-anchor="start">${escapeText(
         clipText(label, 22),
       )}</text>`,
-      `<rect class="ak-chart-bar ${seriesClass(0)}" tabindex="0" x="${round(centre - width / 2)}" y="${y}" width="${round(
+      `<rect class="ak-chart-bar ${tone}" tabindex="0" x="${round(centre - width / 2)}" y="${y}" width="${round(
         width,
       )}" height="${FUNNEL_ROW - 12}" rx="4"><title>${escapeText(title)}</title></rect>`,
       `<text class="ak-chart-label" x="${WIDTH}" y="${y + 21}" text-anchor="end">${escapeText(
@@ -225,7 +220,7 @@ export function funnelChart(input: ChartInput, encoded: EncodedChart): KindRende
   return {
     body: parts.join(''),
     viewBox: { width: WIDTH, height: Math.max(1, input.labels.length) * FUNNEL_ROW },
-    compact: compactFunnel(stages, max),
+    compact: compactFunnel(stages, max, input.compactWidth),
     legend: [],
     summary: input.labels
       .map((label, index) => {

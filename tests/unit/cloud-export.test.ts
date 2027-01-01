@@ -102,6 +102,40 @@ describe('export-ready page preparation', () => {
   });
 });
 
+describe('a page sent to be captured whole', () => {
+  const railPage = (): string =>
+    compile({
+      version: 1,
+      meta: { title: 'A front page' },
+      blocks: [
+        {
+          type: 'editorial-layout',
+          rail: [
+            {
+              type: 'digest-list',
+              variant: 'highlights',
+              items: [{ title: 'One', href: '#lead' }],
+            },
+          ],
+          lead: [{ type: 'story', id: 'lead', title: 'A story', summary: 'One.' }],
+        },
+      ],
+    }).html;
+  const STILL = /<html\b[^>]*\sdata-ak-still[\s=>]/u;
+
+  it('marks a rail page as a still in what Browser Run receives, not in the page', () => {
+    const page = railPage();
+    expect(page).not.toMatch(STILL);
+    for (const format of ['png', 'pdf'] as const) {
+      expect(browserRunBody(page, format)['html']).toMatch(STILL);
+    }
+  });
+
+  it('sends a page with nothing to open unmarked', () => {
+    expect(browserRunBody(scenePage(), 'png')['html']).not.toMatch(STILL);
+  }, 20_000);
+});
+
 describe('Browser Run request contract', () => {
   it('waits for the ready selector on a 3D page and matches local capture settings', () => {
     const body = browserRunBody(scenePage(), 'pdf', { timeoutMs: 90_000, scale: 1 });

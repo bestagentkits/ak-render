@@ -10,6 +10,7 @@
 
 import type { FormatSpec } from '../data/format-value.js';
 import type { NumberMarks } from '../data/number-marks.js';
+import type { ChartHighlight } from './chart-highlight.js';
 
 export interface ChartSeries {
   label: string;
@@ -87,6 +88,12 @@ export interface ChartInput {
   encoded?: EncodedChart;
   /** The document language's marks. Omitted: English. */
   marks?: NumberMarks | undefined;
+  /** The series or category picked out. Omitted: every mark reads the same. */
+  highlight?: ChartHighlight | undefined;
+  /** Width of the narrow drawing, when not the usual one. */
+  compactWidth?: number | undefined;
+  /** Also draw the slim drawing, for a column too narrow for the narrow one. */
+  slim?: boolean;
 }
 
 /** One legend row: its text and the class that colours its swatch. */

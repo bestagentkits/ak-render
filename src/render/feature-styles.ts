@@ -13,10 +13,15 @@
 import { CHART_CSS } from '../blocks/chart/chart-styles.js';
 import { ACCORDION_CSS, CAROUSEL_CSS, TABS_CSS } from '../blocks/composition/composition-styles.js';
 import type { RuntimeFeature } from '../registry/roster.js';
-import { CITE_CSS } from './citations.js';
+import { ANNOTATION_CSS } from './annotations.js';
+import { CHART_HIGHLIGHT_CSS } from './chart-highlight.js';
+import { CITE_CSS, SOURCE_KIND_CSS } from './citations.js';
 import { scrollEdges } from './derived-variables.js';
 import { DIAGRAM_VIEWER_CSS } from './diagram-viewer.js';
 import { SHOWCASE_CSS } from './showcase-styles.js';
+import { SIGNAL_CSS } from './signals.js';
+import { STAT_LINK_CSS } from './stat-link.js';
+import { STORY_CHART_CSS, STORY_EXHIBIT_CSS, STORY_KPI_CSS } from './story-exhibit-styles.js';
 import { disclosureSummary, TRANSITION } from './style-units.js';
 
 /**
@@ -72,6 +77,21 @@ dialog.ak-dialog > p{color:var(--ak-color-text-muted)}
   chart: CHART_CSS,
 
   cite: CITE_CSS,
+
+  annotation: ANNOTATION_CSS,
+
+  'source-kind': SOURCE_KIND_CSS,
+
+  'story-exhibit': STORY_EXHIBIT_CSS,
+
+  'story-chart': STORY_CHART_CSS,
+
+  'story-kpi': STORY_KPI_CSS,
+
+  signal: SIGNAL_CSS,
+
+  'chart-highlight': CHART_HIGHLIGHT_CSS,
+  'stat-link': STAT_LINK_CSS,
 
   filter: `.ak-search{display:flex;flex-direction:column;gap:.5em;max-width:420px}
 .ak-search label{font-weight:550}

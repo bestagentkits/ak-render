@@ -8,9 +8,9 @@
  */
 
 import type { IrDocument } from '../ir.js';
-import { sectionAnchor } from './blocks.js';
 import { chromeFor } from './chrome-strings.js';
 import { escapeAttribute, escapeInlineText } from './escape.js';
+import { pageIndex } from './page-index.js';
 
 /** Fewest titled top-level sections that justify an outline. */
 export const OUTLINE_MIN_SECTIONS = 3;
@@ -20,22 +20,9 @@ export interface OutlineEntry {
   title: string;
 }
 
-/** Always-visible titled sections that are direct children of the page root, in document order. */
+/** The page index's sections, as outline links. */
 export function outlineEntries(ir: IrDocument): OutlineEntry[] {
-  const byId = new Map(ir.nodes.map((node) => [node.id, node]));
-  const root = byId.get(ir.rootId);
-  if (root === undefined) return [];
-  const entries: OutlineEntry[] = [];
-  for (const childId of root.children) {
-    const child = byId.get(childId);
-    if (child === undefined || child.type !== 'section') continue;
-    // A section behind visibleWhen can be hidden, so a link to it could go nowhere.
-    if (child.when !== undefined) continue;
-    const title = child.props.title;
-    if (typeof title !== 'string' || title.trim() === '') continue;
-    entries.push({ anchor: sectionAnchor(child.id), title });
-  }
-  return entries;
+  return pageIndex(ir).sections.map(({ anchor, title }) => ({ anchor, title }));
 }
 
 export function hasOutline(ir: IrDocument): boolean {

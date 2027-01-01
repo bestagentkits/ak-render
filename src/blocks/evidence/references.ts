@@ -10,6 +10,7 @@ import type { JsonValue } from '../../json.js';
 import type { BlockModule, CheckContext } from '../../registry/block-module.js';
 import {
   anchorProps,
+  enumStr,
   idProp,
   itemsOf,
   LABEL,
@@ -28,7 +29,10 @@ import {
   str,
   titleHeader,
 } from '../../render/block-helpers.js';
+import { type Chrome, chromeFor } from '../../render/chrome-strings.js';
+import { kindLabel, SOURCE_KINDS } from '../../render/citations.js';
 import { escapeAttribute, escapeText, escapeUrl, inlineHtml } from '../../render/escape.js';
+import type { RenderContext } from '../../render/render-context.js';
 
 export const REFERENCE_LIMITS = { maxItems: 60 } as const;
 
@@ -70,7 +74,7 @@ function check(node: IrNode, { bag, byId }: CheckContext): void {
   });
 }
 
-function entry(item: Record<string, JsonValue>): string {
+function entry(item: Record<string, JsonValue>, chrome: Chrome): string {
   const title = escapeText(str(item.title));
   const href = str(item.href);
   const heading =
@@ -82,22 +86,26 @@ function entry(item: Record<string, JsonValue>): string {
     str(item.source),
     typeof item.year === 'number' ? String(item.year) : '',
   ].filter((part) => part !== '');
+  const details = [kindLabel(item.kind, chrome), escapeText(meta.join(' · '))]
+    .filter((part) => part !== '')
+    .join(' ');
   const note = str(item.note);
   return [
     `<li id="${escapeAttribute(referenceAnchor(str(item.id)))}" class="ak-ref">`,
     `<p class="ak-ref-title">${heading}</p>`,
-    meta.length === 0 ? '' : `<p class="ak-ref-meta">${escapeText(meta.join(' · '))}</p>`,
+    details === '' ? '' : `<p class="ak-ref-meta">${details}</p>`,
     note === '' ? '' : `<p class="ak-ref-note">${inlineHtml(item.note)}</p>`,
     '</li>',
   ].join('');
 }
 
-function render(node: IrNode): string {
+function render(node: IrNode, context: RenderContext): string {
+  const chrome = chromeFor(context.ir.meta.locale);
   return element(
     'section',
     nodeAttributes(node, { class: 'ak-block ak-refs' }),
     `${titleHeader(node)}<ol class="ak-ref-list">${objectListProp(node, 'items')
-      .map(entry)
+      .map((item) => entry(item, chrome))
       .join('')}</ol>`,
   );
 }
@@ -121,6 +129,7 @@ export const referencesBlock: BlockModule = {
           authors: strProp({ maxLength: 200 }),
           source: strProp({ maxLength: 200, description: 'Publisher, venue or site.' }),
           year: num({ integer: true, min: 1, max: 9999 }),
+          kind: enumStr(SOURCE_KINDS, { description: 'What the author says the source is.' }),
           note: txt({ maxLength: 600 }),
         },
         { maxItems: REFERENCE_LIMITS.maxItems },

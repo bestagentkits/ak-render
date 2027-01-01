@@ -53,6 +53,7 @@ import { validateCondition } from './conditions.js';
 import { resolveEmbeddedAssets } from './embedded-asset-references.js';
 import { type EmbeddedAsset, parseEmbeddedAssets } from './embedded-assets.js';
 import { scanForbiddenKeys } from './forbidden.js';
+import { checkHeadlineIds } from './headline-ids.js';
 import { readsAsVietnamese } from './language-check.js';
 import { migrateSpec } from './migrate.js';
 import { blockedReason } from './network-policy.js';
@@ -1300,6 +1301,7 @@ export function normalizeSpec(input: unknown, options: NormalizeOptions = {}): N
   }
 
   const byId = new Map([root, ...context.nodes].map((node) => [node.id, node]));
+  checkHeadlineIds(context.nodes, byId, bag);
   postChecks(context.nodes, envelope?.policy.network ?? 'deny', bag, registry, {
     bag,
     byId,

@@ -286,6 +286,23 @@ const callout =
   (block, width) =>
     base + lines(block.title, prose(width - 80)) * 30 + lines(block.text, prose(width - 80)) * LINE;
 
+/** The notes an author puts on a card: status flags, then why and caveat under their labels. */
+function notesHeight(entry: Block, width: number): number {
+  const flags = Array.isArray(entry.status) ? entry.status.map(str).join(' ') : '';
+  // Flags are capitals set wide in their own boxes, so they wrap well before body text.
+  const flagRows = lines(flags.toUpperCase(), width * 0.6, true);
+  const note = (text: unknown, room: number): number => {
+    const count = lines(text, room);
+    // A gap, the rule or box around it, and the label on its own line.
+    return count === 0 ? 0 : 48 + count * LINE;
+  };
+  return (
+    (flagRows === 0 ? 0 : 8 + flagRows * 28) +
+    note(entry.why, width) +
+    note(entry.caveat, width - 28)
+  );
+}
+
 const ESTIMATORS: Record<string, Estimator> = {
   heading: (b, w) => lines(b.text, w * 0.72) * 32 + 4,
   text: (b, w) => lines(b.text, prose(w)) * LINE + 4,
@@ -314,6 +331,7 @@ const ESTIMATORS: Record<string, Estimator> = {
     80 +
     titled(b, w - 40) +
     lines(b.text, prose(w - 48)) * LINE +
+    notesHeight(b, w - 48) +
     sum(arr(b.blocks), (child) => blockHeight(child, w - 48) + 16),
   alert: callout(68),
   callout: callout(112),
@@ -391,7 +409,8 @@ const ESTIMATORS: Record<string, Estimator> = {
           (item) =>
             50 +
             lines(item.title, inner * 0.92, false, NEAR) * 28 +
-            (str(item.text) === '' ? 0 : 8 + body(item.text, inner)),
+            (str(item.text) === '' ? 0 : 8 + body(item.text, inner)) +
+            notesHeight(item, inner),
         ),
         columns,
       )
@@ -659,6 +678,8 @@ const ESTIMATORS: Record<string, Estimator> = {
         42 +
         lines([item.title, item.authors, item.source, item.year].map(str).join(' '), w - 90) *
           LINE +
+        // A stated kind is a label that can push the source line onto one more.
+        (item.kind === undefined ? 0 : LINE) +
         lines(item.note, w - 90) * LINE,
     ),
   'metric-breakdown': (b, w) => {

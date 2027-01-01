@@ -1,0 +1,106 @@
+version: 1
+
+meta:
+  title: The Model Desk
+  description: A short technology digest whose stories carry their own figures, comparison, quote and signals
+  locale: en
+
+theme:
+  preset: newspaper
+
+policy:
+  network: deny
+
+blocks:
+  - type: publication-header
+    name: The Model Desk
+    date: '2026-10-15'
+    issue: No. 13
+    tagline: The figures sit next to the story
+
+  - type: editorial-layout
+    lead:
+      - type: story
+        id: open-weights
+        prominence: lead
+        category: Models
+        title: Open-weights release narrows the gap on long coding tasks, its authors report
+        source: Technology desk
+        status: [new, vendor-reported]
+        summary: The authors put their model within five points of the strongest closed one on a long-running benchmark.
+        signals:
+          - { source: Hacker News, value: 554, unit: points, basis: reported }
+          - { source: Video platform, value: 581000, unit: views, basis: inferred }
+        blocks:
+          - type: stats
+            items:
+              - { label: Long-task score, value: '60%' }
+              - { label: API price change, value: '-50%' }
+          - type: chart
+            kind: bar
+            title: Long-task score (percent)
+            labels: [Closed A, Open weights, Closed B]
+            series:
+              - { label: Score, values: [65, 60, 34] }
+            highlight: Open weights
+          - type: quote
+            text: We can finish work that used to need a larger model, at half the price.
+            cite: Lead author of the release
+        why: Teams that run long agent jobs pay per token, so a cheaper model that finishes them changes what is worth automating.
+        caveat: The score is the authors' own run; nobody else has reproduced it yet.
+    secondary:
+      - type: story
+        id: build-cache
+        category: Tools
+        title: Build cache adds a free tier
+        source: Operations desk
+        summary: Small teams get a shared cache without a card on file.
+        blocks:
+          - type: data-table
+            columns:
+              - { key: plan }
+              - { key: storage }
+            data:
+              - { plan: Free, storage: 5 GB }
+              - { plan: Team, storage: 100 GB }
+      - type: story
+        id: registry
+        category: Supply chain
+        title: Registry outage traced to an expired certificate
+        source: Operations desk
+        summary: Installs failed for about two hours while mirrors kept serving cached packages.
+        signals:
+          - { source: Status page, value: 2, unit: hours, basis: reported }
+      - type: story
+        id: plugin-protocol
+        category: Editors
+        title: Plugin maintainers ask for one stable protocol
+        source: Tools desk
+        summary: Three editor teams want the same handshake, so a plugin is written once.
+        blocks:
+          - type: quote
+            text: Every release breaks one of the three, and we only find out from users.
+            cite: Maintainer of a formatter plugin
+    aside:
+      - type: digest-list
+        title: In brief
+        items:
+          - title: Formatter 3 preview
+            text: A rewrite that formats a large repository in one pass.
+          - title: Legacy command line
+            text: The maintainers stop security fixes at the end of the year.
+          - title: Mirror checklist
+            text: Two public mirrors now publish how long they keep cached packages.
+          - title: Runner image update
+            text: The hosted build image moves to the current long-term release.
+          - title: Language server office hours
+            text: Open to anyone who maintains an editor plugin.
+          - title: Cache pricing review
+            text: The free tier limits are reviewed again after one month.
+      - type: digest-list
+        variant: ranked
+        title: Most discussed
+        items:
+          - { title: Open-weights release, href: '#open-weights', value: 1260 }
+          - { title: Registry outage, href: '#registry', value: 630 }
+          - { title: Build cache free tier, href: '#build-cache', value: 210 }

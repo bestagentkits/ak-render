@@ -15,6 +15,7 @@ import type { BlockModule } from '../../registry/block-module.js';
 import { anchorProps, define, list, OPTIONAL_TITLE, str } from '../../registry/define-helpers.js';
 import {
   element,
+  exhibitTitleLevel,
   filterRowAttributes,
   nodeAttributes,
   stringProp,
@@ -180,7 +181,7 @@ function render(node: IrNode, context: RenderContext): string {
       'data-ak-sticky': rows.length > STICKY_THRESHOLD,
     }),
     [
-      titleHeader(node),
+      titleHeader(node, exhibitTitleLevel(node, context.byId)),
       searchable ? tools(node, rows.length, chrome) : '',
       `<div class="ak-table-wrap"><table>${caption(node)}<thead><tr>${head}</tr></thead><tbody>${body}</tbody>${foot}</table></div>`,
       empty,

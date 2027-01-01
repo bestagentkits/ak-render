@@ -50,10 +50,13 @@ import { specHash } from '../spec/spec-hash.js';
 import { loadTheme, type ResolvedTheme, resolveTheme } from '../theme/load-theme.js';
 import type { PresetEntry } from '../theme/presets.js';
 import { builtinThemeCatalog, type ThemeCatalog } from '../theme/theme-catalog.js';
+import { ANNOTATION_MARKUP } from './annotations.js';
 import { type RenderContext, renderNode } from './blocks.js';
+import { holdsMarkup } from './body-markup.js';
+import { HIGHLIGHT_MARKUP } from './chart-highlight.js';
 import { localizeChromeRuntime } from './chrome-runtime.js';
 import { chromeFor } from './chrome-strings.js';
-import { CITE_MARKUP } from './citations.js';
+import { CITE_MARKUP, KIND_MARKUP } from './citations.js';
 import { DIAGRAM_VIEWER_MARKUP } from './diagram-viewer.js';
 import { assembleDocument } from './document.js';
 import { renderAttributes, serializeJsonForScript } from './escape.js';
@@ -75,6 +78,13 @@ import { screenOnlyDarkScheme } from './print-scheme.js';
 import { recipeCss } from './recipe-styles.js';
 import { buildRuntime, needsLiveRegion } from './runtime.js';
 import { sectionLinker } from './section-links.js';
+import { SIGNAL_MARKUP } from './signals.js';
+import { STAT_LINK_MARKUP } from './stat-link.js';
+import {
+  STORY_CHART_MARKUP,
+  STORY_EXHIBIT_MARKUP,
+  STORY_KPI_ATTRIBUTE,
+} from './story-exhibit-styles.js';
 import { BASE_CSS, FEATURE_CSS } from './styles.js';
 import { inverseSurfaceCss, usesInverseSurface } from './surface-styles.js';
 import { SYNTAX_TOKEN_MARKUP } from './syntax-highlight.js';
@@ -235,6 +245,14 @@ const FEATURE_ORDER: readonly RuntimeFeature[] = [
   'state',
   'motion',
   'cite',
+  'annotation',
+  'source-kind',
+  'story-exhibit',
+  'story-chart',
+  'story-kpi',
+  'signal',
+  'chart-highlight',
+  'stat-link',
 ];
 
 function collectFeatures(ir: IrDocument, includeTheme: boolean): Set<RuntimeFeature> {
@@ -769,8 +787,6 @@ export function compile(spec: unknown, options: RenderOptions = {}): CompileResu
 
   const includeThemeToggle = options.themeToggle !== false;
   const features = collectFeatures(ir, includeThemeToggle);
-  const moduleFeatures = registry.features.filter((feature) => features.has(feature.name));
-
   stage('compile.verify-ir', () => {
     const irDiagnostics = verifyIr(ir, features);
     if (irDiagnostics.some((diagnostic) => diagnostic.severity === 'error')) {
@@ -814,6 +830,26 @@ export function compile(spec: unknown, options: RenderOptions = {}): CompileResu
   if (body.includes(DIAGRAM_VIEWER_MARKUP)) features.add('diagram-viewer');
   // Citation links come from several blocks and item props.
   if (body.includes(CITE_MARKUP)) features.add('cite');
+  const marked: readonly (readonly [string, RuntimeFeature])[] = [
+    [ANNOTATION_MARKUP, 'annotation'],
+    [KIND_MARKUP, 'source-kind'],
+    [STORY_EXHIBIT_MARKUP, 'story-exhibit'],
+    [STORY_CHART_MARKUP, 'story-chart'],
+    [STORY_KPI_ATTRIBUTE, 'story-kpi'],
+    [SIGNAL_MARKUP, 'signal'],
+    [HIGHLIGHT_MARKUP, 'chart-highlight'],
+    [STAT_LINK_MARKUP, 'stat-link'],
+  ];
+  for (const [markup, feature] of marked) {
+    if (holdsMarkup(body, markup)) features.add(feature);
+  }
+  // A block group's own sheet for one variant or slot is found the same way.
+  for (const feature of registry.features) {
+    if (feature.markup !== undefined && holdsMarkup(body, feature.markup)) {
+      features.add(feature.name);
+    }
+  }
+  const moduleFeatures = registry.features.filter((feature) => features.has(feature.name));
   // Faces come first and need the rendered text, which decides their subsets.
   const motionUsed = usedMotionRecipes(ir, body);
   // Only diagram recipes with no drawing to move: nothing of motion ships.

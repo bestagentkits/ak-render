@@ -1,0 +1,27 @@
+# A compose input for the investment-report intent with highlights and stated
+# source kinds. compose expands it into investment-report-summary.spec.yaml;
+# tests check the spec matches and compiles. Every company and figure is
+# fictional sample data.
+intent: investment-report
+content:
+  title: Northwind Robotics follow-on
+  subtitle: A decision on taking the pro rata in the Series C.
+  highlights:
+    - { text: Take the full pro rata at the stated terms }
+    - { text: Gross margin reached 47% while fleet size doubled }
+    - { text: One customer is still 28% of revenue }
+  thesis:
+    summary: Unit economics kept improving after the European launch. We recommend taking the pro rata.
+    recommendation: invest
+    points:
+      - Gross margin rose from 44% to 47% with twice the robots deployed.
+      - The European site reached full utilisation two quarters early.
+  metrics:
+    - { label: ARR, value: $41.2M, delta: '+124%', trend: up, good: up }
+    - { label: Gross margin, value: 47%, delta: '+3 pt', trend: up, good: up }
+    - { label: Top customer share, value: 28%, delta: '-6 pt', trend: down, good: down }
+  risks:
+    - { area: Customer concentration, impact: high, likelihood: medium, mitigation: Two new 3PL contracts start in Q2. }
+  sources:
+    - { title: Northwind management accounts FY2027, publisher: Northwind Robotics, year: 2027, kind: official }
+    - { title: Warehouse automation market outlook, authors: Lee and Ortiz, publisher: Logistics Review, year: 2027, href: 'https://example.com/warehouse-outlook-2027', kind: research }

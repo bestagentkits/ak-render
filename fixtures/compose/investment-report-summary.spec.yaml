@@ -1,0 +1,72 @@
+version: 1
+meta:
+  title: Northwind Robotics follow-on
+  description: A decision on taking the pro rata in the Series C.
+theme:
+  preset: executive-report
+blocks:
+  - type: hero
+    eyebrow: Investment report
+    title: Northwind Robotics follow-on
+    description: A decision on taking the pro rata in the Series C.
+  - type: digest-list
+    id: highlights
+    variant: highlights
+    title: Highlights
+    items:
+      - title: Take the full pro rata at the stated terms
+      - title: Gross margin reached 47% while fleet size doubled
+      - title: One customer is still 28% of revenue
+  - type: callout
+    id: thesis
+    tone: info
+    title: "Recommendation: Invest"
+    text: Unit economics kept improving after the European launch. We recommend taking the pro rata.
+  - type: list
+    id: thesis-points
+    title: Why
+    items:
+      - text: Gross margin rose from 44% to 47% with twice the robots deployed.
+      - text: The European site reached full utilisation two quarters early.
+  - type: kpi
+    id: metrics
+    items:
+      - label: ARR
+        value: $41.2M
+        delta: +124%
+        trend: up
+        good: up
+      - label: Gross margin
+        value: 47%
+        delta: +3 pt
+        trend: up
+        good: up
+      - label: Top customer share
+        value: 28%
+        delta: -6 pt
+        trend: down
+        good: down
+  - type: risk-matrix
+    id: risks
+    title: Risks
+    items:
+      - area: Customer concentration
+        impact: high
+        likelihood: medium
+        note: Two new 3PL contracts start in Q2.
+  - type: references
+    id: sources
+    title: Sources
+    items:
+      - id: "1"
+        title: Northwind management accounts FY2027
+        source: Northwind Robotics
+        year: 2027
+        kind: official
+      - id: "2"
+        title: Warehouse automation market outlook
+        href: https://example.com/warehouse-outlook-2027
+        authors: Lee and Ortiz
+        source: Logistics Review
+        year: 2027
+        kind: research

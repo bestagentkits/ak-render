@@ -1,0 +1,113 @@
+version: 1
+
+meta:
+  title: Release Readiness of Version 3
+  description: An engineering report whose findings each carry the table, comparison or chart they rest on
+  locale: en
+
+theme:
+  preset: research-notebook
+
+policy:
+  network: deny
+
+blocks:
+  - type: hero
+    eyebrow: Engineering report
+    title: Release readiness of version 3
+    description: Faster on every large page, heavier on the smallest, and not yet measured on Windows.
+
+  - type: section
+    id: speed
+    title: Speed
+    blocks:
+      - type: editorial-layout
+        id: speed-findings
+        label: Method
+        lead:
+          - type: story
+            id: latency
+            title: Large pages compile a quarter faster
+            summary: The gain holds across the corpus and comes from reusing parsed themes.
+            signals:
+              - { source: Benchmark run, value: 11, unit: fixtures, basis: reported }
+            blocks:
+              - type: benchmark-comparison
+                baseline: { label: Version 2 }
+                candidate: { label: Version 3 }
+                metrics:
+                  - { label: p95 compile time, baseline: 420, candidate: 310, unit: ms, better: lower }
+                  - { label: Throughput, baseline: 1200, candidate: 1480, unit: pages/s, better: higher }
+              - type: chart
+                kind: bar
+                title: Compile time by page size (ms)
+                labels: [Small, Medium, Large]
+                series:
+                  - { label: Version 2, values: [90, 210, 420] }
+                  - { label: Version 3, values: [102, 180, 310] }
+                highlight: Version 3
+            why: Large reports are the slow case people wait on.
+            caveat: One machine and one corpus.
+        aside:
+          - type: digest-list
+            title: How it was measured
+            items:
+              - title: Corpus
+                text: Eleven fixtures, from a one-screen note to a long report with forty charts.
+              - title: Machine
+                text: One eight-core runner, with other jobs stopped for the length of the run.
+              - title: Runs
+                text: Thirty compiles of each fixture, with the first three thrown away.
+              - title: Not covered
+                text: Windows, and pages built from more than one spec file.
+          - type: story
+            id: windows
+            title: Windows is not measured yet
+            summary: The same corpus runs on Windows before the release is tagged.
+            caveat: Until then, read the gain as a Linux result only.
+
+  - type: section
+    id: footprint
+    title: Footprint
+    blocks:
+      - type: editorial-layout
+        id: footprint-findings
+        label: Memory
+        lead:
+          - type: story
+            id: size
+            title: Output grows on the smallest pages only
+            status: [updated]
+            summary: The extra bytes are the reading controls, which large pages absorb.
+            blocks:
+              - type: kpi
+                items:
+                  - { label: Median page, value: 71.9 KB }
+                  - { label: Smallest page, value: 24 KB }
+              - type: chart
+                kind: stacked-bar
+                title: Bytes by part (KB)
+                labels: [Small, Medium, Large]
+                series:
+                  - { label: Styles, values: [16, 28, 40] }
+                  - { label: Script, values: [5, 7, 9] }
+                  - { label: Content, values: [3, 24, 96] }
+                highlight: Small
+              - type: callout
+                title: Budget
+                text: The smallest page stays under the 32 KB budget.
+        aside:
+          - type: story
+            id: memory
+            title: Memory use is flat
+            summary: Peak memory moved less than a megabyte.
+            blocks:
+              - type: chart
+                kind: donut
+                title: Peak memory by stage (MB)
+                labels: [Parse, Layout, Emit]
+                series:
+                  - { label: Memory, values: [11, 25, 12] }
+                highlight: Layout
+              - type: text
+                text: Layout holds the most because it keeps both drawings of every chart.
