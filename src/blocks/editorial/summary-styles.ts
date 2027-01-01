@@ -41,6 +41,14 @@ const RAIL_CSS = [
   `.ak-bs-rail + .ak-bs-lead{padding-top:${unit(3)};border-top:${DOUBLE}}`,
   // Stories that follow the lead in its column are ruled off from it.
   `.ak-bs-rail + .ak-bs-lead > .ak-story + .ak-story{padding-top:${unit(2)};border-top:var(--ak-border-width) solid var(--ak-color-border)}`,
+  // The rail is narrow, so a figure there is never split inside its digits: the
+  // cells run one to a row unless the rail is wide, and a figure is set as large
+  // as its cell holds on one line, up to the size of a figure in a story. Only a
+  // value too long for any readable size still wraps.
+  `.ak-bs-rail .ak-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr))}`,
+  `.ak-bs-rail .ak-stats > .ak-stat{container-type:inline-size;min-width:0;padding:${unit(1.5)} ${unit(2)}}`,
+  `.ak-bs-rail .ak-stats .ak-stat dd{font-size:min(var(--ak-figure,calc(var(--ak-font-size-base) * 1.75)),12cqi);overflow-wrap:anywhere}`,
+  `.ak-bs-rail .ak-stats .ak-stat dd > a{max-width:100%;overflow-wrap:anywhere}`,
   `@media (min-width:700px){`,
   `${RAIL}{grid-template-columns:minmax(0,1fr) minmax(0,2fr)}`,
   `${RAIL} > .ak-bs-rail{padding-right:${unit(3)}}`,

@@ -6,8 +6,9 @@ import { browserWorkspace } from './browser-workspace.js';
 
 /**
  * A front page with a summary rail, numbered highlights, linked figures and a
- * ranked list: where the regions sit, that every link lands, and that each link
- * is large enough to touch on a phone.
+ * ranked list: where the regions sit, that every link lands, that each link is
+ * large enough to touch on a phone, and that a figure in the narrow rail is
+ * never split inside its digits.
  */
 
 const pagesDir = fileURLToPath(new URL('../../fixtures/pages/', import.meta.url));
@@ -103,5 +104,68 @@ for (const name of PAGES) {
       expect(dangling).toEqual([]);
       expect(await page.locator('body [style]').count()).toBe(0);
     });
+  });
+}
+
+// Ordinary amounts, up to one in the billions.
+const AMOUNTS = ['$48,200', '128,400', '$1,250,000', '$1,250,000,000'];
+
+const railFigures = (preset: string) => ({
+  version: 1,
+  meta: { title: 'Figures in the rail' },
+  theme: { preset },
+  blocks: [
+    {
+      type: 'editorial-layout',
+      rail: [
+        {
+          type: 'stats',
+          items: AMOUNTS.map((value) => ({ label: 'Linked revenue', value, href: '#lead' })),
+        },
+        { type: 'stats', items: AMOUNTS.map((value) => ({ label: 'Plain revenue', value })) },
+      ],
+      lead: [{ type: 'story', id: 'lead', title: 'A story about a release', summary: 'One.' }],
+      aside: [{ type: 'digest-list', title: 'Briefs', items: [{ title: 'A brief' }] }],
+    },
+  ],
+});
+
+for (const preset of ['newspaper', 'editorial', 'executive-report']) {
+  test(`a figure in the rail stays whole and on one line (${preset})`, async ({ page }) => {
+    const target = workspace.write(`rail-${preset}`, compile(railFigures(preset) as never).html);
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.goto(`file://${target}`, { waitUntil: 'load' });
+    for (const width of [320, 700, 768, 1100, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      const found = await page.$$eval('.ak-bs-rail .ak-stat dd', (values) =>
+        values.map((value) => {
+          const range = document.createRange();
+          range.selectNodeContents(value.querySelector('a') ?? value);
+          const rects = [...range.getClientRects()];
+          const card = value.closest('.ak-stat')?.getBoundingClientRect();
+          return {
+            text: value.textContent,
+            linked: value.querySelector('a') !== null,
+            lines: new Set(rects.map((rect) => Math.round(rect.top))).size,
+            inside: rects.every(
+              (rect) => rect.left >= (card?.left ?? 0) - 1 && rect.right <= (card?.right ?? 0) + 1,
+            ),
+            size: Number.parseFloat(getComputedStyle(value).fontSize),
+          };
+        }),
+      );
+      expect(found).toHaveLength(AMOUNTS.length * 2);
+      for (const figure of found) {
+        const kind = figure.linked ? 'linked' : 'plain';
+        const at = `${kind} ${figure.text} at ${width}px`;
+        expect(figure.lines, at).toBe(1);
+        expect(figure.inside, `${at} stays in its cell`).toBe(true);
+        expect(figure.size, `${at} stays readable`).toBeGreaterThanOrEqual(16);
+      }
+      const over = await page.evaluate(
+        () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      );
+      expect(over, `sideways scroll at ${width}px`).toBeLessThanOrEqual(0);
+    }
   });
 }
