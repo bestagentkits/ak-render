@@ -31,6 +31,26 @@ function sectionItem(item: JsonValue | undefined): string {
   return `<li>${href === '' ? `<span>${escapeText(label)}</span>` : anchor(href, escapeText(label))}</li>`;
 }
 
+/** A name longer than this is set smaller, so it holds one line on a desktop. */
+const LONG_NAME = 18;
+/** The longest `word – word` that still fits one line of a phone masthead. */
+const DASH_PHRASE = 16;
+/** A dash may break before a no-break space, so a word joiner holds the two. */
+const GLUE = '\u2060\u00a0';
+
+/**
+ * A spaced dash stays with the words around it, so a wrap neither strands it at
+ * a line end nor starts a line with it. When the word after is long, the dash
+ * only stays with the word before.
+ */
+function keepDash(name: string): string {
+  return name.replace(
+    /(\S*) +([\u2013\u2014-]) +(?=(\S*))/gu,
+    (_, before: string, dash: string, after: string) =>
+      `${before}\u00a0${dash}${before.length + after.length + 3 > DASH_PHRASE ? ' ' : GLUE}`,
+  );
+}
+
 export const publicationHeaderBlock: BlockModule = {
   definition: semantic({
     type: 'publication-header',
@@ -90,7 +110,7 @@ export const publicationHeaderBlock: BlockModule = {
       nodeAttributes(node, { class: 'ak-block ak-masthead' }),
       [
         meta === '' ? '' : `<p class="ak-masthead-meta">${meta}</p>`,
-        `<h1 class="ak-masthead-name">${escapeText(stringProp(node, 'name'))}</h1>`,
+        `<h1 class="ak-masthead-name"${stringProp(node, 'name').length > LONG_NAME ? ' data-ak-long' : ''}>${escapeText(keepDash(stringProp(node, 'name')))}</h1>`,
         tagline === '' ? '' : `<p class="ak-masthead-tagline">${escapeText(tagline)}</p>`,
         blurb === ''
           ? ''

@@ -56,7 +56,7 @@ describe('editorial blocks', () => {
     expect(html).toContain('data-r-page="broadsheet"');
     expect(html).toContain('data-r-sections="newspaper"');
     expect(html).toContain(
-      '.ak-story[data-prominence="lead"] .ak-story-body > p:first-child::first-letter',
+      '.ak-story[data-prominence="lead"] .ak-story-body > p:first-child:not([data-ak-opening])::first-letter',
     );
   });
 

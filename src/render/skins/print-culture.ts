@@ -378,10 +378,13 @@ const BROADSHEET = skin('broadsheet', {
       `border:4px double ${TEXT};border-radius:0;background:transparent;padding:${unit(2)} ${unit(3)};text-align:center;align-items:center`,
     ],
     [CALLOUT_GLYPH, 'content:none'],
-    [`${CALLOUT} p`, 'max-width:none'],
+    [`${CALLOUT} p`, 'max-width:var(--ak-measure)'],
+    // A short note still sits centred; a long one reads from a steady left edge.
+    [`${CALLOUT} p:not(.ak-label)`, 'text-align:start'],
+    // The label is a paragraph too, and its rule spans the whole box.
     [
       CALLOUT_LABEL,
-      `align-self:stretch;padding-bottom:.6em;margin-bottom:.4em;border-bottom:1px solid ${TEXT};color:${TEXT};letter-spacing:.4em;text-transform:uppercase`,
+      `align-self:stretch;max-width:none;padding-bottom:.6em;margin-bottom:.4em;border-bottom:1px solid ${TEXT};color:${TEXT};letter-spacing:.4em;text-transform:uppercase`,
     ],
     [CALLOUT_TITLE, 'font-family:var(--ak-font-heading);font-size:1.3em'],
     [

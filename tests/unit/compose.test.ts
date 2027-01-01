@@ -92,6 +92,58 @@ describe('compose: investment-report', () => {
   });
 });
 
+describe('compose: investment-report in the content language', () => {
+  const vietnamese = {
+    locale: 'vi',
+    thesis: {
+      summary: 'Thị trường lớn, khoản đầu tư nhỏ.',
+      recommendation: 'invest',
+      points: ['Đội ngũ đã từng làm sản phẩm này.'],
+    },
+    facts: [{ label: 'Giai đoạn', value: 'Seed' }],
+    scenarios: {
+      periods: ['2027', '2028'],
+      items: [{ name: 'Cơ sở', probability: 1, values: [10, 20], note: 'Giữ nhịp tăng' }],
+    },
+    risks: [{ area: 'Nguồn cung', impact: 'high', likelihood: 'low' }],
+    milestones: [{ when: 'Q1 2027', title: 'Ra mắt' }],
+    sources: [{ title: 'Báo cáo thị trường' }],
+  };
+
+  it('writes its own headings and labels in Vietnamese', () => {
+    const composed = compose(minimal(vietnamese));
+    expect(composed.diagnostics).toEqual([]);
+    const spec = JSON.stringify(composed.spec);
+    for (const word of [
+      'Báo cáo đầu tư',
+      'Khuyến nghị: Đầu tư',
+      'Lý do',
+      'Thông tin chính',
+      'Giá trị theo kịch bản',
+      'Tổng hợp kịch bản',
+      'Xác suất',
+      'Ghi chú',
+      'Rủi ro',
+      'Các mốc',
+      'Nguồn',
+    ]) {
+      expect(spec).toContain(word);
+    }
+    for (const word of ['Investment', 'Recommendation', 'Scenario', 'Key facts', 'Milestones']) {
+      expect(composed.result?.html).not.toContain(`>${word}`);
+    }
+    expect(composed.result?.html).toContain('<html lang="vi"');
+  });
+
+  it('asks for the language when Vietnamese content states none', () => {
+    const { locale: _locale, ...unstated } = vietnamese;
+    const composed = composeSpec(minimal(unstated));
+    expect(composed.diagnostics).toEqual([
+      expect.objectContaining({ severity: 'warning', path: 'spec.meta.locale' }),
+    ]);
+  });
+});
+
 describe('compose: diagnostics point into the compose input', () => {
   const paths = (input: unknown) => composeSpec(input).diagnostics.map((item) => item.path);
 
@@ -202,6 +254,8 @@ describe('compose: slot caps match the blocks they fill', () => {
       { ...content.scenarios.items[0], values: [1e15, -1e15], probability: 1 },
     ];
     content.sources = [{ ...content.sources[0], href: 'https://example.com/a' }];
+    // A language tag has a grammar, so its longest value is not a run of one letter.
+    (content as unknown as { locale: string }).locale = `vi${'-abcdefgh'.repeat(3)}-abcde`;
     const result = composeSpec({ intent: intent.intent, content });
     expect(result.diagnostics).toEqual([]);
     expect(result.ok).toBe(true);

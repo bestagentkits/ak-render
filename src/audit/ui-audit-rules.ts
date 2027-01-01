@@ -182,6 +182,13 @@ const RULE_LIST: readonly UiRule[] = [
     fix: 'Drop columns a reader does not need on this page, split the table into two, or move per-row detail into a key-value or card list.',
   },
   {
+    id: 'ui/broken-anchor',
+    preset: 'both',
+    severity: 'warning',
+    summary: 'A link into the page (`#name`) matches no element, so clicking it does nothing.',
+    fix: 'Point the link at a section id or at a full URL. A section with `id: models` is reached by `#models`.',
+  },
+  {
     id: 'ui/long-chart-label',
     preset: 'quick',
     severity: 'info',

@@ -8466,7 +8466,7 @@
           "items": {
             "$ref": "#/$defs/inlineSpan"
           },
-          "description": "Story text; blank lines split paragraphs. A lead story opens with a drop cap."
+          "description": "Story text; blank lines split paragraphs. A lead story opens with a drop cap, unless its body opens with a label."
         },
         "href": {
           "type": "string",

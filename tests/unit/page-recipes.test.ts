@@ -2,6 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
+import { auditUiQuick } from '../../src/audit/ui-audit.js';
 import { run } from '../../src/cli.js';
 import { isRenderError, RenderError } from '../../src/errors.js';
 import { recipe, recipes } from '../../src/index.js';
@@ -92,6 +93,10 @@ describe.each(EXPECTED_NAMES)('recipe %s', (name) => {
     const result = validate(entry.spec, { source: `${name}.yaml` });
     expect(result.diagnostics).toEqual([]);
     expect(result.ok).toBe(true);
+  });
+
+  it('passes the quick audit, so a strict publish is not held back', () => {
+    expect(auditUiQuick(entry.spec).findings).toEqual([]);
   });
 
   it('compiles to the same bytes every time', async () => {

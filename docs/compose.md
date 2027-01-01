@@ -72,6 +72,7 @@ required; every other section appears only when its slot is filled.
 | Slot | Shape | Becomes |
 | --- | --- | --- |
 | `title`, `subtitle`, `eyebrow` | strings | `hero` (eyebrow defaults to "Investment report") |
+| `locale` | BCP 47 tag, e.g. `vi` | `meta.locale`; headings and labels compose writes are Vietnamese for `vi`, English for any other tag |
 | `facts` | up to 12 `{label, value}` | `key-value` sidebar beside the thesis |
 | `thesis` | `{summary, recommendation?, points?}` | `callout` titled "Recommendation: Invest", plus a "Why" `list` |
 | `metrics` | up to 8 `{label, value, delta?, trend?, good?, caption?}` | `kpi` |
@@ -80,6 +81,13 @@ required; every other section appears only when its slot is filled.
 | `milestones` | up to 12 `{when, title, text?}` | `timeline` |
 | `sources` | up to 20 `{title, href?, authors?, publisher?, year?, note?}` | `references` |
 | `currency` | ISO code | currency of scenario values when `format: currency` |
+
+Both intents write a few words themselves ("Why", "Risks", "In brief",
+"Takeaways"), including the labels on claims. Compose writes them in Vietnamese
+or in English only: set `locale: vi` with Vietnamese content, and expect English
+labels for every other language. `compose` and `validate` warn when the text
+reads as Vietnamese but the page language is not. Text you write is never
+translated.
 
 `recommendation` is one of `invest`, `pass`, `hold`, `watch`, `buy`, `sell`.
 `pass` and `sell` use a warning tone; the rest use info.
@@ -130,6 +138,7 @@ and is in the gallery as `compose-news-digest.html`.
 | `issue` | `{name, date?, number?, edition?, tagline?, description?}` | `publication-header` (the masthead and page h1) |
 | `sections` | up to 12 `{title, description?}` | topic order; masthead navigation; one `section` per topic with standard stories |
 | `stories` | 1 to 40, in editorial order | `story` blocks and briefs, placed by `prominence` (below) |
+| `locale` | BCP 47 tag, e.g. `vi` | `meta.locale`; the words compose writes are Vietnamese for `vi`, English otherwise |
 | `insights` | up to 12 `{text, basis, sources?}` | a "Takeaways" `list` on the front page, in the column that keeps the columns even, each item badged |
 | `datasets` | up to 6 `{id, title, description?, columns, rows, chart?, sources?}` | a "By the numbers" section: a `chart`, a `data-table`, or both, over one shared dataset |
 | `sources` | up to 60 `{id, title, url?, publisher?, author?, publishedAt?, note?}` | numbered `references`; stories cite them by id |
@@ -153,10 +162,13 @@ The author states what a story is; the compiler places it.
   deterministically: top stories keep their order, but the first ones may run
   under the lead and the last may close the rail under the briefs, and the
   takeaways go to the column that keeps the three columns (and, on a tablet,
-  the lead and secondary columns) closest in length.
+  the lead and secondary columns) closest in length. A hand-written
+  `editorial-layout` of stories gets the same correction when its lead column is
+  far shorter than the second one.
 - Standard stories group under their `section`, in the order of `sections`,
   then of first use; stories with no section go under "More stories". Two
-  stories in a topic share a row, three or more run three across.
+  stories in a topic share a row, three or more run three across, except four,
+  which pair up rather than leave one alone.
 - Desktop, tablet and phone placement, type scale and whitespace come from the
   `editorial-layout` and the theme's recipes. One story renders as a lone
   lead; a missing image, summary or engagement simply leaves its line out.

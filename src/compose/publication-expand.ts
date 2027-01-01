@@ -13,7 +13,9 @@
 import type { Metric } from '../blocks/social/social-render.js';
 import { metricNoun } from '../blocks/social/social-render.js';
 import { formatValue } from '../data/format-value.js';
+import { type NumberMarks, numberMarks } from '../data/number-marks.js';
 import type { JsonValue } from '../json.js';
+import { type Chrome, type ChromeKey, chromeFor } from '../render/chrome-strings.js';
 import { propMaxLength as cap } from './block-limits.js';
 import {
   briefsEstimate,
@@ -32,7 +34,10 @@ import type {
 } from './publication-slots.js';
 import { PUBLICATION_LIMITS } from './publication-slots.js';
 
-/** Section titles and fixed labels; a variant renames them, never the layout. */
+/**
+ * Section titles and fixed labels; a variant renames them, never the layout.
+ * A label in the compiler's word table follows the issue's language.
+ */
 export interface PublicationLabels {
   briefs: string;
   more: string;
@@ -40,6 +45,12 @@ export interface PublicationLabels {
   data: string;
   engagement: string;
   sources: string;
+}
+
+/** The words and number marks of the issue's language. */
+export interface PublicationLanguage {
+  chrome: Chrome;
+  marks: NumberMarks;
 }
 
 /** Unmarked stories fill this many top slots when no story is marked top. */
@@ -75,22 +86,29 @@ function present(entries: Record<string, JsonValue | undefined>): Record<string,
 const PRIMARY_METRICS: readonly Metric[] = ['likes', 'views', 'replies', 'reposts'];
 
 /** "512 points on Hacker News"; an inferred count reads "≈512 points". */
-function engagementPhrase(observation: EngagementObservation): string | undefined {
+function engagementPhrase(
+  observation: EngagementObservation,
+  { chrome, marks }: PublicationLanguage,
+): string | undefined {
   const metric = PRIMARY_METRICS.find((name) => observation[name] !== undefined);
   if (metric === undefined) return undefined;
   const value = observation[metric] ?? 0;
   const approx = observation.basis === 'inferred' ? '≈' : '';
-  return `${approx}${formatValue(value, { format: 'compact' })} ${metricNoun(observation.platform, metric, value)} on ${platformName(observation)}`;
+  return chrome('{count} {noun} on {platform}', {
+    count: `${approx}${formatValue(value, { format: 'compact', marks })}`,
+    noun: chrome(metricNoun(observation.platform, metric, value) as ChromeKey),
+    platform: platformName(observation, chrome),
+  });
 }
 
 /**
  * The story's supplied date and its first engagement observation, when the
  * meta line has room. Every observation is listed in the engagement section.
  */
-function storyMeta(story: PublicationStory): string | undefined {
+function storyMeta(story: PublicationStory, language: PublicationLanguage): string | undefined {
   const date = story.publishedAt ?? '';
   const first = story.engagement?.[0];
-  const phrase = first === undefined ? undefined : engagementPhrase(first);
+  const phrase = first === undefined ? undefined : engagementPhrase(first, language);
   const both = phrase === undefined ? date : date === '' ? phrase : `${date} · ${phrase}`;
   const line = both.length <= cap('story', 'meta') ? both : date;
   return line === '' ? undefined : line;
@@ -100,6 +118,7 @@ function storyBlock(
   story: PublicationStory,
   id: string,
   prominence: 'lead' | 'feature' | 'brief',
+  language: PublicationLanguage,
   kicker = true,
 ): JsonValue {
   return present({
@@ -112,7 +131,7 @@ function storyBlock(
     href: story.url,
     source: story.source,
     byline: story.author,
-    meta: storyMeta(story),
+    meta: storyMeta(story, language),
     summary: story.summary,
     body: story.body,
     image: story.image?.src,
@@ -133,13 +152,13 @@ interface Topic {
 function topics(
   content: PublicationContent,
   prominence: readonly Prominence[],
-  labels: PublicationLabels,
+  more: string,
 ): Topic[] {
   const byTitle = new Map<string, Topic>();
   for (const section of content.sections ?? []) {
     byTitle.set(section.title, { ...section, stories: [] });
   }
-  const unsectioned: Topic = { title: labels.more, stories: [] };
+  const unsectioned: Topic = { title: more, stories: [] };
   content.stories.forEach((story, index) => {
     if (prominence[index] !== 'standard') return;
     if (story.section === undefined) {
@@ -157,20 +176,24 @@ function topics(
 }
 
 /** Takeaways: each sourced one links its source numbers, like a story does. */
-function insightBlock(content: PublicationContent, labels: PublicationLabels): JsonValue {
+function insightBlock(
+  content: PublicationContent,
+  labels: PublicationLabels,
+  { chrome }: PublicationLanguage,
+): JsonValue {
   return {
     type: 'list',
     id: 'insights',
-    title: labels.insights,
+    title: chrome(labels.insights as ChromeKey),
     items: (content.insights ?? []).map((insight) =>
       insight.basis === 'assessment'
-        ? { text: insight.text, badge: 'Assessment' }
-        : present({ text: insight.text, badge: 'Sourced', cites: insight.sources }),
+        ? { text: insight.text, badge: chrome('Assessment') }
+        : present({ text: insight.text, badge: chrome('Sourced'), cites: insight.sources }),
     ),
   };
 }
 
-function datasetBlocks(dataset: PublicationDataset): JsonValue[] {
+function datasetBlocks(dataset: PublicationDataset, { chrome }: PublicationLanguage): JsonValue[] {
   const columns = dataset.columns.map((column) =>
     present({
       key: column.key,
@@ -218,7 +241,7 @@ function datasetBlocks(dataset: PublicationDataset): JsonValue[] {
       type: 'text',
       id: `data-${dataset.id}-sources`,
       variant: 'caption',
-      text: `Source${dataset.sources.length === 1 ? '' : 's'}:`,
+      text: `${chrome(dataset.sources.length === 1 ? 'Source' : 'Sources')}:`,
       cites: dataset.sources,
     });
   }
@@ -228,14 +251,17 @@ function datasetBlocks(dataset: PublicationDataset): JsonValue[] {
 function referencesBlock(
   sources: readonly PublicationSource[],
   labels: PublicationLabels,
+  { chrome }: PublicationLanguage,
 ): JsonValue {
   return {
     type: 'references',
     id: 'sources',
-    title: labels.sources,
+    title: chrome(labels.sources as ChromeKey),
     items: sources.map((source) => {
       const note = [
-        source.publishedAt === undefined ? '' : `Published ${source.publishedAt}.`,
+        source.publishedAt === undefined
+          ? ''
+          : chrome('Published {date}.', { date: source.publishedAt }),
         source.note ?? '',
       ]
         .filter((part) => part !== '')
@@ -258,9 +284,14 @@ export function expandPublication(
   theme: string,
   labels: PublicationLabels,
 ): Record<string, JsonValue> {
+  const language: PublicationLanguage = {
+    chrome: chromeFor(content.locale),
+    marks: numberMarks(content.locale),
+  };
+  const { chrome } = language;
   const prominence = resolveProminence(content.stories);
   const storyId = (index: number) => `story-${index + 1}`;
-  const groups = topics(content, prominence, labels);
+  const groups = topics(content, prominence, chrome(labels.more as ChromeKey));
   const topicId = (title: string) =>
     `topic-${groups.findIndex((topic) => topic.title === title) + 1}`;
 
@@ -309,7 +340,7 @@ export function expandPublication(
   const insights =
     content.insights === undefined || content.insights.length === 0
       ? undefined
-      : insightBlock(content, labels);
+      : insightBlock(content, labels, language);
   // The composer balances the front page from the content: a prefix of the top
   // stories may run under the lead, a suffix may close the rail, and the
   // takeaways go where the columns come out most even (publication-balance.ts).
@@ -324,23 +355,28 @@ export function expandPublication(
   const railTops = topStories.length - plan.toRail;
   const lead: JsonValue[] = [
     ...leadStories.map(({ story, index }, order) =>
-      storyBlock(story, storyId(index), order === 0 ? 'lead' : 'feature'),
+      storyBlock(story, storyId(index), order === 0 ? 'lead' : 'feature', language),
     ),
     ...topStories
       .slice(0, plan.toLead)
-      .map(({ story, index }) => storyBlock(story, storyId(index), 'feature')),
+      .map(({ story, index }) => storyBlock(story, storyId(index), 'feature', language)),
   ];
   const secondary: JsonValue[] = topStories
     .slice(plan.toLead, railTops)
-    .map(({ story, index }) => storyBlock(story, storyId(index), 'feature'));
+    .map(({ story, index }) => storyBlock(story, storyId(index), 'feature', language));
   const rail: JsonValue[] =
     briefs.length === 0
       ? []
       : [
-          { type: 'digest-list', id: 'briefs', title: labels.briefs, items: briefs },
+          {
+            type: 'digest-list',
+            id: 'briefs',
+            title: chrome(labels.briefs as ChromeKey),
+            items: briefs,
+          },
           ...topStories
             .slice(railTops)
-            .map(({ story, index }) => storyBlock(story, storyId(index), 'feature')),
+            .map(({ story, index }) => storyBlock(story, storyId(index), 'feature', language)),
         ];
   if (insights !== undefined && lead.length > 0) {
     const target =
@@ -358,23 +394,36 @@ export function expandPublication(
         type: 'editorial-layout',
         id: 'front-page',
         // The rail is named for the briefs unless it also carries stories.
-        label: briefs.length === 0 ? undefined : plan.toRail > 0 ? labels.more : labels.briefs,
+        label:
+          briefs.length === 0
+            ? undefined
+            : chrome((plan.toRail > 0 ? labels.more : labels.briefs) as ChromeKey),
         lead,
         secondary: secondary.length === 0 ? undefined : secondary,
         aside: rail.length === 0 ? undefined : rail,
       }),
     );
   } else if (briefs.length > 0) {
-    blocks.push({ type: 'digest-list', id: 'briefs', title: labels.briefs, items: briefs });
+    blocks.push({
+      type: 'digest-list',
+      id: 'briefs',
+      title: chrome(labels.briefs as ChromeKey),
+      items: briefs,
+    });
   }
 
   if (insights !== undefined && lead.length === 0) {
-    blocks.push({ type: 'section', id: 'takeaways', title: labels.insights, blocks: [insights] });
+    blocks.push({
+      type: 'section',
+      id: 'takeaways',
+      title: chrome(labels.insights as ChromeKey),
+      blocks: [insights],
+    });
   }
 
   for (const topic of groups) {
     const stories = topic.stories.map(({ story, index }) =>
-      storyBlock(story, storyId(index), 'feature', false),
+      storyBlock(story, storyId(index), 'feature', language, false),
     );
     const id = topicId(topic.title);
     blocks.push({
@@ -390,8 +439,9 @@ export function expandPublication(
           : {
               type: 'grid',
               id: `${id}-stories`,
-              // Two stories share the row; three or more run three across.
-              columns: Math.min(stories.length, 3),
+              // Two stories share the row; three or more run three across,
+              // except four, which pair up rather than leave one alone.
+              columns: stories.length === 4 ? 2 : Math.min(stories.length, 3),
               blocks: stories,
             },
       ],
@@ -404,21 +454,29 @@ export function expandPublication(
     blocks.push({
       type: 'section',
       id: 'data',
-      title: labels.data,
-      blocks: content.datasets.flatMap((dataset) => datasetBlocks(dataset)),
+      title: chrome(labels.data as ChromeKey),
+      blocks: content.datasets.flatMap((dataset) => datasetBlocks(dataset, language)),
     });
   }
 
-  const engagement = engagementBlocks(content.stories, labels.engagement);
+  const engagement = engagementBlocks(
+    content.stories,
+    chrome(labels.engagement as ChromeKey),
+    language,
+  );
   if (engagement !== undefined) blocks.push(engagement);
 
   if (content.sources !== undefined && content.sources.length > 0) {
-    blocks.push(referencesBlock(content.sources, labels));
+    blocks.push(referencesBlock(content.sources, labels, language));
   }
 
   return {
     version: 1,
-    meta: present({ title: content.issue.name, description: content.issue.description }),
+    meta: present({
+      title: content.issue.name,
+      description: content.issue.description,
+      locale: content.locale,
+    }),
     theme: { preset: theme },
     ...(datasets === undefined ? {} : { datasets }),
     blocks,

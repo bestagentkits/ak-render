@@ -43,6 +43,7 @@ const MASTHEAD_CSS = [
   `.ak-masthead{display:flex;flex-direction:column;align-items:center;gap:${unit(1)};text-align:center;min-width:0}`,
   `.ak-masthead-meta{display:flex;flex-wrap:wrap;justify-content:space-between;gap:.25em 1em;width:100%;margin:0;padding:.55em 0;border-top:${HAIRLINE};border-bottom:var(--ak-border-width) solid var(--ak-color-border);color:${MUTED};${MONO_LABEL}}`,
   `.ak-masthead-name{max-width:100%;margin:${unit(1)} 0 0;font-size:clamp(2.5rem,8.5vw,6rem);font-weight:800;line-height:.95;letter-spacing:-.02em;overflow-wrap:anywhere;text-wrap:balance}`,
+  `.ak-masthead-name[data-ak-long]{font-size:clamp(2.2rem,6.4vw,4.8rem)}`,
   `.ak-masthead-tagline{margin:0;color:${MUTED};${MONO_LABEL};letter-spacing:.24em}`,
   `.ak-masthead-blurb{max-width:62ch;margin:0;color:${MUTED};font-style:italic}`,
   `.ak-masthead-nav{width:100%;margin-top:${unit(1)};border-top:${DOUBLE};border-bottom:${DOUBLE}}`,
@@ -58,7 +59,7 @@ const STORY_CSS = [
   // body share one width and one left edge whatever their own size. A story
   // narrower than a quarter past the measure (a ruled broadsheet column, a
   // phone) keeps one full-width track, exactly as a single column.
-  `.ak-story{display:grid;grid-template-columns:[full-start] minmax(0,1fr) [text-start] minmax(0,${READING_COLUMN}) [text-end] minmax(0,1fr) [full-end];row-gap:.55em;min-width:0;overflow-wrap:anywhere}`,
+  `.ak-story{display:grid;grid-template-columns:[full-start] minmax(0,1fr) [text-start] minmax(0,${READING_COLUMN}) [text-end] minmax(0,1fr) [full-end];align-content:start;row-gap:.55em;min-width:0;overflow-wrap:anywhere}`,
   `.ak-story > *{grid-column:text;margin:0}`,
   `.ak-story-kicker{color:var(--ak-color-accent);font-family:var(--ak-font-mono);font-size:.7rem;font-weight:700;text-transform:uppercase;letter-spacing:.14em}`,
   `.ak-story-title{font-weight:700;line-height:1.1;letter-spacing:-.015em;text-wrap:balance}`,
@@ -83,8 +84,9 @@ const STORY_CSS = [
   `.ak-story > .ak-story-photo{grid-column:full;justify-self:center;width:min(100%,calc(var(--ak-measure) * 1.5));margin:0;display:flex;flex-direction:column;gap:.4em}`,
   // Under a left-aligned page-title h1 the column and its photo hang from the
   // h1's left edge instead, like the page's prose, rather than float beside it.
-  `.ak-main:has(> .ak-page-title) .ak-story{grid-template-columns:[full-start text-start] minmax(0,${READING_COLUMN}) [text-end] minmax(0,1fr) [full-end]}`,
-  `.ak-main:has(> .ak-page-title) .ak-story > .ak-story-photo{grid-column:text;width:100%}`,
+  // A story standing alone in a section does the same under the section title.
+  `:is(.ak-main:has(> .ak-page-title) .ak-story,.ak-section > .ak-story,.ak-section > [data-ak-when] > .ak-story){grid-template-columns:[full-start text-start] minmax(0,${READING_COLUMN}) [text-end] minmax(0,1fr) [full-end]}`,
+  `:is(.ak-main:has(> .ak-page-title) .ak-story,.ak-section > .ak-story,.ak-section > [data-ak-when] > .ak-story) > .ak-story-photo{grid-column:text;width:100%}`,
   `.ak-story-photo img{display:block;width:100%;max-width:100%;height:auto;border:var(--ak-border-width) solid var(--ak-color-border);background:var(--ak-color-surface-raised)}`,
   `.ak-story-photo figcaption{color:${MUTED};font-size:.78rem;line-height:1.4}`,
   `.ak-story-credit{display:block;font-family:var(--ak-font-mono);font-size:.66rem;text-transform:uppercase;letter-spacing:.08em}`,

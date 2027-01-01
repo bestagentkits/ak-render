@@ -189,7 +189,7 @@ export const RECIPE_CSS: Readonly<
         feature: 'story',
         css: scoped(
           SECTIONS_NEWSPAPER,
-          '.ak-story[data-prominence="lead"] .ak-story-body > p:first-child::first-letter',
+          '.ak-story[data-prominence="lead"] .ak-story-body > p:first-child:not([data-ak-opening])::first-letter',
           'float:left;font-family:var(--ak-font-heading);font-size:3.6em;font-weight:700;line-height:.82;padding:.06em .1em 0 0',
         ),
       },

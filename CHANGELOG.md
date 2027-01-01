@@ -11,6 +11,12 @@ Release mechanics and the compatibility contract live in
 
 ### Added
 
+- `compose` takes `content.locale` for both intents and writes its own headings
+  and labels in Vietnamese for `vi`. (#534)
+- Quick audit reports `ui/broken-anchor`, a warning for an in-page link whose
+  target does not exist. (#533)
+- The `ak-render` skill, as installed for the CLI and as served by the MCP
+  servers, covers the page language and in-page links.
 - Each theme preset now has its own deck design: cover, section, title, panel
   and table treatments follow the preset's `skin` recipe in the web deck, PDF,
   PNG and video. `theme.recipes.skin: none` keeps the plain layouts, and
@@ -40,6 +46,18 @@ Release mechanics and the compatibility contract live in
 
 ### Fixed
 
+- `validate` and `repair` no longer suggest renaming a list or map to a field
+  that cannot hold it, such as `sources` to `source` on a story. (#537)
+- An in-page link to a section `id` (`#stories`, as a masthead section link)
+  now reaches that section instead of going nowhere. (#533)
+- `validate`, `repair` and `compose` warn when the text reads as Vietnamese but
+  the page language is not, so chrome is no longer silently English. (#534)
+- Publication pages: a front-page lead far shorter than the column beside it
+  takes the next stories under it, counting the rail, and a composed page keeps
+  the composer's placement; a lone section story is aligned with its heading, a drop cap no
+  longer splits an opening label, a masthead name no longer starts a line with
+  its dash, and a broadsheet callout keeps a readable line length and a steady
+  left edge. (#535)
 - In Canvas Studio, a picture that was still being read when a design failed to
   load no longer clears the message about another file that was not added.
   (#532)

@@ -20,10 +20,10 @@ blocks:
     tagline: A curated technology journal
     description: Reported from the edge of the network. Every figure on this page is supplied by the desk that filed it.
     sections:
-      - label: Technology
-        href: '#technology'
-      - label: Business
+      - label: Markets
         href: '#markets'
+      - label: Community
+        href: '#buzz'
       - Sport
       - Culture
       - Opinion
@@ -45,7 +45,7 @@ blocks:
           "We stopped debugging the cloud and started debugging our own code," said one engineer, speaking about a migration that touched forty services over two quarters. Their rollout plan was deliberately dull, with one region at a time and a written rollback for every step.
 
           The harder lesson was about state. Anything that needed a global lock moved back to a single owner, and the edge kept only what it could rebuild from a cache in under a second. Supercalifragilisticexpialidocious-length release notes, one team joked, turned into one-line changelogs.
-        href: '#technology'
+        href: https://example.org/edge-computing
       - type: story
         prominence: feature
         category: Reading list

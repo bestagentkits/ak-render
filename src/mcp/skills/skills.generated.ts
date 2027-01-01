@@ -8,8 +8,8 @@ import type { BundledSkill } from './skill-types.js';
 const file0 = {
   path: 'SKILL.md',
   mimeType: 'text/markdown',
-  digest: 'sha256:a81162ca9d40e744b354ddba270fcf5859de1c3309b457aae541c343474d89d3',
-  size: 4792,
+  digest: 'sha256:601ee83261333e50e6a24a515747320f2f692c0c4fdcf04ea23014f78942468c',
+  size: 5148,
   text: `---
 name: ak-render
 description: Show a plan, report, recap, diff review, dashboard, explainer, or comparison as one polished offline HTML page, using the AK Render MCP tools. Write a short YAML Page Spec instead of hand-writing HTML, CSS, or JavaScript. Use when the user asks for an HTML report, a visual or shareable page, a status update, a code-review summary, a KPI dashboard, a timeline or a risk review, or when a long result reads better as a page than as chat text.
@@ -83,6 +83,11 @@ Call \`themes\` for each preset's mood, best use, fonts and colours, and pass
 
 - Root fields are \`version\`, \`meta\`, \`theme\`, \`policy\`, \`state\`, \`datasets\`,
   \`assets\`, \`blocks\`. A block names its type with \`type\`.
+- Set \`meta.locale\` (\`content.locale\` in \`compose\`) to the language of the
+  text. For \`vi\` the server writes its own headings and labels in Vietnamese.
+- Link inside a page with \`#<section id>\`; only a \`section\` (or a reference
+  entry, \`#ref-<id>\`) can be a target. The quick audit reports a \`#\` link with
+  no target, and a strict \`publish\` refuses it.
 - No raw HTML, CSS or JS exists in the spec. Don't look for an escape hatch.
 - Never invent a number, date, name or finding. Leave the block out or ask.
 - The page stays offline. Allow remote media only when the user asks.
@@ -308,8 +313,8 @@ stops the export.
 const file3 = {
   path: 'references/errors.md',
   mimeType: 'text/markdown',
-  digest: 'sha256:ce0a81bf41b0e8699a8f5edc655d7aff59d1ebe1c86661ccc76a770bd39c3ba6',
-  size: 1735,
+  digest: 'sha256:f4e998ffcd88daa7593018212a1dc58b7651f6c0359072b4d7eb3931f45a4aa6',
+  size: 1973,
   text: `# Common validation mistakes
 
 A diagnostic has a \`code\`, a JSON \`path\` and a message. Fix all of them by path
@@ -330,6 +335,8 @@ suggestions on, \`validate\` also returns the ambiguous ones for you to choose.
 | \`dataRef: sales\` with no such dataset | Add top-level \`datasets: { sales: [...] }\`. |
 | \`rawHTML\`, \`script\`, \`iframe\`, \`style\` or \`css\` | Delete it. No block accepts markup; choose the block that means what you wanted. |
 | A YAML parse error | Check the line and column: list indentation, and quote text that holds \`: \` or starts with \`{\`, \`[\`, \`*\`, \`&\` or a backtick. |
+| A warning that the text reads as Vietnamese | Set \`meta.locale: vi\` (\`content.locale\` in \`compose\`). |
+| \`ui/broken-anchor\` on a \`#name\` link | Point it at a section (\`id: name\` on a \`section\`, not another block), or remove the link. |
 | A remote image or video shows a fallback | Keep it local, or with the user's consent add \`policy: { network: { allow: [images] } }\`. |
 `,
 };
@@ -436,8 +443,8 @@ option. \`themes\` lists what this compiler has; use only a name it lists.
 const file7 = {
   path: 'SKILL.md',
   mimeType: 'text/markdown',
-  digest: 'sha256:af0c55a04761ce5ce5df7021de4e03cf9a7cdd937a2d7bebde64dde1f6c200af',
-  size: 4876,
+  digest: 'sha256:4b328902cc1a04419bd946bd159f38068f8bacfe014f83f28433194bf84cc71c',
+  size: 5232,
   text: `---
 name: ak-render
 description: Show a plan, report, recap, diff review, dashboard, explainer, or comparison as one polished offline HTML page, using the AK Render MCP tools. Write a short YAML Page Spec instead of hand-writing HTML, CSS, or JavaScript. Use when the user asks for an HTML report, a visual or shareable page, a status update, a code-review summary, a KPI dashboard, a timeline or a risk review, or when a long result reads better as a page than as chat text.
@@ -511,6 +518,11 @@ Call \`themes\` for each preset's mood, best use, fonts and colours, and pass
 
 - Root fields are \`version\`, \`meta\`, \`theme\`, \`policy\`, \`state\`, \`datasets\`,
   \`assets\`, \`blocks\`. A block names its type with \`type\`.
+- Set \`meta.locale\` (\`content.locale\` in \`compose\`) to the language of the
+  text. For \`vi\` the server writes its own headings and labels in Vietnamese.
+- Link inside a page with \`#<section id>\`; only a \`section\` (or a reference
+  entry, \`#ref-<id>\`) can be a target. The quick audit reports a \`#\` link with
+  no target, and a strict \`publish\` refuses it.
 - No raw HTML, CSS or JS exists in the spec. Don't look for an escape hatch.
 - Never invent a number, date, name or finding. Leave the block out or ask.
 - The page stays offline. Allow remote media only when the user asks.

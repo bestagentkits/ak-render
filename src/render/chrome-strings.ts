@@ -239,6 +239,43 @@ const VI = {
   rows: 'dòng',
   items: 'mục',
   'Interactive when JavaScript is on.': 'Tương tác được khi bật JavaScript.',
+  // Publication furniture that `compose` writes into a page.
+  'In brief': 'Tin ngắn',
+  'More stories': 'Tin khác',
+  Takeaways: 'Điểm chính',
+  'By the numbers': 'Qua những con số',
+  'Reader engagement': 'Tương tác của độc giả',
+  Assessment: 'Nhận định',
+  Sourced: 'Có nguồn',
+  reported: 'nền tảng công bố',
+  inferred: 'ước tính',
+  'another platform': 'nền tảng khác',
+  '{count} {noun} on {platform}': '{count} {noun} trên {platform}',
+  '{name}, by {noun}': '{name}, theo {noun}',
+  'Each platform is ranked on its own counts; counts are never added or compared across platforms.':
+    'Mỗi nền tảng được xếp hạng theo số liệu riêng; không cộng hay so sánh số liệu giữa các nền tảng.',
+  'Inferred counts are the author’s estimates, not platform figures.':
+    'Số ước tính là của người viết, không phải số liệu của nền tảng.',
+  'Published {date}.': 'Đăng ngày {date}.',
+  // Investment report furniture that `compose` writes into a page.
+  'Investment report': 'Báo cáo đầu tư',
+  'Investment thesis': 'Luận điểm đầu tư',
+  'Recommendation: {value}': 'Khuyến nghị: {value}',
+  Invest: 'Đầu tư',
+  Buy: 'Mua',
+  Hold: 'Giữ',
+  Watch: 'Theo dõi',
+  Pass: 'Bỏ qua',
+  Sell: 'Bán',
+  Why: 'Lý do',
+  Scenario: 'Kịch bản',
+  Scenarios: 'Kịch bản',
+  Probability: 'Xác suất',
+  '{metric} by scenario': '{metric} theo kịch bản',
+  'Scenario summary': 'Tổng hợp kịch bản',
+  'Key facts': 'Thông tin chính',
+  Risks: 'Rủi ro',
+  Milestones: 'Các mốc',
 } as const;
 
 export type ChromeKey = keyof typeof VI;

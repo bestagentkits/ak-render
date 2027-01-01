@@ -12,7 +12,7 @@
 
 import { DATA_LIMITS } from '../data/dataset-types.js';
 import { NODE_ID_PATTERN } from '../registry/prop-schema.js';
-import { META_LIMITS } from '../spec/normalize.js';
+import { LOCALE_PATTERN, META_LIMITS } from '../spec/normalize.js';
 import { propMaxLength as cap } from './block-limits.js';
 import type { SlotField } from './slot-schema.js';
 
@@ -220,6 +220,13 @@ const DATASET: SlotField = {
 export const PUBLICATION_SLOTS: SlotField = {
   kind: 'object',
   fields: {
+    locale: {
+      kind: 'string',
+      max: 35,
+      pattern: LOCALE_PATTERN,
+      description:
+        'Language of the issue, e.g. "vi" or "en-GB" (default "en"): sets the page language. The words compose adds are Vietnamese for vi, English otherwise.',
+    },
     issue: {
       kind: 'object',
       required: true,
@@ -361,6 +368,7 @@ export interface PublicationSource {
 
 /** The content of a publication intent, once `checkSlot` accepted it. */
 export interface PublicationContent {
+  locale?: string;
   issue: {
     name: string;
     date?: string;

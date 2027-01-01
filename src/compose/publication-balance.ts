@@ -1,35 +1,30 @@
-import type { PublicationStory } from './publication-slots.js';
-
 /**
- * Front-page column balance, decided from the content alone so the same input
- * always yields the same page. Each block's printed area is estimated from its
- * text; a column's height is its blocks' area over the column's share of the
- * row. The shares are the editorial-layout grid: 46/30/24 with three columns
- * (desktop) and 60/40 for lead and secondary (tablet, the rail drops below).
- * The weights are relative areas fitted on the newspaper theme; only their
- * ratios matter, so they hold across widths that scale type evenly.
+ * Front-page column balance of a composed publication: where top stories and
+ * takeaways go so the editorial-layout columns come out most even. The height
+ * estimates are the ones the layout block uses (blocks/editorial/column-balance.ts).
  */
 
-const THREE_COLUMNS = [46, 30, 24] as const;
-const TWO_COLUMNS = [60, 40] as const;
+import {
+  digestEstimate,
+  type Estimate,
+  layoutSpread,
+  listEstimate as listHeight,
+  storyHeight,
+} from '../blocks/editorial/column-balance.js';
+import type { PublicationStory } from './publication-slots.js';
 
-/** One placed block's estimated area, in arbitrary but shared units. */
-export interface Estimate {
-  area: number;
-  /** A picture grows with its column, not with its text. */
-  picture: boolean;
-}
+export type { Estimate };
 
 export function storyEstimate(story: PublicationStory, lead: boolean): Estimate {
-  const text = (story.summary?.length ?? 0) + (story.body?.length ?? 0);
-  return {
-    area:
-      70 +
-      (lead ? 1.3 : 0.3) * story.title.length +
-      0.3 * text +
-      (story.author === undefined ? 0 : 10),
-    picture: story.image !== undefined,
-  };
+  return storyHeight(
+    {
+      title: story.title.length,
+      text: (story.summary?.length ?? 0) + (story.body?.length ?? 0),
+      body: story.body !== undefined,
+      picture: story.image !== undefined,
+    },
+    lead,
+  );
 }
 
 export function briefsEstimate(items: readonly PublicationStory[]): Estimate {
@@ -37,26 +32,14 @@ export function briefsEstimate(items: readonly PublicationStory[]): Estimate {
     (sum, item) => sum + item.title.length + (item.summary?.length ?? 0),
     0,
   );
-  return { area: 20 + 12 * items.length + 0.22 * chars, picture: false };
+  return digestEstimate(items.length, chars);
 }
 
 export function listEstimate(texts: readonly string[]): Estimate {
-  const chars = texts.reduce((sum, text) => sum + text.length, 0);
-  return { area: 20 + 20 * texts.length + 0.25 * chars, picture: false };
-}
-
-function height(column: readonly Estimate[], share: number): number {
-  // Text area spreads over the column; a picture is about 3:5 of the column
-  // width (one share point is about 11px at 1440 and one height unit 90px).
-  return column.reduce(
-    (sum, block) => sum + block.area / share + (block.picture ? 0.07 * share : 0),
-    0,
+  return listHeight(
+    texts.length,
+    texts.reduce((sum, text) => sum + text.length, 0),
   );
-}
-
-function spread(heights: readonly number[]): number {
-  const longest = Math.max(...heights);
-  return longest === 0 ? 0 : 1 - Math.min(...heights) / longest;
 }
 
 export interface FrontPagePlan {
@@ -102,11 +85,7 @@ export function planFrontPage(
           columns[place === 'lead' ? 0 : place === 'secondary' ? 1 : 2]?.push(insights);
         }
         const [first = [], second = [], third = []] = columns;
-        const wide = [height(first, THREE_COLUMNS[0]), height(second, THREE_COLUMNS[1])];
-        const score = Math.max(
-          spread(third.length === 0 ? wide : [...wide, height(third, THREE_COLUMNS[2])]),
-          spread([height(first, TWO_COLUMNS[0]), height(second, TWO_COLUMNS[1])]),
-        );
+        const score = layoutSpread(first, second, third);
         if (score < bestScore) {
           bestScore = score;
           best = { toLead, toRail, insights: place };

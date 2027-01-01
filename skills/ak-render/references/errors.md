@@ -18,4 +18,6 @@ suggestions on, `validate` also returns the ambiguous ones for you to choose.
 | `dataRef: sales` with no such dataset | Add top-level `datasets: { sales: [...] }`. |
 | `rawHTML`, `script`, `iframe`, `style` or `css` | Delete it. No block accepts markup; choose the block that means what you wanted. |
 | A YAML parse error | Check the line and column: list indentation, and quote text that holds `: ` or starts with `{`, `[`, `*`, `&` or a backtick. |
+| A warning that the text reads as Vietnamese | Set `meta.locale: vi` (`content.locale` in `compose`). |
+| `ui/broken-anchor` on a `#name` link | Point it at a section (`id: name` on a `section`, not another block), or remove the link. |
 | A remote image or video shows a fallback | Keep it local, or with the user's consent add `policy: { network: { allow: [images] } }`. |
