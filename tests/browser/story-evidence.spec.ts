@@ -219,3 +219,255 @@ for (const [name, chart] of Object.entries(CHARTS)) {
     }
   });
 }
+
+const LABELS = ['Closed model', 'Open model', 'Small model'];
+const ONE = [{ label: 'Score', values: [65, 60, 34] }];
+const TWO = [
+  { label: 'One', values: [1, 2, 3] },
+  { label: 'Two', values: [3, 2, 1] },
+];
+const MANY = Array.from({ length: 61 }, (_, at) => `Item ${at}`);
+const DRAWN: readonly object[] = [
+  { kind: 'bar', labels: LABELS, series: ONE },
+  { kind: 'line', labels: LABELS, series: TWO },
+  { kind: 'donut', labels: LABELS, series: ONE },
+  { kind: 'progress', labels: LABELS, series: ONE },
+  { kind: 'stacked-bar', labels: LABELS, series: TWO },
+  { kind: 'funnel', labels: LABELS, series: ONE },
+  { kind: 'waterfall', labels: LABELS, series: ONE },
+  { kind: 'treemap', labels: LABELS, series: ONE },
+  {
+    kind: 'gauge',
+    labels: ['Load'],
+    series: [{ label: 'Load', values: [72] }],
+    y: { min: 0, max: 100 },
+  },
+  {
+    kind: 'heatmap',
+    data: [
+      { d: 'Monday', h: 'Morning', n: 1 },
+      { d: 'Tuesday', h: 'Evening', n: 5 },
+    ],
+    x: { field: 'd' },
+    y: { field: 'h' },
+    value: { field: 'n' },
+  },
+  {
+    kind: 'scatter',
+    data: [
+      { a: 1, b: 2 },
+      { a: 3, b: 4 },
+      { a: 5, b: 3 },
+    ],
+    x: { field: 'a', label: 'Latency' },
+    y: { field: 'b', label: 'Cost' },
+    annotations: [{ x: 3, y: 4, text: 'Peak' }],
+  },
+  // Too many bars for a narrow drawing: it keeps the wide one and scrolls.
+  { kind: 'bar', labels: MANY, series: [{ label: 'S', values: MANY.map((_, at) => at) }] },
+];
+
+/** Every region holds every kind of chart, four to a story. */
+const chartPage = (preset: string, rail: boolean) => {
+  const region = (name: string) =>
+    [0, 4, 8].map((from) =>
+      story(
+        `${name}-${from}`,
+        'feature',
+        DRAWN.slice(from, from + 4).map((chart) => ({ type: 'chart', title: 'T', ...chart })),
+      ),
+    );
+  return {
+    version: 1,
+    meta: { title: 'Charts inside stories' },
+    theme: { preset },
+    blocks: [
+      {
+        type: 'editorial-layout',
+        ...(rail ? { rail: region('rail') } : {}),
+        lead: region('lead'),
+        secondary: region('secondary'),
+        aside: region('aside'),
+      },
+    ],
+  };
+};
+
+/** The smallest text each story chart draws, as the reader sees it. */
+const drawnText = (page: Page) =>
+  page.evaluate(() =>
+    [...document.querySelectorAll<HTMLElement>('.ak-story-exhibits figure.ak-chart')].map(
+      (figure) => {
+        const canvas = figure.querySelector<HTMLElement>('.ak-chart-canvas');
+        const shown = [...(canvas?.querySelectorAll(':scope > svg') ?? [])].filter(
+          (svg) => getComputedStyle(svg).display !== 'none',
+        );
+        const sizes = shown.flatMap((svg) =>
+          [...svg.querySelectorAll('text')]
+            .filter((text) => getComputedStyle(text).opacity !== '0' && text.textContent !== '')
+            .map(
+              (text) =>
+                Number.parseFloat(getComputedStyle(text).fontSize) * (text.getScreenCTM()?.a ?? 0),
+            ),
+        );
+        return {
+          at: `${figure.dataset.akKind} in ${figure.closest('.ak-story')?.getAttribute('aria-labelledby')}`,
+          drawings: shown.length,
+          smallest: Math.min(...sizes),
+          scrolls: (canvas?.scrollWidth ?? 0) > (canvas?.clientWidth ?? 0) + 1,
+          compact: figure.hasAttribute('data-ak-compact'),
+        };
+      },
+    ),
+  );
+
+for (const rail of [false, true]) {
+  test(`chart labels in a story stay readable (${rail ? 'with' : 'without'} a rail)`, async ({
+    page,
+  }) => {
+    await open(page, `story-charts-${rail}`, chartPage('executive-report', rail), 320);
+    for (const width of [320, 390, 560, 700, 768, 1024, 1100, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      const found = await drawnText(page);
+      expect(found).toHaveLength((rail ? 4 : 3) * DRAWN.length);
+      for (const chart of found) {
+        const at = `${chart.at} at ${width}px`;
+        expect(chart.drawings, `${at} shows one drawing`).toBe(1);
+        expect(chart.smallest, at).toBeGreaterThanOrEqual(10);
+        // A narrow column redraws the chart rather than hide half of it.
+        if (chart.compact) expect(chart.scrolls, `${at} needs no scroll`).toBe(false);
+      }
+      const over = await page.evaluate(
+        () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      );
+      expect(over, `sideways scroll at ${width}px`).toBeLessThanOrEqual(0);
+    }
+  });
+}
+
+// Words and figures wider than the narrowest column a story can take. The third
+// word fits a phone's column, so it keeps its line there.
+const WIDE = {
+  type: 'stats',
+  items: [
+    { label: 'Telekommunikationsinfrastrukturanbieterverband', value: '12' },
+    { label: 'Downloads', value: '$1,250,000,000,000', href: 'https://example.com/figures' },
+    { label: 'Internationalisation', value: '$1,250,000,000,000' },
+    { label: 'Served', value: '42,000', icon: 'rocket' },
+  ],
+};
+
+for (const preset of [undefined, 'newspaper']) {
+  test(`a long word or figure in a story column is never clipped (${preset ?? 'default'})`, async ({
+    page,
+  }) => {
+    const spec = {
+      version: 1,
+      meta: { title: 'Wide evidence' },
+      ...(preset === undefined ? {} : { theme: { preset } }),
+      blocks: [
+        {
+          type: 'editorial-layout',
+          rail: [story('railed', 'feature', [WIDE])],
+          lead: [story('lead', 'lead', [WIDE])],
+          aside: [story('side', 'feature', [WIDE]), story('brief', 'brief', [WIDE])],
+        },
+      ],
+    };
+    await open(page, `wide-${preset ?? 'default'}`, spec, 320);
+    for (const width of [320, 390, 700, 1100, 1200, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      const parts = await page.$$eval('.ak-story-exhibits .ak-stat :is(dt,dd)', (found) =>
+        found.map((part) => {
+          const range = document.createRange();
+          range.selectNodeContents(part.querySelector('a') ?? part);
+          const rects = [...range.getClientRects()].filter((rect) => rect.width > 0);
+          const cell = part.closest('.ak-stat')?.getBoundingClientRect();
+          const list = part.closest('.ak-stats')?.getBoundingClientRect();
+          const title = part.closest('.ak-story')?.querySelector('.ak-story-title');
+          return {
+            text: part.textContent ?? '',
+            figure: part.tagName === 'DD',
+            story: part.closest('.ak-story')?.getAttribute('data-prominence'),
+            lines: new Set(rects.map((rect) => Math.round(rect.top))).size,
+            over:
+              Math.max(...rects.map((rect) => rect.right)) -
+              Math.min(cell?.right ?? 0, list?.right ?? 0),
+            size: Number.parseFloat(getComputedStyle(part).fontSize),
+            headline: title ? Number.parseFloat(getComputedStyle(title).fontSize) : 0,
+          };
+        }),
+      );
+      expect(parts).toHaveLength(32);
+      for (const part of parts) {
+        const at = `${part.text} in a ${part.story} story at ${width}px`;
+        expect(part.over, `${at} is clipped`).toBeLessThanOrEqual(1);
+        if (part.figure) {
+          expect(part.size, `${at} over the headline`).toBeLessThanOrEqual(part.headline + 0.5);
+        }
+        if (width <= 390 && ['Internationalisation', '42,000', '12'].includes(part.text)) {
+          expect(part.lines, `${at} keeps its line`).toBe(1);
+        }
+      }
+      const over = await page.evaluate(
+        () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      );
+      expect(over, `sideways scroll at ${width}px`).toBeLessThanOrEqual(0);
+    }
+  });
+}
+
+test('a source chip that wraps keeps its number inside the border', async ({ page }) => {
+  const name = 'Quarterly report of the regional association of independent publishers';
+  const spec = {
+    version: 1,
+    meta: { title: 'Wrapped sources' },
+    blocks: [
+      {
+        type: 'editorial-layout',
+        lead: [story('lead', 'lead', [])],
+        aside: [{ ...story('side', 'feature', []), cites: ['a', 'b'] }],
+      },
+      {
+        type: 'references',
+        items: [
+          { id: 'a', title: name, source: name, kind: 'research' },
+          { id: 'b', title: 'Wire', source: 'Wire', kind: 'press' },
+        ],
+      },
+    ],
+  };
+  await open(page, 'chips', spec, 320);
+  for (const width of [320, 1100, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    const chips = await page.$$eval('a.ak-srcchip', (found) =>
+      found.map((chip) => {
+        const box = chip.getBoundingClientRect();
+        const radius = Math.min(
+          Number.parseFloat(getComputedStyle(chip).borderTopLeftRadius),
+          box.height / 2,
+          box.width / 2,
+        );
+        const range = document.createRange();
+        range.selectNodeContents(chip.querySelector('.ak-srcchip-n') ?? chip);
+        const text = range.getBoundingClientRect();
+        // How far each corner of the number sits outside the rounded border.
+        const outside = [
+          [text.left - box.left, text.top - box.top],
+          [text.left - box.left, box.bottom - text.bottom],
+        ].map(([x = 0, y = 0]) =>
+          x < radius && y < radius ? Math.hypot(radius - x, radius - y) - radius : 0,
+        );
+        return { height: box.height, outside: Math.max(...outside) };
+      }),
+    );
+    expect(chips).toHaveLength(2);
+    expect(
+      chips.some((chip) => chip.height > 50),
+      `a chip wraps at ${width}px`,
+    ).toBe(true);
+    for (const chip of chips) {
+      expect(chip.outside, `the border crosses a number at ${width}px`).toBeLessThanOrEqual(0);
+    }
+  }
+});

@@ -16,6 +16,7 @@ import type { PropSchema } from '../registry/prop-schema.js';
 import { type Chrome, type ChromeKey, chromeFor } from './chrome-strings.js';
 import { escapeAttribute, escapeText } from './escape.js';
 import type { RenderContext } from './render-context.js';
+import { SLIDE_LABEL_SIZE, storySeparator } from './style-units.js';
 
 /** Emitted on every citation link; its presence turns on the `cite` sheet. */
 export const CITE_MARKUP = 'class="ak-cite"';
@@ -72,14 +73,28 @@ export function kindLabel(kind: JsonValue | undefined, chrome: Chrome): string {
 }
 
 export const SOURCE_KIND_CSS = [
-  `.ak-kind{display:inline-block;padding:0 .5em;border:var(--ak-border-width) solid var(--ak-color-border);border-radius:999px;font-family:var(--ak-font-mono);font-size:.85rem;font-weight:700;line-height:1.5;letter-spacing:.04em;text-transform:uppercase;color:var(--ak-color-text)}`,
+  `.ak-kind{display:inline-block;padding:0 .5em;border:var(--ak-border-width) solid var(--ak-color-border);border-radius:999px;font-family:var(--ak-font-mono);font-size:.72rem;font-weight:600;line-height:1.5;letter-spacing:.08em;text-transform:uppercase;color:var(--ak-color-text)}`,
   `.ak-ref-meta > .ak-kind{margin-right:.35em}`,
-  `a.ak-srcchip{display:inline-flex;flex-wrap:wrap;align-items:center;gap:0 .45em;max-width:100%;min-height:28px;padding:.1em .7em;border:var(--ak-border-width) solid var(--ak-color-border);border-radius:999px;font-family:var(--ak-font-body);font-size:.85rem;letter-spacing:normal;text-transform:none;color:var(--ak-color-text);overflow-wrap:anywhere}`,
-  `.ak-main .ak-story-cites > a.ak-srcchip{background-image:none;padding-bottom:.1em;text-decoration:none}`,
-  `.ak-main .ak-story-cites > a.ak-srcchip:hover{border-color:var(--ak-color-accent)}`,
+  // Half the chip's height, so one line reads as a pill. A larger radius would
+  // curve through the number of a chip that wraps.
+  `a.ak-srcchip{display:inline-flex;flex-wrap:wrap;align-items:center;gap:0 .45em;max-width:100%;min-height:28px;padding:.25em .7em;border:var(--ak-border-width) solid var(--ak-color-border);border-radius:14px;font-family:var(--ak-font-body);font-size:.85rem;letter-spacing:normal;text-transform:none;color:var(--ak-color-text);overflow-wrap:anywhere}`,
+  `.ak-main .ak-story-chips > a.ak-srcchip{background-image:none;padding-bottom:.25em;text-decoration:none}`,
+  `.ak-main .ak-story-chips > a.ak-srcchip:hover{border-color:var(--ak-color-accent)}`,
+  // Chips wrap in a box of their own, so a second line starts under the first
+  // chip. A column too narrow for both puts that box under the label.
+  `.ak-story-cites:has(> .ak-story-chips){align-items:baseline}`,
+  `.ak-story-chips{display:flex;flex:1 1 12rem;flex-wrap:wrap;align-items:center;gap:.35em;min-width:0}`,
+  // No more specific than the other separators, so a layout's own spacing wins.
+  storySeparator(':where(.ak-story-cites) > .ak-story-chips'),
   `.ak-srcchip-n{font-family:var(--ak-font-mono);font-weight:700;color:var(--ak-color-accent)}`,
-  `a.ak-srcchip > .ak-kind{border:0;padding:0;color:var(--ak-color-text-muted)}`,
-  `@media (max-width:768px),(pointer:coarse){a.ak-srcchip{min-height:44px}}`,
+  // The source's name leads; what kind it is follows more quietly.
+  `a.ak-srcchip > .ak-kind{border:0;padding:0;font-size:.7rem;font-weight:500;color:var(--ak-color-text-muted)}`,
+  `.ak-slide .ak-kind,.ak-slide a.ak-srcchip > .ak-kind{${SLIDE_LABEL_SIZE}}`,
+  // For a finger the drawn chip keeps its size and an unseen box around it makes
+  // the 44px target; the rows stand far enough apart that two never overlap.
+  `@media (max-width:768px),(pointer:coarse){a.ak-srcchip{position:relative}a.ak-srcchip::after{content:"";position:absolute;inset:calc(-8px - var(--ak-border-width)) 0}.ak-story-cites:has(> .ak-story-chips),.ak-story-chips{row-gap:16px}}`,
+  // Narrow: the label on its own line and one chip to a line, all on one edge.
+  `@media (max-width:768px){.ak-story-cites:has(> .ak-story-chips){flex-direction:column;align-items:flex-start}.ak-story-cites:has(> .ak-story-chips) > .ak-story-cites-label{margin-bottom:-8px}.ak-story-chips{flex:none;flex-direction:column;align-items:flex-start;max-width:100%}}`,
 ].join('\n');
 
 /** A listed source: the number the reader sees, what to call it and what it is. */
@@ -138,17 +153,24 @@ export function citationLinks(ids: readonly string[], context: RenderContext): s
   return ids.map((id) => numberedLink(id, entries.get(id), chrome)).join(' ');
 }
 
-/** A story's sources: one with a stated kind is named, the rest stay numbers. */
+/**
+ * A story's sources. Once one of them has a stated kind every one is named, so
+ * the row reads as one kind of thing, and the chips are grouped to wrap among
+ * themselves; a list of unnamed kinds stays numbers.
+ */
 export function sourceChips(ids: readonly string[], context: RenderContext): string {
   const entries = entriesOf(context);
   const chrome = chromeFor(context.ir.meta.locale);
-  return ids
+  const named = ids.some((id) => entries.get(id)?.kind !== undefined);
+  const chips = ids
     .map((id) => {
       const reference = entries.get(id);
-      if (reference?.kind === undefined) return numberedLink(id, reference, chrome);
-      return `<a class="ak-srcchip" href="#ref-${escapeAttribute(id)}"><span class="ak-srcchip-n">${reference.number}</span> <span>${escapeText(reference.name)}</span> ${kindLabel(reference.kind, chrome)}</a>`;
+      if (!named || reference === undefined) return numberedLink(id, reference, chrome);
+      const kind = kindLabel(reference.kind, chrome);
+      return `<a class="ak-srcchip" href="#ref-${escapeAttribute(id)}"><span class="ak-srcchip-n">${reference.number}</span> <span>${escapeText(reference.name)}</span>${kind === '' ? '' : ` ${kind}`}</a>`;
     })
     .join(' ');
+  return named ? `<span class="ak-story-chips">${chips}</span>` : chips;
 }
 
 /** Every `cites` value of a node: its own and its items'. */

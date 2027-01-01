@@ -12,7 +12,7 @@ import {
   TITLE_CHAR,
   wrapText,
 } from './chart-compact.js';
-import { type ChartHighlight, toneClass } from './chart-highlight.js';
+import { type ChartHighlight, isNamed, toneClass } from './chart-highlight.js';
 import { annotationLayer } from './chart-overlays.js';
 import {
   clampTo,
@@ -56,6 +56,8 @@ export interface PlotOptions {
   markers?: readonly ChartMarker[];
   annotations?: readonly ChartAnnotation[];
   highlight?: ChartHighlight | undefined;
+  /** Width of the drawing, when not the usual one. */
+  width?: number | undefined;
 }
 
 interface Box {
@@ -72,7 +74,7 @@ const meets = (a: Box, b: Box): boolean =>
 function sides(options: PlotOptions, right: number): Frame {
   const ticks = tickValues(options.bounds).map((value) => options.tick(value).length);
   const left = Math.ceil(Math.max(1, ...ticks) * CHAR) + 10;
-  return { width: COMPACT_WIDTH, height: 0, top: 0, right, bottom: 0, left };
+  return { width: options.width ?? COMPACT_WIDTH, height: 0, top: 0, right, bottom: 0, left };
 }
 
 interface Layout {
@@ -95,11 +97,13 @@ function layout(
   xAt: (x: string | number) => number | undefined,
   xName: (x: string | number) => string,
 ): Layout {
-  const yTitle = options.y ? wrapText(options.y) : [];
-  const xTitle = options.x ? wrapText(options.x) : [];
+  const across = edges.width;
+  const yTitle = options.y ? wrapText(options.y, across) : [];
+  const xTitle = options.x ? wrapText(options.x, across) : [];
   const markers = (options.markers ?? []).flatMap((marker) => {
     const x = xAt(marker.x);
-    return x === undefined ? [] : [{ x, lines: wrapText(`${marker.label} · ${xName(marker.x)}`) }];
+    const text = `${marker.label} · ${xName(marker.x)}`;
+    return x === undefined ? [] : [{ x, lines: wrapText(text, across) }];
   });
   const headings = [
     ...yTitle.map((text) => ({ text, kind: 'ak-chart-axis-title' })),
@@ -123,7 +127,7 @@ function layout(
     foot: xTitle
       .map(
         (text, index) =>
-          `<text class="ak-chart-axis-title" x="${within(centre, text.length * TITLE_CHAR)}" y="${
+          `<text class="ak-chart-axis-title" x="${within(centre, text.length * TITLE_CHAR, across)}" y="${
             frame.height - 6 - (xTitle.length - 1 - index) * TEXT_LINE
           }" text-anchor="middle">${escapeText(text)}</text>`,
       )
@@ -138,15 +142,15 @@ function layout(
 }
 
 /** A label centred on `x`, moved in from the edges of the drawing. */
-const within = (x: number, width: number, from = 0): number =>
-  round(Math.min(Math.max(x, from + width / 2), COMPACT_WIDTH - width / 2));
+const within = (x: number, width: number, across: number, from = 0): number =>
+  round(Math.min(Math.max(x, from + width / 2), across - width / 2));
 
 /** Category labels from the first to the last, skipping those with no room. */
 function categories(labels: readonly string[], frame: Frame): string {
   const placed = labels.map((label, index) => {
     const text = clipText(label, CATEGORY_CHARS);
     const width = text.length * CHAR;
-    const x = within(pointX(index, labels.length, frame), width);
+    const x = within(pointX(index, labels.length, frame), width, frame.width);
     return { text, x, left: x - width / 2, right: x + width / 2 };
   });
   const kept: typeof placed = [];
@@ -192,7 +196,7 @@ function points(marks: readonly Mark[], first: readonly number[], frame: Frame):
     const mark = marks[index];
     if (mark === undefined) continue;
     const width = mark.text.length * VALUE_CHAR;
-    const x = within(mark.cx, width, frame.left);
+    const x = within(mark.cx, width, frame.width, frame.left);
     for (const y of [mark.cy - 10, mark.cy + 20]) {
       const box = { left: x - width / 2, right: x + width / 2, top: y - 11, bottom: y + 3 };
       const inside = box.top >= 0 && box.bottom <= frame.height - frame.bottom + 4;
@@ -205,7 +209,8 @@ function points(marks: readonly Mark[], first: readonly number[], frame: Frame):
   return marks
     .map((mark, index) => {
       const shown = labels[index];
-      const x = shown?.x ?? within(mark.cx, mark.text.length * VALUE_CHAR, frame.left);
+      const fallback = within(mark.cx, mark.text.length * VALUE_CHAR, frame.width, frame.left);
+      const x = shown?.x ?? fallback;
       const y = shown?.y ?? round(mark.cy - 10);
       return `<circle class="ak-chart-point ${mark.tone}" tabindex="0" cx="${mark.cx}" cy="${mark.cy}" r="4"><title>${escapeText(
         mark.title,
@@ -340,10 +345,13 @@ const TREE_HEIGHT = 300;
 const KEY_ROW = 22;
 
 /** A squarer treemap; a cell too small for its text is named in a key below. */
-export function compactTreemap(slices: readonly CompactSlice[]): CompactDrawing {
+export function compactTreemap(
+  slices: readonly CompactSlice[],
+  width = COMPACT_WIDTH,
+): CompactDrawing {
   const rects = squarify(
     slices.map((slice) => slice.value),
-    { x: 0, y: 0, width: COMPACT_WIDTH, height: TREE_HEIGHT },
+    { x: 0, y: 0, width, height: TREE_HEIGHT },
   );
   const cells: string[] = [];
   const keys: string[] = [];
@@ -375,14 +383,15 @@ export function compactTreemap(slices: readonly CompactSlice[]): CompactDrawing 
         slice.label,
         slice.figure,
         y,
-        COMPACT_WIDTH - 16,
+        width - 16,
+        isNamed(tone),
       )}</g>`,
     );
   });
   return {
     body: `${cells.join('')}${keys.join('')}`,
     viewBox: {
-      width: COMPACT_WIDTH,
+      width,
       height: TREE_HEIGHT + (keys.length === 0 ? 0 : 8 + keys.length * KEY_ROW),
     },
   };

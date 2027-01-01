@@ -25,7 +25,7 @@ describe('story signals', () => {
     expect(html).toContain(
       '<li><span class="ak-signal-source">Hacker News</span> <strong>554 points</strong> <span class="ak-signal-basis">reported</span></li>',
     );
-    expect(html).toContain('<strong>≈581k views</strong>');
+    expect(html).toContain('<strong>≈581,000 views</strong>');
     expect(html).toContain('<strong>85.5%</strong>');
     expect(html.indexOf('ak-signals')).toBeLessThan(html.indexOf('</article>'));
   });
@@ -33,9 +33,28 @@ describe('story signals', () => {
   it('writes the words and figures in the page language', () => {
     const html = body(compile(doc(SIGNALS, 'vi')).html);
     expect(html).toContain('aria-label="Tín hiệu"');
-    expect(html).toContain('nền tảng công bố');
+    // A signal's source may be anyone, so the word must not name a platform.
+    expect(html).toContain('<span class="ak-signal-basis">nguồn công bố</span>');
+    expect(html).not.toContain('nền tảng');
     expect(html).toContain('ước tính');
     expect(html).toContain('<strong>85,5%</strong>');
+  });
+
+  it.each([
+    [1554, '1,554', '1.554'],
+    [1_250_000, '1,250,000', '1.250.000'],
+    [0.000000005, '0.000000005', '0,000000005'],
+    [-0.75, '-0.75', '-0,75'],
+    // Too long to print whole: a large number is compacted, a small one rounded.
+    [1_234_567_890_123, '1.2T', '1,2T'],
+    [0.30000000000000004, '0.3', '0,3'],
+    [-0.000012345678901, '-0.0000123', '-0,0000123'],
+    [1e-15, '1e-15', '1e-15'],
+    [1.5e-300, '1.5e-300', '1,5e-300'],
+  ])('prints %s as written, and never as zero', (value, english, vietnamese) => {
+    const signals = [{ source: 'X', value, basis: 'reported' }];
+    expect(body(compile(doc(signals)).html)).toContain(`<strong>${english}</strong>`);
+    expect(body(compile(doc(signals, 'vi')).html)).toContain(`<strong>${vietnamese}</strong>`);
   });
 
   it('adds its sheet only when a story has signals', () => {

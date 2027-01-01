@@ -71,6 +71,16 @@ blocks:
         summary: Installs failed for about two hours while mirrors kept serving cached packages.
         signals:
           - { source: Status page, value: 2, unit: hours, basis: reported }
+      - type: story
+        id: plugin-protocol
+        category: Editors
+        title: Plugin maintainers ask for one stable protocol
+        source: Tools desk
+        summary: Three editor teams want the same handshake, so a plugin is written once.
+        blocks:
+          - type: quote
+            text: Every release breaks one of the three, and we only find out from users.
+            cite: Maintainer of a formatter plugin
     aside:
       - type: digest-list
         title: In brief
@@ -79,3 +89,18 @@ blocks:
             text: A rewrite that formats a large repository in one pass.
           - title: Legacy command line
             text: The maintainers stop security fixes at the end of the year.
+          - title: Mirror checklist
+            text: Two public mirrors now publish how long they keep cached packages.
+          - title: Runner image update
+            text: The hosted build image moves to the current long-term release.
+          - title: Language server office hours
+            text: Open to anyone who maintains an editor plugin.
+          - title: Cache pricing review
+            text: The free tier limits are reviewed again after one month.
+      - type: digest-list
+        variant: ranked
+        title: Most discussed
+        items:
+          - { title: Open-weights release, href: '#open-weights', value: 1260 }
+          - { title: Registry outage, href: '#registry', value: 630 }
+          - { title: Build cache free tier, href: '#build-cache', value: 210 }

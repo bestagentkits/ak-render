@@ -243,7 +243,15 @@ summary in this order and computes nothing from it:
 - `quote`: `{text, attribution}`. The attribution is required.
 - `signals`: 1 to 4 `{source, value, unit?, basis}` with `basis` `reported` or
   `inferred`, such as points on a forum. Each shows with its own source and
-  basis, and counts from different sources are never added or compared.
+  basis, and counts from different sources are never added or compared. The
+  number prints as written (below).
+
+A signal value, and the value of a ranked `digest-list` item, prints with every
+digit, grouped in the page language (`1,554`, `0.000000005`), while that takes 12
+characters or fewer, sign and marks included. A longer one of a thousand or more
+is compacted (`1.2T`); a longer smaller one keeps three significant digits, in
+exponent form (`1e-15`) when that is still too long. A value that is not zero
+never prints as zero.
 
 A brief takes none of them. A hand-written `story` takes the same `signals`, and
 holds its figures, chart, quote or table in `blocks` (at most four of `chart`,

@@ -99,9 +99,22 @@ describe('digest-list variants', () => {
       ['Trace', '1'],
       ['Unmeasured', undefined],
     ]);
-    expect(list).toContain('>1.3k</');
+    expect(list).toContain('>1,260</');
     expect(list).toContain('Bars show relative interest within this list.');
     expect(list).toMatch(/class="ak-digest-bar" aria-hidden="true"/u);
+  });
+
+  it('prints a ranked value as written, and never as zero', () => {
+    const list = listOf(
+      html([
+        digest({ variant: 'ranked' }, [
+          { title: 'Large', value: 1554 },
+          { title: 'Tiny', value: 0.000000005 },
+        ]),
+      ]),
+    );
+    expect(list).toContain('<span class="ak-digest-value">1,554</span>');
+    expect(list).toContain('<span class="ak-digest-value">0.000000005</span>');
   });
 
   it('draws no level for a single measured item', () => {
@@ -126,7 +139,7 @@ describe('digest-list variants', () => {
     );
     const list = listOf(page);
     expect(list).toContain('Độ dài thanh thể hiện mức quan tâm tương đối trong danh sách này.');
-    expect(list).toContain('>1,5k</');
+    expect(list).toContain('>1.500</');
   });
 
   it('warns that a value outside a ranked list is not shown', () => {

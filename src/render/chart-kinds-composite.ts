@@ -157,6 +157,7 @@ export function heatmapChart(input: ChartInput, encoded: EncodedChart): KindRend
       figure: format(cell.value),
       title: `${encoded.rowLabels[cell.row] ?? ''} × ${input.labels[cell.column] ?? ''}: ${format(cell.value)}`,
     })),
+    input.compactWidth,
   );
   return {
     body: `${parts.join('')}${rowText}${columnText}`,
@@ -219,7 +220,7 @@ export function funnelChart(input: ChartInput, encoded: EncodedChart): KindRende
   return {
     body: parts.join(''),
     viewBox: { width: WIDTH, height: Math.max(1, input.labels.length) * FUNNEL_ROW },
-    compact: compactFunnel(stages, max),
+    compact: compactFunnel(stages, max, input.compactWidth),
     legend: [],
     summary: input.labels
       .map((label, index) => {

@@ -15,7 +15,7 @@
  */
 
 import type { FeatureModule } from '../../registry/block-module.js';
-import { steppedRules, UNIT as unit } from '../../render/style-units.js';
+import { steppedRules, UNIT as unit, WHEN_READ, wholeInStill } from '../../render/style-units.js';
 
 export const DIGEST_VARIANTS = ['briefs', 'highlights', 'ranked'] as const;
 export type DigestVariant = (typeof DIGEST_VARIANTS)[number];
@@ -37,6 +37,15 @@ const EXACT = 'print-color-adjust:exact;-webkit-print-color-adjust:exact';
 // Doubled class: these outrank the two-region rules of the `broadsheet` sheet.
 const RAIL = '.ak-block.ak-broadsheet[data-regions~="rail"]';
 const RAIL_ASIDE = `${RAIL}[data-regions~="aside"]`;
+// Only a rail with a link in it travels. Its scroll box is then worked from the
+// keyboard through what it holds; one with nothing to focus would hide its lower
+// part from a reader without a pointer, so it stays in the flow of the page.
+const TRAVELLING = `${RAIL} > .ak-bs-rail:has(a[href])`;
+// Room inside the scroll box for the focus ring of a link on its edge, taken
+// back by a margin so that nothing moves.
+const RING = unit(1);
+// The size of a figure in a story, which is as large as one in the rail is set.
+const RAIL_FIGURE = 'var(--ak-figure,calc(var(--ak-font-size-base) * 1.75))';
 
 const RAIL_CSS = [
   `.ak-bs-rail{display:flex;flex-direction:column;gap:var(--ak-gap);min-width:0}`,
@@ -44,6 +53,24 @@ const RAIL_CSS = [
   `.ak-bs-rail + .ak-bs-lead{padding-top:${unit(3)};border-top:${DOUBLE}}`,
   // Stories that follow the lead in its column are ruled off from it.
   `.ak-bs-rail + .ak-bs-lead > .ak-story + .ak-story{padding-top:${unit(2)};border-top:var(--ak-border-width) solid var(--ak-color-border)}`,
+  // The rail is narrow, so a figure there is never split inside its digits: the
+  // cells run one to a row unless the rail is wide, and a figure is set as large
+  // as its cell holds on one line, up to the size of a figure in a story. Only a
+  // value too long for any readable size still wraps.
+  `.ak-bs-rail .ak-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr))}`,
+  `.ak-bs-rail .ak-stats > .ak-stat{container-type:inline-size;min-width:0;padding:${unit(1.5)} ${unit(2)}}`,
+  `.ak-bs-rail .ak-stats .ak-stat dd{font-size:min(${RAIL_FIGURE},12cqi);overflow-wrap:anywhere}`,
+  // A list with long text is fitted to its cells by rules that outrank the one
+  // above and stop at the theme's size, so here they stop at the rail's. The
+  // class after the attribute outranks the headline metrics dialect too.
+  `.ak-main .ak-bs-rail .ak-stats[data-ak-fit].ak-stats{--ak-stat-cap:${RAIL_FIGURE}}`,
+  `.ak-bs-rail .ak-stats .ak-stat dd > a{max-width:100%;overflow-wrap:anywhere}`,
+  // A label word wider than its cell wraps rather than run out of it.
+  `.ak-bs-rail .ak-stats .ak-stat dt{overflow-wrap:anywhere}`,
+  `.ak-bs-rail .ak-stats .ak-stat dt::before{flex-shrink:0}`,
+  // An inverse band just above casts its shadow over the top of every column,
+  // and its deep padding leaves a slab around the one line it usually holds.
+  `[data-surface="inverse"]:has(+ ${RAIL}){box-shadow:none;padding-block:${unit(3)}}`,
   `@media (min-width:700px){`,
   `${RAIL}{grid-template-columns:minmax(0,1fr) minmax(0,2fr)}`,
   `${RAIL} > .ak-bs-rail{padding-right:${unit(3)}}`,
@@ -55,10 +82,26 @@ const RAIL_CSS = [
   `${RAIL}{grid-template-columns:minmax(0,1fr) minmax(0,3fr)}`,
   `${RAIL_ASIDE}{grid-template-columns:minmax(0,24fr) minmax(0,52fr) minmax(0,24fr)}`,
   `${RAIL_ASIDE} > .ak-bs-lead{padding-right:${unit(3)}}`,
+  // The rail is the short column, so its links and figures travel with the
+  // reader instead of leaving it empty beside a long lead. A rail taller than
+  // the window is capped to it and scrolls by itself, then hands the scroll
+  // back to the page, so none of it is ever held out of sight. A picture of the
+  // whole page cannot be scrolled, so there the rail stands at its full height.
+  `@media screen and (min-height:600px){`,
+  `${WHEN_READ} ${TRAVELLING}{align-self:start;position:sticky;top:${unit(2)};max-height:calc(100vh - ${unit(4)});overflow-y:auto;margin:calc(-1 * ${RING}) 0 calc(-1 * ${RING}) calc(-1 * ${RING});padding-block:${RING};padding-left:${RING};scroll-padding-block:${RING};scrollbar-width:thin;scrollbar-color:color-mix(in srgb,${INK} 28%,transparent) transparent}`,
+  // A capped column would otherwise squeeze a block that clips its own corners.
+  `${WHEN_READ} ${TRAVELLING} > *{flex-shrink:0}`,
+  `}`,
   // The two-across strip aligns to the start; the column stretches its blocks again.
   `${RAIL} > .ak-bs-aside{grid-column:auto;display:flex;flex-direction:column;align-items:stretch;margin-top:0;padding:0 0 0 ${unit(3)};border-top:0;border-left:${HAIRLINE}}`,
   `${RAIL} > .ak-bs-aside .ak-story[data-prominence="feature"] .ak-story-title{font-size:clamp(1.2rem,1.7vw,1.5rem)}`,
   `}`,
+  // Stories in the aside are ruled off like those under the lead, except where
+  // the aside runs two across.
+  `@media (min-width:1100px),(max-width:699px){.ak-bs-rail ~ .ak-bs-aside > .ak-story + .ak-story{padding-top:${unit(2)};border-top:var(--ak-border-width) solid var(--ak-color-border)}}`,
+  // The rail takes width from every column, so a still opens the charts and
+  // tables of all of them, and the tables beside the lead sit tighter too.
+  wholeInStill(RAIL, `${RAIL} > :not(.ak-bs-lead) .ak-table-wrap table`),
 ].join('\n');
 
 const sheet = (variant: DigestVariant): string => `.ak-digest[${digestMarkup(variant)}]`;
@@ -77,6 +120,8 @@ const HIGHLIGHTS_CSS = [
   `${HIGHLIGHTS} .ak-digest-item{position:relative;counter-increment:ak-digest;padding-left:2.2rem}`,
   `${HIGHLIGHTS} .ak-digest-item::before{content:counter(ak-digest);position:absolute;top:${unit(1)};left:0;color:var(--ak-color-accent);font-family:var(--ak-font-heading);font-size:1.6rem;font-weight:700;line-height:1.1;font-variant-numeric:tabular-nums}`,
   `${HIGHLIGHTS} .ak-digest-kicker{color:${MUTED};${MONO};font-weight:700;letter-spacing:.08em;text-transform:uppercase}`,
+  // A linked highlight is told apart without a pointer over it.
+  `${HIGHLIGHTS} .ak-digest-title-line a{text-decoration-line:underline;text-decoration-color:var(--ak-color-accent);text-decoration-thickness:2px;text-underline-offset:.18em}`,
   touchTarget('highlights'),
   `@media (max-width:768px){${HIGHLIGHTS} .ak-digest-item::before{top:13px}}`,
 ].join('\n');
@@ -84,12 +129,16 @@ const HIGHLIGHTS_CSS = [
 const RANKED = sheet('ranked');
 const RANKED_CSS = [
   `${RANKED} .ak-digest-note{margin:0;color:${MUTED};font-size:.8rem;line-height:1.4}`,
-  `${RANKED} .ak-digest-item{position:relative;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:baseline;column-gap:.75em;padding-left:2rem}`,
-  `${RANKED} .ak-digest-item[data-ak-rank]::before{content:attr(data-ak-rank);position:absolute;top:${unit(1)};left:0;color:var(--ak-color-accent);${MONO};font-size:.85rem;font-weight:700;font-variant-numeric:tabular-nums}`,
-  `${RANKED} .ak-digest-item > :is(.ak-digest-date,.ak-digest-bar,.ak-digest-text){grid-column:1 / -1}`,
+  `${RANKED} .ak-digest-item{display:grid;grid-template-columns:1.25rem minmax(0,1fr) auto;align-items:baseline;column-gap:.75em}`,
+  // The number is a column of its own, so it shares the title's baseline.
+  `${RANKED} .ak-digest-item[data-ak-rank]::before{content:attr(data-ak-rank);grid-column:1;color:var(--ak-color-accent);${MONO};font-size:.85rem;font-weight:700;font-variant-numeric:tabular-nums}`,
+  `${RANKED} .ak-digest-item[data-ak-rank]:has(> .ak-digest-date)::before{grid-row:2}`,
+  `${RANKED} .ak-digest-item > :is(.ak-digest-date,.ak-digest-bar,.ak-digest-text){grid-column:2 / -1}`,
+  `${RANKED} .ak-digest-title-line{grid-column:2}`,
   touchTarget('ranked'),
-  `@media (max-width:768px){${RANKED} .ak-digest-item[data-ak-rank]::before{top:13px}}`,
-  `${RANKED} .ak-digest-value{font-weight:700;font-variant-numeric:tabular-nums;text-align:right}`,
+  // A short list would leave its box narrower than the digest above it.
+  `@media (min-width:1100px){.ak-bs-aside:has(${RANKED}) .ak-digest{align-self:stretch}}`,
+  `${RANKED} .ak-digest-value{grid-column:3;font-weight:700;font-variant-numeric:tabular-nums;text-align:right}`,
   `${RANKED} .ak-digest-bar{display:block;height:6px;margin:.2em 0;border-radius:999px;overflow:hidden;background:color-mix(in srgb,${INK} 10%,transparent);${EXACT}}`,
   `${RANKED} .ak-digest-fill{display:block;height:100%;background:var(--ak-color-accent);${EXACT}}`,
   `${RANKED} .ak-digest-fill[data-ak-pct="0"]{display:none}`,

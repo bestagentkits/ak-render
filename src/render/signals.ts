@@ -5,15 +5,21 @@
  * this markup or its sheet.
  */
 
-import { formatValue } from '../data/format-value.js';
+import { listedNumber } from '../data/format-value.js';
 import type { NumberMarks } from '../data/number-marks.js';
 import type { JsonValue } from '../json.js';
 import { enumStr, list, num, obj, str } from '../registry/define-helpers.js';
 import type { PropSchema } from '../registry/prop-schema.js';
-import type { Chrome } from './chrome-strings.js';
+import type { Chrome, ChromeKey } from './chrome-strings.js';
 import { escapeText } from './escape.js';
+import { SLIDE_LABEL_SIZE, storySeparator } from './style-units.js';
 
 export const SIGNAL_BASES = ['reported', 'inferred'] as const;
+
+const BASIS_WORDS: Readonly<Record<(typeof SIGNAL_BASES)[number], ChromeKey>> = {
+  reported: 'reported|signal',
+  inferred: 'inferred',
+};
 
 /** Most signals one story states. */
 export const MAX_SIGNALS = 4;
@@ -60,9 +66,9 @@ export function entrySignals(value: unknown): Signal[] {
   );
 }
 
-/** "554 points", "≈581k views" or "85.5%": an inferred figure says so twice. */
+/** "554 points", "≈581,000 views" or "85.5%": an inferred figure says so twice. */
 function figure(signal: Signal, marks: NumberMarks): string {
-  const amount = formatValue(signal.value, { format: 'compact', marks });
+  const amount = listedNumber(signal.value, marks);
   const unit = signal.unit ?? '';
   const gap = unit === '' || unit === '%' ? '' : ' ';
   return `${signal.basis === 'inferred' ? '≈' : ''}${amount}${gap}${unit}`;
@@ -71,7 +77,7 @@ function figure(signal: Signal, marks: NumberMarks): string {
 /** Each signal as one line of plain words, for an outline or a transcript. */
 export function signalLines(value: unknown, chrome: Chrome, marks: NumberMarks): string[] {
   return entrySignals(value).map(
-    (signal) => `${signal.source}: ${figure(signal, marks)} (${chrome(signal.basis)})`,
+    (signal) => `${signal.source}: ${figure(signal, marks)} (${chrome(BASIS_WORDS[signal.basis])})`,
   );
 }
 
@@ -82,18 +88,20 @@ export function signalList(
 ): string {
   const items = entrySignals(entry.signals).map(
     (signal) =>
-      `<li><span class="ak-signal-source">${escapeText(signal.source)}</span> <strong>${escapeText(figure(signal, marks))}</strong> <span class="ak-signal-basis">${chrome(signal.basis)}</span></li>`,
+      `<li><span class="ak-signal-source">${escapeText(signal.source)}</span> <strong>${escapeText(figure(signal, marks))}</strong> <span class="ak-signal-basis">${chrome(BASIS_WORDS[signal.basis])}</span></li>`,
   );
   return items.length === 0
     ? ''
     : `<ul ${SIGNAL_MARKUP} aria-label="${chrome('Signals')}">${items.join('')}</ul>`;
 }
 
-// 0.85rem keeps the smallest words above the reading floor, on a slide too.
+// The figure is the datum, so it is set above the words that place it.
 export const SIGNAL_CSS = [
-  `.ak-signals{display:flex;flex-wrap:wrap;gap:.35em 1.5em;margin:0;padding:.5em 0 0;border-top:var(--ak-border-width) solid var(--ak-color-border);list-style:none;color:var(--ak-color-text-muted);font-size:.85rem;line-height:1.5;overflow-wrap:anywhere}`,
+  `.ak-signals{display:flex;flex-wrap:wrap;gap:.35em 1.5em;margin:0;padding:.5em 0 0;border-top:var(--ak-border-width) solid var(--ak-color-border);list-style:none;color:var(--ak-color-text-muted);font-size:.75rem;line-height:1.5;overflow-wrap:anywhere}`,
   `.ak-signals > li{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 .4em;min-width:0}`,
-  `.ak-signal-source{font-family:var(--ak-font-mono);font-weight:700;letter-spacing:.06em;text-transform:uppercase}`,
-  `.ak-signals strong{color:var(--ak-color-text);font-variant-numeric:tabular-nums}`,
+  `.ak-signal-source{font-family:var(--ak-font-mono);font-size:.72rem;font-weight:500;letter-spacing:.08em;text-transform:uppercase}`,
+  `.ak-signals strong{color:var(--ak-color-text);font-size:.95rem;font-weight:700;font-variant-numeric:tabular-nums}`,
   `.ak-signal-basis{font-style:italic}`,
+  storySeparator('.ak-signals'),
+  `.ak-slide .ak-signals,.ak-slide .ak-signal-source,.ak-slide .ak-signals strong{${SLIDE_LABEL_SIZE}}`,
 ].join('\n');

@@ -152,6 +152,7 @@ export function histogramChart(input: ChartInput, encoded: EncodedChart): KindRe
             annotations: encoded.annotations.map((note) => ({ ...note, x: binOf(note.x) })),
             categories: counts.map((_, index) => String(index)),
           },
+          input.compactWidth,
         );
   return {
     ...(narrow === undefined ? {} : { compact: narrow }),
@@ -268,7 +269,14 @@ export function waterfallChart(input: ChartInput, encoded: EncodedChart): KindRe
       frame,
     )}${parts.join('')}${axisTitles(frame, encoded.x.label, encoded.y.label)}`,
     viewBox: frame,
-    compact: compactWaterfall(rows, bounds, encoded.markers, encoded.annotations, labels),
+    compact: compactWaterfall(
+      rows,
+      bounds,
+      encoded.markers,
+      encoded.annotations,
+      labels,
+      input.compactWidth,
+    ),
     legend: [
       { label: chrome('Increase'), swatch: 'ak-chart-up' },
       { label: chrome('Decrease'), swatch: 'ak-chart-down' },

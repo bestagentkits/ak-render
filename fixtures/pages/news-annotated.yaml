@@ -1,7 +1,7 @@
 version: 1
 
 meta:
-  title: The Signal Desk
+  title: The Release Desk
   description: A short technology digest in which each item says why it matters, what limits it and how settled it is
   locale: en
 
@@ -13,7 +13,7 @@ policy:
 
 blocks:
   - type: publication-header
-    name: The Signal Desk
+    name: The Release Desk
     date: '2026-10-14'
     issue: No. 12
     tagline: What changed, and how sure we are
@@ -32,31 +32,43 @@ blocks:
     id: news
     title: News
     blocks:
-      - type: story
-        id: cold-start
-        prominence: lead
-        category: Infrastructure
-        title: Edge runtime starts cold functions in under a millisecond, its maintainers report
-        source: Technology desk
-        status: [new, vendor-reported]
-        summary: The new release restores a saved heap instead of booting the interpreter again.
-        why: Short functions spend much of their time starting up, so a faster start changes which workloads fit at the edge.
-        caveat: The figure comes from the project's own benchmark on one machine type, and nobody else has reproduced it yet.
-        body: |
-          The maintainers describe a snapshot taken after module initialisation. A new instance maps that snapshot and continues from it.
+      - type: editorial-layout
+        id: front-page
+        lead:
+          - type: story
+            id: cold-start
+            prominence: lead
+            category: Infrastructure
+            title: Edge runtime starts cold functions in under a millisecond, its maintainers report
+            source: Technology desk
+            status: [new, vendor-reported]
+            summary: The new release restores a saved heap instead of booting the interpreter again.
+            why: Short functions spend much of their time starting up, so a faster start changes which workloads fit at the edge.
+            caveat: The figure comes from the project's own benchmark on one machine type, and nobody else has reproduced it yet.
+            body: |
+              The maintainers describe a snapshot taken after module initialisation. A new instance maps that snapshot and continues from it.
 
-          Applications that open connections during start-up still pay for them, because a socket cannot be saved in a snapshot.
-        cites: [release-notes, bench-thread]
-      - type: story
-        id: registry-outage
-        prominence: feature
-        category: Supply chain
-        title: Registry outage traced to an expired certificate
-        source: Operations desk
-        status: [developing]
-        summary: Installs failed for about two hours while mirrors kept serving cached packages.
-        why: Builds that pin a mirror carried on; builds that did not were blocked.
-        cites: [status-page, trade-report]
+              Applications that open connections during start-up still pay for them, because a socket cannot be saved in a snapshot.
+            cites: [release-notes, bench-thread]
+        secondary:
+          - type: story
+            id: registry-outage
+            prominence: feature
+            category: Supply chain
+            title: Registry outage traced to an expired certificate
+            source: Operations desk
+            status: [developing]
+            summary: Installs failed for about two hours while mirrors kept serving cached packages.
+            why: Builds that pin a mirror carried on; builds that did not were blocked.
+            cites: [status-page, trade-report]
+          - type: story
+            id: runner-image
+            category: Tools
+            title: Hosted build image moves to the current long-term release
+            source: Operations desk
+            status: [updated]
+            summary: Jobs that name the old image keep it until the end of March.
+            caveat: Self-hosted runners are not changed, so a pinned toolchain still needs its own update.
 
   - type: section
     id: tools

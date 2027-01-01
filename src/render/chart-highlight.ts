@@ -7,8 +7,10 @@
  * reader can still tell which is which: `series` fades the other series,
  * `group` (a category of a several-series chart) the other categories, and
  * `label` on a pie or donut the other slices. On a single series with no
- * legend, `label` draws the named mark in the accent and quiets the rest. A
- * chart with no highlight gets the same classes as ever, and no sheet.
+ * legend, `label` draws the named mark in the accent and quiets the rest. The
+ * words and figures of a named row are set bold, which carries the emphasis
+ * without colour. A chart with no highlight gets the same classes as ever, and
+ * no sheet.
  */
 
 import { seriesClass } from './chart-scales.js';
@@ -74,6 +76,16 @@ export function toneClass(
   return named ? `${tone} ak-chart-hi` : tone;
 }
 
+/** Whether the highlight names the mark that carries this class list. */
+export function isNamed(tone: string): boolean {
+  return tone.endsWith(' ak-chart-hi');
+}
+
+/** The classes of the text that names or figures a mark: bold when picked out. */
+export function textClass(classes: string, named: boolean): string {
+  return named ? `${classes} ak-chart-hi` : classes;
+}
+
 /** The chart's text summary, naming what is picked out. */
 export function withHighlightNote(
   summary: string,
@@ -100,12 +112,16 @@ export const CHART_HIGHLIGHT_CSS = [
   `${ACCENTED} .ak-chart-hi{--ak-series:var(--ak-color-accent)}`,
   // Lines and points fade only when a whole series is named: a named category
   // leaves the lines as they are and stands its points out.
-  `${KEYED} :is(.ak-chart-bar,.ak-chart-slice,.ak-chart-dot,.ak-chart-line,.ak-chart-point,.ak-chart-area,.ak-chart-swatch):not(.ak-chart-hi,:hover,:focus-visible){opacity:.4}`,
-  `.ak-chart[data-ak-highlight="group"] :is(.ak-chart-bar,.ak-chart-dot,.ak-chart-point):not(.ak-chart-hi,:hover,:focus-visible){opacity:.35}`,
-  // Flat fills, so the accent is not eased away; the outline repeats the
-  // emphasis for a reader who cannot tell the colours apart.
+  `${KEYED} :is(.ak-chart-bar,.ak-chart-slice,.ak-chart-dot,.ak-chart-line,.ak-chart-point,.ak-chart-area,.ak-chart-swatch):not(.ak-chart-hi,:hover,:focus-visible){opacity:.6}`,
+  `.ak-chart[data-ak-highlight="group"] :is(.ak-chart-bar,.ak-chart-dot,.ak-chart-point):not(.ak-chart-hi,:hover,:focus-visible){opacity:.6}`,
+  // Flat fills, so the accent is not eased away; a hairline outline and the
+  // bold words repeat the emphasis for a reader who cannot tell colours apart.
   `${CHART} .ak-chart-bar{fill:var(--ak-series,var(--ak-c0))}`,
-  `${CHART} :is(.ak-chart-bar,.ak-chart-slice).ak-chart-hi{stroke:var(--ak-color-text);stroke-width:1.5}`,
+  `${CHART} .ak-chart-label.ak-chart-hi{fill:var(--ak-color-text);font-weight:700}`,
+  `${CHART} :is(.ak-chart-bar,.ak-chart-slice).ak-chart-hi{stroke:var(--ak-color-text);stroke-width:1}`,
+  // A named stack takes one outline round the whole of it, not one a segment.
+  `${CHART}:is([data-ak-kind="stacked-bar"],[data-ak-kind="stacked-bar-100"]):not([data-ak-highlight="series"]) .ak-chart-bar.ak-chart-hi{stroke:none}`,
+  `${CHART} .ak-chart-frame{fill:none;stroke:var(--ak-color-text);stroke-width:1;pointer-events:none}`,
   `${CHART} .ak-chart-line.ak-chart-hi{stroke-width:4}`,
   `.ak-chart[data-ak-highlight="label"] .ak-chart-point.ak-chart-hi{fill:var(--ak-series);stroke:var(--ak-color-text);stroke-width:1.5;r:6px}`,
   `${CHART} .ak-chart-cell.ak-chart-hi{fill:color-mix(in srgb,var(--ak-series,var(--ak-c0)) 38%,var(--ak-color-surface));stroke-width:3}`,

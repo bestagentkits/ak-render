@@ -152,6 +152,7 @@ export function categoryLabels(
   labels: string[],
   position: (index: number) => number,
   frame: Frame,
+  named?: number,
 ): string {
   const parts: string[] = [];
   const shown = thinnedLabelIndexes(labels.length);
@@ -160,7 +161,7 @@ export function categoryLabels(
     const label = labels[index] ?? '';
     const room = rooms.get(index);
     parts.push(
-      `<text class="ak-chart-label" x="${position(index)}" y="${frame.height - frame.bottom + 20}" text-anchor="middle">${escapeText(
+      `<text class="ak-chart-label${index === named ? ' ak-chart-hi' : ''}" x="${position(index)}" y="${frame.height - frame.bottom + 20}" text-anchor="middle">${escapeText(
         room === undefined ? label : clipText(label, room),
       )}</text>`,
     );

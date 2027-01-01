@@ -123,7 +123,7 @@ describe('source kinds', () => {
     expect(html).toContain('<p class="ak-ref-meta">Someone</p>');
   });
 
-  it('turns a story citation of a source with a kind into a named chip', () => {
+  it('turns every story citation into a named chip when any of them has a kind', () => {
     const html = body(
       compile(
         doc([{ type: 'story', title: 'T', cites: ['lab', 'wire', 'blog'] }, REFERENCES], 'vi'),
@@ -134,8 +134,19 @@ describe('source kinds', () => {
     );
     // With no publisher the chip takes the entry's title.
     expect(html).toContain('<span class="ak-srcchip-n">2</span> <span>Wire report</span>');
-    // A source with no kind keeps its numbered citation.
-    expect(html).toContain('<a class="ak-cite" href="#ref-blog" aria-label="Nguồn 3">3</a>');
+    // A source with no kind is a chip beside the others, with no kind word.
+    expect(html).toContain(
+      '<a class="ak-srcchip" href="#ref-blog"><span class="ak-srcchip-n">3</span> <span>Someone</span></a>',
+    );
+    expect(html).not.toContain('class="ak-cite"');
+  });
+
+  it('keeps numbered citations in a story whose sources name no kind', () => {
+    const html = body(
+      compile(doc([{ type: 'story', title: 'T', cites: ['blog'] }, REFERENCES])).html,
+    );
+    expect(html).toContain('<a class="ak-cite" href="#ref-blog"');
+    expect(html).not.toContain('class="ak-srcchip"');
   });
 
   it('keeps numbered citations outside stories, and adds no sheet without a kind', () => {

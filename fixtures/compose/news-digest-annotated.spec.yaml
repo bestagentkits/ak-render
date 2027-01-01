@@ -1,12 +1,12 @@
 version: 1
 meta:
-  title: The Agent Ledger
+  title: The Build Sheet
 theme:
   preset: newspaper
 blocks:
   - type: publication-header
     id: masthead
-    name: The Agent Ledger
+    name: The Build Sheet
     date: 2026-12-21
     issue: No. 149
     tagline: Tools, models and the people who ship them

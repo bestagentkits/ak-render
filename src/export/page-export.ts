@@ -38,6 +38,7 @@ import {
   probeScenes,
   unsignalledFrames,
   withHighQuality,
+  withStillMark,
 } from './export-ready.js';
 import { PngStitcher, readPngTile, type StitchIo } from './png-stitch.js';
 import { guardSignals, type SignalGuard } from './signal-guard.js';
@@ -303,7 +304,7 @@ async function exportToFile(options: ExportOptions, signals: SignalGuard): Promi
     page.on('pageerror', (error) => {
       pageError ??= firstLine(error);
     });
-    const html = withHighQuality(options.html);
+    const html = withStillMark(withHighQuality(options.html));
     await page.route('**/*', (handle) =>
       serveVirtualPage(handle, html, options.baseDir, {
         blocked: () => {

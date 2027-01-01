@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { pageIndex } from '../../src/render/page-index.js';
 import { normalize } from '../../src/spec/normalize.js';
+import { validate } from '../../src/spec/validate.js';
 
 const SPEC = `version: 1
 meta:
@@ -76,5 +77,45 @@ describe('page index', () => {
       headline: 'Numbers',
       wordCount: 3,
     });
+  });
+});
+
+describe('an id that an entry headline already takes', () => {
+  const page = (blocks: unknown[]) =>
+    validate({ version: 1, meta: { title: 'Index' }, blocks }).diagnostics;
+  const story = (id: string) => ({ type: 'story', id, title: `Story ${id}`, summary: 'One.' });
+  const digest = {
+    type: 'digest-list',
+    id: 'list',
+    title: 'Briefs',
+    items: [{ title: 'A brief' }],
+  };
+
+  it.each([
+    ['a story', story('a-title')],
+    ['a card', { type: 'card', id: 'a-title', title: 'Card' }],
+    ['a section', { type: 'section', id: 'a-title', title: 'Section' }],
+  ])('warns when %s has it', (_kind, block) => {
+    expect(page([story('a'), block])).toEqual([
+      expect.objectContaining({
+        severity: 'warning',
+        path: '$.blocks[1].id',
+        message: expect.stringContaining('#a-title lands on the headline of "a"'),
+      }),
+    ]);
+  });
+
+  it('warns when the headline is the title of a digest list', () => {
+    expect(page([digest, story('list-title')]).map((found) => found.path)).toEqual([
+      '$.blocks[1].id',
+    ]);
+  });
+
+  it('says nothing about ids no headline takes', () => {
+    // No title, so the digest list takes no id; nothing else is named `x`.
+    const untitled = { ...digest, title: undefined };
+    expect(page([untitled, story('list-title'), story('x-title'), story('a')])).toEqual([]);
+    // A block that no link can be aimed at does not miss one.
+    expect(page([story('a'), { type: 'text', id: 'a-title', text: 'Words' }])).toEqual([]);
   });
 });

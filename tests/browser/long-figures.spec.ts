@@ -236,6 +236,44 @@ for (const [name, host] of Object.entries(HOSTS)) {
   });
 }
 
+// A rail is a summary column: its figures stop at the size of a figure in a
+// story, and a fitted one is no exception.
+for (const preset of [undefined, 'crimson-press', 'newspaper', 'terminal-mono']) {
+  test(`a long figure in a rail keeps to the rail's size (${preset ?? 'default'})`, async ({
+    page,
+  }) => {
+    const spec = doc(
+      [
+        {
+          type: 'editorial-layout',
+          rail: [FIGURES],
+          lead: [{ type: 'story', title: 'Lead', summary: 'Body of the lead story.' }],
+          secondary: [{ type: 'story', title: 'Second', summary: 'Body of the second story.' }],
+          aside: [{ type: 'text', text: 'Aside.' }],
+        },
+      ],
+      preset,
+    );
+    await open(page, `rail-figures-${preset ?? 'default'}`, spec, 320);
+    for (const width of [320, 390, 768, 1100, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      for (const entry of await words(page)) {
+        expect(entry.lines, `${entry.word} at ${width}px`).toBe(1);
+        expect(entry.inside, `${entry.word} stays in its cell at ${width}px`).toBe(true);
+      }
+      const over = await page.$$eval('.ak-bs-rail .ak-stat dd', (figures) => {
+        const cap = 1.75 * parseFloat(getComputedStyle(document.body).fontSize);
+        return figures.map((figure) => parseFloat(getComputedStyle(figure).fontSize) - cap);
+      });
+      expect(over).toHaveLength(FIGURES.items.length);
+      expect(Math.max(...over), `past the rail's figure size at ${width}px`).toBeLessThanOrEqual(
+        0.5,
+      );
+      expect(await sideways(page), `sideways scroll at ${width}px`).toBeLessThanOrEqual(0);
+    }
+  });
+}
+
 // Number formatters group digits with spaces a line cannot break at.
 for (const preset of [undefined, 'crimson-press']) {
   test(`figures grouped with spaces stay in their cells (${preset ?? 'default'})`, async ({
