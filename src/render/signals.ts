@@ -10,10 +10,15 @@ import type { NumberMarks } from '../data/number-marks.js';
 import type { JsonValue } from '../json.js';
 import { enumStr, list, num, obj, str } from '../registry/define-helpers.js';
 import type { PropSchema } from '../registry/prop-schema.js';
-import type { Chrome } from './chrome-strings.js';
+import type { Chrome, ChromeKey } from './chrome-strings.js';
 import { escapeText } from './escape.js';
 
 export const SIGNAL_BASES = ['reported', 'inferred'] as const;
+
+const BASIS_WORDS: Readonly<Record<(typeof SIGNAL_BASES)[number], ChromeKey>> = {
+  reported: 'reported|signal',
+  inferred: 'inferred',
+};
 
 /** Most signals one story states. */
 export const MAX_SIGNALS = 4;
@@ -71,7 +76,8 @@ function figure(signal: Signal, marks: NumberMarks): string {
 /** Each signal as one line of plain words, for an outline or a transcript. */
 export function signalLines(value: unknown, chrome: Chrome, marks: NumberMarks): string[] {
   return entrySignals(value).map(
-    (signal) => `${signal.source}: ${figure(signal, marks)} (${chrome(signal.basis)})`,
+    (signal) =>
+      `${signal.source}: ${figure(signal, marks)} (${chrome(BASIS_WORDS[signal.basis])})`,
   );
 }
 
@@ -82,7 +88,7 @@ export function signalList(
 ): string {
   const items = entrySignals(entry.signals).map(
     (signal) =>
-      `<li><span class="ak-signal-source">${escapeText(signal.source)}</span> <strong>${escapeText(figure(signal, marks))}</strong> <span class="ak-signal-basis">${chrome(signal.basis)}</span></li>`,
+      `<li><span class="ak-signal-source">${escapeText(signal.source)}</span> <strong>${escapeText(figure(signal, marks))}</strong> <span class="ak-signal-basis">${chrome(BASIS_WORDS[signal.basis])}</span></li>`,
   );
   return items.length === 0
     ? ''

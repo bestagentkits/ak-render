@@ -33,7 +33,9 @@ describe('story signals', () => {
   it('writes the words and figures in the page language', () => {
     const html = body(compile(doc(SIGNALS, 'vi')).html);
     expect(html).toContain('aria-label="Tín hiệu"');
-    expect(html).toContain('nền tảng công bố');
+    // A signal's source may be anyone, so the word must not name a platform.
+    expect(html).toContain('<span class="ak-signal-basis">nguồn công bố</span>');
+    expect(html).not.toContain('nền tảng');
     expect(html).toContain('ước tính');
     expect(html).toContain('<strong>85,5%</strong>');
   });

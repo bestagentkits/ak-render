@@ -4,7 +4,9 @@
  *
  * A fixed table keyed by the English wording, never `Intl` or the host locale,
  * so a document reads the same on every machine. English, and a language with
- * no table, get the key itself, which keeps their output unchanged.
+ * no table, get the key itself, which keeps their output unchanged. Where one
+ * English wording needs two translations, a key names its context after `|`,
+ * which English leaves out.
  */
 
 const VI = {
@@ -268,6 +270,8 @@ const VI = {
   Signals: 'Tín hiệu',
   'Highlighted: {name}.': 'Nổi bật: {name}.',
   reported: 'nền tảng công bố',
+  // A story's signal may come from any source, not only a platform.
+  'reported|signal': 'nguồn công bố',
   inferred: 'ước tính',
   'another platform': 'nền tảng khác',
   '{count} {noun} on {platform}': '{count} {noun} trên {platform}',
@@ -544,7 +548,7 @@ const TABLES: ReadonlyMap<string, Readonly<Record<string, string>>> = new Map([[
 export function chromeFor(lang: string | undefined): Chrome {
   const table = TABLES.get((lang ?? '').toLowerCase().split(/[-_]/u)[0] ?? '');
   return (key, values) => {
-    const template = table?.[key] ?? key;
+    const template = table?.[key] ?? (key.split('|', 1)[0] as string);
     if (values === undefined) return template;
     return template.replace(/\{(\w+)\}/gu, (slot, name: string) =>
       Object.hasOwn(values, name) ? String(values[name]) : slot,
