@@ -4,7 +4,7 @@
  * highlights that link to entries on the page, or ranked by a value.
  */
 
-import { formatValue } from '../../data/format-value.js';
+import { listedNumber } from '../../data/format-value.js';
 import { numberMarks } from '../../data/number-marks.js';
 import type { IrNode } from '../../ir.js';
 import type { JsonValue } from '../../json.js';
@@ -139,7 +139,7 @@ export const digestListBlock: BlockModule = {
           `<span class="ak-digest-title-line">${href === '' ? label : anchor(href, label)}</span>`,
           value === undefined
             ? ''
-            : `<span class="ak-digest-value">${escapeText(formatValue(value, { format: 'compact', marks }))}</span>`,
+            : `<span class="ak-digest-value">${escapeText(listedNumber(value, marks))}</span>`,
           value === undefined || scale === 0
             ? ''
             : `<span class="ak-digest-bar" aria-hidden="true"><span class="ak-digest-fill" data-ak-pct="${level(value, scale)}"></span></span>`,

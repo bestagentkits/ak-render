@@ -5,7 +5,7 @@
  * this markup or its sheet.
  */
 
-import { formatValue } from '../data/format-value.js';
+import { listedNumber } from '../data/format-value.js';
 import type { NumberMarks } from '../data/number-marks.js';
 import type { JsonValue } from '../json.js';
 import { enumStr, list, num, obj, str } from '../registry/define-helpers.js';
@@ -65,9 +65,9 @@ export function entrySignals(value: unknown): Signal[] {
   );
 }
 
-/** "554 points", "≈581k views" or "85.5%": an inferred figure says so twice. */
+/** "554 points", "≈581,000 views" or "85.5%": an inferred figure says so twice. */
 function figure(signal: Signal, marks: NumberMarks): string {
-  const amount = formatValue(signal.value, { format: 'compact', marks });
+  const amount = listedNumber(signal.value, marks);
   const unit = signal.unit ?? '';
   const gap = unit === '' || unit === '%' ? '' : ' ';
   return `${signal.basis === 'inferred' ? '≈' : ''}${amount}${gap}${unit}`;

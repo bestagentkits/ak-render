@@ -132,6 +132,31 @@ export function groupedNumber(
   return `${negative ? '-' : ''}${withMarks(body, marks)}`;
 }
 
+/** Longest figure, marks and sign included, that a list prints whole. */
+const LISTED_WIDTH = 12;
+
+/** Every digit of a number, grouped, or nothing when it runs past any list. */
+function everyDigit(value: number, marks: NumberMarks | undefined): string | undefined {
+  const [mantissa = '', exponent = '0'] = value.toExponential().split('e');
+  const places = Math.max(0, mantissa.replace(/\D/gu, '').length - 1 - Number(exponent));
+  return places > LISTED_WIDTH ? undefined : groupedNumber(value, places, places, marks);
+}
+
+/**
+ * A figure a page lists as its author wrote it: every digit while that is short.
+ * A longer one from a thousand up is compacted (`1.2T`), and a longer smaller
+ * one keeps three significant digits, so a value above zero never reads as 0.
+ */
+export function listedNumber(value: number, marks?: NumberMarks): string {
+  const whole = everyDigit(value, marks);
+  if (whole !== undefined && whole.length <= LISTED_WIDTH) return whole;
+  if (Math.abs(value) >= 1000) return formatValue(value, { format: 'compact', marks });
+  const rounded = Number(value.toPrecision(3));
+  const short = everyDigit(rounded, marks);
+  if (short !== undefined && short.length <= LISTED_WIDTH) return short;
+  return withMarks(rounded.toExponential(), marks);
+}
+
 function withUnit(text: string, unit: string | undefined): string {
   return unit === undefined || unit === '' ? text : `${text} ${unit}`;
 }
