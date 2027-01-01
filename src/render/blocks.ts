@@ -17,6 +17,7 @@ import { entryNotes, statusFlags } from './annotations.js';
 import {
   blockedReason,
   element,
+  exhibitTitleLevel,
   figureCaption,
   heading,
   imageReferenceAllowed,
@@ -420,7 +421,7 @@ const RENDERERS: Record<string, Renderer> = {
       'section',
       nodeAttributes(node, { class: 'ak-block' }),
       [
-        titleHeader(node),
+        titleHeader(node, exhibitTitleLevel(node, context.byId)),
         items.length === 0
           ? ''
           : `<dl class="ak-stats">${items

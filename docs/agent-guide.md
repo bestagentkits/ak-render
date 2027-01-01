@@ -500,6 +500,12 @@ rendering never needs the token or the network.
   never infers a label from wording. `compose` takes the same fields (see
   [compose](compose.md#why-caveat-status-and-source-kind)). A link to `#<id>`
   of a story or titled card reaches its headline.
+- Put a story's evidence inside it. A `story` holds up to four `blocks`
+  (`chart`, `stats`, `kpi`, `data-table`, `benchmark-comparison`, `quote`,
+  `image`, `callout`, `text`) and up to four `signals`
+  (`{source, value, unit?, basis}`). Set `highlight` on a `chart` to the series
+  or category the headline is about; a name that matches neither is a warning.
+  In `compose` write `figures`, `compare`, `quote` and `signals` instead.
 - For community buzz or reactions, quote posts in a `social-feed` (or one
   `social-post`) instead of retyping them into cards. Supply what the post
   says; the compiler draws a static card with no frame or platform script and

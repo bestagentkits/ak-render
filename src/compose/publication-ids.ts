@@ -7,12 +7,23 @@
 import { stableHash } from '../hash.js';
 import { ENGAGEMENT_PLATFORMS, type PublicationContent } from './publication-slots.js';
 
+/** The story fields an older composer did not offer. */
+const STORY_FIELDS = [
+  'id',
+  'why',
+  'caveat',
+  'status',
+  'figures',
+  'compare',
+  'quote',
+  'signals',
+] as const;
+
 /** The one test every new composed output hangs on. */
 export function usesNewFields(content: PublicationContent): boolean {
   return (
-    content.stories.some((story) =>
-      [story.id, story.why, story.caveat, story.status].some((field) => field !== undefined),
-    ) || (content.sources ?? []).some((source) => source.kind !== undefined)
+    content.stories.some((story) => STORY_FIELDS.some((field) => story[field] !== undefined)) ||
+    (content.sources ?? []).some((source) => source.kind !== undefined)
   );
 }
 

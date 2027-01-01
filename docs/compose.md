@@ -145,7 +145,7 @@ and is in the gallery as `compose-news-digest.html`.
 
 A story is `{id?, title, url?, publishedAt?, source?, author?, section?,
 prominence?, summary?, body?, image?, sources?, engagement?, why?, caveat?,
-status?}`.
+status?, figures?, compare?, quote?, signals?}`.
 
 ### Meaning, not placement
 
@@ -213,6 +213,28 @@ one is an error at its path; give the story a higher `prominence` to keep them.
 The same four fields work on hand-written `story`, `card` and `card-grid` items
 and `references` items (`kind`), with labels in the page language.
 
+### Figures, comparison, quote and signals
+
+A story can carry the evidence next to its text. Compose shows it under the
+summary in this order and computes nothing from it:
+
+- `figures`: 1 to 6 `{label, value}`, both text as the source states them. They
+  become a `stats` block.
+- `compare`: `{title, unit?, items: [{label, value}], highlight?}` with 2 to 12
+  items and numeric values. It becomes a bar chart titled `title (unit)`.
+  `highlight` names the item to draw in the accent; a name that matches no item,
+  or a label given twice, is an error at its path.
+- `quote`: `{text, attribution}`. The attribution is required.
+- `signals`: 1 to 4 `{source, value, unit?, basis}` with `basis` `reported` or
+  `inferred`, such as points on a forum. Each shows with its own source and
+  basis, and counts from different sources are never added or compared.
+
+A brief takes none of them. A hand-written `story` takes the same `signals`, and
+holds its figures, chart, quote or table in `blocks` (at most four of `chart`,
+`stats`, `kpi`, `data-table`, `benchmark-comparison`, `quote`, `image`,
+`callout` and `text`). A `chart` takes `highlight`, the name of a series or
+category.
+
 ### Story ids
 
 `id` is a lasting id: a link to `#<id>` reaches the story's headline. It uses
@@ -222,8 +244,9 @@ Compose refuses a duplicate, or an id it gives its own blocks (such as
 `masthead`, `sources`, `takeaways` or `story-3`), at
 `content.stories[i].id`. A brief has no headline of its own to link to.
 
-An input that uses none of `id`, `why`, `caveat`, `status` or a source `kind`
-expands exactly as before, with positional ids (`story-1`, `story-2`). Once it
+An input that uses none of `id`, `why`, `caveat`, `status`, `figures`,
+`compare`, `quote`, `signals` or a source `kind` expands exactly as before, with
+positional ids (`story-1`, `story-2`). Once it
 uses any of them, a story with no `id` gets one from its `url`, or its title
 when it has none, so adding or reordering stories does not move it. Changing
 that url or title changes the id: set `id` on any story other pages link to.

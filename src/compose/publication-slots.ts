@@ -14,6 +14,7 @@ import { DATA_LIMITS } from '../data/dataset-types.js';
 import { NODE_ID_PATTERN } from '../registry/prop-schema.js';
 import { ENTRY_STATUSES, type EntryStatus, MAX_STATUSES } from '../render/annotations.js';
 import { SOURCE_KINDS, type SourceKind } from '../render/citations.js';
+import { MAX_SIGNALS, SIGNAL_BASES, type Signal } from '../render/signals.js';
 import { LOCALE_PATTERN, META_LIMITS } from '../spec/normalize.js';
 import { propMaxLength as cap } from './block-limits.js';
 import type { SlotField } from './slot-schema.js';
@@ -116,6 +117,86 @@ const ENGAGEMENT: SlotField = {
   },
 };
 
+/** Bars of one comparison; more read as a table, which `datasets` is for. */
+const COMPARE_ITEMS = 12;
+/** Longest unit of a comparison; the chart title carries it in brackets. */
+const UNIT_MAX = 24;
+
+const FIGURES: SlotField = {
+  kind: 'list',
+  min: 1,
+  max: 6,
+  description: 'Key figures as the source states them; never computed.',
+  of: {
+    kind: 'object',
+    fields: {
+      label: { kind: 'string', required: true, max: cap('stats', 'items', 'label') },
+      value: { kind: 'string', required: true, max: cap('stats', 'items', 'value') },
+    },
+  },
+};
+
+const COMPARE: SlotField = {
+  kind: 'object',
+  description: 'One measure across named items, drawn as bars.',
+  fields: {
+    title: {
+      kind: 'string',
+      required: true,
+      max: cap('chart', 'title') - UNIT_MAX - ' ()'.length,
+    },
+    unit: { kind: 'string', max: UNIT_MAX },
+    items: {
+      kind: 'list',
+      required: true,
+      min: 2,
+      max: COMPARE_ITEMS,
+      of: {
+        kind: 'object',
+        fields: {
+          label: { kind: 'string', required: true, max: cap('chart', 'labels') },
+          value: { kind: 'number', required: true, min: -VALUE_LIMIT, max: VALUE_LIMIT },
+        },
+      },
+    },
+    highlight: {
+      kind: 'string',
+      max: cap('chart', 'highlight'),
+      description: 'Label of the item the story is about.',
+    },
+  },
+};
+
+const QUOTE: SlotField = {
+  kind: 'object',
+  description: 'Words someone said, exactly, and who said them.',
+  fields: {
+    text: { kind: 'text', required: true, max: 600 },
+    attribution: { kind: 'string', required: true, max: cap('quote', 'cite') },
+  },
+};
+
+const SIGNALS: SlotField = {
+  kind: 'list',
+  min: 1,
+  max: MAX_SIGNALS,
+  description: 'Counts or measures one source gave about the story; never added or ranked.',
+  of: {
+    kind: 'object',
+    fields: {
+      source: { kind: 'string', required: true, max: cap('story', 'signals', 'source') },
+      value: { kind: 'number', required: true, min: -VALUE_LIMIT, max: VALUE_LIMIT },
+      unit: { kind: 'string', max: cap('story', 'signals', 'unit') },
+      basis: {
+        kind: 'string',
+        required: true,
+        enum: SIGNAL_BASES,
+        description: 'reported: the source said it; inferred: the author estimated it.',
+      },
+    },
+  },
+};
+
 const STORY: SlotField = {
   kind: 'object',
   fields: {
@@ -181,6 +262,10 @@ const STORY: SlotField = {
       of: { kind: 'string', enum: ENTRY_STATUSES },
       description: 'Only what the author states; never inferred.',
     },
+    figures: FIGURES,
+    compare: COMPARE,
+    quote: QUOTE,
+    signals: SIGNALS,
   },
 };
 
@@ -367,6 +452,15 @@ export interface PublicationStory {
   why?: string;
   caveat?: string;
   status?: EntryStatus[];
+  figures?: { label: string; value: string }[];
+  compare?: {
+    title: string;
+    unit?: string;
+    items: { label: string; value: number }[];
+    highlight?: string;
+  };
+  quote?: { text: string; attribution: string };
+  signals?: Signal[];
 }
 
 export interface PublicationDataset {

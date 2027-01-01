@@ -7,6 +7,7 @@
 import {
   digestEstimate,
   type Estimate,
+  type Exhibit,
   layoutSpread,
   listEstimate as listHeight,
   storyHeight,
@@ -15,6 +16,15 @@ import type { PublicationStory } from './publication-slots.js';
 
 export type { Estimate };
 
+/** The blocks the composer gives a story, as the layout block will read them. */
+function exhibits({ figures, compare, quote }: PublicationStory): Exhibit[] {
+  return [
+    ...(figures === undefined ? [] : [{ type: 'stats' as const, items: figures.length }]),
+    ...(compare === undefined ? [] : [{ type: 'chart' as const, labels: compare.items.length }]),
+    ...(quote === undefined ? [] : [{ type: 'quote' as const, chars: quote.text.length }]),
+  ];
+}
+
 export function storyEstimate(story: PublicationStory, lead: boolean): Estimate {
   return storyHeight(
     {
@@ -22,6 +32,10 @@ export function storyEstimate(story: PublicationStory, lead: boolean): Estimate 
       text: (story.summary?.length ?? 0) + (story.body?.length ?? 0),
       body: story.body !== undefined,
       picture: story.image !== undefined,
+      notes: [story.why, story.caveat].flatMap((note) => note?.length ?? []),
+      flagged: story.status !== undefined,
+      signals: story.signals?.length ?? 0,
+      exhibits: exhibits(story),
     },
     lead,
   );

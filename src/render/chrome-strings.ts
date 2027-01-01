@@ -263,6 +263,8 @@ const VI = {
   'Reader engagement': 'Tương tác của độc giả',
   Assessment: 'Nhận định',
   Sourced: 'Có nguồn',
+  Signals: 'Tín hiệu',
+  'Highlighted: {name}.': 'Nổi bật: {name}.',
   reported: 'nền tảng công bố',
   inferred: 'ước tính',
   'another platform': 'nền tảng khác',

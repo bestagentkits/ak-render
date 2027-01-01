@@ -9,7 +9,7 @@
  */
 
 import { graphemeBoundaries, snapOffset } from '../graphemes.js';
-import { clampTo, round, seriesClass, type TickBounds } from './chart-scales.js';
+import { clampTo, round, type TickBounds } from './chart-scales.js';
 import { clipText, rectPath, textValueLabel } from './chart-svg-parts.js';
 import type { ChartAnnotation, ChartMarker, KindRender } from './chart-types.js';
 import { escapeText } from './escape.js';
@@ -93,6 +93,8 @@ export interface CompactStage {
   value: number;
   figure: string;
   title: string;
+  /** The bar's colour class. */
+  tone: string;
 }
 
 export function compactFunnel(stages: readonly CompactStage[], max: number): CompactDrawing {
@@ -100,7 +102,7 @@ export function compactFunnel(stages: readonly CompactStage[], max: number): Com
     .map((stage, index) => {
       const y = index * STACK_ROW;
       const width = max <= 0 ? 0 : Math.max(2, (COMPACT_WIDTH * Math.max(0, stage.value)) / max);
-      return `${rowHeading(stage.label, stage.figure, y)}<rect class="ak-chart-bar ${seriesClass(0)}" tabindex="0" x="${round(
+      return `${rowHeading(stage.label, stage.figure, y)}<rect class="ak-chart-bar ${stage.tone}" tabindex="0" x="${round(
         (COMPACT_WIDTH - width) / 2,
       )}" y="${y + 20}" width="${round(width)}" height="18" rx="4"><title>${escapeText(stage.title)}</title></rect>`;
     })

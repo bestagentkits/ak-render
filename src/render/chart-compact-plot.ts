@@ -12,6 +12,7 @@ import {
   TITLE_CHAR,
   wrapText,
 } from './chart-compact.js';
+import { type ChartHighlight, toneClass } from './chart-highlight.js';
 import { annotationLayer } from './chart-overlays.js';
 import {
   clampTo,
@@ -20,7 +21,6 @@ import {
   round,
   scaleX,
   scaleY,
-  seriesClass,
   type TickBounds,
   tickValues,
 } from './chart-scales.js';
@@ -55,6 +55,7 @@ export interface PlotOptions {
   y?: string | undefined;
   markers?: readonly ChartMarker[];
   annotations?: readonly ChartAnnotation[];
+  highlight?: ChartHighlight | undefined;
 }
 
 interface Box {
@@ -249,7 +250,7 @@ export function compactLines(
   const marks: Mark[] = [];
   const first: number[] = [];
   series.forEach((entry, position) => {
-    const tone = seriesClass(position);
+    const tone = toneClass(options.highlight, position);
     const start = marks.length;
     entry.values.forEach((value, index) => {
       marks.push({
@@ -257,7 +258,7 @@ export function compactLines(
         cy: scaleY(clampTo(value, options.bounds), options.bounds, frame),
         text: options.format(value),
         title: options.title(labels[Math.min(index, labels.length - 1)] ?? '', entry, index),
-        tone,
+        tone: toneClass(options.highlight, position, index),
       });
     });
     const own = marks.slice(start);
@@ -312,7 +313,7 @@ export function compactScatter(
     cy: scaleY(clampTo(dot.y, options.bounds), options.bounds, frame),
     text: dot.figure,
     title: dot.title,
-    tone: seriesClass(dot.series),
+    tone: toneClass(options.highlight, dot.series),
   }));
   return {
     body: `${boundedGridAndTicks(options.bounds, frame, options.tick)}${numericXTicks(
@@ -331,6 +332,8 @@ export interface CompactSlice {
   value: number;
   figure: string;
   title: string;
+  /** The cell's colour class. */
+  tone: string;
 }
 
 const TREE_HEIGHT = 300;
@@ -346,7 +349,7 @@ export function compactTreemap(slices: readonly CompactSlice[]): CompactDrawing 
   const keys: string[] = [];
   rects.forEach((rect, index) => {
     const slice = slices[index] as CompactSlice;
-    const tone = seriesClass(index);
+    const tone = slice.tone;
     const fits =
       rect.height >= 46 &&
       rect.width - 14 >= Math.max(slice.label.length * CHAR, slice.figure.length * CHAR);

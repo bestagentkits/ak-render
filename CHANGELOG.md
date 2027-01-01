@@ -11,6 +11,14 @@ Release mechanics and the compatibility contract live in
 
 ### Added
 
+- A `story` holds up to four blocks in `blocks` (chart, stats, KPI cards, data
+  table, benchmark comparison, quote, image, callout or text) and up to four
+  `signals`, each with its source and a `reported` or `inferred` basis. (#545)
+- `chart` takes `highlight`, a series or category to draw in the accent; a name
+  that matches neither is a warning. (#545)
+- The `news-digest` intent of `compose` takes `figures`, `compare`, `quote` and
+  `signals` on a story and turns them into stats, a highlighted bar chart, a
+  quote and story signals. (#545)
 - `story`, `card` and `card-grid` items take `why`, `caveat` and `status`, and
   `references` items take `kind`. The page shows them as labelled lines, text
   flags and source chips, in the page language. They are what the author

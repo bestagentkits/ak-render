@@ -7,6 +7,7 @@
  * summary and the fallback table, so every value is readable without the plot.
  */
 
+import { withHighlightNote } from './chart-highlight.js';
 import { encodedSeriesChart, scatterChart, stackedBarChart } from './chart-kinds-cartesian.js';
 import { encodedOriginalKind, funnelChart, heatmapChart } from './chart-kinds-composite.js';
 import { gaugeChart, treemapChart } from './chart-kinds-gauge-treemap.js';
@@ -64,12 +65,16 @@ export function renderEncodedChart(input: ChartInput, encoded: EncodedChart): st
   const overlays =
     plot === undefined ? '' : `${markerLayer(markers, plot)}${annotationLayer(annotations, plot)}`;
   const authored = input.description !== undefined && input.description !== '';
-  const summary = [
-    authored ? input.description : drawn.summary,
-    overlaySummary(markers, annotations, xFormat, yFormat, chrome),
-  ]
-    .filter((part) => part !== undefined && part !== '')
-    .join(' ');
+  const summary = withHighlightNote(
+    [
+      authored ? input.description : drawn.summary,
+      overlaySummary(markers, annotations, xFormat, yFormat, chrome),
+    ]
+      .filter((part) => part !== undefined && part !== '')
+      .join(' '),
+    input.highlight,
+    chrome,
+  );
   const base = `ak-chart-${safeId(input.id)}`;
   const table = drawn.table ?? encoded.table ?? seriesTable(input, yFormat);
   const caption =
@@ -95,6 +100,7 @@ export function renderEncodedChart(input: ChartInput, encoded: EncodedChart): st
         overlays !== '',
       ),
       'data-ak-compact': compact === '' ? undefined : 'on',
+      'data-ak-highlight': input.highlight?.mode,
     })}>`,
     caption,
     `<div class="ak-chart-canvas"><svg viewBox="${chartViewBox(drawn.body, drawn.viewBox.width, drawn.viewBox.height)}" role="img"${renderAttributes(

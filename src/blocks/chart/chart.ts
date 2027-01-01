@@ -73,6 +73,7 @@ export const chartBlock: BlockModule = {
         description: 'Required unless rows are bound.',
       }),
       series: SERIES_PROP,
+      highlight: strProp({ maxLength: 80, description: 'Series or category to draw in accent.' }),
       ...CHART_ENCODING_PROPS,
       ...anchorProps,
     },

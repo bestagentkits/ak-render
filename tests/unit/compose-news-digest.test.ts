@@ -432,6 +432,9 @@ describe('compose: news-digest schema', () => {
     if (observation === undefined) throw new Error('no engagement');
     observation.platform = 'other';
     content.sources = [{ ...content.sources[0], url: 'https://example.com/s' }];
+    // A comparison sets at least two items apart by name.
+    const { items } = first.compare as { items: Record<string, unknown>[] };
+    items.push({ ...items[0], label: 'y'.repeat(80) });
     const [dataset] = content.datasets;
     if (dataset === undefined) throw new Error('no dataset');
     dataset.columns = [{ key: 'q' }, { key: 'v', type: 'number', label: 'x'.repeat(80) }];

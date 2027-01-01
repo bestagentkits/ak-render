@@ -1,0 +1,58 @@
+import { describe, expect, it } from 'vitest';
+import { compile, validate } from '../../src/index.js';
+import { pageIndex } from '../../src/render/page-index.js';
+import { normalize } from '../../src/spec/normalize.js';
+
+const doc = (signals: unknown, locale = 'en') => ({
+  version: 1,
+  meta: { title: 'Signals', locale },
+  blocks: [{ type: 'story', id: 'a-story', title: 'A story', signals }],
+});
+
+const SIGNALS = [
+  { source: 'Hacker News', value: 554, unit: 'points', basis: 'reported' },
+  { source: 'X', value: 581_000, unit: 'views', basis: 'inferred' },
+  { source: 'Vendor', value: 85.5, unit: '%', basis: 'reported' },
+];
+
+const body = (html: string) =>
+  html.replace(/<style[\s\S]*?<\/style>|<script[\s\S]*?<\/script>/gu, '');
+
+describe('story signals', () => {
+  it('lists each count with its source and how it is known', () => {
+    const html = body(compile(doc(SIGNALS)).html);
+    expect(html).toContain('<ul class="ak-signals" aria-label="Signals">');
+    expect(html).toContain(
+      '<li><span class="ak-signal-source">Hacker News</span> <strong>554 points</strong> <span class="ak-signal-basis">reported</span></li>',
+    );
+    expect(html).toContain('<strong>≈581k views</strong>');
+    expect(html).toContain('<strong>85.5%</strong>');
+    expect(html.indexOf('ak-signals')).toBeLessThan(html.indexOf('</article>'));
+  });
+
+  it('writes the words and figures in the page language', () => {
+    const html = body(compile(doc(SIGNALS, 'vi')).html);
+    expect(html).toContain('aria-label="Tín hiệu"');
+    expect(html).toContain('nền tảng công bố');
+    expect(html).toContain('ước tính');
+    expect(html).toContain('<strong>85,5%</strong>');
+  });
+
+  it('adds its sheet only when a story has signals', () => {
+    expect(compile(doc(undefined)).html).not.toContain('.ak-signals');
+    expect(compile(doc(SIGNALS)).html).toContain('.ak-signals{');
+  });
+
+  it('takes up to four, each saying how it is known', () => {
+    const paths = (signals: unknown) =>
+      validate(doc(signals))
+        .diagnostics.filter((item) => item.severity === 'error')
+        .map((item) => item.path);
+    expect(paths(Array.from({ length: 5 }, () => SIGNALS[0]))).toEqual(['$.blocks[0].signals']);
+    expect(paths([{ source: 'X', value: 1 }])).toEqual(['$.blocks[0].signals[0].basis']);
+  });
+
+  it('reaches the page index', () => {
+    expect(pageIndex(normalize(doc(SIGNALS))).entries[0]?.signals).toEqual(SIGNALS);
+  });
+});

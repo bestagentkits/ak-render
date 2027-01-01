@@ -8,6 +8,7 @@ import { inlinePlainText } from '../inline-text.js';
 import type { IrDocument, IrNode } from '../ir.js';
 import { type EntryStatus, entryStatuses } from './annotations.js';
 import { sectionAnchor } from './block-helpers.js';
+import { entrySignals, type Signal } from './signals.js';
 
 /** A titled, always-visible section that is a direct child of the page root. */
 export interface PageSection {
@@ -32,6 +33,8 @@ export interface PageEntry {
   sectionOrdinal?: number;
   /** The statuses the author stated. */
   status: EntryStatus[];
+  /** The signals a story states, in the order written. */
+  signals: Signal[];
   /** Words in the entry's own text and notes, its blocks left out. */
   wordCount: number;
 }
@@ -90,6 +93,7 @@ export function pageIndex(ir: IrDocument): PageIndex {
       headline,
       ...(section === undefined ? {} : { sectionOrdinal: section.ordinal }),
       status: entryStatuses(node.props.status),
+      signals: entrySignals(node.props.signals),
       wordCount: words(node),
     });
     if (section !== undefined) section.entryCount += 1;

@@ -115,6 +115,30 @@ function storyMeta(story: PublicationStory, language: PublicationLanguage): stri
   return line === '' ? undefined : line;
 }
 
+/** The blocks that illustrate a story: its figures, the comparison, then the quote. */
+function exhibitBlocks(story: PublicationStory): JsonValue[] | undefined {
+  const { figures, compare, quote } = story;
+  const out: JsonValue[] = [];
+  if (figures !== undefined) out.push({ type: 'stats', items: figures });
+  if (compare !== undefined) {
+    const { title, unit, items, highlight } = compare;
+    out.push(
+      present({
+        type: 'chart',
+        kind: 'bar',
+        title: unit === undefined ? title : `${title} (${unit})`,
+        labels: items.map((item) => item.label),
+        series: [{ label: unit ?? title, values: items.map((item) => item.value) }],
+        highlight,
+      }),
+    );
+  }
+  if (quote !== undefined) {
+    out.push({ type: 'quote', text: quote.text, cite: quote.attribution });
+  }
+  return out.length === 0 ? undefined : out;
+}
+
 function storyBlock(
   story: PublicationStory,
   id: string,
@@ -143,6 +167,8 @@ function storyBlock(
     why: story.why,
     caveat: story.caveat,
     status: story.status,
+    blocks: exhibitBlocks(story),
+    signals: story.signals?.map((signal) => present({ ...signal })),
   });
 }
 

@@ -13,6 +13,7 @@ import { type DiagnosticBag, type DiagnosticInput, pathIndex, pathKey } from '..
 import type { IrNode } from '../../ir.js';
 import { isPlainObject } from '../../json.js';
 import { listProp, stringProp } from '../../render/block-helpers.js';
+import { HIGHLIGHT_KINDS } from '../../render/chart-highlight.js';
 import { checkKindRules } from './chart-check-kind-rules.js';
 import {
   type EncodingProp,
@@ -26,6 +27,7 @@ import {
   SINGLE_SERIES_KINDS,
   SORTABLE_KINDS,
 } from './chart-kinds.js';
+import { buildChartInput } from './chart-model.js';
 
 export type Report = (
   input: Omit<DiagnosticInput, 'code'> & { code?: DiagnosticInput['code'] },
@@ -246,6 +248,24 @@ function checkMagnitudes(node: IrNode, report: Report): void {
   }
 }
 
+/** A highlight that would stand nothing out is worth saying, not refusing. */
+function checkHighlight(node: IrNode, kind: string, sound: boolean, report: Report): void {
+  const name = stringProp(node, 'highlight');
+  if (name === '') return;
+  const path = pathKey(node.path, 'highlight');
+  if (!HIGHLIGHT_KINDS.includes(kind)) {
+    report({ path, severity: 'warning', message: `highlight has no effect on a ${kind} chart` });
+    return;
+  }
+  if (sound && buildChartInput(node).highlight === undefined) {
+    report({
+      path,
+      severity: 'warning',
+      message: `highlight "${name}" matches no series name or category label`,
+    });
+  }
+}
+
 export function checkChart(node: IrNode, bag: DiagnosticBag): void {
   const kind = stringProp(node, 'kind');
   const before = bag.errorCount;
@@ -261,4 +281,5 @@ export function checkChart(node: IrNode, bag: DiagnosticBag): void {
     checkBounds(node, key, encodingProp(node, key), report),
   );
   if (shaped && bounded && bag.errorCount === before) checkKindRules(node, kind, report);
+  checkHighlight(node, kind, shaped && bounded && bag.errorCount === before, report);
 }

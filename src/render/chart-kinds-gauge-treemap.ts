@@ -5,6 +5,7 @@
 
 import { COMPACT_WIDTH } from './chart-compact.js';
 import { compactTreemap } from './chart-compact-plot.js';
+import { toneClass } from './chart-highlight.js';
 import { numberFormatter, round, seriesClass, WIDTH } from './chart-scales.js';
 import { clipText, rectPath } from './chart-svg-parts.js';
 import { squarify } from './chart-treemap-layout.js';
@@ -176,7 +177,7 @@ export function treemapChart(input: ChartInput, encoded: EncodedChart): KindRend
     const label = input.labels[index] ?? '';
     const percent = total > 0 ? share((value / total) * 100) : '';
     parts.push(
-      `<path class="ak-chart-cell ${seriesClass(index)}" tabindex="0" d="${rectPath(
+      `<path class="ak-chart-cell ${toneClass(input.highlight, index, index)}" tabindex="0" d="${rectPath(
         rect.x + 1.5,
         rect.y + 1.5,
         Math.max(0, rect.width - 3),
@@ -210,6 +211,7 @@ export function treemapChart(input: ChartInput, encoded: EncodedChart): KindRend
           value,
           figure: `${format(value)} · ${percent}`,
           title: `${label}: ${format(value)} (${percent})`,
+          tone: toneClass(input.highlight, index, index),
         };
       }),
     ),

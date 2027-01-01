@@ -24,6 +24,7 @@ import type { CompactDrawing } from './chart-compact.js';
 import { compactLines } from './chart-compact-plot.js';
 import { COMPACT_MAX_BARS, compactRows, type RowOverlays } from './chart-compact-rows.js';
 import { renderEncodedChart } from './chart-figure-encoded.js';
+import { toneClass, withHighlightNote } from './chart-highlight.js';
 import { chartHints, chartViewBox } from './chart-legibility.js';
 import {
   bandCentre,
@@ -110,7 +111,7 @@ export function barChart(input: ChartInput, options = defaultCartesian(input)): 
   // baseline, so a bar reads as lit from above instead of a flat slab.
   const defs = input.series.map(
     (_, seriesIndex) =>
-      `<linearGradient id="${gradientId(input, seriesIndex)}" class="${seriesClass(seriesIndex)}" x1="0" y1="0" x2="0" y2="1"><stop class="ak-chart-stop ak-chart-stop--bar" offset="0"/><stop class="ak-chart-stop ak-chart-stop--bar ak-chart-stop--end" offset="1"/></linearGradient>`,
+      `<linearGradient id="${gradientId(input, seriesIndex)}" class="${toneClass(input.highlight, seriesIndex)}" x1="0" y1="0" x2="0" y2="1"><stop class="ak-chart-stop ak-chart-stop--bar" offset="0"/><stop class="ak-chart-stop ak-chart-stop--bar ak-chart-stop--end" offset="1"/></linearGradient>`,
   );
 
   input.series.forEach((series, seriesIndex) => {
@@ -127,7 +128,7 @@ export function barChart(input: ChartInput, options = defaultCartesian(input)): 
       const inside = value < 0 && top + height + 14 > frame.height - frame.bottom + 8;
       const below = inside ? top + height - 7 : top + height + 14;
       parts.push(
-        `<rect class="ak-chart-bar ${seriesClass(seriesIndex)}" tabindex="0" x="${x}" y="${top}" width="${barWidth}" height="${height}" rx="${round(
+        `<rect class="ak-chart-bar ${toneClass(input.highlight, seriesIndex, index)}" tabindex="0" x="${x}" y="${top}" width="${barWidth}" height="${height}" rx="${round(
           Math.min(4, barWidth / 4),
         )}" fill="url(#${gradientId(input, seriesIndex)})"><title>${escapeText(options.title(label, series, index))}</title></rect>`,
         textValueLabel(
@@ -172,7 +173,7 @@ export function lineChart(
   const baseY = scaleY(clampTo(0, bounds), bounds, frame);
   const defs: string[] = [];
   input.series.forEach((series, seriesIndex) => {
-    const colour = seriesClass(seriesIndex);
+    const colour = toneClass(input.highlight, seriesIndex);
     const path = linePath(series.values, bounds, frame);
     // A lone line over a zero baseline gets a faint wash under it, so the trend
     // has weight; several lines would muddy one another.
@@ -198,7 +199,7 @@ export function lineChart(
       const cx = pointX(index, series.values.length, frame);
       const cy = scaleY(clampTo(value, bounds), bounds, frame);
       parts.push(
-        `<circle class="ak-chart-point ${colour}" tabindex="0" cx="${cx}" cy="${cy}" r="4"><title>${escapeText(
+        `<circle class="ak-chart-point ${toneClass(input.highlight, seriesIndex, index)}" tabindex="0" cx="${cx}" cy="${cy}" r="4"><title>${escapeText(
           options.title(label, series, index),
         )}</title></circle>`,
         textValueLabel(
@@ -285,7 +286,7 @@ export function barRows(
         return {
           from: 0,
           to: value,
-          tone: seriesClass(seriesIndex),
+          tone: toneClass(input.highlight, seriesIndex, index),
           figure: format(value),
           title: title(label, series, index),
         };
@@ -326,7 +327,7 @@ export function radialChart(
     const y2 = round(centreY + radius * Math.sin(end));
     const label = input.labels[index] ?? '';
     const title = `<title>${escapeText(`${label}: ${withMarks(String(value), input.marks)} (${withMarks(String(round((value / total) * 100)), input.marks)}%)`)}</title>`;
-    const colour = `ak-chart-slice ${seriesClass(index)}`;
+    const colour = `ak-chart-slice ${toneClass(input.highlight, index, index)}`;
     if (inner > 0) {
       const ix1 = round(centreX + inner * Math.cos(start));
       const iy1 = round(centreY + inner * Math.sin(start));
@@ -386,7 +387,7 @@ export function progressChart(
       `<rect class="ak-chart-track" x="${trackStart}" y="${centre - 5}" width="${trackWidth}" height="10" rx="5"/>`,
     );
     parts.push(
-      `<rect class="ak-chart-bar ${seriesClass(0)}" tabindex="0" x="${trackStart}" y="${centre - 5}" width="${filled}" height="10" rx="5"><title>${escapeText(
+      `<rect class="ak-chart-bar ${toneClass(input.highlight, 0, index)}" tabindex="0" x="${trackStart}" y="${centre - 5}" width="${filled}" height="10" rx="5"><title>${escapeText(
         `${label}: ${withMarks(String(value), input.marks)}`,
       )}</title></rect>`,
     );
@@ -408,7 +409,7 @@ function legend(input: ChartInput): string {
   return `<ul class="ak-chart-legend" aria-hidden="true">${entries
     .map(
       (entry, index) =>
-        `<li><span class="ak-chart-swatch ${seriesClass(index)}"></span>${escapeText(entry)}</li>`,
+        `<li><span class="ak-chart-swatch ${toneClass(input.highlight, index, radial ? index : undefined)}"></span>${escapeText(entry)}</li>`,
     )
     .join('')}</ul>`;
 }
@@ -480,6 +481,7 @@ function narrowBody(input: ChartInput): CompactDrawing | undefined {
         tick: format,
         format,
         title,
+        highlight: input.highlight,
       });
     case 'donut':
       return input.series.length === 0 ? undefined : narrowDonut(input);
@@ -501,8 +503,8 @@ export function renderChart(input: ChartInput): string {
   if (input.encoded !== undefined) return renderEncodedChart(input, input.encoded);
   const { body, frame } = chartBody(input);
   const narrow = narrowBody(input);
-  const summary = textSummary(input);
   const chrome = chromeFor(input.marks?.language);
+  const summary = withHighlightNote(textSummary(input), input.highlight, chrome);
   const ariaLabel = input.title === undefined ? summary : `${input.title}. ${summary}`;
   const caption =
     input.title === undefined ? '' : `<figcaption>${escapeText(input.title)}</figcaption>`;
@@ -512,6 +514,7 @@ export function renderChart(input: ChartInput): string {
       'data-ak-kind': input.kind,
       ...chartHints(input.kind, input.series.length, body, frame.width, false),
       'data-ak-compact': narrow === undefined ? undefined : 'on',
+      'data-ak-highlight': input.highlight?.mode,
     })}>`,
     caption,
     `<div class="ak-chart-canvas"><svg viewBox="${chartViewBox(body, frame.width, frame.height)}" role="img"${renderAttributes(

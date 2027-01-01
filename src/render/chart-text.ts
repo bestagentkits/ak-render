@@ -4,7 +4,7 @@
  * the summary, the table and the hover labels read the same.
  */
 
-import { seriesClass } from './chart-scales.js';
+import { toneClass } from './chart-highlight.js';
 import type { NumberFormatter } from './chart-svg-parts.js';
 import type { ChartInput, ChartTable, LegendEntry } from './chart-types.js';
 import { chromeFor } from './chrome-strings.js';
@@ -15,13 +15,16 @@ export function seriesLegend(input: ChartInput): LegendEntry[] {
   if (input.series.length < 2) return [];
   return input.series.map((series, index) => ({
     label: series.label,
-    swatch: seriesClass(index),
+    swatch: toneClass(input.highlight, index),
   }));
 }
 
 /** One entry per category, for kinds that colour each category (pie, donut). */
 export function categoryLegend(input: ChartInput): LegendEntry[] {
-  return input.labels.map((label, index) => ({ label, swatch: seriesClass(index) }));
+  return input.labels.map((label, index) => ({
+    label,
+    swatch: toneClass(input.highlight, index, index),
+  }));
 }
 
 export function seriesSummary(input: ChartInput, format: NumberFormatter): string {

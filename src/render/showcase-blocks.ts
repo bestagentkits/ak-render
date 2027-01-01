@@ -19,6 +19,7 @@ import { isPlainObject, type JsonValue } from '../json.js';
 import {
   blockedReason,
   element,
+  exhibitTitleLevel,
   figureCaption,
   listProp,
   nodeAttributes,
@@ -36,6 +37,7 @@ import { escapeAttribute, escapeText, escapeUrl, inlineHtml, renderAttributes } 
 /** Minimal render context the showcase renderers need. */
 export interface ShowcaseContext {
   ir: { policy: { network: NetworkPolicy }; meta: { locale: string } };
+  byId(id: string): IrNode | undefined;
 }
 
 type ShowcaseRenderer = (node: IrNode, context: ShowcaseContext) => string;
@@ -436,7 +438,7 @@ function kpi(node: IrNode, context: ShowcaseContext): string {
   return element(
     'section',
     nodeAttributes(node, { class: 'ak-block ak-kpis', 'data-ak-animate': '' }),
-    `${titleHeader(node)}<ul class="ak-kpi-grid"${longest > KPI_WIDE_LENGTH ? ' data-ak-wide' : ''}>${cards.join('')}</ul>`,
+    `${titleHeader(node, exhibitTitleLevel(node, context.byId))}<ul class="ak-kpi-grid"${longest > KPI_WIDE_LENGTH ? ' data-ak-wide' : ''}>${cards.join('')}</ul>`,
   );
 }
 

@@ -94,6 +94,10 @@ export const CORE_RUNTIME_FEATURES = [
   'cite',
   'annotation',
   'source-kind',
+  'story-exhibit',
+  'story-chart',
+  'signal',
+  'chart-highlight',
 ] as const;
 
 export type CoreRuntimeFeature = (typeof CORE_RUNTIME_FEATURES)[number];

@@ -29,13 +29,94 @@ export interface StoryText {
   /** Whether a body follows the standfirst as its own paragraph. */
   body: boolean;
   picture: boolean;
+  /** Characters of each note under the body: why it matters, the caveat. */
+  notes?: readonly number[];
+  /** Whether status flags sit under the headline. */
+  flagged?: boolean;
+  /** Signals listed under the notes. */
+  signals?: number;
+  /** The blocks the story holds. */
+  exhibits?: readonly Exhibit[];
+}
+
+/** A block a story holds, as far as its height depends on it. */
+export type Exhibit =
+  | { type: 'stats' | 'kpi'; items: number }
+  /** `series` draws one labelled row per value; `plot` is a fixed drawing. */
+  | { type: 'chart'; labels: number; series?: number; plot?: boolean }
+  | { type: 'data-table' | 'benchmark-comparison'; rows: number }
+  | { type: 'quote' | 'callout' | 'text'; chars: number }
+  | { type: 'image' };
+
+type Part = Pick<Estimate, 'fixed' | 'flow'>;
+
+/** A part whose height in the widest and in the narrowest column is known. */
+function between(wide: number, narrow: number): Part {
+  const [widest, , narrowest] = THREE_COLUMNS;
+  const flow = (narrow - wide) / (1 / narrowest - 1 / widest);
+  return { fixed: wide - flow / widest, flow };
+}
+
+function exhibitPart(exhibit: Exhibit): Part {
+  switch (exhibit.type) {
+    // Figures run four across in the widest column and two in the narrowest,
+    // metric cards two and one.
+    case 'stats':
+      return between(
+        16 + 134 * Math.ceil(exhibit.items / 4),
+        16 + 134 * Math.ceil(exhibit.items / 2),
+      );
+    case 'kpi':
+      return between(8 + 128 * Math.ceil(exhibit.items / 2), 8 + 128 * exhibit.items);
+    // A story shows the narrow drawing: rows that grow with the categories and
+    // series, or a plot of about one height.
+    case 'chart': {
+      const row = 27 + 27 * Math.min(exhibit.series ?? 1, 3);
+      return { fixed: exhibit.plot ? 430 : 150 + row * Math.min(exhibit.labels, 12), flow: 0 };
+    }
+    case 'data-table':
+      return { fixed: 50 + 55 * exhibit.rows, flow: 0 };
+    case 'benchmark-comparison':
+      return { fixed: 158 + 55 * exhibit.rows, flow: 0 };
+    case 'quote':
+      return { fixed: 60, flow: 290 * exhibit.chars };
+    case 'callout':
+      return { fixed: 130, flow: 260 * exhibit.chars };
+    case 'text':
+      return { fixed: 30, flow: 180 * exhibit.chars };
+    case 'image':
+      return { fixed: 16, flow: 0 };
+  }
+}
+
+/** What a story carries around its text: flags, notes, signals and blocks. */
+function extraParts(story: StoryText): Part[] {
+  const signals = story.signals ?? 0;
+  return [
+    ...(story.flagged ? [{ fixed: 32, flow: 0 }] : []),
+    ...(story.notes ?? []).map((chars) => ({ fixed: 70, flow: 170 * chars })),
+    // Two signals to a line in the widest column, one in the narrowest.
+    ...(signals === 0 ? [] : [between(12 + 26 * Math.ceil(signals / 2), 12 + 26 * signals)]),
+    ...(story.exhibits ?? []).map(exhibitPart),
+  ];
 }
 
 export function storyHeight(story: StoryText, lead: boolean): Estimate {
+  // A second picture grows with its column too; one of them is counted that
+  // way and the rest at a column's middle width.
+  const images = (story.exhibits ?? []).filter((exhibit) => exhibit.type === 'image').length;
+  const spare = Math.max(0, images - (story.picture ? 0 : 1));
+  const extras = extraParts(story);
   return {
-    fixed: (lead ? 184 : 172) + (story.body ? 44 : 0),
-    flow: (lead ? 454 : 200) * story.title + 172 * story.text,
-    picture: story.picture,
+    fixed: extras.reduce(
+      (sum, part) => sum + part.fixed,
+      (lead ? 184 : 172) + (story.body ? 44 : 0) + 220 * spare,
+    ),
+    flow: extras.reduce(
+      (sum, part) => sum + part.flow,
+      (lead ? 454 : 200) * story.title + 172 * story.text,
+    ),
+    picture: story.picture || images > 0,
   };
 }
 

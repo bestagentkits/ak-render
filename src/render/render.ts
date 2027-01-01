@@ -52,6 +52,7 @@ import type { PresetEntry } from '../theme/presets.js';
 import { builtinThemeCatalog, type ThemeCatalog } from '../theme/theme-catalog.js';
 import { ANNOTATION_MARKUP } from './annotations.js';
 import { type RenderContext, renderNode } from './blocks.js';
+import { HIGHLIGHT_MARKUP } from './chart-highlight.js';
 import { localizeChromeRuntime } from './chrome-runtime.js';
 import { chromeFor } from './chrome-strings.js';
 import { CITE_MARKUP, KIND_MARKUP } from './citations.js';
@@ -76,6 +77,8 @@ import { screenOnlyDarkScheme } from './print-scheme.js';
 import { recipeCss } from './recipe-styles.js';
 import { buildRuntime, needsLiveRegion } from './runtime.js';
 import { sectionLinker } from './section-links.js';
+import { SIGNAL_MARKUP } from './signals.js';
+import { STORY_CHART_MARKUP, STORY_EXHIBIT_MARKUP } from './story-exhibit-styles.js';
 import { BASE_CSS, FEATURE_CSS } from './styles.js';
 import { inverseSurfaceCss, usesInverseSurface } from './surface-styles.js';
 import { SYNTAX_TOKEN_MARKUP } from './syntax-highlight.js';
@@ -238,6 +241,10 @@ const FEATURE_ORDER: readonly RuntimeFeature[] = [
   'cite',
   'annotation',
   'source-kind',
+  'story-exhibit',
+  'story-chart',
+  'signal',
+  'chart-highlight',
 ];
 
 function collectFeatures(ir: IrDocument, includeTheme: boolean): Set<RuntimeFeature> {
@@ -819,6 +826,10 @@ export function compile(spec: unknown, options: RenderOptions = {}): CompileResu
   if (body.includes(CITE_MARKUP)) features.add('cite');
   if (body.includes(ANNOTATION_MARKUP)) features.add('annotation');
   if (body.includes(KIND_MARKUP)) features.add('source-kind');
+  if (body.includes(STORY_EXHIBIT_MARKUP)) features.add('story-exhibit');
+  if (body.includes(STORY_CHART_MARKUP)) features.add('story-chart');
+  if (body.includes(SIGNAL_MARKUP)) features.add('signal');
+  if (body.includes(HIGHLIGHT_MARKUP)) features.add('chart-highlight');
   // Faces come first and need the rendered text, which decides their subsets.
   const motionUsed = usedMotionRecipes(ir, body);
   // Only diagram recipes with no drawing to move: nothing of motion ships.

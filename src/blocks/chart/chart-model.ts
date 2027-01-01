@@ -12,6 +12,7 @@ import type { NumberMarks } from '../../data/number-marks.js';
 import type { IrNode } from '../../ir.js';
 import { isPlainObject, type JsonValue } from '../../json.js';
 import { listProp, numProp, objectListProp, str, stringProp } from '../../render/block-helpers.js';
+import { resolveHighlight } from '../../render/chart-highlight.js';
 import type { ChartInput, ChartSeries, EncodedChart } from '../../render/chart-types.js';
 import { axisSpec, encodingProp, magnitudeEncoding } from './chart-encodings.js';
 import { CARTESIAN_KINDS, NUMERIC_X_KINDS, SORTABLE_KINDS, V1_CHART_KINDS } from './chart-kinds.js';
@@ -84,6 +85,13 @@ function overlayX(value: JsonValue | undefined, numericAxis: boolean, derived: D
   return derived.rawToLabel.get(text) ?? text;
 }
 
+/** The input with the author's highlight resolved against what the chart draws. */
+function highlighted(node: IrNode, input: ChartInput): ChartInput {
+  const name = stringProp(node, 'highlight');
+  const highlight = resolveHighlight(input.kind, input.labels, input.series, name);
+  return highlight === undefined ? input : { ...input, highlight };
+}
+
 export function buildChartInput(node: IrNode, marks?: NumberMarks): ChartInput {
   const kind = stringProp(node, 'kind', 'bar');
   const title = stringProp(node, 'title');
@@ -98,11 +106,11 @@ export function buildChartInput(node: IrNode, marks?: NumberMarks): ChartInput {
     ...(description === '' ? {} : { description }),
   };
   if (!isEncoded(node)) {
-    return {
+    return highlighted(node, {
       ...base,
       labels: listProp(node, 'labels').map((label) => str(label)),
       series: inlineSeries(node),
-    };
+    });
   }
 
   const magnitude = magnitudeEncoding(node);
@@ -142,5 +150,5 @@ export function buildChartInput(node: IrNode, marks?: NumberMarks): ChartInput {
     ...(table === undefined ? {} : { table }),
     ...(typeof target === 'number' ? { target } : {}),
   };
-  return { ...base, labels: derived.labels, series: derived.series, encoded };
+  return highlighted(node, { ...base, labels: derived.labels, series: derived.series, encoded });
 }

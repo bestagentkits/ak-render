@@ -83,18 +83,36 @@ export function heading(
 }
 
 /**
- * The heading level of a block's own title: 3 inside a titled `section`, so
- * the outline nests it under the section heading, otherwise 2.
+ * The heading level of a block's own title: one below the nearest titled
+ * `section` or story that holds it, so the outline nests it there; 2 when
+ * neither does.
  */
-export function nestedHeadingLevel(node: IrNode, byId: (id: string) => IrNode | undefined): 2 | 3 {
+export function nestedHeadingLevel(
+  node: IrNode,
+  byId: (id: string) => IrNode | undefined,
+): 2 | 3 | 4 {
+  let inStory = false;
   let parentId = node.parentId;
   while (parentId !== null) {
     const parent = byId(parentId);
     if (parent === undefined) break;
-    if (parent.type === 'section' && stringProp(parent, 'title') !== '') return 3;
+    if (parent.type === 'section' && stringProp(parent, 'title') !== '') return inStory ? 4 : 3;
+    inStory ||= parent.type === 'story';
     parentId = parent.parentId;
   }
-  return 2;
+  return inStory ? 3 : 2;
+}
+
+/**
+ * The level of a title that is 2 wherever it sits, except as an exhibit of a
+ * story, whose headline it follows.
+ */
+export function exhibitTitleLevel(
+  node: IrNode,
+  byId: (id: string) => IrNode | undefined,
+): 2 | 3 | 4 {
+  const parent = node.parentId === null ? undefined : byId(node.parentId);
+  return parent?.type === 'story' ? nestedHeadingLevel(node, byId) : 2;
 }
 
 /** A section heading for blocks whose `title` is optional. */

@@ -19,10 +19,12 @@ ${blocks}`;
 
 const SUMMARY = 'A standfirst long enough to give the story a few printed lines. '.repeat(4).trim();
 
-const frontPage = (secondary: number) =>
+const BARE = { title: 40, text: 200, body: false, picture: false };
+
+const frontPage = (secondary: number, lead = '') =>
   page(`  - type: editorial-layout
     lead:
-      - { type: story, id: lead, prominence: lead, title: Short lead }
+      - { type: story, id: lead, prominence: lead, title: Short lead${lead} }
     secondary:
 ${Array.from({ length: secondary }, (_, i) => `      - { type: story, id: second-${i + 1}, title: Story ${i + 1}, summary: '${SUMMARY}' }`).join('\n')}
 `);
@@ -69,6 +71,66 @@ describe('publication layouts', () => {
     const longer = [storyHeight({ title: 40, text: 800, body: false, picture: false }, true)];
     const brief = storyHeight({ title: 60, text: 40, body: false, picture: false }, false);
     expect(storiesUnderLead(longer, [brief, brief, brief], [digestEstimate(2, 200)])).toBe(0);
+  });
+
+  it('counts the blocks, notes and signals a lead story holds', () => {
+    const moved = (extra: string) =>
+      (columns(compile(frontPage(3, extra)).html)[0]?.length ?? 0) - 1;
+    const bare = moved('');
+    expect(bare).toBeGreaterThan(0);
+    const chart =
+      ", blocks: [{ type: chart, kind: bar, labels: [A, B, C], series: [{ label: S, values: [3, 2, 1] }] }, { type: stats, items: [{ label: Score, value: '60' }, { label: Price, value: '3' }] }]";
+    expect(moved(chart)).toBeLessThan(bare);
+    const notes = `, why: '${SUMMARY} ${SUMMARY}', caveat: '${SUMMARY}', status: [new]`;
+    expect(moved(notes)).toBeLessThan(bare);
+    const count = '{ source: Forum, value: 554, basis: reported }';
+    const signals = `, signals: [${[count, count, count, count].join(', ')}]`;
+    expect(storyHeight({ ...BARE, signals: 4 }, true).flow).toBeGreaterThan(
+      storyHeight(BARE, true).flow,
+    );
+    expect(moved(`${notes}${signals}`)).toBeLessThanOrEqual(moved(notes));
+  });
+
+  it('reads a composed front page the way its composer planned it', () => {
+    const story = (title: string) => ({ title, url: 'https://example.com/a', summary: SUMMARY });
+    const { spec, diagnostics } = composeSpec({
+      intent: 'news-digest',
+      content: {
+        issue: { name: 'Today' },
+        stories: [
+          {
+            ...story('Lead'),
+            figures: [
+              { label: 'Score', value: '60' },
+              { label: 'Price', value: '3' },
+            ],
+            compare: {
+              title: 'Index',
+              items: [
+                { label: 'A', value: 3 },
+                { label: 'B', value: 2 },
+              ],
+            },
+            why: SUMMARY,
+          },
+          // With the lead, as many as the front page takes: none falls to a topic section.
+          ...[1, 2, 3].map((n) => story(`Story ${n}`)),
+        ],
+      },
+    });
+    expect(diagnostics).toEqual([]);
+    type Region = { type: string; id: string }[];
+    const blocks = (spec?.blocks ?? []) as unknown as {
+      type: string;
+      lead: Region;
+      secondary: Region;
+    }[];
+    const layout = blocks.find((block) => block.type === 'editorial-layout');
+    const planned = (region: Region = []) =>
+      region.filter((block) => block.type === 'story').map((block) => block.id);
+    const [lead, secondary] = columns(compile(spec).html);
+    expect(lead).toEqual(planned(layout?.lead));
+    expect(secondary).toEqual(planned(layout?.secondary));
   });
 
   it('gives no drop cap to a body that opens with a label', () => {

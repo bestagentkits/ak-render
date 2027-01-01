@@ -14,6 +14,7 @@ import {
   PUBLICATION_LIMITS as L,
   type PublicationContent,
   type PublicationDataset,
+  type PublicationStory,
 } from './publication-slots.js';
 
 function error(bag: DiagnosticBag, path: string, message: string): void {
@@ -32,6 +33,39 @@ function checkCitations(
       error(bag, pathIndex(path, index), `no source has id "${id}"; add it to sources`);
   });
 }
+
+/** A comparison names each item once, and highlights one of them. */
+function checkCompare(
+  compare: NonNullable<PublicationStory['compare']>,
+  path: string,
+  bag: DiagnosticBag,
+): void {
+  const labels = new Set<string>();
+  compare.items.forEach((item, index) => {
+    if (labels.has(item.label)) {
+      error(
+        bag,
+        pathKey(pathIndex(pathKey(path, 'items'), index), 'label'),
+        `label "${item.label}" is given twice`,
+      );
+    }
+    labels.add(item.label);
+  });
+  if (compare.highlight !== undefined && !labels.has(compare.highlight)) {
+    error(bag, pathKey(path, 'highlight'), `names no item label: "${compare.highlight}"`);
+  }
+}
+
+/** What a story says that a line in the brief rail has no place for. */
+const NOT_IN_A_BRIEF = [
+  'why',
+  'caveat',
+  'status',
+  'figures',
+  'compare',
+  'quote',
+  'signals',
+] as const;
 
 function checkDataset(
   dataset: PublicationDataset,
@@ -129,7 +163,7 @@ export function checkPublication(
       storyIds.add(story.id);
     }
     if (story.prominence === 'brief') {
-      for (const field of ['why', 'caveat', 'status'] as const) {
+      for (const field of NOT_IN_A_BRIEF) {
         if (story[field] !== undefined)
           error(
             bag,
@@ -164,6 +198,8 @@ export function checkPublication(
       );
     }
     checkCitations(story.sources, sourceIds, pathKey(storyPath, 'sources'), bag);
+    if (story.compare !== undefined)
+      checkCompare(story.compare, pathKey(storyPath, 'compare'), bag);
     const platforms = new Set<string>();
     story.engagement?.forEach((observation, at) => {
       const observationPath = pathIndex(pathKey(storyPath, 'engagement'), at);
