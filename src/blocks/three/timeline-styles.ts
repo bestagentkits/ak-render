@@ -7,7 +7,8 @@
 import { STAGE_ACCENT_AT, STAGE_FLOOR, STAGE_GLOW, STAGE_TOP, stageAccent } from './stage-tone.js';
 
 export const TIMELINE_CSS = `
-.ak-tl-view{position:relative;display:grid;gap:var(--ak-space-unit)}
+.ak-tl{grid-template-columns:minmax(0,1fr)}
+.ak-tl-view{position:relative;display:grid;grid-template-columns:minmax(0,1fr);gap:var(--ak-space-unit)}
 .ak-tl .ak-3d-stage{${stageAccent('70% 45% at 50% 0%', '55% 45% at 50% 58%', 88)};background:radial-gradient(${STAGE_ACCENT_AT},color-mix(in oklab,var(--ak-color-accent) 13%,transparent),transparent 72%),radial-gradient(80% 40% at 50% 100%,color-mix(in oklab,var(--ak-color-info) 8%,transparent),transparent 70%),${STAGE_GLOW},radial-gradient(120% 95% at 50% 0%,${STAGE_TOP},${STAGE_FLOOR})}
 .ak-tl-poster .ak-tl-seg{fill:none;stroke-linecap:round;stroke-opacity:.9}
 .ak-tl-poster .ak-tl-dot{fill-opacity:1;stroke:color-mix(in oklab,var(--ak-3d-tone,var(--ak-color-accent)) 70%,#000);stroke-width:.8}
@@ -33,6 +34,7 @@ export const TIMELINE_CSS = `
 .ak-tl-tag-live[hidden]{display:none}
 .ak-tl-nav{flex-wrap:nowrap}
 .ak-tl-nav button{text-transform:none;flex:none}
+@media (max-width:26rem){.ak-tl-nav{gap:calc(var(--ak-space-unit)/2)}.ak-tl-nav button{padding-inline:var(--ak-space-unit)}}
 .ak-tl-nav button[aria-pressed="true"]{background:var(--ak-color-surface);color:var(--ak-color-text);border-color:var(--ak-color-border)}
 .ak-tl-nav button[data-ak-tl-overview][aria-pressed="false"]:not([disabled]){border-color:var(--ak-color-accent);color:var(--ak-color-accent)}
 .ak-tl-scrub{flex:1;min-width:0;min-height:44px;margin:0;accent-color:var(--ak-color-accent);cursor:pointer}

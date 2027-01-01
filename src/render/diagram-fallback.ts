@@ -25,6 +25,7 @@ import type {
   DiagramNode,
   SemanticGraph,
 } from '../diagram/semantic-graph.js';
+import { type Chrome, chromeFor } from './chrome-strings.js';
 import { escapeAttribute, escapeText } from './escape.js';
 
 export type { DiagramEdge, DiagramNode } from '../diagram/semantic-graph.js';
@@ -65,11 +66,13 @@ interface Names {
   node(node: DiagramNode): string;
   /** The same for one end of an edge; an undeclared id is shown as the id it is. */
   end(id: string): string;
+  /** The words between two names, in the page's language. */
+  chrome: Chrome;
 }
 
 const labelOf = (node: DiagramNode): string => (node.label === '' ? node.id : node.label);
 
-function names(nodes: DiagramNode[]): Names {
+function names(nodes: DiagramNode[], chrome: Chrome): Names {
   const byId = new Map(nodes.map((node) => [node.id, node]));
   const owners = new Map<string, Set<string>>();
   for (const node of nodes) {
@@ -81,6 +84,7 @@ function names(nodes: DiagramNode[]): Names {
     return `<span class="ak-flow-name">${escapeText(labelOf(item))}</span>${shared ? `<code>${escapeText(item.id)}</code>` : ''}`;
   };
   return {
+    chrome,
     node,
     end: (id) => {
       const found = byId.get(id);
@@ -100,7 +104,7 @@ function flowMarkup(ordered: DiagramNode[], edges: DiagramEdge[], name: Names): 
     const connector =
       edge === undefined || following === undefined
         ? ''
-        : `<span class="ak-flow-edge"><span class="ak-sr">then to ${escapeText(labelOf(following))}</span>${
+        : `<span class="ak-flow-edge"><span class="ak-sr">${name.chrome('then to {label}', { label: escapeText(labelOf(following)) })}</span>${
             edge.label === ''
               ? ''
               : `<span class="ak-flow-edge-label">${escapeText(edge.label)}</span>`
@@ -120,7 +124,7 @@ function nodeList(nodes: DiagramNode[], name: Names): string {
 function linkRow(edge: DiagramEdge, name: Names, attributes = ''): string {
   const label =
     edge.label === '' ? '' : `<span class="ak-flow-link-label">${escapeText(edge.label)}</span>`;
-  return `<li${attributes}><span class="ak-flow-from">${name.end(edge.from)}</span><span class="ak-flow-arrow" aria-hidden="true">\u2192</span><span class="ak-sr">to</span><span class="ak-flow-to">${name.end(edge.to)}</span>${label}</li>`;
+  return `<li${attributes}><span class="ak-flow-from">${name.end(edge.from)}</span><span class="ak-flow-arrow" aria-hidden="true">\u2192</span><span class="ak-sr">${name.chrome('to')}</span><span class="ak-flow-to">${name.end(edge.to)}</span>${label}</li>`;
 }
 
 /** The numbered messages of a sequence, in the order the spec declares them. */
@@ -177,9 +181,12 @@ function groupedMarkup(nodes: DiagramNode[], groups: DiagramGroup[], name: Names
 }
 
 /** Render the fallback body for a diagram's semantic graph. */
-export function renderDiagramFallback(graph: SemanticGraph): string {
+export function renderDiagramFallback(
+  graph: SemanticGraph,
+  chrome: Chrome = chromeFor(undefined),
+): string {
   const { nodes, edges, groups, ordered } = graph;
-  const name = names(nodes);
+  const name = names(nodes, chrome);
   if (ordered) return `${nodeList(nodes, name)}${stepList(edges, name)}`;
   if (groups.some((group) => group.members.length > 0)) {
     return `${groupedMarkup(nodes, groups, name)}${linkMap(edges, name)}`;

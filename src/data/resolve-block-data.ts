@@ -10,6 +10,7 @@
 import { type DiagnosticBag, pathIndex, pathKey } from '../diagnostics.js';
 import { isPlainObject } from '../json.js';
 import { validateProp } from '../registry/prop-schema.js';
+import { chromeFor } from '../render/chrome-strings.js';
 import {
   type DataRow,
   FIELD_KEY_PATTERN,
@@ -269,7 +270,7 @@ export function resolveBlockData(
   datasets: Record<string, DataRow[]>,
   path: string,
   bag: DiagnosticBag,
-  options: { total?: boolean } = {},
+  options: { total?: boolean; language?: string | undefined } = {},
 ): MaterializedData | undefined {
   const { dataRef, data, transform } = input;
   if (dataRef !== undefined && data !== undefined) {
@@ -343,6 +344,13 @@ export function resolveBlockData(
     rows: transformed,
     ...(spec.rollup === undefined
       ? {}
-      : { total: rollupRow(transformed, spec.rollup, checked.fields) }),
+      : {
+          total: rollupRow(
+            transformed,
+            spec.rollup,
+            checked.fields,
+            chromeFor(options.language)('Total'),
+          ),
+        }),
   };
 }

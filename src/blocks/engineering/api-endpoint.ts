@@ -73,7 +73,9 @@ function paramsTable(node: IrNode, chrome: Chrome): string {
   const rows = params
     .map((param) => {
       const required =
-        param.required === true ? ' <span class="ak-api-required">required</span>' : '';
+        param.required === true
+          ? ` <span class="ak-api-required">${chrome('required')}</span>`
+          : '';
       return `<tr><th scope="row"><code>${escapeText(str(param.name))}</code>${required}</th><td>${escapeText(
         str(param.in),
       )}</td><td><code>${escapeText(str(param.type))}</code></td><td>${inlineHtml(param.description)}</td></tr>`;
@@ -99,7 +101,7 @@ function responsesMarkup(node: IrNode, chrome: Chrome): string {
         typeof response.code === 'string'
           ? codePanel(
               partId(node, `response-${index}`),
-              `${status} response`,
+              chrome('{status} response', { status }),
               str(response.language, 'json'),
               response.code,
               chrome,

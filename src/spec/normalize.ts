@@ -850,6 +850,7 @@ function buildNode(
   if (definition.data !== undefined) {
     const data = resolveBlockData(dataInput, context.datasets, path, context.bag, {
       total: definition.data.total === true,
+      language: context.marks.language,
     });
     if (data !== undefined) node.data = data;
     else if (

@@ -7,6 +7,7 @@
  * Convention: y is north, longitude 0 faces +z and longitude 90 E faces +x.
  */
 
+import { type Chrome, chromeFor } from '../../render/chrome-strings.js';
 import type { Vec3 } from './scene-fallback.js';
 import { WORLD_LAND } from './world-land.generated.js';
 
@@ -201,8 +202,12 @@ export function meanCenter(points: [number, number][]): [number, number] | null 
 }
 
 /** `51.51° N` / `0.13° W`: a coordinate as read in a table. */
-export function formatCoordinate(value: number, axis: 'lat' | 'lon'): string {
+export function formatCoordinate(
+  value: number,
+  axis: 'lat' | 'lon',
+  chrome: Chrome = chromeFor(undefined),
+): string {
   const hemisphere =
     axis === 'lat' ? (value >= 0 ? 'N' : 'S') : value >= 0 ? (value === 0 ? '' : 'E') : 'W';
-  return `${Math.abs(value).toFixed(2)}°${hemisphere ? ` ${hemisphere}` : ''}`;
+  return `${Math.abs(value).toFixed(2)}°${hemisphere ? ` ${chrome(hemisphere)}` : ''}`;
 }

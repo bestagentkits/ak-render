@@ -11,6 +11,7 @@ import type { Diagnostic } from '../../diagnostics.js';
 import { niceBounds, round, type TickBounds } from '../../render/chart-scales.js';
 import { pointTitle } from '../../render/chart-svg-parts.js';
 import { barChart, type CartesianOptions, lineChart } from '../../render/charts.js';
+import { chromeFor } from '../../render/chrome-strings.js';
 import { escapeAttribute, escapeText } from '../../render/escape.js';
 import {
   formatValue,
@@ -835,6 +836,7 @@ function radial(
 }
 
 function table(chart: ChartObject): string {
+  const chrome = chromeFor(chart.marks?.language);
   const head = chart.categories.map((c) => `<th scope="col">${escapeText(c)}</th>`).join('');
   const rows = chart.series
     .map(
@@ -842,7 +844,7 @@ function table(chart: ChartObject): string {
         `<tr><th scope="row">${escapeText(s.name)}</th>${s.values.map((v) => `<td>${escapeText(formatValue(v, chart.marks))}</td>`).join('')}</tr>`,
     )
     .join('');
-  return `<div class="ak-sr"><table><caption>${escapeText(chart.title ?? 'Chart data')}</caption><thead><tr><th scope="col">Series</th>${head}</tr></thead><tbody>${rows}</tbody></table></div>`;
+  return `<div class="ak-sr"><table><caption>${escapeText(chart.title ?? chrome('Chart data'))}</caption><thead><tr><th scope="col">${chrome('Series')}</th>${head}</tr></thead><tbody>${rows}</tbody></table></div>`;
 }
 
 /** The inner markup of a chart object of the given stage size. */

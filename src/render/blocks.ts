@@ -444,7 +444,7 @@ const RENDERERS: Record<string, Renderer> = {
       [
         `<p class="ak-label">${escapeText(label)}</p>`,
         `<progress value="${bounded}" max="${max}">${figure(bounded)} / ${figure(max)}</progress>`,
-        `<p class="ak-caption">${figure(bounded)} of ${figure(max)}</p>`,
+        `<p class="ak-caption">${chromeFor(context.ir.meta.locale)('{value} of {max}', { value: figure(bounded), max: figure(max) })}</p>`,
       ].join(''),
     );
   },
@@ -624,7 +624,8 @@ const RENDERERS: Record<string, Renderer> = {
     );
   },
 
-  'code-review': (node) => {
+  'code-review': (node, context) => {
+    const chrome = chromeFor(context.ir.meta.locale);
     const items = objectListProp(node, 'items');
     return element(
       'section',
@@ -635,7 +636,7 @@ const RENDERERS: Record<string, Renderer> = {
           .map(
             (item) =>
               `<li class="ak-card ak-surface" data-tone="${valueTone(str(item.kind))}"><p class="ak-label">${escapeText(
-                str(item.kind),
+                chrome(str(item.kind) as ChromeKey),
               )}</p><p><strong>${escapeText(str(item.title))}</strong></p><p>${inlineHtml(item.text)}</p></li>`,
           )
           .join('')}</ul>`,
@@ -682,11 +683,15 @@ const RENDERERS: Record<string, Renderer> = {
   'diagram-panel': (node, context) => {
     const spec = isPlainObject(node.props.spec) ? node.props.spec : {};
     const meta = isPlainObject(spec.meta) ? (spec.meta as Record<string, JsonValue>) : {};
-    const diagramTitle = str(meta.title, stringProp(node, 'title', 'Diagram'));
+    const chrome = chromeFor(context.ir.meta.locale);
+    const diagramTitle = str(meta.title, stringProp(node, 'title', chrome('Diagram')));
     // The semantic fallback is always available: it is the only rendering when
     // no adapter is installed, and it stays in the document as the accessible
     // description when one is.
-    const fallbackBody = renderDiagramFallback(readDiagramGraph(spec as Record<string, JsonValue>));
+    const fallbackBody = renderDiagramFallback(
+      readDiagramGraph(spec as Record<string, JsonValue>),
+      chrome,
+    );
 
     const adapterResult = runDiagramAdapter(context.diagramAdapter, {
       spec: (node.props.spec ?? null) as JsonValue,
@@ -747,12 +752,12 @@ const RENDERERS: Record<string, Renderer> = {
       // static SVG reads without script and in print. The inner canvas is the
       // root the adapter's stylesheets are scoped to.
       accepted && adapterResult.contract === 2 && node.motion?.preset === 'sequence-playback'
-        ? diagramSequenceBar(diagramTitle)
+        ? diagramSequenceBar(diagramTitle, chrome)
         : accepted && adapterResult.contract === 2 && node.motion?.preset === 'edge-flow'
-          ? diagramFlowBar(diagramTitle)
+          ? diagramFlowBar(diagramTitle, chrome)
           : '',
       accepted && adapterResult.contract === 2
-        ? diagramViewerBar(adapterResult.capabilities ?? [], diagramTitle)
+        ? diagramViewerBar(adapterResult.capabilities ?? [], diagramTitle, chrome)
         : '',
       accepted
         ? `<div class="ak-diagram-rendered" data-ak-diagram-adapter="${escapeAttribute(
@@ -769,8 +774,8 @@ const RENDERERS: Record<string, Renderer> = {
             adapterResult.contract === 2 && (adapterResult.capabilities ?? []).length > 0
               ? DIAGRAM_VIEWER_DETAILS
               : ''
-          }<details class="ak-diagram-details" data-ak-diagram-fallback><summary>${chromeFor(context.ir.meta.locale)('Text description')}</summary><div class="ak-diagram-fallback">${description}</div></details>`
-        : `<div class="ak-diagram-fallback" data-ak-diagram-fallback>${description}<p class="ak-caption">${chromeFor(context.ir.meta.locale)('Rendered as a structured fallback because no diagram adapter is configured.')}</p></div>`,
+          }<details class="ak-diagram-details" data-ak-diagram-fallback><summary>${chrome('Text description')}</summary><div class="ak-diagram-fallback">${description}</div></details>`
+        : `<div class="ak-diagram-fallback" data-ak-diagram-fallback>${description}<p class="ak-caption">${chrome('Rendered as a structured fallback because no diagram adapter is configured.')}</p></div>`,
       // A caption that only says the heading again would print the title twice.
       said(str(node.props.caption)) ? '' : figureCaption(node.props.caption),
       '</figure>',

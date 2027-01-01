@@ -66,6 +66,89 @@ describe('deck outline from a long report', () => {
     expect(slides.find((s) => s.section === 'Doanh thu')?.sources?.[0]?.ref).toBe('report#revenue');
   });
 
+  const noteText = (report: unknown) =>
+    outline({ report })
+      .slides.flatMap((s) => (s.notes === undefined ? [] : [s.notes]))
+      .join('\n');
+  const story = (title: string) => ({ type: 'story', title });
+
+  it('reads the stories of an editorial layout, region by region', () => {
+    const notes = noteText({
+      version: 1,
+      meta: { title: 'Daily' },
+      blocks: [
+        {
+          type: 'editorial-layout',
+          lead: [story('Lead story')],
+          secondary: [story('Second story')],
+          aside: [story('Rail story')],
+        },
+      ],
+    });
+    expect(notes).toBe('Lead story\nSecond story\nRail story');
+  });
+
+  it.each([
+    ['sidebar-layout', 'sidebar'],
+    ['main-aside', 'aside'],
+    ['rail-layout', 'rail'],
+  ])('reads the blocks beside a %s after its main blocks', (type, slot) => {
+    const notes = noteText({
+      version: 1,
+      meta: { title: 'T' },
+      blocks: [
+        {
+          type,
+          blocks: [{ type: 'text', text: 'Main words.' }],
+          [slot]: [{ type: 'text', text: 'Side words.' }],
+        },
+      ],
+    });
+    expect(notes).toBe('Main words.\nSide words.');
+  });
+
+  it('reads the blocks inside an item after the words of that item', () => {
+    const inside = (text: string) => [{ type: 'text', text }];
+    const notes = noteText({
+      version: 1,
+      meta: { title: 'T' },
+      blocks: [
+        {
+          type: 'tabs',
+          items: [
+            { title: 'First tab', blocks: inside('Inside first.') },
+            { title: 'Second tab', blocks: inside('Inside second.') },
+          ],
+        },
+      ],
+    });
+    expect(notes).toBe('First tab\nInside first.\nSecond tab\nInside second.');
+  });
+
+  it('takes the deck language from the locale of a Page Spec', () => {
+    const { spec } = composeDeckOutline({
+      report: {
+        version: 1,
+        meta: { title: 'Bản tin', locale: 'vi' },
+        blocks: [{ type: 'text', text: 'Doanh thu tăng mỗi quý.' }],
+      },
+    });
+    expect(spec?.meta).toMatchObject({ lang: 'vi' });
+    expect(JSON.stringify(spec)).toContain('Nội dung');
+  });
+
+  it.each(['vi_VN', 'EN', ''])('ignores the malformed page locale %j', (locale) => {
+    const result = composeDeckOutline({
+      report: {
+        version: 1,
+        meta: { title: 'Q3', locale },
+        blocks: [{ type: 'text', text: 'Up.' }],
+      },
+    });
+    expect(result.ok).toBe(true);
+    expect(result.spec?.meta).not.toHaveProperty('lang');
+  });
+
   it.each([
     [{ report: '' }, 'content.report'],
     [{ report, durationMinutes: 0 }, 'content.durationMinutes'],

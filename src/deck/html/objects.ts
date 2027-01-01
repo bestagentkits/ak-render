@@ -7,6 +7,7 @@
 import { type InlineSpan, inlinePlainText } from '../../inline-text.js';
 import type { JsonValue } from '../../json.js';
 import { DEFAULT_URL_SCHEMES } from '../../registry/prop-schema.js';
+import type { Chrome } from '../../render/chrome-strings.js';
 import { escapeAttribute, escapeText, inlineHtml } from '../../render/escape.js';
 import {
   assetReferenceId,
@@ -30,6 +31,8 @@ export interface ObjectContext {
   cued?: ReadonlyMap<string, number>;
   /** The theme's heading face; text measured with it is set in it. */
   heading: ResolvedText['font'];
+  /** The compiler's own words, in the deck's language. */
+  chrome: Chrome;
 }
 
 /** Selector-safe element id of a deck object. */
@@ -238,7 +241,7 @@ export function objectMarkup(
       const asset = id === undefined ? undefined : context.assets.get(id);
       inner =
         asset === undefined
-          ? `<figure class="ak-placeholder" role="img" aria-label="${escapeAttribute(source.alt ?? 'Missing picture')}">${PICTURE}<figcaption aria-hidden="true">${escapeText(source.alt ?? 'Picture to come')}</figcaption></figure>`
+          ? `<figure class="ak-placeholder" role="img" aria-label="${escapeAttribute(source.alt ?? context.chrome('Missing picture'))}">${PICTURE}<figcaption aria-hidden="true">${escapeText(source.alt ?? context.chrome('Picture to come'))}</figcaption></figure>`
           : `<img src="${embeddedDataUri(asset)}" alt="${escapeAttribute(source.alt ?? '')}" class="ak-fit-${source.fit ?? 'cover'}">`;
       break;
     }

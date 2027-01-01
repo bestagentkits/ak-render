@@ -15,6 +15,7 @@ import {
   txt,
 } from '../../registry/define-helpers.js';
 import { element, nodeAttributes, stringProp, titleHeader } from '../../render/block-helpers.js';
+import { type ChromeKey, chromeFor } from '../../render/chrome-strings.js';
 import { escapeAttribute, escapeText } from '../../render/escape.js';
 import type { RenderContext } from '../../render/render-context.js';
 import {
@@ -223,7 +224,16 @@ function renderParticles(node: IrNode, context: RenderContext): string {
   const params = particleParams(node);
   const summary = stringProp(node, 'summary');
   const uid = node.id.replace(/[^A-Za-z0-9_-]/gu, '-');
-  const name = params.preset.charAt(0).toUpperCase() + params.preset.slice(1);
+  const marks = numberMarks(context.ir.meta.locale);
+  const chrome = chromeFor(marks.language);
+  const name = chrome(
+    (params.preset.charAt(0).toUpperCase() + params.preset.slice(1)) as ChromeKey,
+  );
+  const meta = [
+    name,
+    chrome('{count} particles', { count: grouped(params.count, marks) }),
+    chrome('seed {seed}', { seed: params.seed }),
+  ].join(' · ');
   return element(
     'figure',
     nodeAttributes(node, {
@@ -235,9 +245,7 @@ function renderParticles(node: IrNode, context: RenderContext): string {
     [
       titleHeader(node),
       `<div class="ak-3d-stage">${particlesPoster(params, summary, uid)}</div>`,
-      `<figcaption class="ak-3d-caption">${escapeText(summary)}<span class="ak-pt-meta">${escapeText(
-        `${name} · ${grouped(params.count, numberMarks(context.ir.meta.locale))} particles · seed ${params.seed}`,
-      )}</span></figcaption>`,
+      `<figcaption class="ak-3d-caption">${escapeText(summary)}<span class="ak-pt-meta">${escapeText(meta)}</span></figcaption>`,
     ].join(''),
   );
 }

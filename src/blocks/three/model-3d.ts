@@ -20,6 +20,7 @@ import {
   urlProp,
 } from '../../registry/define-helpers.js';
 import { element, nodeAttributes, stringProp, titleHeader } from '../../render/block-helpers.js';
+import { type Chrome, chromeFor } from '../../render/chrome-strings.js';
 import { escapeAttribute, escapeText } from '../../render/escape.js';
 import type { RenderContext } from '../../render/render-context.js';
 import { frameCamera, placeObjects, scenePoster, vec } from './scene-fallback.js';
@@ -191,9 +192,14 @@ function authoredCamera(camera: JsonValue | undefined): boolean {
   );
 }
 
-function controls(kind: 'clip' | 'variant', names: readonly string[], current: string): string {
+function controls(
+  kind: 'clip' | 'variant',
+  names: readonly string[],
+  current: string,
+  chrome: Chrome,
+): string {
   if (names.length === 0) return '';
-  const heading = kind === 'clip' ? 'Animation' : 'Finish';
+  const heading = chrome(kind === 'clip' ? 'Animation' : 'Finish');
   const buttons = names
     .map(
       (name) =>
@@ -256,7 +262,11 @@ export function renderModel(node: IrNode, context: RenderContext): string {
     poster !== ''
       ? `<img class="ak-3d-poster" src="${escapeAttribute(poster)}" alt="${escapeAttribute(summary)}">`
       : scenePoster(placed, camera, summary);
-  const panel = [controls('clip', clips, clip), controls('variant', variants, variant)].join('');
+  const chrome = chromeFor(context.ir.meta.locale);
+  const panel = [
+    controls('clip', clips, clip, chrome),
+    controls('variant', variants, variant, chrome),
+  ].join('');
   return element(
     'figure',
     nodeAttributes(node, {

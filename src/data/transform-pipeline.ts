@@ -450,10 +450,12 @@ export function rollupRow(
   rows: readonly DataRow[],
   rollup: RollupSpec,
   fields: readonly string[],
+  /** What the row is called when the rollup does not name it. */
+  fallbackLabel: string = DEFAULT_ROLLUP_LABEL,
 ): DataRow {
   const total: DataRow = Object.fromEntries(fields.map((field) => [field, null])) as DataRow;
   const labelField = rollupLabelField(rollup, fields);
-  if (labelField !== undefined) total[labelField] = rollup.label ?? DEFAULT_ROLLUP_LABEL;
+  if (labelField !== undefined) total[labelField] = rollup.label ?? fallbackLabel;
   for (const field of rollup.fields) {
     const values = numbersOf(rows, field);
     const sum = values.reduce((sum, value) => sum + value, 0);

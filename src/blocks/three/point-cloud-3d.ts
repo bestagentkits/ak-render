@@ -13,6 +13,7 @@ import {
   txt,
 } from '../../registry/define-helpers.js';
 import { element, nodeAttributes, stringProp, titleHeader } from '../../render/block-helpers.js';
+import { chromeFor } from '../../render/chrome-strings.js';
 import { escapeAttribute, escapeText } from '../../render/escape.js';
 import type { RenderContext } from '../../render/render-context.js';
 import {
@@ -405,7 +406,9 @@ function legend(layout: CloudLayout, marks?: NumberMarks): string {
   const steps = Array.from({ length: COLOR_STEPS }, (_, i) => `<span class="q${i}"></span>`).join(
     '',
   );
-  const key = layout.intensity ? axisTitle(scale) : `Height: ${axisTitle(scale)}`;
+  const key = layout.intensity
+    ? axisTitle(scale)
+    : chromeFor(marks?.language)('Height: {axis}', { axis: axisTitle(scale) });
   return `<div class="ak-pc-legend"><span class="ak-pc-key">${escapeText(key)}</span><span>${escapeText(
     withMarks(formatTick(scale.domain[0], scale), marks),
   )}</span><span class="ak-pc-bar" aria-hidden="true">${steps}</span><span>${escapeText(
@@ -414,16 +417,22 @@ function legend(layout: CloudLayout, marks?: NumberMarks): string {
 }
 
 export function staticStatus(layout: CloudLayout, marks?: NumberMarks): string {
+  const chrome = chromeFor(marks?.language);
   const inBox = layout.count - layout.clippedCount;
   const clip =
     layout.clippedCount > 0
-      ? `; ${formatCount(layout.clippedCount, marks)} outside the clip box are hidden`
+      ? chrome('; {count} outside the clip box are hidden', {
+          count: formatCount(layout.clippedCount, marks),
+        })
       : '';
   const sample =
     inBox > POSTER_POINTS
-      ? ` This drawing shows an even sample of ${formatCount(POSTER_POINTS, marks)} of the ${formatCount(inBox, marks)} in the box.`
+      ? chrome(' This drawing shows an even sample of {shown} of the {total} in the box.', {
+          shown: formatCount(POSTER_POINTS, marks),
+          total: formatCount(inBox, marks),
+        })
       : '';
-  return `${formatCount(layout.count, marks)} points${clip}.${sample}`;
+  return `${chrome('{count} points', { count: formatCount(layout.count, marks) })}${clip}.${sample}`;
 }
 
 const valueCells = (layout: CloudLayout, i: number, marks?: NumberMarks) =>
@@ -438,15 +447,18 @@ function columnTitles(layout: CloudLayout): string[] {
 }
 
 function selection(layout: CloudLayout, selected: number, marks?: NumberMarks): string {
+  const chrome = chromeFor(marks?.language);
   if (selected < 0)
-    return '<div class="ak-pc-pick" aria-live="polite"><p>No point selected. Pick one in the view.</p></div>';
+    return `<div class="ak-pc-pick" aria-live="polite"><p>${chrome('No point selected. Pick one in the view.')}</p></div>`;
   const titles = columnTitles(layout);
   const values = valueCells(layout, selected, marks);
   const rows = titles
     .map((t, k) => `<div><dt>${escapeText(t)}</dt><dd>${escapeText(values[k] ?? '')}</dd></div>`)
     .join('');
-  const clip = layout.clipped[selected] ? '<p class="ak-pc-clip">Outside the clip box</p>' : '';
-  return `<div class="ak-pc-pick" aria-live="polite"><dl><div><dt>Selected</dt><dd>${escapeText(
+  const clip = layout.clipped[selected]
+    ? `<p class="ak-pc-clip">${chrome('Outside the clip box')}</p>`
+    : '';
+  return `<div class="ak-pc-pick" aria-live="polite"><dl><div><dt>${chrome('Selected')}</dt><dd>${escapeText(
     pointId(layout, selected),
   )}</dd></div>${rows}</dl>${clip}</div>`;
 }
@@ -473,20 +485,23 @@ function statsTable(layout: CloudLayout, marks?: NumberMarks): string {
       return `<tr><th scope="row">${escapeText(title)}</th><td>${withMarks(String(lo), marks)}</td><td>${withMarks(String(hi), marks)}</td><td>${withMarks(mean, marks)}</td></tr>`;
     })
     .join('');
-  return `<table class="ak-pc-stats"><caption>All ${formatCount(
-    layout.count,
-    marks,
-  )} points</caption><thead><tr><th scope="col">Column</th><th scope="col">Min</th><th scope="col">Max</th><th scope="col">Mean</th></tr></thead><tbody>${rows}</tbody></table>`;
+  const chrome = chromeFor(marks?.language);
+  const caption = chrome('All {count} points', { count: formatCount(layout.count, marks) });
+  const head = (['Column', 'Min', 'Max', 'Mean'] as const)
+    .map((word) => `<th scope="col">${chrome(word)}</th>`)
+    .join('');
+  return `<table class="ak-pc-stats"><caption>${caption}</caption><thead><tr>${head}</tr></thead><tbody>${rows}</tbody></table>`;
 }
 
 function sampleTable(layout: CloudLayout, selected: number, marks?: NumberMarks): string {
   const shown = Math.min(TABLE_ROWS, layout.count);
   const indices = Array.from({ length: shown }, (_, i) => i);
   if (selected >= shown) indices.push(selected);
+  const chrome = chromeFor(marks?.language);
   const rows = indices.map((i) => {
     const id = pointId(layout, i);
     const mark = i === selected ? ' aria-selected="true"' : '';
-    const clip = layout.clipped[i] ? ' <small class="ak-pc-clip">clipped</small>' : '';
+    const clip = layout.clipped[i] ? ` <small class="ak-pc-clip">${chrome('clipped')}</small>` : '';
     return `<tr data-ak-pc-point="${escapeAttribute(id)}"${mark}><th scope="row">${escapeText(
       id,
     )}${clip}</th>${valueCells(layout, i, marks)
@@ -495,13 +510,14 @@ function sampleTable(layout: CloudLayout, selected: number, marks?: NumberMarks)
   });
   const caption =
     shown < layout.count
-      ? `First ${formatCount(shown, marks)} of ${formatCount(layout.count, marks)} points, in data order${
-          selected >= shown ? ', and the selected point' : ''
-        }`
-      : `All ${formatCount(layout.count, marks)} points`;
+      ? `${chrome('First {shown} of {total} points, in data order', {
+          shown: formatCount(shown, marks),
+          total: formatCount(layout.count, marks),
+        })}${selected >= shown ? chrome(', and the selected point') : ''}`
+      : chrome('All {count} points', { count: formatCount(layout.count, marks) });
   return `<div class="ak-pc-table" role="region" tabindex="0" aria-label="${escapeAttribute(
     caption,
-  )}"><table><caption>${escapeText(caption)}</caption><thead><tr><th scope="col">Point</th>${columnTitles(
+  )}"><table><caption>${escapeText(caption)}</caption><thead><tr><th scope="col">${chrome('Point')}</th>${columnTitles(
     layout,
   )
     .map((h) => `<th scope="col">${escapeText(h)}</th>`)
@@ -525,8 +541,12 @@ function selectedIndex(
 }
 
 export function renderPointCloud(node: IrNode, context: RenderContext): string {
-  const layout = cloudLayout(node, context.pointClouds?.get(node.id));
   const marks = numberMarks(context.ir.meta.locale);
+  const layout = cloudLayout(
+    node,
+    context.pointClouds?.get(node.id),
+    chromeFor(marks.language)('Intensity'),
+  );
   const summary = stringProp(node, 'summary');
   const selected = selectedIndex(node, layout, context.ir.state);
   return element(

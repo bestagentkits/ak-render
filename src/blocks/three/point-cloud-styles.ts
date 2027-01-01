@@ -59,7 +59,8 @@ ${ramp}
 .ak-pc-pick dt{font-size:.78em;color:var(--ak-color-text-muted);letter-spacing:.02em}
 .ak-pc-pick dd{margin:0;font-weight:650;color:var(--ak-color-text)}
 .ak-pc-pick .ak-pc-clip{margin-top:6px;display:inline-block}
-.ak-pc-data{display:grid;gap:calc(var(--ak-space-unit)*2)}
+.ak-pc-data{display:grid;grid-template-columns:minmax(0,1fr);gap:calc(var(--ak-space-unit)*2)}
+.ak-pc-stats thead th{white-space:normal}
 .ak-pc-data table{width:100%;border-collapse:collapse;font-size:.85em;font-variant-numeric:tabular-nums}
 .ak-pc-data caption{caption-side:top;text-align:left;padding:0 0 6px;color:var(--ak-color-text-muted);font-size:.95em}
 .ak-pc-data th,.ak-pc-data td{padding:4px 10px;text-align:right;border-bottom:var(--ak-border-width) solid color-mix(in oklab,var(--ak-color-border) 60%,transparent)}

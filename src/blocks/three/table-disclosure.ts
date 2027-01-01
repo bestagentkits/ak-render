@@ -10,6 +10,7 @@
  */
 
 import { type NumberMarks, withMarks } from '../../data/number-marks.js';
+import { chromeFor } from '../../render/chrome-strings.js';
 
 const grouped = (n: number, marks?: NumberMarks) =>
   withMarks(String(n).replace(/\B(?=(\d{3})+(?!\d))/gu, ','), marks);
@@ -37,5 +38,10 @@ export function foldRows(rows: readonly string[]): string {
 export function foldDisclosure(total: number, marks?: NumberMarks): string {
   if (total <= FOLD_ABOVE) return '';
   const hidden = total - TABLE_VISIBLE_ROWS;
-  return `<details class="ak-3d-more"><summary><span class="ak-3d-more-show">Show ${grouped(hidden, marks)} more ${hidden === 1 ? 'row' : 'rows'}</span><span class="ak-3d-more-hide">Show the first ${TABLE_VISIBLE_ROWS} rows only</span></summary></details>`;
+  const chrome = chromeFor(marks?.language);
+  const show = chrome(hidden === 1 ? 'Show {count} more row' : 'Show {count} more rows', {
+    count: grouped(hidden, marks),
+  });
+  const first = chrome('Show the first {count} rows only', { count: TABLE_VISIBLE_ROWS });
+  return `<details class="ak-3d-more"><summary><span class="ak-3d-more-show">${show}</span><span class="ak-3d-more-hide">${first}</span></summary></details>`;
 }

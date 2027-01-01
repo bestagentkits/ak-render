@@ -46,14 +46,14 @@ describe('figures in progress, sliders and 3D blocks', () => {
     const result = render('vi');
     const text = words(result.html);
     for (const figure of [
-      '12,5 of 20,5',
+      '12,5 trên 20,5',
       ' 2,5 ',
       '1480,25',
       '0,5',
-      '21,03° N',
-      '105,85° E',
+      '21,03° B',
+      '105,85° Đ',
       '1.480,5',
-      '1.500 particles',
+      '1.500 hạt',
     ]) {
       expect(text, figure).toContain(figure);
     }

@@ -22,6 +22,7 @@
  * and after a run.
  */
 
+import { type Chrome, chromeFor } from '../render/chrome-strings.js';
 import { escapeAttribute } from '../render/escape.js';
 
 /** Recipe ids the governor drives. */
@@ -48,17 +49,18 @@ export function diagramFreezeHook(part: string): string {
 export const DIAGRAM_CANVAS_V2 = 'data-ak-diagram-contract="2"';
 
 /** The reader's controls for `sequence-playback`, revealed by the runtime. */
-export function diagramSequenceBar(title: string): string {
-  return `<div class="ak-dm-bar" data-ak-dm-bar role="group" aria-label="Sequence: ${escapeAttribute(
-    title,
-  )}" hidden><button type="button" class="ak-dv-btn" data-ak-dm-play aria-pressed="false">Play sequence</button><button type="button" class="ak-dv-btn" data-ak-dm-next>Next step</button><button type="button" class="ak-dv-btn" data-ak-dm-reset>Reset</button><span class="ak-dm-status" role="status" data-ak-dm-status></span></div>`;
+export function diagramSequenceBar(title: string, chrome: Chrome = chromeFor(undefined)): string {
+  return `<div class="ak-dm-bar" data-ak-dm-bar role="group" aria-label="${chrome(
+    'Sequence: {title}',
+    { title: escapeAttribute(title) },
+  )}" hidden><button type="button" class="ak-dv-btn" data-ak-dm-play aria-pressed="false">${chrome('Play sequence')}</button><button type="button" class="ak-dv-btn" data-ak-dm-next>${chrome('Next step')}</button><button type="button" class="ak-dv-btn" data-ak-dm-reset>${chrome('Reset')}</button><span class="ak-dm-status" role="status" data-ak-dm-status></span></div>`;
 }
 
 /** The reader's pause control for `edge-flow` (WCAG 2.2.2), revealed by the runtime. */
-export function diagramFlowBar(title: string): string {
-  return `<div class="ak-dm-bar" data-ak-dm-bar role="group" aria-label="Flow: ${escapeAttribute(
-    title,
-  )}" hidden><button type="button" class="ak-dv-btn" data-ak-dm-pause aria-pressed="false">Pause flow</button></div>`;
+export function diagramFlowBar(title: string, chrome: Chrome = chromeFor(undefined)): string {
+  return `<div class="ak-dm-bar" data-ak-dm-bar role="group" aria-label="${chrome('Flow: {title}', {
+    title: escapeAttribute(title),
+  })}" hidden><button type="button" class="ak-dv-btn" data-ak-dm-pause aria-pressed="false">${chrome('Pause flow')}</button></div>`;
 }
 
 /** The governor, ES5 like the rest of the runtime. */

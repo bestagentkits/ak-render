@@ -100,6 +100,22 @@ test.describe('timeline-3d', { tag: '@gl' }, () => {
     await expect(page.locator('[data-ak-tl-overview]')).toHaveAttribute('aria-pressed', 'true');
   });
 
+  test('never scrolls sideways on a 320px screen', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 800 });
+    for (const locale of ['en', 'vi']) {
+      const file = fileURLToPath(
+        new URL('../../fixtures/3d/timeline-3d-space.yaml', import.meta.url),
+      );
+      const source = readFileSync(file, 'utf8').replace('meta:\n', `meta:\n  locale: ${locale}\n`);
+      const name = `timeline-3d-narrow-${locale}`;
+      await page.goto(`file://${workspace.write(name, compile(source, { source: name }).html)}`);
+      await ready(page);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+        320,
+      );
+    }
+  });
+
   test('without JS the drawing, card and ordered list carry the timeline', async ({ browser }) => {
     const context = await browser.newContext({ javaScriptEnabled: false });
     const page = await context.newPage();

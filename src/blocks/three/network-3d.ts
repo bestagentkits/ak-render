@@ -26,6 +26,7 @@ import {
   txt,
 } from '../../registry/define-helpers.js';
 import { element, nodeAttributes, stringProp, titleHeader } from '../../render/block-helpers.js';
+import { type Chrome, chromeFor } from '../../render/chrome-strings.js';
 import { escapeAttribute, escapeText } from '../../render/escape.js';
 import type { RenderContext } from '../../render/render-context.js';
 import { LAYOUTS, type Layout, layoutGraph } from './network-layout.js';
@@ -171,7 +172,7 @@ const VIEW: Record<Layout, Vec3> = {
 const cache = new WeakMap<IrNode, Prepared>();
 
 /** Resolve groups, ids, degrees, sizes and the compile-time layout once per node. */
-function prepare(node: IrNode): Prepared {
+function prepare(node: IrNode, chrome: Chrome): Prepared {
   const hit = cache.get(node);
   if (hit) return hit;
   const nodeRows = nodeRowsOf(node);
@@ -196,7 +197,7 @@ function prepare(node: IrNode): Prepared {
   const ids = nodeRows.map((n) => text(n.id));
   const groupOf = nodeRows.map((n) => {
     const id = text(n.group, '');
-    addGroup(id, id === '' ? 'Ungrouped' : id);
+    addGroup(id, id === '' ? chrome('Ungrouped') : id);
     return groupIndex.get(id) as number;
   });
   const index = new Map<string, number>();
@@ -285,8 +286,8 @@ function prepare(node: IrNode): Prepared {
 }
 
 /** The data the runtime mounts: positions, sizes and indices, all resolved by the compiler. */
-export function networkConfig(node: IrNode): Record<string, JsonValue> {
-  const p = prepare(node);
+export function networkConfig(node: IrNode, chrome: Chrome): Record<string, JsonValue> {
+  const p = prepare(node, chrome);
   const config: Record<string, JsonValue> = {
     ids: p.ids,
     labels: p.labels,
@@ -353,7 +354,7 @@ function toneAttrs(group: { tone: string; shade: number } | undefined): string {
     : ` data-tone="${tone}"`;
 }
 
-function legend(p: Prepared, filterable: boolean): string {
+function legend(p: Prepared, filterable: boolean, chrome: Chrome): string {
   if (p.groups.length < 2 && !filterable) return '';
   const counts = p.groups.map(() => 0);
   for (const g of p.groupOf) counts[g] = (counts[g] ?? 0) + 1;
@@ -371,8 +372,10 @@ function legend(p: Prepared, filterable: boolean): string {
     ),
   );
   if (filterable)
-    items.unshift(chip(`<span>All</span><span class="ak-net-count">${p.ids.length}</span>`, null));
-  return `<ul class="ak-net-legend" aria-label="Groups">${items.join('')}</ul>`;
+    items.unshift(
+      chip(`<span>${chrome('All')}</span><span class="ak-net-count">${p.ids.length}</span>`, null),
+    );
+  return `<ul class="ak-net-legend" aria-label="${chrome('Groups')}">${items.join('')}</ul>`;
 }
 
 /** Every node with its group and links: the graph in full for no-JS, print and assistive tech. */
@@ -387,9 +390,14 @@ function nodeTable(p: Prepared, directed: boolean, selected: string, marks: Numb
     list.length === 0
       ? '<span class="ak-net-none">—</span>'
       : list.map((j) => escapeText(p.labels[j] ?? '')).join(', ');
-  const head = directed
-    ? '<th scope="col">Node</th><th scope="col">Group</th><th scope="col">Links</th><th scope="col">Links to</th><th scope="col">Linked from</th>'
-    : '<th scope="col">Node</th><th scope="col">Group</th><th scope="col">Links</th><th scope="col">Connected to</th>';
+  const chrome = chromeFor(marks.language);
+  const head = (
+    directed
+      ? (['Node', 'Group', 'Links', 'Links to', 'Linked from'] as const)
+      : (['Node', 'Group', 'Links', 'Connected to'] as const)
+  )
+    .map((word) => `<th scope="col">${chrome(word)}</th>`)
+    .join('');
   const body = p.ids.map((id, i) => {
     const group = p.groups[p.groupOf[i] ?? 0];
     const description = p.descriptions[i]
@@ -402,11 +410,16 @@ function nodeTable(p: Prepared, directed: boolean, selected: string, marks: Numb
       id === selected ? 'true' : 'false'
     }"><span class="ak-3d-name">${escapeText(p.labels[i] ?? id)}</span>${description}</button></th><td><span class="ak-net-swatch"${toneAttrs(group)}></span>${escapeText(group?.label ?? '')}</td><td>${p.degree[i] ?? 0}</td>${links}</tr>`;
   });
-  return `<div class="ak-net-table" tabindex="0" role="region" aria-label="Nodes and links"><table><caption>${p.ids.length} nodes, ${p.edges.length} links</caption><thead><tr>${head}</tr></thead><tbody>${foldRows(body)}</tbody></table></div>${foldDisclosure(body.length, marks)}`;
+  const size = chrome('{nodes} nodes, {links} links', {
+    nodes: p.ids.length,
+    links: p.edges.length,
+  });
+  return `<div class="ak-net-table" tabindex="0" role="region" aria-label="${chrome('Nodes and links')}"><table><caption>${size}</caption><thead><tr>${head}</tr></thead><tbody>${foldRows(body)}</tbody></table></div>${foldDisclosure(body.length, marks)}`;
 }
 
 export function renderNetwork(node: IrNode, context: RenderContext): string {
-  const p = prepare(node);
+  const chrome = chromeFor(context.ir.meta.locale);
+  const p = prepare(node, chrome);
   const summary = stringProp(node, 'summary');
   const bind = stringProp(node, 'bind');
   const initial = bind.startsWith('state.') ? context.ir.state[bind.slice(6)] : undefined;
@@ -417,13 +430,13 @@ export function renderNetwork(node: IrNode, context: RenderContext): string {
       class: 'ak-block ak-3d ak-net',
       'data-ak-3d': 'network',
       'data-ak-3d-state': 'static',
-      'data-ak-scene': JSON.stringify(networkConfig(node)),
+      'data-ak-scene': JSON.stringify(networkConfig(node, chrome)),
     }),
     [
       titleHeader(node),
       `<div class="ak-3d-stage">${networkPoster(p, summary)}</div>`,
       `<figcaption class="ak-3d-caption">${escapeText(summary)}</figcaption>`,
-      legend(p, typeof node.props.filterBind === 'string'),
+      legend(p, typeof node.props.filterBind === 'string', chrome),
       nodeTable(p, node.props.directed === true, selected, numberMarks(context.ir.meta.locale)),
     ].join(''),
   );

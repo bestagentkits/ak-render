@@ -8,6 +8,8 @@
 
 import { DiagnosticBag } from '../../diagnostics.js';
 import { stableHash } from '../../hash.js';
+import { localizeChromeRuntime } from '../../render/chrome-runtime.js';
+import { chromeFor } from '../../render/chrome-strings.js';
 import { escapeAttribute, escapeText, serializeJsonForScript } from '../../render/escape.js';
 import { VERSION } from '../../version.js';
 import { resolveDeckTheme } from '../geometry.js';
@@ -15,7 +17,7 @@ import { type CompileDeckOptions, type CompileDeckResult, compileDeck } from '..
 import { withDeckIds } from '../identity.js';
 import { validateDeck } from '../validate.js';
 import { AUDIENCE_BRIDGE } from './presenter-bridge.js';
-import { PRESENTER_MARKUP } from './presenter-markup.js';
+import { presenterMarkup } from './presenter-markup.js';
 import { presenterRuntime } from './presenter-runtime.js';
 import { presenterCss } from './presenter-styles.js';
 
@@ -56,7 +58,8 @@ export function compileConsole(
     }));
   const theme = resolveDeckTheme(deck, new DiagnosticBag());
   const css = presenterCss(theme.dark['color-accent'] ?? '#7c9cff') + (phone?.css ?? '');
-  const runtime = presenterRuntime(phone?.runtime);
+  const chrome = chromeFor(deck.meta.lang);
+  const runtime = localizeChromeRuntime(presenterRuntime(phone?.runtime), deck.meta.lang);
   const styleNonce = `ak${stableHash(css).slice(0, 16)}`;
   const scriptNonce = `ak${stableHash(runtime).slice(0, 16)}`;
   // The previews and the audience window inherit this policy, so it must also
@@ -95,11 +98,11 @@ export function compileConsole(
     '<meta name="robots" content="noindex" />',
     `<meta name="generator" content="@bestagentkits/render ${escapeAttribute(VERSION)}" />`,
     `<meta http-equiv="Content-Security-Policy" content="${escapeAttribute(csp)}" />`,
-    `<title>Presenter: ${escapeText(deck.meta.title)}</title>`,
+    `<title>${chrome('Presenter: {title}', { title: escapeText(deck.meta.title) })}</title>`,
     `<style nonce="${styleNonce}">${css}</style>`,
     '</head>',
     '<body>',
-    PRESENTER_MARKUP + (phone?.markup ?? ''),
+    presenterMarkup(chrome) + (phone?.markup ?? ''),
     inert('ak-presenter-notes', data),
     inert('ak-presenter-deck', {
       preview: audience.html,

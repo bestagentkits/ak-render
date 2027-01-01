@@ -9,7 +9,9 @@ import { type Diagnostic, DiagnosticBag } from '../../diagnostics.js';
 import { spansOf } from '../../document/inline-spans.js';
 import { isRenderError } from '../../errors.js';
 import { isPlainObject, type JsonValue } from '../../json.js';
+import { getBlockDefinition } from '../../registry/registry.js';
 import { materializeIds } from '../../spec/block-identity.js';
+import { LOCALE_PATTERN } from '../../spec/normalize.js';
 import { parseSpec } from '../../spec/parse.js';
 import { DECK_LIMITS } from '../schema.js';
 import { validateDeck } from '../validate.js';
@@ -183,7 +185,7 @@ function pageLines(spec: Record<string, unknown>): Line[] {
   const say = (text: string) => {
     if (text !== '') out.push({ level: 0, text, line: 0 });
   };
-  const prose = (value: unknown, depth = 0): void => {
+  const prose = (value: unknown, below: number, depth = 0): void => {
     if (depth > LIMIT.depth) return;
     if (typeof value === 'string') say(shown(value));
     else if (Array.isArray(value)) {
@@ -192,9 +194,11 @@ function pageLines(spec: Record<string, unknown>): Line[] {
         (span) => isPlainObject(span) && typeof span.text === 'string' && 'marks' in span,
       );
       if (spans) say(tidy(value.map((span) => (span as { text: string }).text).join('')));
-      else for (const item of value) prose(item, depth + 1);
+      else for (const item of value) prose(item, below, depth + 1);
     } else if (isPlainObject(value)) {
-      for (const key of PROSE_KEYS) prose(value[key], depth + 1);
+      for (const key of PROSE_KEYS) prose(value[key], below, depth + 1);
+      // An item's blocks follow its own words; `walk` reads the block's own.
+      if (depth > 0) walk(value.blocks, below);
     }
   };
   const walk = (blocks: unknown, depth: number): void => {
@@ -210,9 +214,13 @@ function pageLines(spec: Record<string, unknown>): Line[] {
       if (typeof title === 'string') {
         const level = typeof block.level === 'number' ? block.level : depth;
         out.push({ level, text: shown(title), line: 0, ref: String(block.id) });
-        for (const key of ['summary', 'body', 'items']) prose(block[key]);
-      } else if (lost === undefined) prose(block);
+        for (const key of ['summary', 'body', 'items']) prose(block[key], depth + 1);
+      } else if (lost === undefined) prose(block, depth + 1);
       walk(block.blocks, depth + 1);
+      // Then the block lists under its own props, such as `lead` or `aside`.
+      for (const [key, schema] of Object.entries(getBlockDefinition(type)?.props ?? {})) {
+        if (schema.kind === 'blocks') walk(block[key], depth + 1);
+      }
       if (out.length === before) out.push(dropped(lost ?? 'blocks'));
     }
   };
@@ -709,7 +717,11 @@ function compose(input: unknown): DeckOutlineResult {
     const spec = identified.spec as Record<string, unknown>;
     const meta = isPlainObject(spec.meta) ? spec.meta : {};
     if (typeof meta.title === 'string') fallback = meta.title;
-    if (language === undefined && typeof meta.lang === 'string') language = meta.lang;
+    // A Page Spec states `locale`; `lang` is still read from one that says that.
+    // A tag the deck would refuse is the page's problem, not a reason to lose the outline.
+    const stated = meta.locale ?? meta.lang;
+    if (language === undefined && typeof stated === 'string' && LOCALE_PATTERN.test(stated))
+      language = stated;
     lines = pageLines(spec);
   } else {
     try {
