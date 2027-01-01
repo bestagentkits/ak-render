@@ -1,18 +1,20 @@
 /**
  * The in-page half of export, shared by the local and the cloud exporter.
  *
- * Both backends pin the high-quality profile, wait for every 3D scene to leave
- * its static plan, freeze the live WebGL frame into an image and then measure
- * that image. A frame with almost no pixel signal (a cleared or black canvas)
- * is a failed capture, never a pass. The local exporter drives these functions
- * through Playwright; Browser Run has no evaluate, so the cloud exporter
- * inlines the same functions as a nonce-bearing script that writes its outcome
- * to `<html data-ak-export>`.
+ * Both backends pin the high-quality profile, mark the page as a still, wait
+ * for every 3D scene to leave its static plan, freeze the live WebGL frame into
+ * an image and then measure that image. A frame with almost no pixel signal (a
+ * cleared or black canvas) is a failed capture, never a pass. The local exporter
+ * drives these functions through Playwright; Browser Run has no evaluate, so
+ * the cloud exporter inlines the same functions as a nonce-bearing script that
+ * writes its outcome to `<html data-ak-export>`.
  *
  * Every function passed to the page is self-contained: it is serialized with
  * `Function.prototype.toString` and must not close over module scope.
  * Free of Node built-ins so the Worker can import it.
  */
+
+import { STILL_MARK } from '../render/style-units.js';
 
 /** Pixel signal of one frozen frame, sampled at a fixed grid. */
 export interface FrameSignal {
@@ -159,6 +161,18 @@ export function withHighQuality(html: string): string {
   });
 }
 
+/**
+ * Mark a page that is about to be captured whole, so that its sheets lay out
+ * what a reader would otherwise scroll to. A page with no rule that reads the
+ * mark is returned as it was.
+ */
+export function withStillMark(html: string): string {
+  if (!html.includes(`[${STILL_MARK}]`)) return html;
+  return html.replace(/<html\b([^>]*)>/iu, (tag, attrs: string) =>
+    new RegExp(`\\s${STILL_MARK}[\\s=>]`, 'iu').test(tag) ? tag : `<html${attrs} ${STILL_MARK}>`,
+  );
+}
+
 /** Selector Browser Run waits for; present only once every frame passed. */
 export const EXPORT_READY_SELECTOR = 'html[data-ak-export="ready"]';
 /** Selector that appears on any outcome, used to read a failure's code. */
@@ -168,12 +182,13 @@ export const EXPORT_SETTLED_SELECTOR = 'html[data-ak-export]';
 export const hasScenes = (html: string): boolean => /\sdata-ak-3d[\s=>]/u.test(html);
 
 /**
- * Prepare a compiled page for a capture without evaluate: pin high quality and
- * inline the settle script under the page's own CSP nonce. A page without a
- * script nonce has no runtime and therefore no scene; it is returned pinned only.
+ * Prepare a compiled page for a capture without evaluate: pin high quality, mark
+ * it as a still and inline the settle script under the page's own CSP nonce. A
+ * page without a script nonce has no runtime and therefore no scene; it is
+ * returned pinned and marked only.
  */
 export function withExportReadyScript(html: string, budgetMs: number): string {
-  const pinned = withHighQuality(html);
+  const pinned = withStillMark(withHighQuality(html));
   const nonce = /<script\b[^>]*\snonce="([^"]+)"/iu.exec(pinned)?.[1];
   if (nonce === undefined || !hasScenes(pinned)) return pinned;
   const call = `(${settleForExport.toString()})(${probeScenes.toString()}, ${measureFrameSignal.toString()}, ${MIN_FRAME_COLORS}, ${MIN_FRAME_LIT}, ${Math.max(1, Math.floor(budgetMs))});`;

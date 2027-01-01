@@ -20,6 +20,33 @@ ${details} summary:hover{color:var(--ak-color-accent)}
 ${details}[open] summary{margin-bottom:calc(var(--ak-space-unit) * 1.5)}`;
 }
 
+/**
+ * Set on `<html>` by a capture that holds the whole page in one image (see
+ * `withStillMark`). Nothing in such an image can be scrolled to, so a sheet that
+ * keeps part of itself behind a scroll position opens it under this mark.
+ */
+export const STILL_MARK = 'data-ak-still';
+
+/** Scopes a rule to a page that is read, not captured whole. Adds no specificity. */
+export const WHEN_READ = `:where(html:not([${STILL_MARK}]))`;
+
+/**
+ * Rules for a still: under `scope` no chart or table keeps a side of itself
+ * behind a sideways scroll. A chart is drawn at the width it has, as in print,
+ * and a table wraps, whatever in a cell was held to one line included. The
+ * tables that `squeezed` selects also give up cell padding, heading tracking and
+ * the sort mark, for the columns where wrapping alone is not enough.
+ */
+export function wholeInStill(scope: string, squeezed: string): string {
+  const still = `html[${STILL_MARK}]`;
+  const cells = `${still} ${scope} .ak-table-wrap :is(th,td)`;
+  const tight = `${still} ${squeezed}`;
+  // Named by attribute: the chart feature is told by its class selector, and a
+  // page without a chart must not seem to carry its sheet.
+  const drawing = `${still} ${scope} [class~="ak-chart-canvas"]>svg`;
+  return `@media screen{${drawing}{min-width:0!important}${cells},${cells} *{white-space:normal;overflow-wrap:anywhere}${tight} :is(th,td){padding-inline:calc(var(--ak-space-unit) * .5)}${tight} thead th{letter-spacing:0}${tight} .ak-dt-sort-icon{display:none}}`;
+}
+
 export const EASE_OUT = 'cubic-bezier(.16,1,.3,1)';
 export const SLOW = 'calc(var(--ak-motion-duration) * 4)';
 export const MID = 'calc(var(--ak-motion-duration) * 1.6)';

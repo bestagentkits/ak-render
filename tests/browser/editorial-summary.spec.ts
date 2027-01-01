@@ -1,8 +1,14 @@
 import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { AxeBuilder } from '@axe-core/playwright';
-import { expect, type Page, test } from '@playwright/test';
+import { chromium, expect, type Page, test } from '@playwright/test';
+import { auditUi } from '../../src/audit/ui-audit.js';
+import type { BrowserLike } from '../../src/audit/ui-audit-browser.js';
+import { withStillMark } from '../../src/export/export-ready.js';
+import { exportPage } from '../../src/export/page-export.js';
 import { compile } from '../../src/render/render.js';
+import { pngPixels } from '../unit/support/png-pixels.js';
 import { browserWorkspace } from './browser-workspace.js';
 
 /**
@@ -414,4 +420,230 @@ test('a rail with nothing to focus never becomes a scroll box', async ({ page })
     maxHeight: 'none',
     overflowY: 'visible',
   });
+});
+
+/**
+ * Runs `work` and reads `probe` from the page each time a screenshot is taken of
+ * it: the state of the page the picture is made from. The exporter and the audit
+ * drive the same Playwright page class as this test, so their pages are read too.
+ */
+async function atEveryShot<T>(
+  page: Page,
+  probe: () => T,
+  work: () => Promise<unknown>,
+): Promise<T[]> {
+  const shared = Object.getPrototypeOf(page) as Pick<Page, 'screenshot'>;
+  const { screenshot } = shared;
+  const seen: T[] = [];
+  shared.screenshot = async function (this: Page, options) {
+    seen.push((await this.evaluate(probe)) as T);
+    return screenshot.call(this, options);
+  };
+  try {
+    await work();
+  } finally {
+    shared.screenshot = screenshot;
+  }
+  return seen;
+}
+
+/** What the rail holds out of sight, and where its fourth figure is on the page. */
+const railAtShot = () => {
+  const rail = document.querySelector('.ak-bs-rail') as HTMLElement;
+  const figure = rail.querySelectorAll('.ak-stat dd')[3] as HTMLElement;
+  const box = figure.getBoundingClientRect();
+  return {
+    hidden: rail.scrollHeight - rail.clientHeight,
+    figure: { x: box.x, y: box.y + scrollY, width: box.width, height: box.height },
+  };
+};
+
+/** The share of a box of the image that stands clearly apart from the box's corner. */
+function inked(
+  image: ReturnType<typeof pngPixels>,
+  box: { x: number; y: number; width: number; height: number },
+  scale: number,
+): number {
+  const channels = image.pixels.length / (image.width * image.height);
+  const [left, top, right, bottom] = [box.x, box.y, box.x + box.width, box.y + box.height].map(
+    (edge) => Math.round(edge * scale),
+  ) as [number, number, number, number];
+  expect(bottom, 'the box is inside the image').toBeLessThanOrEqual(image.height);
+  const ground = (top * image.width + left) * channels;
+  let marked = 0;
+  for (let y = top; y < bottom; y += 1) {
+    for (let x = left; x < right; x += 1) {
+      const at = (y * image.width + x) * channels;
+      const apart = [0, 1, 2].reduce(
+        (sum, channel) =>
+          sum + Math.abs((image.pixels[at + channel] ?? 0) - (image.pixels[ground + channel] ?? 0)),
+        0,
+      );
+      if (apart > 150) marked += 1;
+    }
+  }
+  return marked / ((right - left) * (bottom - top));
+}
+
+for (const preset of ['newspaper', 'executive-report']) {
+  test(`a PNG export holds the whole of a tall rail (${preset})`, async ({ page }) => {
+    test.setTimeout(90_000);
+    const html = compile(longFront(preset, [highlights(8), linkedFigures]) as never).html;
+    const out = join(workspace.dir(), `rail-export-${preset}.png`);
+    // The default size: a 1440 by 900 window at two pixels to one.
+    const shots = await atEveryShot(page, railAtShot, () =>
+      exportPage({ html, format: 'png', out }),
+    );
+    expect(shots.length).toBeGreaterThan(0);
+    for (const shot of shots) expect(shot.hidden).toBe(0);
+    const figure = shots[0]?.figure ?? { x: 0, y: 0, width: 0, height: 0 };
+    expect(inked(pngPixels(readFileSync(out)), figure, 2)).toBeGreaterThan(0.03);
+  });
+}
+
+test('the audit evidence shots hold the whole of a tall rail', async ({ page }, info) => {
+  test.setTimeout(90_000);
+  const evidenceDir = info.outputPath('evidence');
+  const executablePath = info.project.use.launchOptions?.executablePath;
+  const shots = await atEveryShot(page, railAtShot, () =>
+    auditUi(longFront('newspaper', [highlights(8), linkedFigures]), {
+      preset: 'publication',
+      evidenceDir,
+      launch: () =>
+        chromium.launch(
+          executablePath === undefined ? {} : { executablePath },
+        ) as unknown as Promise<BrowserLike>,
+    }),
+  );
+  expect(shots.length).toBeGreaterThan(0);
+  expect(shots.map((shot) => shot.hidden)).toEqual(shots.map(() => 0));
+});
+
+/** A figure of each kind that keeps what it cannot fit behind a sideways scroll. */
+const WIDE_EXHIBITS = [
+  {
+    type: 'chart',
+    kind: 'bar',
+    title: 'Requests by week',
+    labels: Array.from({ length: 70 }, (_, index) => `W${index + 1}`),
+    series: [
+      { label: 'Requests', values: Array.from({ length: 70 }, (_, index) => 10 + (index % 23)) },
+    ],
+  },
+  {
+    type: 'data-table',
+    title: 'Latency by region',
+    columns: [
+      'Region',
+      'Median latency',
+      'Ninety-ninth percentile',
+      'Requests served',
+      'Error budget',
+      'Availability',
+    ].map((label, index) => ({ key: `c${index}`, label })),
+    data: [
+      {
+        c0: 'Southeast',
+        c1: '128,400 ms',
+        c2: '$1,250,000',
+        c3: '48,200,000',
+        c4: 'Exhausted',
+        c5: '99.995%',
+      },
+    ],
+  },
+  {
+    type: 'benchmark-comparison',
+    title: 'Cold start against a prewarmed pool',
+    baseline: { label: 'Baseline runtime' },
+    candidate: { label: 'Snapshot runtime' },
+    metrics: [
+      {
+        label: 'Median time to first response',
+        baseline: 417_300,
+        candidate: 5517,
+        better: 'lower',
+        format: 'integer',
+      },
+    ],
+  },
+];
+
+const exhibitStory = (id: string) => ({
+  type: 'story',
+  id,
+  title: 'A release changes how short functions start',
+  summary: 'The work of starting is paid once.',
+  blocks: WIDE_EXHIBITS,
+});
+
+/** Front pages with wide figures in narrow columns, with a rail and without one. */
+const NARROW_FIGURES = {
+  'in and beside a rail': {
+    rail: [highlights(2, false), ...WIDE_EXHIBITS],
+    lead: [exhibitStory('lead')],
+    aside: WIDE_EXHIBITS,
+  },
+  'in stories of three columns': {
+    lead: [exhibitStory('lead')],
+    secondary: [exhibitStory('second')],
+    aside: [exhibitStory('third')],
+  },
+};
+
+const clippedAtShot = () => {
+  const boxes = [...document.querySelectorAll<HTMLElement>('.ak-chart-canvas, .ak-table-wrap')];
+  return {
+    boxes: boxes.length,
+    clipped: boxes
+      .map((box) => ({
+        column: box.closest('.ak-bs-rail, .ak-bs-lead, .ak-bs-secondary, .ak-bs-aside')?.className,
+        box: box.className,
+        across: box.scrollWidth - box.clientWidth,
+        down: box.scrollHeight - box.clientHeight,
+      }))
+      .filter((box) => box.across > 1 || box.down > 1),
+  };
+};
+
+for (const preset of ['newspaper', 'executive-report']) {
+  for (const [where, regions] of Object.entries(NARROW_FIGURES)) {
+    test(`a PNG export cuts no chart or table ${where} (${preset})`, async ({ page }) => {
+      test.setTimeout(90_000);
+      const spec = {
+        version: 1,
+        meta: { title: 'Wide figures in narrow columns' },
+        theme: { preset },
+        blocks: [{ type: 'editorial-layout', ...regions }],
+      };
+      const out = join(workspace.dir(), `narrow-${preset}-${Object.keys(regions).length}.png`);
+      const shots = await atEveryShot(page, clippedAtShot, () =>
+        exportPage({ html: compile(spec as never).html, format: 'png', out, scale: 1 }),
+      );
+      expect(shots.length).toBeGreaterThan(0);
+      expect(shots[0]?.boxes).toBeGreaterThanOrEqual(6);
+      expect(shots[0]?.clipped).toEqual([]);
+    });
+  }
+}
+
+test('a page without a rail whose figures already fit is captured as it reads', async ({
+  page,
+}) => {
+  const html = compile(readFileSync(`${pagesDir}report-exhibits.yaml`, 'utf8')).html;
+  const still = withStillMark(html);
+  expect(still).not.toBe(html);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const shots: Buffer[] = [];
+  for (const [name, source] of [
+    ['read', html],
+    ['still', still],
+  ] as const) {
+    await page.goto(`file://${workspace.write(`exhibits-${name}`, source)}`, { waitUntil: 'load' });
+    await page.evaluate(() => document.fonts.ready.then(() => undefined));
+    shots.push(await page.screenshot({ fullPage: true }));
+  }
+  const [read, captured] = shots as [Buffer, Buffer];
+  expect(captured.equals(read)).toBe(true);
 });

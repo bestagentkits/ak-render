@@ -14,7 +14,7 @@
  */
 
 import type { FeatureModule } from '../../registry/block-module.js';
-import { steppedRules, UNIT as unit } from '../../render/style-units.js';
+import { steppedRules, UNIT as unit, WHEN_READ, wholeInStill } from '../../render/style-units.js';
 
 export const DIGEST_VARIANTS = ['briefs', 'highlights', 'ranked'] as const;
 export type DigestVariant = (typeof DIGEST_VARIANTS)[number];
@@ -76,11 +76,12 @@ const RAIL_CSS = [
   // The rail is the short column, so its links and figures travel with the
   // reader instead of leaving it empty beside a long lead. A rail taller than
   // the window is capped to it and scrolls by itself, then hands the scroll
-  // back to the page, so none of it is ever held out of sight.
+  // back to the page, so none of it is ever held out of sight. A picture of the
+  // whole page cannot be scrolled, so there the rail stands at its full height.
   `@media screen and (min-height:600px){`,
-  `${TRAVELLING}{align-self:start;position:sticky;top:${unit(2)};max-height:calc(100vh - ${unit(4)});overflow-y:auto;margin:calc(-1 * ${RING}) 0 calc(-1 * ${RING}) calc(-1 * ${RING});padding-block:${RING};padding-left:${RING};scroll-padding-block:${RING};scrollbar-width:thin;scrollbar-color:color-mix(in srgb,${INK} 28%,transparent) transparent}`,
+  `${WHEN_READ} ${TRAVELLING}{align-self:start;position:sticky;top:${unit(2)};max-height:calc(100vh - ${unit(4)});overflow-y:auto;margin:calc(-1 * ${RING}) 0 calc(-1 * ${RING}) calc(-1 * ${RING});padding-block:${RING};padding-left:${RING};scroll-padding-block:${RING};scrollbar-width:thin;scrollbar-color:color-mix(in srgb,${INK} 28%,transparent) transparent}`,
   // A capped column would otherwise squeeze a block that clips its own corners.
-  `${TRAVELLING} > *{flex-shrink:0}`,
+  `${WHEN_READ} ${TRAVELLING} > *{flex-shrink:0}`,
   `}`,
   // The two-across strip aligns to the start; the column stretches its blocks again.
   `${RAIL} > .ak-bs-aside{grid-column:auto;display:flex;flex-direction:column;align-items:stretch;margin-top:0;padding:0 0 0 ${unit(3)};border-top:0;border-left:${HAIRLINE}}`,
@@ -89,6 +90,9 @@ const RAIL_CSS = [
   // Stories in the aside are ruled off like those under the lead, except where
   // the aside runs two across.
   `@media (min-width:1100px),(max-width:699px){.ak-bs-rail ~ .ak-bs-aside > .ak-story + .ak-story{padding-top:${unit(2)};border-top:var(--ak-border-width) solid var(--ak-color-border)}}`,
+  // The rail takes width from every column, so a still opens the charts and
+  // tables of all of them, and the tables beside the lead sit tighter too.
+  wholeInStill(RAIL, `${RAIL} > :not(.ak-bs-lead) .ak-table-wrap table`),
 ].join('\n');
 
 const sheet = (variant: DigestVariant): string => `.ak-digest[${digestMarkup(variant)}]`;

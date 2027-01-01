@@ -7,7 +7,7 @@
  * whose stories hold nothing carries none of it.
  */
 
-import { OFF_SLIDE, storySeparator } from './style-units.js';
+import { OFF_SLIDE, storySeparator, wholeInStill } from './style-units.js';
 
 /** Opens the exhibits of a story; its presence turns on this sheet. */
 export const STORY_EXHIBIT_MARKUP = 'class="ak-story-exhibits"';
@@ -113,5 +113,11 @@ export const STORY_EXHIBIT_CSS = [
   `.ak-story-exhibits .ak-table-wrap table{min-width:0;font-size:.875em}`,
   `.ak-story-exhibits .ak-table-wrap :is(th,td){padding-inline:${unit(1)}}`,
   `.ak-story-exhibits .ak-table-wrap thead th{letter-spacing:.04em}`,
+  // A story column cannot be scrolled in a picture of the whole page. In the
+  // narrow columns, a table of five columns or more sits tighter too.
+  wholeInStill(
+    '.ak-story-exhibits',
+    ':is(.ak-bs-secondary,.ak-bs-aside) .ak-story-exhibits table:has(thead tr>:nth-child(5))',
+  ),
   `@media print{.ak-story-exhibits > .ak-block{break-inside:avoid}}`,
 ].join('\n');

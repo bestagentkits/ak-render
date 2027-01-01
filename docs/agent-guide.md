@@ -360,7 +360,9 @@ file and returns no spec.
 
 `export` writes a spec or a deck to `out` as `png`, `pdf` or (deck) `pptx`
 (`format`), like `ak-render export`; PNG and PDF need a local Chrome, Edge or
-Chromium. Optional: `theme`, `scheme`, `width` (page viewport), `scale`, and for
+Chromium. A page PNG holds the whole page: a summary rail that scrolls on screen
+stands at its full height, and charts and tables in its editorial columns are
+fitted to them instead of scrolling. Optional: `theme`, `scheme`, `width` (page viewport), `scale`, and for
 a deck `allowOverflow` and `allowFallback` (pptx). With `show: true` the PNG
 also comes back as image content, so the agent can look at what it made: at most
 8 images and 4 MiB per reply, and `slides` picks which deck slides to attach.

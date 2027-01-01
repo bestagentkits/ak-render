@@ -57,8 +57,10 @@ Every finding carries a `rule`, a `severity`, a `message`, the block's spec
 (selector and numbers, enough to reproduce it), an `evidenceRef` to the
 check's screenshot when `--evidence-dir` is given, and a deterministic `fix`.
 Screenshots are taken at rest, from a second page with reduced motion, as PNG
-export is: no entrance or counting figure is caught half way. Measurements still
-come from the page with motion.
+export is: no entrance or counting figure is caught half way. That second page
+is also marked as a still, as for export, so a summary rail that scrolls when
+read is whole in the evidence. Measurements still come from the page as it is
+read, with motion.
 A report lists at most 20 findings per rule plus one that counts the rest;
 `counts` always covers every finding. Findings are sorted, so the same input,
 compiler and browser build give the same report.
