@@ -60,12 +60,12 @@ describe('feature sheets chosen by markup', () => {
     expect(held).toContain('.ak-story-exhibits .ak-kpi-grid');
   });
 
-  it('give figures and attributions their fit rules only when one is long', () => {
+  it('give figures and attributions their fit rules only when one needs them', () => {
     const units = {
       type: 'stats',
       items: [
         { label: 'Build', value: '47 min' },
-        { label: 'Reads', value: '3.1 times' },
+        { label: 'Reads', value: '2 of 3' },
       ],
     };
     const short = css(
@@ -83,6 +83,9 @@ describe('feature sheets chosen by markup', () => {
     );
     expect(long).toContain('.ak-stats[data-ak-fit]{');
     expect(long).toContain('.ak-quote cite[data-ak-break]{');
+    // A unit wider than a narrow cell would be split there, so it needs them too.
+    const wideUnit = { type: 'stats', items: [{ label: 'Reads', value: '3.1 times' }] };
+    expect(css(compile(doc([wideUnit])).html)).toContain('.ak-stats[data-ak-fit]{');
   });
 
   it('compiles a story of plain or linked figures with no figure cards', () => {

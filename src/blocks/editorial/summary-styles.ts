@@ -64,6 +64,10 @@ const RAIL_CSS = [
   // above and stop at the theme's size, so here they stop at the rail's. The
   // class after the attribute outranks the headline metrics dialect too.
   `.ak-main .ak-bs-rail .ak-stats[data-ak-fit].ak-stats{--ak-stat-cap:${RAIL_FIGURE}}`,
+  // A phrase list is fitted for a word that a narrow cell of the page would
+  // split. The rail sets no figure large enough for that, so there it keeps the
+  // size an unfitted figure has.
+  `.ak-main .ak-bs-rail .ak-stats[data-ak-fit="phrase"].ak-stats{--ak-stat-cap:min(${RAIL_FIGURE},12cqi)}`,
   `.ak-bs-rail .ak-stats .ak-stat dd > a{max-width:100%;overflow-wrap:anywhere}`,
   // A label word wider than its cell wraps rather than run out of it.
   `.ak-bs-rail .ak-stats .ak-stat dt{overflow-wrap:anywhere}`,

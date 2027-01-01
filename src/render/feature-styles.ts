@@ -18,7 +18,7 @@ import { CHART_HIGHLIGHT_CSS } from './chart-highlight.js';
 import { CITE_CSS, SOURCE_KIND_CSS } from './citations.js';
 import { scrollEdges } from './derived-variables.js';
 import { DIAGRAM_VIEWER_CSS } from './diagram-viewer.js';
-import { CODE_WRAP_CSS, QUOTE_BREAK_CSS, STAT_FIT_CSS } from './long-text.js';
+import { CODE_WRAP_CSS, HERO_TEXT_CSS, QUOTE_BREAK_CSS, STAT_FIT_CSS } from './long-text.js';
 import { SHOWCASE_CSS } from './showcase-styles.js';
 import { SIGNAL_CSS } from './signals.js';
 import { STAT_LINK_CSS } from './stat-link.js';
@@ -96,6 +96,7 @@ dialog.ak-dialog > p{color:var(--ak-color-text-muted)}
   'stat-fit': STAT_FIT_CSS,
   'quote-break': QUOTE_BREAK_CSS,
   'code-wrap': CODE_WRAP_CSS,
+  'hero-text': HERO_TEXT_CSS,
 
   filter: `.ak-search{display:flex;flex-direction:column;gap:.5em;max-width:420px}
 .ak-search label{font-weight:550}

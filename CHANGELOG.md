@@ -108,6 +108,11 @@ Release mechanics and the compatibility contract live in
   it has (in a side column, one with three or more periods is listed by period),
   and the contents list stands at full height. Reading the page is unchanged.
   Pages with code, a roadmap or a contents list change bytes. (#555)
+- A hero with a very long word in its eyebrow or description no longer scrolls a
+  phone page sideways or loses the end of the word. A short phrase in a stats
+  value, such as "light + dark", now wraps only at its spaces: where a narrow
+  cell would split a word, the figure is set slightly smaller. Pages with a hero,
+  or with a stats value that has such a word, change bytes. (#556)
 - A `timeline-3d` block no longer makes its page scroll sideways on a 320px
   screen (#543).
 - Pages with `lang: vi` no longer show English compiler labels in data tables,

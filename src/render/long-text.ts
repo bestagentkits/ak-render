@@ -1,10 +1,10 @@
 /**
- * Text that can be longer than the room a plain `stats` block or a `quote`
- * attribution has: a figure such as "$1,250,000", or a word with no place to
- * break. A figure never breaks inside a number. It stays whole and shrinks to
- * its cell, a phrase wraps only between its words, and a word with nowhere to
- * break is broken rather than clipped. A page with nothing this long carries
- * none of it.
+ * Text that can be longer than the room it has: a figure such as "$1,250,000" in
+ * a plain `stats` block, or a word with no place to break in one, in a `quote`
+ * attribution, a hero line or a line of code. A figure never breaks inside a
+ * number. It stays whole and shrinks to its cell, a phrase wraps only between its
+ * words, and a word with nowhere to break is broken rather than clipped. A page
+ * without such a block, or with nothing this long, carries none of the rules.
  */
 
 import type { FaceWidths } from './figure-widths.js';
@@ -22,6 +22,14 @@ export const STAT_FIT_MARKUP = 'class="ak-stats" data-ak-fit';
 /** Marks an attribution with a long word; its presence turns on `quote-break`. */
 export const QUOTE_BREAK_MARKUP = 'data-ak-break="cite"';
 
+/** The classes of a hero; their presence turns on `hero-text`. */
+export const HERO_MARKUP = 'ak-block ak-hero';
+
+// The body only breaks a long word once it overflows, which does not narrow the
+// room a flex item or a column sized to its text asks for. A hero is both, so
+// its lines of text may break anywhere and never widen the page.
+export const HERO_TEXT_CSS = '.ak-hero p{overflow-wrap:anywhere}';
+
 /** Closes the class of a code panel; its presence turns on `code-wrap`. */
 export const CODE_MARKUP = 'ak-code">';
 
@@ -38,9 +46,15 @@ const QUARTER = 4;
  * narrowest cells of a stats list hold.
  */
 const LONG = 10;
+/**
+ * The width, in ems of a figure, the narrowest cell of a stats list holds at the
+ * largest size a bundled theme draws one. A wider word is split there, a short
+ * one or a unit such as "month" included, so its value is fitted too.
+ */
+const HELD = 2.1;
 /** The sizes the sheet has a rule for: finer where figures usually fall. */
 const SIZES: readonly number[] = [
-  ...Array.from({ length: 22 }, (_, index) => LONG + 1 + index),
+  ...Array.from({ length: 24 }, (_, index) => Math.ceil(HELD * QUARTER) + index),
   ...Array.from({ length: 16 }, (_, index) => 34 + index * 2),
   ...Array.from({ length: 8 }, (_, index) => 68 + index * 4),
 ];
@@ -99,27 +113,29 @@ export const joinDigitGroups = (value: string): string =>
 interface Value {
   /** Quarters of an em the widest unbreakable run takes. */
   reach: number;
-  /** `reach` when the value is long enough to be fitted, otherwise 0. */
+  /** `reach` when the value has a word to fit, otherwise 0. */
   size: number;
+  /** Wider than a cell holds at any width of the page, not just in a narrow one. */
+  long: boolean;
   /** A run too long to shrink: it is broken where it must be. */
   broken: boolean;
   figure: boolean;
 }
 
 function measure(value: string, widths: FaceWidths | undefined): Value {
+  const ems = (run: string): number =>
+    [...run].reduce((sum, glyph) => sum + (widths?.(glyph) ?? wideEm(glyph)), 0);
   // Sums of thousandths carry float error, which must not cost a whole step.
-  const quarters = (run: string): number =>
-    Math.ceil(
-      [...run].reduce((sum, glyph) => sum + (widths?.(glyph) ?? wideEm(glyph)), 0) * QUARTER - 1e-6,
-    );
+  const quarters = (run: string): number => Math.ceil(ems(run) * QUARTER - 1e-6);
   const figure = /\d/u.test(value);
   const runs = words(value);
   const widest = Math.max(0, ...runs.map(quarters));
   const decisive = runs.filter((run) => !figure || /\d/u.test(run) || [...run].length > UNIT_WORD);
   const long = Math.max(0, ...decisive.map(quarters)) > LONG;
+  const held = runs.every((run) => ems(run) <= HELD);
   const broken = widest > (SIZES.at(-1) as number) || (!figure && longerThan(value, WORD_MAX));
   const reach = broken ? 0 : (SIZES.find((step) => step >= widest) as number);
-  return { reach, size: long ? reach : 0, broken, figure };
+  return { reach, size: long || !held ? reach : 0, long, broken, figure };
 }
 
 export interface StatFit {
@@ -144,15 +160,18 @@ export function statFit(
     return Math.max(shared, entry.reach);
   });
   const long =
-    sizes.some((size) => size > 0) ||
-    values.some((entry) => entry.broken) ||
+    values.some((entry) => entry.long || entry.broken) ||
     items.some((item) => longerThan(item.label, LABEL_WORD));
   const widest = Math.max(0, ...sizes);
   const room = widest === 0 ? undefined : ROOMS.find((ems) => ems * QUARTER >= widest);
+  // A list with only a word that a narrow cell would split is a phrase list: it
+  // is fitted where the cells have a fixed width, and left alone on a phone.
+  const fit = long ? ' data-ak-fit' : widest > 0 ? ' data-ak-fit="phrase"' : '';
   return {
-    list: long
-      ? ` data-ak-fit${room === undefined ? '' : ` data-ak-room="${room}"`}${widest > WIDE ? ' data-ak-wide' : ''}`
-      : '',
+    list:
+      fit === ''
+        ? ''
+        : `${fit}${room === undefined ? '' : ` data-ak-room="${room}"`}${widest > WIDE ? ' data-ak-wide' : ''}`,
     values: sizes.map((size) => (size === 0 ? '' : ` data-ak-em="${size}"`)),
   };
 }
@@ -161,6 +180,8 @@ export const breaksAttribution = (cite: string): boolean => longerThan(cite, CIT
 
 // Scoped to the page's main element: a slide sizes its own figures.
 const LIST = '.ak-main .ak-stats[data-ak-fit]';
+const LONG_LIST = '.ak-main .ak-stats[data-ak-fit=""]';
+const PHRASE_LIST = '.ak-main .ak-stats[data-ak-fit="phrase"]';
 const WIDE_LIST = '.ak-main .ak-stats[data-ak-wide]';
 /** A list with a figure to fit. */
 const SIZED = '.ak-stats[data-ak-room]';
@@ -173,7 +194,9 @@ const FIGURE = `${LIST} > .ak-stat > dd[data-ak-em]`;
  * width it asks for there: its longest figure at the size the theme gives it.
  */
 const FIT_RULES = [
-  `.ak-main ${SIZED} > .ak-stat{container-type:inline-size}`,
+  `.ak-main ${SIZED}:not([data-ak-fit="phrase"]) > .ak-stat{container-type:inline-size}`,
+  // Two columns on a phone size to their words, which containment would stop.
+  `@media (min-width:481px){${PHRASE_LIST} > .ak-stat{container-type:inline-size}}`,
   ...ROOMS.map(
     (ems) =>
       `.ak-main .ak-stats[data-ak-room="${ems}"] > .ak-stat{contain-intrinsic-inline-size:max(9rem,calc(var(--ak-stat-cap) * ${ems}))}`,
@@ -186,9 +209,9 @@ const FIT_RULES = [
 
 export const STAT_FIT_CSS = [
   // A cell never grows with its figure.
-  `${LIST} > .ak-stat{min-width:0}`,
-  `${LIST} :is(dt,dd){overflow-wrap:anywhere}`,
-  `${LIST} dt::before{flex:none}`,
+  `${LONG_LIST} > .ak-stat{min-width:0}`,
+  `${LONG_LIST} :is(dt,dd){overflow-wrap:anywhere}`,
+  `${LONG_LIST} dt::before{flex:none}`,
   // A linked figure is its anchor. The sheet of linked figures may not be here,
   // so the anchor is named by its place.
   `${FIGURE},${FIGURE} > a{overflow-wrap:normal}`,

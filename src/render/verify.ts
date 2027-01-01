@@ -84,6 +84,7 @@ const FEATURE_MARKERS: Readonly<Partial<Record<RuntimeFeature, string>>> = {
   'stat-fit': '.ak-stats[data-ak-fit]{',
   'quote-break': '.ak-quote cite[data-ak-break]{',
   'code-wrap': 'html[data-ak-still] .ak-code pre{',
+  'hero-text': '.ak-hero p{overflow-wrap',
 };
 
 /** Features whose behavior requires emitted JavaScript. */

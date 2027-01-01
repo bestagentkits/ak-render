@@ -52,6 +52,17 @@ describe('fitting long figures', () => {
     expect(fitted('60', '7').list).toBe('');
   });
 
+  it('fits a short word that a narrow cell would split, as a phrase list', () => {
+    for (const phrase of ['light + dark', '3.1 times', '$4 a month']) {
+      const fit = fitted(phrase);
+      expect(fit.list, phrase).toContain('data-ak-fit="phrase"');
+      expect(size(fit.values[0] as string), phrase).toBeGreaterThan(0);
+    }
+    expect(fitted('47 min', '2 of 3', 'on + off').list).toBe('');
+    // One long figure makes the whole list long.
+    expect(fitted('$1,250,000', '3.1 times').list).toMatch(/^ data-ak-fit /u);
+  });
+
   it('uses the widths of a bundled face only when both schemes head with it', () => {
     expect(fraunces).toBeDefined();
     expect(face('AK Fraunces, serif', 'AK Geist, sans-serif')).toBeUndefined();

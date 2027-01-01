@@ -103,6 +103,7 @@ export const CORE_RUNTIME_FEATURES = [
   'stat-fit',
   'quote-break',
   'code-wrap',
+  'hero-text',
 ] as const;
 
 export type CoreRuntimeFeature = (typeof CORE_RUNTIME_FEATURES)[number];
