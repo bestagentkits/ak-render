@@ -274,6 +274,18 @@ test('a phrase with spaced numbers breaks between words and inside none', async 
   }
 });
 
+// A newspaper callout centers its lines, each as wide as its own content.
+for (const type of ['callout', 'alert']) {
+  test(`a long unbroken word stays inside a newspaper ${type}`, async ({ page }) => {
+    const spec = doc([{ type, title: WORD, text: `See ${WORD} now.` }], 'newspaper');
+    await open(page, `newspaper-${type}`, spec, 320);
+    for (const width of [320, 390]) {
+      await page.setViewportSize({ width, height: 900 });
+      expect(await sideways(page), `sideways scroll at ${width}px`).toBeLessThanOrEqual(0);
+    }
+  });
+}
+
 test('a long unbroken label and attribution stay inside the page', async ({ page }) => {
   const spec = doc([
     {

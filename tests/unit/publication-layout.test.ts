@@ -144,7 +144,7 @@ describe('publication layouts', () => {
   it('gives a long broadsheet callout a readable measure and a steady left edge', () => {
     const { html } = compile(page(`  - { type: callout, title: Note, text: '${SUMMARY}' }\n`));
     const broadsheet = 'html[data-r-skin="broadsheet"] .ak-block:is(.ak-callout,.ak-alert) p';
-    expect(html).toContain(`${broadsheet}{max-width:var(--ak-measure)}`);
+    expect(html).toContain(`${broadsheet}{max-width:var(--ak-measure);overflow-wrap:anywhere}`);
     expect(html).toContain(`${broadsheet}:not(.ak-label){text-align:start}`);
   });
 

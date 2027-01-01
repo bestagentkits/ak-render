@@ -80,8 +80,9 @@ Release mechanics and the compatibility contract live in
   instead of breaking inside the number or being clipped, and keeps the theme
   size wherever it fits, also where digit groups are spaced apart and where the
   list sits in a rail or an aligned stack. A long word with no place to break in
-  a stats label, a stats value or a `quote` attribution no longer makes the page
-  scroll sideways. Only pages holding text that long change bytes. (#547)
+  a stats label, a stats value, a `quote` attribution or a `newspaper` callout
+  or alert no longer makes the page scroll sideways. Only pages holding text
+  that long, and `newspaper` pages, change bytes. (#547)
 - A headline link of a plain `digest-list` takes a tap over the first 44px of
   its item on screens up to 768px, and no word moves; the text past that can
   still be selected. An item shorter than that, such as a bare headline, grows
