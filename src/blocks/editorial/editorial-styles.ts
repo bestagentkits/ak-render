@@ -128,7 +128,8 @@ const BROADSHEET_CSS = [
   // Desktop: lead, secondary and rail in three ruled columns.
   `@media (min-width:1100px){`,
   `.ak-broadsheet[data-regions~="secondary"][data-regions~="aside"]{grid-template-columns:minmax(0,46fr) minmax(0,30fr) minmax(0,24fr)}`,
-  `.ak-broadsheet[data-regions~="secondary"] .ak-bs-aside{grid-column:auto;display:flex;flex-direction:column;margin-top:0;padding:0 0 0 ${unit(3)};border-top:0;border-left:${HAIRLINE}}`,
+  // The two-across strip aligns to the start; the column stretches its blocks again.
+  `.ak-broadsheet[data-regions~="secondary"] .ak-bs-aside{grid-column:auto;display:flex;flex-direction:column;align-items:stretch;margin-top:0;padding:0 0 0 ${unit(3)};border-top:0;border-left:${HAIRLINE}}`,
   `.ak-broadsheet[data-regions~="secondary"] .ak-bs-aside > .ak-digest:only-child .ak-digest-list{display:block}`,
   `.ak-broadsheet[data-regions~="secondary"] .ak-bs-aside > .ak-digest:only-child .ak-digest-item:nth-child(2){border-top:var(--ak-border-width) dotted ${MUTED}}`,
   `.ak-broadsheet[data-regions~="aside"] .ak-bs-secondary{padding-right:${unit(3)}}`,
