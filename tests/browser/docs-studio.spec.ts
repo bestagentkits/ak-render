@@ -1089,7 +1089,10 @@ for (const { locale, exportLabel, lastGood, invalid, folder } of [
         await expect(page.locator('#export-refused')).toContainText(invalid);
         await expect(page.locator('#export-saved label').first()).toContainText(lastGood);
         await expect(page.locator('#export-saved input').first()).toBeFocused();
-        await expect(page.locator('#export-saved label').first()).toContainText('2026');
+        // The version was saved while this test ran, so the label names the current year.
+        await expect(page.locator('#export-saved label').first()).toContainText(
+          String(new Date().getFullYear()),
+        );
         expect(
           await page
             .locator('#export-dialog')
