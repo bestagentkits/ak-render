@@ -76,8 +76,7 @@ function figure(signal: Signal, marks: NumberMarks): string {
 /** Each signal as one line of plain words, for an outline or a transcript. */
 export function signalLines(value: unknown, chrome: Chrome, marks: NumberMarks): string[] {
   return entrySignals(value).map(
-    (signal) =>
-      `${signal.source}: ${figure(signal, marks)} (${chrome(BASIS_WORDS[signal.basis])})`,
+    (signal) => `${signal.source}: ${figure(signal, marks)} (${chrome(BASIS_WORDS[signal.basis])})`,
   );
 }
 

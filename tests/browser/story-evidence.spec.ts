@@ -236,7 +236,12 @@ const DRAWN: readonly object[] = [
   { kind: 'funnel', labels: LABELS, series: ONE },
   { kind: 'waterfall', labels: LABELS, series: ONE },
   { kind: 'treemap', labels: LABELS, series: ONE },
-  { kind: 'gauge', labels: ['Load'], series: [{ label: 'Load', values: [72] }], y: { min: 0, max: 100 } },
+  {
+    kind: 'gauge',
+    labels: ['Load'],
+    series: [{ label: 'Load', values: [72] }],
+    y: { min: 0, max: 100 },
+  },
   {
     kind: 'heatmap',
     data: [
@@ -385,7 +390,9 @@ for (const preset of [undefined, 'newspaper']) {
             figure: part.tagName === 'DD',
             story: part.closest('.ak-story')?.getAttribute('data-prominence'),
             lines: new Set(rects.map((rect) => Math.round(rect.top))).size,
-            over: Math.max(...rects.map((rect) => rect.right)) - Math.min(cell?.right ?? 0, list?.right ?? 0),
+            over:
+              Math.max(...rects.map((rect) => rect.right)) -
+              Math.min(cell?.right ?? 0, list?.right ?? 0),
             size: Number.parseFloat(getComputedStyle(part).fontSize),
             headline: title ? Number.parseFloat(getComputedStyle(title).fontSize) : 0,
           };
@@ -455,7 +462,10 @@ test('a source chip that wraps keeps its number inside the border', async ({ pag
       }),
     );
     expect(chips).toHaveLength(2);
-    expect(chips.some((chip) => chip.height > 50), `a chip wraps at ${width}px`).toBe(true);
+    expect(
+      chips.some((chip) => chip.height > 50),
+      `a chip wraps at ${width}px`,
+    ).toBe(true);
     for (const chip of chips) {
       expect(chip.outside, `the border crosses a number at ${width}px`).toBeLessThanOrEqual(0);
     }
