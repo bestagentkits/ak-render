@@ -13,7 +13,8 @@
 import { CHART_CSS } from '../blocks/chart/chart-styles.js';
 import { ACCORDION_CSS, CAROUSEL_CSS, TABS_CSS } from '../blocks/composition/composition-styles.js';
 import type { RuntimeFeature } from '../registry/roster.js';
-import { CITE_CSS } from './citations.js';
+import { ANNOTATION_CSS } from './annotations.js';
+import { CITE_CSS, SOURCE_KIND_CSS } from './citations.js';
 import { scrollEdges } from './derived-variables.js';
 import { DIAGRAM_VIEWER_CSS } from './diagram-viewer.js';
 import { SHOWCASE_CSS } from './showcase-styles.js';
@@ -72,6 +73,10 @@ dialog.ak-dialog > p{color:var(--ak-color-text-muted)}
   chart: CHART_CSS,
 
   cite: CITE_CSS,
+
+  annotation: ANNOTATION_CSS,
+
+  'source-kind': SOURCE_KIND_CSS,
 
   filter: `.ak-search{display:flex;flex-direction:column;gap:.5em;max-width:420px}
 .ak-search label{font-weight:550}

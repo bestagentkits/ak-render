@@ -12,6 +12,8 @@
 
 import { DATA_LIMITS } from '../data/dataset-types.js';
 import { NODE_ID_PATTERN } from '../registry/prop-schema.js';
+import { ENTRY_STATUSES, type EntryStatus, MAX_STATUSES } from '../render/annotations.js';
+import { SOURCE_KINDS, type SourceKind } from '../render/citations.js';
 import { LOCALE_PATTERN, META_LIMITS } from '../spec/normalize.js';
 import { propMaxLength as cap } from './block-limits.js';
 import type { SlotField } from './slot-schema.js';
@@ -162,6 +164,23 @@ const STORY: SlotField = {
     },
     sources: SOURCE_IDS(L.storySources, 'Ids from `sources` this story cites.'),
     engagement: { kind: 'list', max: L.engagement, of: ENGAGEMENT },
+    id: {
+      kind: 'string',
+      // The headline's anchor adds `-title` and stays within the id cap.
+      max: 48,
+      pattern: NODE_ID_PATTERN,
+      description: 'Lasting id; a `#<id>` link reaches the story.',
+    },
+    why: { kind: 'text', max: cap('story', 'why'), description: 'Why it matters.' },
+    caveat: { kind: 'text', max: cap('story', 'caveat'), description: 'A limit or doubt.' },
+    status: {
+      kind: 'list',
+      min: 1,
+      max: MAX_STATUSES,
+      unique: true,
+      of: { kind: 'string', enum: ENTRY_STATUSES },
+      description: 'Only what the author states; never inferred.',
+    },
   },
 };
 
@@ -303,6 +322,11 @@ export const PUBLICATION_SLOTS: SlotField = {
           publisher: { kind: 'string', max: cap('references', 'items', 'source') },
           author: { kind: 'string', max: cap('references', 'items', 'authors') },
           publishedAt: { kind: 'string', max: 40, description: 'Shown as written.' },
+          kind: {
+            kind: 'string',
+            enum: SOURCE_KINDS,
+            description: 'What the author says the source is.',
+          },
           note: {
             kind: 'text',
             max: cap('references', 'items', 'note') - 'Published . '.length - 40,
@@ -339,6 +363,10 @@ export interface PublicationStory {
   image?: { src: string; alt: string; caption?: string; credit?: string };
   sources?: string[];
   engagement?: EngagementObservation[];
+  id?: string;
+  why?: string;
+  caveat?: string;
+  status?: EntryStatus[];
 }
 
 export interface PublicationDataset {
@@ -363,6 +391,7 @@ export interface PublicationSource {
   publisher?: string;
   author?: string;
   publishedAt?: string;
+  kind?: SourceKind;
   note?: string;
 }
 

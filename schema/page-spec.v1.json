@@ -1966,6 +1966,53 @@
             }
           ]
         },
+        "why": {
+          "type": [
+            "string",
+            "array"
+          ],
+          "maxLength": 600,
+          "minItems": 1,
+          "maxItems": 200,
+          "items": {
+            "$ref": "#/$defs/inlineSpan"
+          },
+          "description": "Why it matters."
+        },
+        "caveat": {
+          "type": [
+            "string",
+            "array"
+          ],
+          "maxLength": 400,
+          "minItems": 1,
+          "maxItems": 200,
+          "items": {
+            "$ref": "#/$defs/inlineSpan"
+          },
+          "description": "A limit or doubt."
+        },
+        "status": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 2000,
+            "enum": [
+              "new",
+              "updated",
+              "developing",
+              "unconfirmed",
+              "rumor",
+              "vendor-reported",
+              "corrected",
+              "beta",
+              "deprecated"
+            ]
+          },
+          "minItems": 1,
+          "maxItems": 3,
+          "uniqueItems": true
+        },
         "id": {
           "type": "string",
           "maxLength": 2000,
@@ -2795,6 +2842,53 @@
                   "$ref": "#/$defs/inlineSpan"
                 },
                 "description": "Plain text; `code` and **bold** spans render inline."
+              },
+              "why": {
+                "type": [
+                  "string",
+                  "array"
+                ],
+                "maxLength": 600,
+                "minItems": 1,
+                "maxItems": 200,
+                "items": {
+                  "$ref": "#/$defs/inlineSpan"
+                },
+                "description": "Why it matters."
+              },
+              "caveat": {
+                "type": [
+                  "string",
+                  "array"
+                ],
+                "maxLength": 400,
+                "minItems": 1,
+                "maxItems": 200,
+                "items": {
+                  "$ref": "#/$defs/inlineSpan"
+                },
+                "description": "A limit or doubt."
+              },
+              "status": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 2000,
+                  "enum": [
+                    "new",
+                    "updated",
+                    "developing",
+                    "unconfirmed",
+                    "rumor",
+                    "vendor-reported",
+                    "corrected",
+                    "beta",
+                    "deprecated"
+                  ]
+                },
+                "minItems": 1,
+                "maxItems": 3,
+                "uniqueItems": true
               }
             },
             "additionalProperties": false,
@@ -7099,6 +7193,16 @@
                 "minimum": 1,
                 "maximum": 9999
               },
+              "kind": {
+                "type": "string",
+                "maxLength": 2000,
+                "enum": [
+                  "official",
+                  "press",
+                  "community",
+                  "research"
+                ]
+              },
               "note": {
                 "type": [
                   "string",
@@ -8504,6 +8608,53 @@
             "maxLength": 64
           },
           "maxItems": 12,
+          "uniqueItems": true
+        },
+        "why": {
+          "type": [
+            "string",
+            "array"
+          ],
+          "maxLength": 600,
+          "minItems": 1,
+          "maxItems": 200,
+          "items": {
+            "$ref": "#/$defs/inlineSpan"
+          },
+          "description": "Why it matters."
+        },
+        "caveat": {
+          "type": [
+            "string",
+            "array"
+          ],
+          "maxLength": 400,
+          "minItems": 1,
+          "maxItems": 200,
+          "items": {
+            "$ref": "#/$defs/inlineSpan"
+          },
+          "description": "A limit or doubt."
+        },
+        "status": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 2000,
+            "enum": [
+              "new",
+              "updated",
+              "developing",
+              "unconfirmed",
+              "rumor",
+              "vendor-reported",
+              "corrected",
+              "beta",
+              "deprecated"
+            ]
+          },
+          "minItems": 1,
+          "maxItems": 3,
           "uniqueItems": true
         },
         "id": {

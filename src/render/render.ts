@@ -50,10 +50,11 @@ import { specHash } from '../spec/spec-hash.js';
 import { loadTheme, type ResolvedTheme, resolveTheme } from '../theme/load-theme.js';
 import type { PresetEntry } from '../theme/presets.js';
 import { builtinThemeCatalog, type ThemeCatalog } from '../theme/theme-catalog.js';
+import { ANNOTATION_MARKUP } from './annotations.js';
 import { type RenderContext, renderNode } from './blocks.js';
 import { localizeChromeRuntime } from './chrome-runtime.js';
 import { chromeFor } from './chrome-strings.js';
-import { CITE_MARKUP } from './citations.js';
+import { CITE_MARKUP, KIND_MARKUP } from './citations.js';
 import { DIAGRAM_VIEWER_MARKUP } from './diagram-viewer.js';
 import { assembleDocument } from './document.js';
 import { renderAttributes, serializeJsonForScript } from './escape.js';
@@ -235,6 +236,8 @@ const FEATURE_ORDER: readonly RuntimeFeature[] = [
   'state',
   'motion',
   'cite',
+  'annotation',
+  'source-kind',
 ];
 
 function collectFeatures(ir: IrDocument, includeTheme: boolean): Set<RuntimeFeature> {
@@ -814,6 +817,8 @@ export function compile(spec: unknown, options: RenderOptions = {}): CompileResu
   if (body.includes(DIAGRAM_VIEWER_MARKUP)) features.add('diagram-viewer');
   // Citation links come from several blocks and item props.
   if (body.includes(CITE_MARKUP)) features.add('cite');
+  if (body.includes(ANNOTATION_MARKUP)) features.add('annotation');
+  if (body.includes(KIND_MARKUP)) features.add('source-kind');
   // Faces come first and need the rendered text, which decides their subsets.
   const motionUsed = usedMotionRecipes(ir, body);
   // Only diagram recipes with no drawing to move: nothing of motion ships.

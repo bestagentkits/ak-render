@@ -24,6 +24,7 @@ import {
   storyEstimate,
 } from './publication-balance.js';
 import { engagementBlocks, platformName } from './publication-engagement.js';
+import { storyIds } from './publication-ids.js';
 import type {
   EngagementObservation,
   Prominence,
@@ -139,6 +140,9 @@ function storyBlock(
     caption: story.image?.caption,
     credit: story.image?.credit,
     cites: story.sources === undefined || story.sources.length === 0 ? undefined : story.sources,
+    why: story.why,
+    caveat: story.caveat,
+    status: story.status,
   });
 }
 
@@ -272,6 +276,7 @@ function referencesBlock(
         href: source.url,
         authors: source.author,
         source: source.publisher,
+        kind: source.kind,
         note: note === '' ? undefined : note,
       });
     }),
@@ -290,7 +295,8 @@ export function expandPublication(
   };
   const { chrome } = language;
   const prominence = resolveProminence(content.stories);
-  const storyId = (index: number) => `story-${index + 1}`;
+  const ids = storyIds(content);
+  const storyId = (index: number) => ids[index] as string;
   const groups = topics(content, prominence, chrome(labels.more as ChromeKey));
   const topicId = (title: string) =>
     `topic-${groups.findIndex((topic) => topic.title === title) + 1}`;

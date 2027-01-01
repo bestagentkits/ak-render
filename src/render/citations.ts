@@ -4,14 +4,16 @@
  *
  * `story.cites`, `list` items' `cites` and `text.cites` share this module, so a
  * source number is a link wherever it appears, an unknown id is an error at its
- * path, and a repeated id is refused by the prop schema (`uniqueItems`).
+ * path, and a repeated id is refused by the prop schema (`uniqueItems`). A story
+ * names a source whose kind the author stated, beside its number.
  */
 
 import { type DiagnosticBag, pathIndex, pathKey } from '../diagnostics.js';
 import type { IrDocument, IrNode } from '../ir.js';
+import type { JsonValue } from '../json.js';
 import { list, str } from '../registry/define-helpers.js';
 import type { PropSchema } from '../registry/prop-schema.js';
-import { chromeFor } from './chrome-strings.js';
+import { type Chrome, type ChromeKey, chromeFor } from './chrome-strings.js';
 import { escapeAttribute, escapeText } from './escape.js';
 import type { RenderContext } from './render-context.js';
 
@@ -45,31 +47,78 @@ export function citesProp(description: string): PropSchema {
   return list(str({ maxLength: 64 }), { maxItems: MAX_CITES, uniqueItems: true, description });
 }
 
+/** What the author says a source is. */
+export const SOURCE_KINDS = ['official', 'press', 'community', 'research'] as const;
+export type SourceKind = (typeof SOURCE_KINDS)[number];
+
+const KIND_LABELS: Readonly<Record<SourceKind, ChromeKey>> = {
+  official: 'Official',
+  press: 'Press',
+  community: 'Community',
+  research: 'Research',
+};
+
+/** Emitted wherever a source's kind is named; it turns on the `source-kind` sheet. */
+export const KIND_MARKUP = 'class="ak-kind"';
+
+const isSourceKind = (value: unknown): value is SourceKind =>
+  SOURCE_KINDS.includes(value as SourceKind);
+
+/** A source's stated kind as a label, or nothing. */
+export function kindLabel(kind: JsonValue | undefined, chrome: Chrome): string {
+  return isSourceKind(kind)
+    ? `<span ${KIND_MARKUP} data-ak-kind="${kind}">${chrome(KIND_LABELS[kind])}</span>`
+    : '';
+}
+
+export const SOURCE_KIND_CSS = [
+  `.ak-kind{display:inline-block;padding:0 .5em;border:var(--ak-border-width) solid var(--ak-color-border);border-radius:999px;font-family:var(--ak-font-mono);font-size:.85rem;font-weight:700;line-height:1.5;letter-spacing:.04em;text-transform:uppercase;color:var(--ak-color-text)}`,
+  `.ak-ref-meta > .ak-kind{margin-right:.35em}`,
+  `a.ak-srcchip{display:inline-flex;flex-wrap:wrap;align-items:center;gap:0 .45em;max-width:100%;min-height:28px;padding:.1em .7em;border:var(--ak-border-width) solid var(--ak-color-border);border-radius:999px;font-family:var(--ak-font-body);font-size:.85rem;letter-spacing:normal;text-transform:none;color:var(--ak-color-text);overflow-wrap:anywhere}`,
+  `.ak-main .ak-story-cites > a.ak-srcchip{background-image:none;padding-bottom:.1em;text-decoration:none}`,
+  `.ak-main .ak-story-cites > a.ak-srcchip:hover{border-color:var(--ak-color-accent)}`,
+  `.ak-srcchip-n{font-family:var(--ak-font-mono);font-weight:700;color:var(--ak-color-accent)}`,
+  `a.ak-srcchip > .ak-kind{border:0;padding:0;color:var(--ak-color-text-muted)}`,
+  `@media (max-width:768px),(pointer:coarse){a.ak-srcchip{min-height:44px}}`,
+].join('\n');
+
+/** A listed source: the number the reader sees, what to call it and what it is. */
+export interface Reference {
+  number: number;
+  name: string;
+  kind?: SourceKind;
+}
+
 /**
- * Where each reference entry sits: its id mapped to its 1-based number in its
- * list, so a citation shows the number the reader sees in the source list.
+ * Each reference entry under its id, numbered from 1 in its list, so a citation
+ * shows the number the reader sees in the source list.
  */
-export function referenceNumbers(nodes: Iterable<IrNode>): Map<string, number> {
-  const numbers = new Map<string, number>();
+export function referenceEntries(nodes: Iterable<IrNode>): Map<string, Reference> {
+  const entries = new Map<string, Reference>();
   for (const node of nodes) {
     if (node.type !== 'references' || !Array.isArray(node.props.items)) continue;
     node.props.items.forEach((item, index) => {
       if (item === null || typeof item !== 'object' || Array.isArray(item)) return;
-      if (typeof item.id === 'string' && !numbers.has(item.id)) numbers.set(item.id, index + 1);
+      if (typeof item.id !== 'string' || entries.has(item.id)) return;
+      entries.set(item.id, {
+        number: index + 1,
+        name: String(item.source || item.title || item.id),
+        ...(isSourceKind(item.kind) ? { kind: item.kind } : {}),
+      });
     });
   }
-  return numbers;
+  return entries;
 }
 
-const numbersByIr = new WeakMap<IrDocument, Map<string, number>>();
+const entriesByIr = new WeakMap<IrDocument, Map<string, Reference>>();
 
-function numbersOf(context: RenderContext): Map<string, number> {
-  let numbers = numbersByIr.get(context.ir);
-  if (numbers === undefined) {
-    numbers = referenceNumbers(context.ir.nodes);
-    numbersByIr.set(context.ir, numbers);
+function entriesOf(context: RenderContext): Map<string, Reference> {
+  let entries = entriesByIr.get(context.ir);
+  if (entries === undefined) {
+    entries = referenceEntries(context.ir.nodes);
+    entriesByIr.set(context.ir, entries);
   }
-  return numbers;
+  return entries;
 }
 
 /** The string ids of a `cites` value; anything else is dropped. */
@@ -77,14 +126,27 @@ export function citeIds(value: unknown): string[] {
   return Array.isArray(value) ? value.filter((id): id is string => typeof id === 'string') : [];
 }
 
+function numberedLink(id: string, reference: Reference | undefined, chrome: Chrome): string {
+  const number = String(reference?.number ?? id);
+  return `<a ${CITE_MARKUP} href="#ref-${escapeAttribute(id)}" aria-label="${chrome('Source {number}', { number: escapeAttribute(number) })}">${escapeText(number)}</a>`;
+}
+
 /** Each id as a numbered link to its source entry, space separated. */
 export function citationLinks(ids: readonly string[], context: RenderContext): string {
-  const numbers = numbersOf(context);
+  const entries = entriesOf(context);
+  const chrome = chromeFor(context.ir.meta.locale);
+  return ids.map((id) => numberedLink(id, entries.get(id), chrome)).join(' ');
+}
+
+/** A story's sources: one with a stated kind is named, the rest stay numbers. */
+export function sourceChips(ids: readonly string[], context: RenderContext): string {
+  const entries = entriesOf(context);
   const chrome = chromeFor(context.ir.meta.locale);
   return ids
     .map((id) => {
-      const number = String(numbers.get(id) ?? id);
-      return `<a ${CITE_MARKUP} href="#ref-${escapeAttribute(id)}" aria-label="${chrome('Source {number}', { number: escapeAttribute(number) })}">${escapeText(number)}</a>`;
+      const reference = entries.get(id);
+      if (reference?.kind === undefined) return numberedLink(id, reference, chrome);
+      return `<a class="ak-srcchip" href="#ref-${escapeAttribute(id)}"><span class="ak-srcchip-n">${reference.number}</span> <span>${escapeText(reference.name)}</span> ${kindLabel(reference.kind, chrome)}</a>`;
     })
     .join(' ');
 }
@@ -116,7 +178,7 @@ export function checkCitations(
 ): void {
   const values = citingValues(node);
   if (values.length === 0) return;
-  const known = referenceNumbers(byId.values());
+  const known = referenceEntries(byId.values());
   for (const { path, ids } of values) {
     ids.forEach((id, index) => {
       if (typeof id !== 'string' || known.has(id)) return;

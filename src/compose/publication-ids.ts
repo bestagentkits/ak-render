@@ -1,0 +1,45 @@
+/**
+ * Which ids a publication's stories get, and whether the input asks for
+ * anything an older composer did not offer. An input that uses no such field
+ * expands exactly as it always has, positional `story-N` ids included.
+ */
+
+import { stableHash } from '../hash.js';
+import { ENGAGEMENT_PLATFORMS, type PublicationContent } from './publication-slots.js';
+
+/** The one test every new composed output hangs on. */
+export function usesNewFields(content: PublicationContent): boolean {
+  return (
+    content.stories.some((story) =>
+      [story.id, story.why, story.caveat, story.status].some((field) => field !== undefined),
+    ) || (content.sources ?? []).some((source) => source.kind !== undefined)
+  );
+}
+
+/** The ids the composer gives its own blocks, which a story may not take. */
+const RESERVED = new RegExp(
+  `^(?:masthead|front-page|briefs|insights|takeaways|data|sources|story-\\d+|topic-\\d+(?:-intro|-stories)?|data-.+-(?:chart|note|table|sources)|engagement(?:-(?:note|platforms|other-\\d+|${ENGAGEMENT_PLATFORMS.join('|')}))?)$`,
+  'u',
+);
+
+export function isReservedId(id: string): boolean {
+  return RESERVED.test(id);
+}
+
+/**
+ * One id per story, in order. With a new field in the input, an id follows the
+ * story rather than its place: the authored one, else a hash of its url or
+ * title, suffixed when another story already has it.
+ */
+export function storyIds(content: PublicationContent): string[] {
+  if (!usesNewFields(content)) return content.stories.map((_, index) => `story-${index + 1}`);
+  const taken = new Set(content.stories.flatMap((story) => story.id ?? []));
+  return content.stories.map((story) => {
+    if (story.id !== undefined) return story.id;
+    const base = `st-${stableHash(story.url ?? story.title)}`;
+    let id = base;
+    for (let count = 2; taken.has(id); count += 1) id = `${base}-${count}`;
+    taken.add(id);
+    return id;
+  });
+}

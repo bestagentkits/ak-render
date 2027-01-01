@@ -14,6 +14,7 @@ import { CURRENCIES } from '../data/format-value.js';
 import { type DiagnosticBag, pathIndex, pathKey } from '../diagnostics.js';
 import type { JsonValue } from '../json.js';
 import { type Chrome, type ChromeKey, chromeFor } from '../render/chrome-strings.js';
+import { SOURCE_KINDS, type SourceKind } from '../render/citations.js';
 import { LOCALE_PATTERN, META_LIMITS } from '../spec/normalize.js';
 import { propMaxLength as cap } from './block-limits.js';
 import type { SlotField } from './slot-schema.js';
@@ -232,6 +233,11 @@ export const INVESTMENT_REPORT_SLOTS: SlotField = {
           authors: { kind: 'string', max: cap('references', 'items', 'authors') },
           publisher: { kind: 'string', max: cap('references', 'items', 'source') },
           year: { kind: 'number', integer: true, min: 1000, max: 9999 },
+          kind: {
+            kind: 'string',
+            enum: SOURCE_KINDS,
+            description: 'What the author says the source is.',
+          },
           note: { kind: 'text', max: cap('references', 'items', 'note') },
         },
       },
@@ -281,6 +287,7 @@ interface Source {
   authors?: string;
   publisher?: string;
   year?: number;
+  kind?: SourceKind;
   note?: string;
 }
 
@@ -566,7 +573,7 @@ export function expandInvestmentReport(
         title: source.title,
         ...pick(source, ['href', 'authors']),
         ...(source.publisher === undefined ? {} : { source: source.publisher }),
-        ...pick(source, ['year', 'note']),
+        ...pick(source, ['year', 'kind', 'note']),
       })),
     });
   }

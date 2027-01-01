@@ -492,6 +492,14 @@ rendering never needs the token or the network.
   `summary`, `body`, `cites` for the `references` ids it draws on); the
   compiler picks the columns, rules and drop cap. Start from
   `ak-render recipe newspaper`.
+- When an item needs more than its text, state it: `why` (why it matters),
+  `caveat` (a limit or doubt) and `status` (`new`, `updated`, `beta`,
+  `deprecated`, `unconfirmed` and so on) on a `story`, a `card` or a
+  `card-grid` item, and `kind` (`official`, `press`, `community`, `research`)
+  on a `references` item. Only state what the source supports; the compiler
+  never infers a label from wording. `compose` takes the same fields (see
+  [compose](compose.md#why-caveat-status-and-source-kind)). A link to `#<id>`
+  of a story or titled card reaches its headline.
 - For community buzz or reactions, quote posts in a `social-feed` (or one
   `social-post`) instead of retyping them into cards. Supply what the post
   says; the compiler draws a static card with no frame or platform script and

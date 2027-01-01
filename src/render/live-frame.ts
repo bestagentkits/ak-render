@@ -78,6 +78,8 @@ export const CORE_LIFECYCLES: Readonly<Record<CoreRuntimeFeature, LiveLifecycle>
   checklist: 'static',
   state: 'static',
   cite: 'static',
+  annotation: 'static',
+  'source-kind': 'static',
   // Lifecycle motion recipes are caught from the markup (`LIFECYCLE_MOTION`).
   motion: 'static',
   // Page-level wiring that reads the whole document: the print handler queries

@@ -1,0 +1,110 @@
+version: 1
+
+meta:
+  title: The Signal Desk
+  description: A short technology digest in which each item says why it matters, what limits it and how settled it is
+  locale: en
+
+theme:
+  preset: newspaper
+
+policy:
+  network: deny
+
+blocks:
+  - type: publication-header
+    name: The Signal Desk
+    date: '2026-10-14'
+    issue: No. 12
+    tagline: What changed, and how sure we are
+
+  - type: digest-list
+    title: In this issue
+    items:
+      - title: Cold starts drop below a millisecond
+        href: '#cold-start'
+      - title: Package registry outage
+        href: '#registry-outage'
+      - title: The formatter that is going away
+        href: '#old-formatter'
+
+  - type: section
+    id: news
+    title: News
+    blocks:
+      - type: story
+        id: cold-start
+        prominence: lead
+        category: Infrastructure
+        title: Edge runtime starts cold functions in under a millisecond, its maintainers report
+        source: Technology desk
+        status: [new, vendor-reported]
+        summary: The new release restores a saved heap instead of booting the interpreter again.
+        why: Short functions spend much of their time starting up, so a faster start changes which workloads fit at the edge.
+        caveat: The figure comes from the project's own benchmark on one machine type, and nobody else has reproduced it yet.
+        body: |
+          The maintainers describe a snapshot taken after module initialisation. A new instance maps that snapshot and continues from it.
+
+          Applications that open connections during start-up still pay for them, because a socket cannot be saved in a snapshot.
+        cites: [release-notes, bench-thread]
+      - type: story
+        id: registry-outage
+        prominence: feature
+        category: Supply chain
+        title: Registry outage traced to an expired certificate
+        source: Operations desk
+        status: [developing]
+        summary: Installs failed for about two hours while mirrors kept serving cached packages.
+        why: Builds that pin a mirror carried on; builds that did not were blocked.
+        cites: [status-page, trade-report]
+
+  - type: section
+    id: tools
+    title: Tools
+    blocks:
+      - type: card-grid
+        items:
+          - title: Formatter 3 preview
+            text: A rewrite that formats a large repository in one pass.
+            status: [beta]
+            caveat: Plugins written for version 2 do not load.
+          - title: Legacy command line
+            text: The maintainers stop security fixes at the end of the year.
+            status: [deprecated]
+            why: Scripts that still call it need a replacement before then.
+          - title: Hosted build cache
+            text: A forum post says a free tier is coming.
+            status: [rumor, unconfirmed]
+      - type: card
+        id: old-formatter
+        title: Correction on the formatter
+        status: [corrected, updated]
+        text: An earlier edition said version 2 plugins would keep working. They do not.
+
+  - type: section
+    id: sources
+    title: Sources
+    blocks:
+      - type: references
+        items:
+          - id: release-notes
+            title: Release notes for version 4
+            source: Runtime project
+            href: https://example.org/runtime/releases/4
+            year: 2026
+            kind: official
+          - id: bench-thread
+            title: Cold start benchmark discussion
+            source: Engineering forum
+            href: https://example.org/forum/cold-start
+            kind: community
+          - id: status-page
+            title: Incident timeline
+            source: Registry status page
+            href: https://example.org/registry/status
+            kind: official
+          - id: trade-report
+            title: Registry outage stalls builds
+            source: Developer weekly
+            href: https://example.org/weekly/registry-outage
+            kind: press

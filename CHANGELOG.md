@@ -11,6 +11,14 @@ Release mechanics and the compatibility contract live in
 
 ### Added
 
+- `story`, `card` and `card-grid` items take `why`, `caveat` and `status`, and
+  `references` items take `kind`. The page shows them as labelled lines, text
+  flags and source chips, in the page language. They are what the author
+  states; nothing is inferred. (#545)
+- The `news-digest` intent of `compose` takes a lasting story `id`, `why`,
+  `caveat`, `status` and `sources[].kind`, and `investment-report` takes
+  `sources[].kind`. A duplicate or reserved id is refused at its path. Inputs
+  that use none of these expand as before. (#545)
 - `compose` takes `content.locale` for both intents and writes its own headings
   and labels in Vietnamese for `vi`. (#534)
 - Quick audit reports `ui/broken-anchor`, a warning for an in-page link whose

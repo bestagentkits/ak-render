@@ -168,6 +168,9 @@ export function certainHeight(block: Block, width: number, m: Measure, markup = 
   const title = has(block.title) ? text(block.title, width) + 16 : 0;
   const items = arr(block.items);
   const inside = (child: Block, room: number): number => certainHeight(child, room, m);
+  // The why and caveat notes: a label line and the text under it.
+  const notes = (entry: Block, room: number): number =>
+    sum([entry.why, entry.caveat], (note) => (has(note) ? 24 + text(note, room) : 0));
   const prose = (room: number): number => Math.min(room, m.measure);
   switch (str(block.type)) {
     case 'text':
@@ -193,6 +196,7 @@ export function certainHeight(block: Block, width: number, m: Measure, markup = 
         50 +
         (has(block.title) ? text(block.title, width - 50, 18, 21.5) : 0) +
         (has(block.text) ? 8 + text(block.text, width - 50) : 0) +
+        notes(block, width - 50) +
         sum(arr(block.blocks), (child) => inside(child, width - 50) + 8)
       );
     case 'card-grid': {
@@ -200,7 +204,10 @@ export function certainHeight(block: Block, width: number, m: Measure, markup = 
       const room = (width - 16 * (columns - 1)) / columns - 50;
       const cards = items.map(
         (item) =>
-          50 + text(item.title, room, 17, 26) + (has(item.text) ? 8 + text(item.text, room) : 0),
+          50 +
+          text(item.title, room, 17, 26) +
+          (has(item.text) ? 8 + text(item.text, room) : 0) +
+          notes(item, room),
       );
       return title + rows(cards, columns, 16);
     }

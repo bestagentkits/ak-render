@@ -79,7 +79,7 @@ required; every other section appears only when its slot is filled.
 | `scenarios` | `{title?, metric?, format?, periods, items}` | `section` with a line `chart` and a `data-table` over shared datasets |
 | `risks` | up to 12 `{area, impact, likelihood, mitigation?}` | `risk-matrix` |
 | `milestones` | up to 12 `{when, title, text?}` | `timeline` |
-| `sources` | up to 20 `{title, href?, authors?, publisher?, year?, note?}` | `references` |
+| `sources` | up to 20 `{title, href?, authors?, publisher?, year?, note?, kind?}` | `references` |
 | `currency` | ISO code | currency of scenario values when `format: currency` |
 
 Both intents write a few words themselves ("Why", "Risks", "In brief",
@@ -141,10 +141,11 @@ and is in the gallery as `compose-news-digest.html`.
 | `locale` | BCP 47 tag, e.g. `vi` | `meta.locale`; the words compose writes are Vietnamese for `vi`, English otherwise |
 | `insights` | up to 12 `{text, basis, sources?}` | a "Takeaways" `list` on the front page, in the column that keeps the columns even, each item badged |
 | `datasets` | up to 6 `{id, title, description?, columns, rows, chart?, sources?}` | a "By the numbers" section: a `chart`, a `data-table`, or both, over one shared dataset |
-| `sources` | up to 60 `{id, title, url?, publisher?, author?, publishedAt?, note?}` | numbered `references`; stories cite them by id |
+| `sources` | up to 60 `{id, title, url?, publisher?, author?, publishedAt?, note?, kind?}` | numbered `references`; stories cite them by id |
 
-A story is `{title, url?, publishedAt?, source?, author?, section?,
-prominence?, summary?, body?, image?, sources?, engagement?}`.
+A story is `{id?, title, url?, publishedAt?, source?, author?, section?,
+prominence?, summary?, body?, image?, sources?, engagement?, why?, caveat?,
+status?}`.
 
 ### Meaning, not placement
 
@@ -192,6 +193,40 @@ source link.
   `text` block's `cites`), so every source number on the page is a link.
 - A cited id may appear once per list: a repeat is refused at its path
   (`uniqueItems` in the schema).
+
+### Why, caveat, status and source kind
+
+These say what the text alone does not. Each is the author's statement: compose
+never infers one from wording.
+
+- `why` is why the story matters (inline text, at most 600 characters) and
+  `caveat` is a limit or doubt (at most 400). Both show under the story body.
+- `status` is 1 to 3 different labels: `new`, `updated`, `developing`,
+  `unconfirmed`, `rumor`, `vendor-reported`, `corrected`, `beta` or
+  `deprecated`. They show as text labels under the headline.
+- A source's `kind` is `official`, `press`, `community` or `research`. The
+  source list shows it, and a story that cites the source shows a chip with its
+  number, name and kind in place of the bare number.
+
+A brief shows only its headline and summary, so `why`, `caveat` or `status` on
+one is an error at its path; give the story a higher `prominence` to keep them.
+The same four fields work on hand-written `story`, `card` and `card-grid` items
+and `references` items (`kind`), with labels in the page language.
+
+### Story ids
+
+`id` is a lasting id: a link to `#<id>` reaches the story's headline. It uses
+lowercase letters, digits and hyphens, does not start with a hyphen, and is at
+most 48 characters.
+Compose refuses a duplicate, or an id it gives its own blocks (such as
+`masthead`, `sources`, `takeaways` or `story-3`), at
+`content.stories[i].id`. A brief has no headline of its own to link to.
+
+An input that uses none of `id`, `why`, `caveat`, `status` or a source `kind`
+expands exactly as before, with positional ids (`story-1`, `story-2`). Once it
+uses any of them, a story with no `id` gets one from its `url`, or its title
+when it has none, so adding or reordering stories does not move it. Changing
+that url or title changes the id: set `id` on any story other pages link to.
 
 ### Engagement
 

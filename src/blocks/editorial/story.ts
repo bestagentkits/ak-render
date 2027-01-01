@@ -14,6 +14,7 @@ import {
   txt,
   urlProp,
 } from '../../registry/define-helpers.js';
+import { annotationProps, entryNotes, statusFlags } from '../../render/annotations.js';
 import {
   blockedReason,
   element,
@@ -23,7 +24,7 @@ import {
   stringProp,
 } from '../../render/block-helpers.js';
 import { type ChromeKey, chromeFor } from '../../render/chrome-strings.js';
-import { citationLinks, citeIds, citesProp } from '../../render/citations.js';
+import { citeIds, citesProp, sourceChips } from '../../render/citations.js';
 import { escapeAttribute, escapeText, inlineHtml, inlineParagraphs } from '../../render/escape.js';
 import type { RenderContext } from '../../render/render-context.js';
 import { anchor, keepTokensWhole } from './editorial-helpers.js';
@@ -41,7 +42,7 @@ function citations(node: IrNode, context: RenderContext): string {
   const cites = citeIds(node.props.cites);
   if (cites.length === 0) return '';
   const sources = chromeFor(context.ir.meta.locale)('Sources');
-  return `<p class="ak-story-cites"><span class="ak-story-cites-label">${sources}</span> ${citationLinks(cites, context)}</p>`;
+  return `<p class="ak-story-cites"><span class="ak-story-cites-label">${sources}</span> ${sourceChips(cites, context)}</p>`;
 }
 
 function photo(node: IrNode, context: RenderContext): string {
@@ -101,6 +102,7 @@ export const storyBlock: BlockModule = {
       caption: txt({ maxLength: 300 }),
       credit: strProp({ maxLength: 120, description: 'Photo credit, shown after the caption.' }),
       cites: citesProp('Ids of `references` entries the story draws on; each links to #ref-<id>.'),
+      ...annotationProps,
       ...anchorProps,
     },
     network: 'optional',
@@ -133,6 +135,7 @@ export const storyBlock: BlockModule = {
     // between items and the separator stays with the item it follows.
     const byLine = [source, byline, ...meta.split(/\s+\u00b7\s+/u)].filter((part) => part !== '');
     const level = nestedHeadingLevel(node, context.byId);
+    const chrome = chromeFor(context.ir.meta.locale);
     return element(
       'article',
       nodeAttributes(node, {
@@ -143,6 +146,7 @@ export const storyBlock: BlockModule = {
       [
         category === '' ? '' : `<p class="ak-story-kicker">${escapeText(category)}</p>`,
         `<h${level} class="ak-story-title" id="${escapeAttribute(titleId)}">${href === '' ? title : anchor(href, title)}</h${level}>`,
+        statusFlags(node.props, chrome),
         byLine.length === 0
           ? ''
           : `<p class="ak-story-meta">${byLine.map((part) => `<span>${keepTokensWhole(escapeText(part))}</span>`).join(' ')}</p>`,
@@ -153,6 +157,7 @@ export const storyBlock: BlockModule = {
           : `<div class="ak-story-body">${paragraphs
               .map((part, index) => `<p${index === 0 ? openingMark(part) : ''}>${part}</p>`)
               .join('')}</div>`,
+        entryNotes(node.props, chrome),
         citations(node, context),
       ].join(''),
     );

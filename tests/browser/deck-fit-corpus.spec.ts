@@ -9,7 +9,8 @@ import { type BrowserContext, expect, test } from '@playwright/test';
 import { createModelResolver } from '../../src/assets/model-assets.js';
 import { createPointCloudResolver } from '../../src/assets/point-cloud-assets.js';
 import { compileDeck } from '../../src/deck/html/compile.js';
-import { type Case, CORPUS_TYPES, caseDeck, casesOf } from '../helpers/deck-corpus.js';
+import { blockDeck } from '../helpers/deck-blocks.js';
+import { type Case, CORPUS_TYPES, caseDeck, casesOf, FRAMES } from '../helpers/deck-corpus.js';
 
 /** `DECK_FIT_CORPUS=full` runs every case; the default is a fixed fifth of them. */
 const full = process.env.DECK_FIT_CORPUS === 'full';
@@ -112,6 +113,47 @@ for (const [index, type] of CORPUS_TYPES.entries()) {
     expect(silent).toEqual([]);
   });
 }
+
+/** Notes an author adds take height, which the estimate has to count. */
+const NOTES = {
+  short: { why: 'It halves the cost.', caveat: 'Vendor figures.', status: ['new'] },
+  long: {
+    why: 'Các nhóm phát hành hằng tuần mà độ trễ vẫn nằm trong ngân sách ở mọi khu vực, nên chi phí vận hành giảm.',
+    caveat: 'Measured by the vendor on its own corpus; no independent run has been published yet.',
+    status: ['vendor-reported', 'unconfirmed', 'developing'],
+  },
+} as const;
+
+test('annotated cards: nothing is clipped without a finding', async ({ context }) => {
+  test.setTimeout(600_000);
+  const silent: string[] = [];
+  let drawn = 0;
+  for (const [length, notes] of Object.entries(NOTES)) {
+    const blocks = [
+      { type: 'card', title: 'Gateway', text: 'One binary.', ...notes },
+      {
+        type: 'card-grid',
+        items: ['Cost', 'Speed', 'Reach'].map((title) => ({ title, text: 'Short.', ...notes })),
+      },
+    ];
+    for (const block of blocks) {
+      for (const [w, h] of FRAMES) {
+        const deck = blockDeck(block) as { slides: { objects: Record<string, unknown>[] }[] };
+        const object = deck.slides[0]?.objects[1];
+        if (object) object.frame = { x: 40, y: 40, w, h };
+        const result = compileDeck(deck, { allowOverflow: true });
+        const flagged = result.diagnostics.some((d) =>
+          /^deck\/block-(?:overflow|tight|likely-cut)$/u.test(String(d.details?.rule)),
+        );
+        const clipped = await lost(context, result.html);
+        drawn += 1;
+        if (!flagged && clipped) silent.push(`${block.type} ${length} ${w}x${h}: ${clipped}`);
+      }
+    }
+  }
+  expect(drawn).toBe(20);
+  expect(silent).toEqual([]);
+});
 
 /** Short Vietnamese content and long unbroken tokens in the half columns. */
 const HALF_COLUMNS: Record<string, Record<string, unknown>> = {

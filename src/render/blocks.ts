@@ -13,6 +13,7 @@ import {
 import type { BlockRegistry } from '../registry/block-module.js';
 import { DEFAULT_REGISTRY } from '../registry/registry.js';
 import { EMBED_PROVIDERS } from '../spec/providers.js';
+import { entryNotes, statusFlags } from './annotations.js';
 import {
   blockedReason,
   element,
@@ -332,6 +333,7 @@ const RENDERERS: Record<string, Renderer> = {
   card: (node, context) => {
     const text = stringProp(node, 'text');
     const icon = nodeIcon(context, node, 'md');
+    const chrome = chromeFor(context.ir.meta.locale);
     return element(
       'div',
       nodeAttributes(node, { class: 'ak-block ak-card ak-card--elevated' }),
@@ -340,8 +342,10 @@ const RENDERERS: Record<string, Renderer> = {
         stringProp(node, 'title') === ''
           ? ''
           : heading(3, stringProp(node, 'title'), 'ak-card-title'),
+        statusFlags(node.props, chrome),
         text === '' ? '' : `<p>${inlineHtml(node.props.text)}</p>`,
         context.renderChildren(node),
+        entryNotes(node.props, chrome),
       ].join(''),
     );
   },
@@ -511,8 +515,9 @@ const RENDERERS: Record<string, Renderer> = {
     );
   },
 
-  'card-grid': (node) => {
+  'card-grid': (node, context) => {
     const items = objectListProp(node, 'items');
+    const chrome = chromeFor(context.ir.meta.locale);
     return element(
       'section',
       nodeAttributes(node, { class: 'ak-block' }),
@@ -521,7 +526,7 @@ const RENDERERS: Record<string, Renderer> = {
         `<ul class="ak-grid" data-ak-columns="3">${items
           .map((item) => {
             const text = str(item.text);
-            return `<li class="ak-card ak-card--elevated"><p><strong>${inlineHtml(item.title)}</strong></p>${text === '' ? '' : `<p>${inlineHtml(item.text)}</p>`}</li>`;
+            return `<li class="ak-card ak-card--elevated"><p><strong>${inlineHtml(item.title)}</strong></p>${statusFlags(item, chrome)}${text === '' ? '' : `<p>${inlineHtml(item.text)}</p>`}${entryNotes(item, chrome)}</li>`;
           })
           .join('')}</ul>`,
       ].join(''),

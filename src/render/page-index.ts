@@ -6,6 +6,7 @@
 
 import { inlinePlainText } from '../inline-text.js';
 import type { IrDocument, IrNode } from '../ir.js';
+import { type EntryStatus, entryStatuses } from './annotations.js';
 import { sectionAnchor } from './block-helpers.js';
 
 /** A titled, always-visible section that is a direct child of the page root. */
@@ -29,7 +30,9 @@ export interface PageEntry {
   headline: string;
   /** Ordinal of the indexed section that holds the entry, when one does. */
   sectionOrdinal?: number;
-  /** Words in the entry's own text, its blocks left out. */
+  /** The statuses the author stated. */
+  status: EntryStatus[];
+  /** Words in the entry's own text and notes, its blocks left out. */
   wordCount: number;
 }
 
@@ -39,10 +42,10 @@ export interface PageIndex {
 }
 
 /** The props an entry's words are counted from. */
-const ENTRY_TEXT = ['title', 'summary', 'body', 'text'] as const;
+const ENTRY_TEXT = ['title', 'summary', 'body', 'text', 'why', 'caveat'] as const;
 
 /** Element id of an entry's headline. */
-export const entryAnchor = (id: string): string => `${id}-title`;
+const entryAnchor = (id: string): string => `${id}-title`;
 
 function words(node: IrNode): number {
   return ENTRY_TEXT.reduce(
@@ -86,6 +89,7 @@ export function pageIndex(ir: IrDocument): PageIndex {
       anchor: entryAnchor(node.id),
       headline,
       ...(section === undefined ? {} : { sectionOrdinal: section.ordinal }),
+      status: entryStatuses(node.props.status),
       wordCount: words(node),
     });
     if (section !== undefined) section.entryCount += 1;
