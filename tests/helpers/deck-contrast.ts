@@ -135,9 +135,14 @@ export function faintText(): { faint: Faint[]; read: number } {
     style: CSSStyleDeclaration,
     own?: Rgba[],
   ): void => {
-    const x = box.left + box.width / 2;
-    const y = box.top + box.height / 2;
-    if (box.width < 1 || x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) return;
+    const centreX = box.left + box.width / 2;
+    const centreY = box.top + box.height / 2;
+    if (box.width < 1 || centreX < 0 || centreY < 0) return;
+    if (centreX >= innerWidth || centreY >= innerHeight) return;
+    // A hit test within half a pixel of the far edge rounds past the screen and
+    // finds nothing, so the words would be read against the page instead.
+    const x = Math.min(centreX, innerWidth - 1);
+    const y = Math.min(centreY, innerHeight - 1);
     // Scrolled or cut away by a box that holds it: not on the screen.
     for (let e = element.parentElement; e && !e.matches('.ak-slide'); e = e.parentElement) {
       if (!(e instanceof HTMLElement) || getComputedStyle(e).overflow === 'visible') continue;

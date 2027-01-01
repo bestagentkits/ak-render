@@ -85,6 +85,9 @@ Release mechanics and the compatibility contract live in
   screens up to 768px, at least 44px tall, and no word moves; only an item that
   is a linked headline alone grows to that height. Only pages with such a link
   change bytes. (#548)
+- Timeline dates on `paper-ink` and `data-console` slides read clearly over the
+  patterned stage: they take the accent mixed toward the text colour. Only deck
+  output in those two themes changes bytes. (#549)
 - A `timeline-3d` block no longer makes its page scroll sideways on a 320px
   screen (#543).
 - Pages with `lang: vi` no longer show English compiler labels in data tables,
