@@ -409,3 +409,55 @@ for (const preset of [undefined, 'newspaper']) {
     }
   });
 }
+
+test('a source chip that wraps keeps its number inside the border', async ({ page }) => {
+  const name = 'Quarterly report of the regional association of independent publishers';
+  const spec = {
+    version: 1,
+    meta: { title: 'Wrapped sources' },
+    blocks: [
+      {
+        type: 'editorial-layout',
+        lead: [story('lead', 'lead', [])],
+        aside: [{ ...story('side', 'feature', []), cites: ['a', 'b'] }],
+      },
+      {
+        type: 'references',
+        items: [
+          { id: 'a', title: name, source: name, kind: 'research' },
+          { id: 'b', title: 'Wire', source: 'Wire', kind: 'press' },
+        ],
+      },
+    ],
+  };
+  await open(page, 'chips', spec, 320);
+  for (const width of [320, 1100, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    const chips = await page.$$eval('a.ak-srcchip', (found) =>
+      found.map((chip) => {
+        const box = chip.getBoundingClientRect();
+        const radius = Math.min(
+          Number.parseFloat(getComputedStyle(chip).borderTopLeftRadius),
+          box.height / 2,
+          box.width / 2,
+        );
+        const range = document.createRange();
+        range.selectNodeContents(chip.querySelector('.ak-srcchip-n') ?? chip);
+        const text = range.getBoundingClientRect();
+        // How far each corner of the number sits outside the rounded border.
+        const outside = [
+          [text.left - box.left, text.top - box.top],
+          [text.left - box.left, box.bottom - text.bottom],
+        ].map(([x = 0, y = 0]) =>
+          x < radius && y < radius ? Math.hypot(radius - x, radius - y) - radius : 0,
+        );
+        return { height: box.height, outside: Math.max(...outside) };
+      }),
+    );
+    expect(chips).toHaveLength(2);
+    expect(chips.some((chip) => chip.height > 50), `a chip wraps at ${width}px`).toBe(true);
+    for (const chip of chips) {
+      expect(chip.outside, `the border crosses a number at ${width}px`).toBeLessThanOrEqual(0);
+    }
+  }
+});

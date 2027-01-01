@@ -85,6 +85,8 @@ const HIGHLIGHTS_CSS = [
   `${HIGHLIGHTS} .ak-digest-item{position:relative;counter-increment:ak-digest;padding-left:2.2rem}`,
   `${HIGHLIGHTS} .ak-digest-item::before{content:counter(ak-digest);position:absolute;top:${unit(1)};left:0;color:var(--ak-color-accent);font-family:var(--ak-font-heading);font-size:1.6rem;font-weight:700;line-height:1.1;font-variant-numeric:tabular-nums}`,
   `${HIGHLIGHTS} .ak-digest-kicker{color:${MUTED};${MONO};font-weight:700;letter-spacing:.08em;text-transform:uppercase}`,
+  // A linked highlight is told apart without a pointer over it.
+  `${HIGHLIGHTS} .ak-digest-title-line a{text-decoration-line:underline;text-decoration-color:var(--ak-color-accent);text-decoration-thickness:2px;text-underline-offset:.18em}`,
   touchTarget('highlights'),
   `@media (max-width:768px){${HIGHLIGHTS} .ak-digest-item::before{top:13px}}`,
 ].join('\n');

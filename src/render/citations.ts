@@ -74,8 +74,10 @@ export function kindLabel(kind: JsonValue | undefined, chrome: Chrome): string {
 export const SOURCE_KIND_CSS = [
   `.ak-kind{display:inline-block;padding:0 .5em;border:var(--ak-border-width) solid var(--ak-color-border);border-radius:999px;font-family:var(--ak-font-mono);font-size:.85rem;font-weight:700;line-height:1.5;letter-spacing:.04em;text-transform:uppercase;color:var(--ak-color-text)}`,
   `.ak-ref-meta > .ak-kind{margin-right:.35em}`,
-  `a.ak-srcchip{display:inline-flex;flex-wrap:wrap;align-items:center;gap:0 .45em;max-width:100%;min-height:28px;padding:.1em .7em;border:var(--ak-border-width) solid var(--ak-color-border);border-radius:999px;font-family:var(--ak-font-body);font-size:.85rem;letter-spacing:normal;text-transform:none;color:var(--ak-color-text);overflow-wrap:anywhere}`,
-  `.ak-main .ak-story-cites > a.ak-srcchip{background-image:none;padding-bottom:.1em;text-decoration:none}`,
+  // Half the chip's height, so one line reads as a pill. A larger radius would
+  // curve through the number of a chip that wraps.
+  `a.ak-srcchip{display:inline-flex;flex-wrap:wrap;align-items:center;gap:0 .45em;max-width:100%;min-height:28px;padding:.25em .7em;border:var(--ak-border-width) solid var(--ak-color-border);border-radius:14px;font-family:var(--ak-font-body);font-size:.85rem;letter-spacing:normal;text-transform:none;color:var(--ak-color-text);overflow-wrap:anywhere}`,
+  `.ak-main .ak-story-cites > a.ak-srcchip{background-image:none;padding-bottom:.25em;text-decoration:none}`,
   `.ak-main .ak-story-cites > a.ak-srcchip:hover{border-color:var(--ak-color-accent)}`,
   `.ak-srcchip-n{font-family:var(--ak-font-mono);font-weight:700;color:var(--ak-color-accent)}`,
   `a.ak-srcchip > .ak-kind{border:0;padding:0;color:var(--ak-color-text-muted)}`,

@@ -195,3 +195,33 @@ test('a long word in a rail label is not clipped', async ({ page }) => {
     expect(over[0], `label past its cell at ${width}px`).toBeLessThanOrEqual(1);
   }
 });
+
+test('a linked highlight is marked as a link without hovering', async ({ page }) => {
+  const spec = {
+    version: 1,
+    meta: { title: 'Highlights' },
+    blocks: [
+      {
+        type: 'digest-list',
+        variant: 'highlights',
+        items: [{ title: 'Linked', href: '#lead' }, { title: 'Not linked' }],
+      },
+      { type: 'story', id: 'lead', title: 'A story', summary: 'One.' },
+    ],
+  };
+  const target = workspace.write('highlight-links', compile(spec as never).html);
+  await page.goto(`file://${target}`, { waitUntil: 'load' });
+  const lines = await page.$$eval('.ak-digest-title-line', (titles) =>
+    titles.map((title) => {
+      const link = title.querySelector('a');
+      return {
+        linked: link !== null,
+        underlined: getComputedStyle(link ?? title).textDecorationLine.includes('underline'),
+      };
+    }),
+  );
+  expect(lines).toEqual([
+    { linked: true, underlined: true },
+    { linked: false, underlined: false },
+  ]);
+});
