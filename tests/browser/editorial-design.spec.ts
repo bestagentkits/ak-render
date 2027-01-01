@@ -450,3 +450,124 @@ test('the digest rail stays in sight all the way down a laptop window', async ({
     expect(step.bottom, `rail bottom at ${step.at}`).toBeLessThanOrEqual(0.5);
   }
 });
+
+test('the boxes of an aside share one width', async ({ page }) => {
+  await open(page, 'exhibits', 1440);
+  const widths = await page.$$eval('.ak-bs-aside > *', (boxes) =>
+    boxes.map((box) => box.getBoundingClientRect().width),
+  );
+  expect(widths.length).toBeGreaterThan(1);
+  expect(Math.max(...widths) - Math.min(...widths)).toBeLessThanOrEqual(1);
+});
+
+/** Each story that follows another: the space between their words, and its rule. */
+const storyJoins = (page: Page, column: string) =>
+  page.$$eval(`${column} > .ak-story + .ak-story`, (found) =>
+    found.map((story) => {
+      const last = [...(story.previousElementSibling as Element).children]
+        .filter((child) => child.getBoundingClientRect().height > 0)
+        .at(-1) as Element;
+      return {
+        title: story.querySelector('.ak-story-title')?.textContent,
+        gap:
+          (story.firstElementChild as Element).getBoundingClientRect().top -
+          last.getBoundingClientRect().bottom,
+        rule: Number.parseFloat(getComputedStyle(story).borderTopWidth),
+      };
+    }),
+  );
+
+for (const width of [1440, 375]) {
+  test(`every story of a secondary column is parted from the one before at ${width}px`, async ({
+    page,
+  }) => {
+    await open(page, 'exhibits', width);
+    const joins = await storyJoins(page, '.ak-bs-secondary');
+    expect(joins.length).toBeGreaterThan(1);
+    for (const join of joins) {
+      expect(join.gap >= 40 || join.rule > 0, `before ${join.title}`).toBe(true);
+    }
+  });
+
+  test(`a story closed by its named sources is parted from the next at ${width}px`, async ({
+    page,
+  }) => {
+    const spec = {
+      version: 1,
+      meta: { title: 'Sources close a story' },
+      blocks: [
+        {
+          type: 'editorial-layout',
+          lead: [{ type: 'story', title: 'The lead', summary: 'One.' }],
+          secondary: [
+            { type: 'story', title: 'A sourced story', summary: 'Two.', cites: ['notes'] },
+            { type: 'story', title: 'The next story', summary: 'Three.' },
+          ],
+        },
+        {
+          type: 'references',
+          items: [{ id: 'notes', title: 'Release notes', kind: 'official' }],
+        },
+      ],
+    };
+    const target = workspace.write('sourced-join', compile(spec as never).html);
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(`file://${target}`, { waitUntil: 'load' });
+    const joins = await storyJoins(page, '.ak-bs-secondary');
+    expect(joins).toHaveLength(1);
+    expect(joins[0]?.rule).toBeGreaterThan(0);
+  });
+}
+
+/** Each row of sources: where its label ends, and where each chip starts. */
+const sourceRows = (page: Page) =>
+  page.$$eval('.ak-story-cites', (rows) =>
+    rows.map((row) => {
+      const label = (row.querySelector('.ak-story-cites-label') as Element).getBoundingClientRect();
+      return {
+        label: { left: label.left, bottom: label.bottom, middle: label.top + label.height / 2 },
+        chips: [...row.querySelectorAll('.ak-srcchip')].map((chip) => {
+          const box = chip.getBoundingClientRect();
+          return { left: box.left, top: box.top, middle: box.top + box.height / 2 };
+        }),
+      };
+    }),
+  );
+
+for (const name of ['findings', 'annotated'] as const) {
+  test(`wrapped sources of ${name} start under the first source, not the label`, async ({
+    page,
+  }) => {
+    await open(page, name, 1440);
+    const rows = await sourceRows(page);
+    let wrapped = 0;
+    for (const { label, chips } of rows) {
+      const [first] = chips;
+      // The label reads on the first line, not between the lines.
+      expect(Math.abs(label.middle - (first?.middle ?? 0))).toBeLessThanOrEqual(3);
+      const lines = new Map<number, number>();
+      for (const chip of chips) {
+        const line = Math.round(chip.top);
+        lines.set(line, Math.min(chip.left, lines.get(line) ?? chip.left));
+      }
+      if (lines.size > 1) wrapped += 1;
+      for (const left of lines.values()) {
+        expect(Math.abs(left - (first?.left ?? 0))).toBeLessThanOrEqual(2);
+      }
+    }
+    expect(wrapped, 'a row that wraps').toBeGreaterThan(0);
+  });
+
+  test(`sources of ${name} stand one to a line under their label on a phone`, async ({ page }) => {
+    await open(page, name, 375);
+    for (const { label, chips } of await sourceRows(page)) {
+      expect(chips.length).toBeGreaterThan(0);
+      for (const [index, chip] of chips.entries()) {
+        expect(Math.abs(chip.left - label.left)).toBeLessThanOrEqual(2);
+        expect(chip.top).toBeGreaterThanOrEqual(
+          index === 0 ? label.bottom : (chips[index - 1]?.top ?? 0) + 28,
+        );
+      }
+    }
+  });
+}

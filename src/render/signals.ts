@@ -12,7 +12,7 @@ import { enumStr, list, num, obj, str } from '../registry/define-helpers.js';
 import type { PropSchema } from '../registry/prop-schema.js';
 import type { Chrome, ChromeKey } from './chrome-strings.js';
 import { escapeText } from './escape.js';
-import { SLIDE_LABEL_SIZE } from './style-units.js';
+import { SLIDE_LABEL_SIZE, storySeparator } from './style-units.js';
 
 export const SIGNAL_BASES = ['reported', 'inferred'] as const;
 
@@ -102,5 +102,6 @@ export const SIGNAL_CSS = [
   `.ak-signal-source{font-family:var(--ak-font-mono);font-size:.72rem;font-weight:500;letter-spacing:.08em;text-transform:uppercase}`,
   `.ak-signals strong{color:var(--ak-color-text);font-size:.95rem;font-weight:700;font-variant-numeric:tabular-nums}`,
   `.ak-signal-basis{font-style:italic}`,
+  storySeparator('.ak-signals'),
   `.ak-slide .ak-signals,.ak-slide .ak-signal-source,.ak-slide .ak-signals strong{${SLIDE_LABEL_SIZE}}`,
 ].join('\n');

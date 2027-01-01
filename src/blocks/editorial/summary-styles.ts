@@ -123,6 +123,8 @@ const RANKED_CSS = [
   `${RANKED} .ak-digest-item > :is(.ak-digest-date,.ak-digest-bar,.ak-digest-text){grid-column:2 / -1}`,
   `${RANKED} .ak-digest-title-line{grid-column:2}`,
   touchTarget('ranked'),
+  // A short list would leave its box narrower than the digest above it.
+  `@media (min-width:1100px){.ak-bs-aside:has(${RANKED}) .ak-digest{align-self:stretch}}`,
   `${RANKED} .ak-digest-value{grid-column:3;font-weight:700;font-variant-numeric:tabular-nums;text-align:right}`,
   `${RANKED} .ak-digest-bar{display:block;height:6px;margin:.2em 0;border-radius:999px;overflow:hidden;background:color-mix(in srgb,${INK} 10%,transparent);${EXACT}}`,
   `${RANKED} .ak-digest-fill{display:block;height:100%;background:var(--ak-color-accent);${EXACT}}`,
