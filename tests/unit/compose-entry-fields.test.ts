@@ -111,6 +111,21 @@ describe('compose: story ids', () => {
     expect(errors(digest([story('A', { id: 'engagement-ring' })]))).toEqual([]);
   });
 
+  it('refuses an id that a link would land on something else', () => {
+    const taken = (id: string) =>
+      errors(digest([story('First', { id: 'opening' }), story('Second', { id })]));
+    // A reference entry, the page's own parts, and another block's headline.
+    for (const id of ['ref-a', 'ak-main-content', 'opening-title', 'briefs-title']) {
+      expect(taken(id), id).toEqual([
+        [
+          'content.stories[1].id',
+          expect.stringContaining('is an id the composer gives its own blocks'),
+        ],
+      ]);
+    }
+    for (const id of ['referendum', 'akira', 'new-job-title']) expect(taken(id), id).toEqual([]);
+  });
+
   it('refuses annotations on a brief, whose rail line has no room for them', () => {
     expect(
       errors(

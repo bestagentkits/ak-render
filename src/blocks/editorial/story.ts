@@ -29,7 +29,11 @@ import { citeIds, citesProp, sourceChips } from '../../render/citations.js';
 import { escapeAttribute, escapeText, inlineHtml, inlineParagraphs } from '../../render/escape.js';
 import type { RenderContext } from '../../render/render-context.js';
 import { signalList, signalProps } from '../../render/signals.js';
-import { STORY_CHART_MARKUP, STORY_EXHIBIT_MARKUP } from '../../render/story-exhibit-styles.js';
+import {
+  STORY_CHART_MARKUP,
+  STORY_EXHIBIT_MARKUP,
+  STORY_KPI_ATTRIBUTE,
+} from '../../render/story-exhibit-styles.js';
 import { anchor, keepTokensWhole } from './editorial-helpers.js';
 
 /** The blocks that can illustrate a story. */
@@ -63,8 +67,10 @@ function citations(node: IrNode, context: RenderContext): string {
 
 function exhibits(node: IrNode, context: RenderContext): string {
   const blocks = context.renderChildren(node);
-  const charted = node.children.some((id) => context.byId(id)?.type === 'chart');
-  const opening = charted ? STORY_CHART_MARKUP : STORY_EXHIBIT_MARKUP;
+  const holds = (type: string): boolean =>
+    node.children.some((id) => context.byId(id)?.type === type);
+  const marked = holds('chart') ? STORY_CHART_MARKUP : STORY_EXHIBIT_MARKUP;
+  const opening = holds('kpi') ? `${marked} ${STORY_KPI_ATTRIBUTE}` : marked;
   return blocks === '' ? '' : `<div ${opening}>${blocks}</div>`;
 }
 

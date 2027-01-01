@@ -52,6 +52,7 @@ import type { PresetEntry } from '../theme/presets.js';
 import { builtinThemeCatalog, type ThemeCatalog } from '../theme/theme-catalog.js';
 import { ANNOTATION_MARKUP } from './annotations.js';
 import { type RenderContext, renderNode } from './blocks.js';
+import { holdsMarkup } from './body-markup.js';
 import { HIGHLIGHT_MARKUP } from './chart-highlight.js';
 import { localizeChromeRuntime } from './chrome-runtime.js';
 import { chromeFor } from './chrome-strings.js';
@@ -79,7 +80,11 @@ import { buildRuntime, needsLiveRegion } from './runtime.js';
 import { sectionLinker } from './section-links.js';
 import { SIGNAL_MARKUP } from './signals.js';
 import { STAT_LINK_MARKUP } from './stat-link.js';
-import { STORY_CHART_MARKUP, STORY_EXHIBIT_MARKUP } from './story-exhibit-styles.js';
+import {
+  STORY_CHART_MARKUP,
+  STORY_EXHIBIT_MARKUP,
+  STORY_KPI_ATTRIBUTE,
+} from './story-exhibit-styles.js';
 import { BASE_CSS, FEATURE_CSS } from './styles.js';
 import { inverseSurfaceCss, usesInverseSurface } from './surface-styles.js';
 import { SYNTAX_TOKEN_MARKUP } from './syntax-highlight.js';
@@ -244,6 +249,7 @@ const FEATURE_ORDER: readonly RuntimeFeature[] = [
   'source-kind',
   'story-exhibit',
   'story-chart',
+  'story-kpi',
   'signal',
   'chart-highlight',
   'stat-link',
@@ -824,16 +830,24 @@ export function compile(spec: unknown, options: RenderOptions = {}): CompileResu
   if (body.includes(DIAGRAM_VIEWER_MARKUP)) features.add('diagram-viewer');
   // Citation links come from several blocks and item props.
   if (body.includes(CITE_MARKUP)) features.add('cite');
-  if (body.includes(ANNOTATION_MARKUP)) features.add('annotation');
-  if (body.includes(KIND_MARKUP)) features.add('source-kind');
-  if (body.includes(STORY_EXHIBIT_MARKUP)) features.add('story-exhibit');
-  if (body.includes(STORY_CHART_MARKUP)) features.add('story-chart');
-  if (body.includes(SIGNAL_MARKUP)) features.add('signal');
-  if (body.includes(HIGHLIGHT_MARKUP)) features.add('chart-highlight');
-  if (body.includes(STAT_LINK_MARKUP)) features.add('stat-link');
+  const marked: readonly (readonly [string, RuntimeFeature])[] = [
+    [ANNOTATION_MARKUP, 'annotation'],
+    [KIND_MARKUP, 'source-kind'],
+    [STORY_EXHIBIT_MARKUP, 'story-exhibit'],
+    [STORY_CHART_MARKUP, 'story-chart'],
+    [STORY_KPI_ATTRIBUTE, 'story-kpi'],
+    [SIGNAL_MARKUP, 'signal'],
+    [HIGHLIGHT_MARKUP, 'chart-highlight'],
+    [STAT_LINK_MARKUP, 'stat-link'],
+  ];
+  for (const [markup, feature] of marked) {
+    if (holdsMarkup(body, markup)) features.add(feature);
+  }
   // A block group's own sheet for one variant or slot is found the same way.
   for (const feature of registry.features) {
-    if (feature.markup !== undefined && body.includes(feature.markup)) features.add(feature.name);
+    if (feature.markup !== undefined && holdsMarkup(body, feature.markup)) {
+      features.add(feature.name);
+    }
   }
   const moduleFeatures = registry.features.filter((feature) => features.has(feature.name));
   // Faces come first and need the rendered text, which decides their subsets.

@@ -96,6 +96,7 @@ export const CORE_RUNTIME_FEATURES = [
   'source-kind',
   'story-exhibit',
   'story-chart',
+  'story-kpi',
   'signal',
   'chart-highlight',
   'stat-link',

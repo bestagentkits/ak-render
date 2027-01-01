@@ -29,14 +29,25 @@ export function usesNewFields(content: PublicationContent): boolean {
   );
 }
 
-/** The ids the composer gives its own blocks, which a story may not take. */
+/**
+ * The ids the composer gives its own blocks, and the ones the compiled page
+ * gives its own parts: a reference entry is `ref-<source>`, and `ak-` opens the
+ * page's own ids.
+ */
 const RESERVED = new RegExp(
-  `^(?:masthead|note(?:-text)?|highlights|front-page|briefs|insights|takeaways|data|sources|story-\\d+|topic-\\d+(?:-intro|-stories)?|data-.+-(?:chart|note|table|sources)|engagement(?:-(?:note|platforms|other-\\d+|${ENGAGEMENT_PLATFORMS.join('|')}))?)$`,
+  `^(?:masthead|note(?:-text)?|highlights|front-page|briefs|insights|takeaways|data|sources|story-\\d+|topic-\\d+(?:-intro|-stories)?|data-.+-(?:chart|note|table|sources)|engagement(?:-(?:note|platforms|other-\\d+|${ENGAGEMENT_PLATFORMS.join('|')}))?|(?:ref|ak)-.+)$`,
   'u',
 );
 
-export function isReservedId(id: string): boolean {
-  return RESERVED.test(id);
+/**
+ * Whether a story may not take `id`, because a link to it would land on
+ * something else. A headline or heading takes `<id>-title`, so that form of a
+ * reserved id or of another story's id is taken too.
+ */
+export function isReservedId(id: string, stories: ReadonlySet<string>): boolean {
+  if (RESERVED.test(id)) return true;
+  const base = /^(.+)-title$/u.exec(id)?.[1];
+  return base !== undefined && (RESERVED.test(base) || stories.has(base));
 }
 
 /**

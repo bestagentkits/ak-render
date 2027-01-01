@@ -1,0 +1,75 @@
+# A compose input for the news-digest intent that uses every field an older
+# composer did not offer. compose expands it into news-digest-annotated.spec.yaml;
+# tests check the spec matches and compiles. Every outlet, name and figure is
+# fictional sample data under example domains.
+intent: news-digest
+content:
+  issue:
+    name: The Agent Ledger
+    number: No. 149
+    date: '2026-12-21'
+    tagline: Tools, models and the people who ship them
+    note: A short week. Two claims below are not confirmed, and say so.
+  highlights:
+    - { text: A shared result format lets one lab re-score another, story: eval-format }
+    - { text: A new price tier is rumoured but not announced, story: price-tier }
+    - { text: The compiler release moves layout out of the model, story: story-3 }
+  sections:
+    - { title: Models }
+    - { title: Tooling }
+  stories:
+    - title: Open model labs agree on one evaluation result format
+      id: eval-format
+      url: https://news.example.com/2026/12/20/eval-format
+      publishedAt: '2026-12-20'
+      source: Example News
+      section: Models
+      prominence: lead
+      status: [updated]
+      summary: Five labs agreed on one result schema, so a run published by one can be re-scored by another.
+      why: Scores from different labs can be checked instead of taken on trust.
+      caveat: The schema carries no scoring code, so the judge still differs.
+      figures:
+        - { label: Labs signed, value: '5' }
+        - { label: Runs re-scored, value: '1,250,000' }
+      compare:
+        title: Score gap after re-scoring
+        unit: points
+        highlight: Lab A
+        items:
+          - { label: Lab A, value: 0.4 }
+          - { label: Lab B, value: 0.9 }
+          - { label: Lab C, value: 1.6 }
+      signals:
+        - { source: Hacker News, value: 812, unit: points, basis: reported }
+        - { source: X, value: 1840000, unit: views, basis: inferred }
+      sources: [eval-spec, eval-thread]
+    - title: A cheaper price tier may be coming for long agent runs
+      id: price-tier
+      section: Models
+      prominence: top
+      status: [rumor, unconfirmed]
+      summary: A forum post describes a tier nobody has announced.
+      caveat: One anonymous post; no provider has confirmed it.
+      sources: [forum-post]
+    - title: A compiler release moves layout out of the model
+      url: https://dev.example.org/compiler-release
+      section: Tooling
+      prominence: top
+      summary: Typed slots replace free-form HTML, and the team reports fewer retries.
+      quote:
+        text: We stopped reviewing markup and started reviewing claims.
+        attribution: A maintainer on the release thread
+      sources: [release-notes]
+    - title: A protocol draft adds typed tool errors
+      section: Tooling
+      prominence: brief
+      summary: Comments close in January.
+  insights:
+    - text: Check the two unconfirmed items again before acting on them.
+      basis: assessment
+  sources:
+    - { id: eval-spec, title: Result schema, url: 'https://example.com/schema', kind: official }
+    - { id: eval-thread, title: Discussion of the schema, url: 'https://hn.example.com/item?id=4102', kind: community }
+    - { id: forum-post, title: Forum post about pricing, url: 'https://forum.example.com/t/4411', kind: community }
+    - { id: release-notes, title: Release notes, url: 'https://dev.example.org/releases/1.4', kind: official }

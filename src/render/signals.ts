@@ -68,6 +68,13 @@ function figure(signal: Signal, marks: NumberMarks): string {
   return `${signal.basis === 'inferred' ? '≈' : ''}${amount}${gap}${unit}`;
 }
 
+/** Each signal as one line of plain words, for an outline or a transcript. */
+export function signalLines(value: unknown, chrome: Chrome, marks: NumberMarks): string[] {
+  return entrySignals(value).map(
+    (signal) => `${signal.source}: ${figure(signal, marks)} (${chrome(signal.basis)})`,
+  );
+}
+
 export function signalList(
   entry: Readonly<Record<string, JsonValue>>,
   chrome: Chrome,

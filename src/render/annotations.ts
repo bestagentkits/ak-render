@@ -61,10 +61,18 @@ export function entryStatuses(value: unknown): EntryStatus[] {
     : [];
 }
 
-/** The status flags, which sit by the entry's headline. */
+/** The stated statuses in the page's words. */
+export function statusWords(value: unknown, chrome: Chrome): string[] {
+  return entryStatuses(value).map((status) => chrome(STATUS_LABELS[status]));
+}
+
+/**
+ * The status flags, which sit by the entry's headline. The attribute is not
+ * `data-ak-status`, which names the deck player's spoken status line.
+ */
 export function statusFlags(entry: Readonly<Record<string, JsonValue>>, chrome: Chrome): string {
   const flags = entryStatuses(entry.status).map(
-    (status) => `<span data-ak-status="${status}">${chrome(STATUS_LABELS[status])}</span>`,
+    (status) => `<span data-ak-flag="${status}">${chrome(STATUS_LABELS[status])}</span>`,
   );
   return flags.length === 0 ? '' : `<div ${ANNOTATION_MARKUP}ak-status">${flags.join(' ')}</div>`;
 }
@@ -93,7 +101,7 @@ export const ANNOTATION_CSS = [
   `.ak-status{display:flex;flex-wrap:wrap;gap:.4em}`,
   `.ak-status > span{padding:0 .6em;border:var(--ak-border-width) solid currentColor;border-radius:999px;color:var(--ak-color-text);${LABEL}}`,
   // A claim still open is ruled with dashes: its words say so, the rule repeats it.
-  `.ak-status > [data-ak-status="unconfirmed"],.ak-status > [data-ak-status="rumor"]{border-style:dashed}`,
+  `.ak-status > [data-ak-flag="unconfirmed"],.ak-status > [data-ak-flag="rumor"]{border-style:dashed}`,
   `.ak-annot-label{display:block;${LABEL}}`,
   `.ak-why{padding-top:.5em;border-top:var(--ak-border-width) solid var(--ak-color-border);color:var(--ak-color-text)}`,
   `.ak-why > .ak-annot-label{color:var(--ak-color-accent)}`,

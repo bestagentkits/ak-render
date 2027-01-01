@@ -256,9 +256,11 @@ category.
 `id` is a lasting id: a link to `#<id>` reaches the story's headline. It uses
 lowercase letters, digits and hyphens, does not start with a hyphen, and is at
 most 48 characters.
-Compose refuses a duplicate, or an id it gives its own blocks (such as
-`masthead`, `note`, `highlights`, `sources`, `takeaways` or `story-3`), at
-`content.stories[i].id`. A brief has no headline of its own to link to.
+Compose refuses, at `content.stories[i].id`, a duplicate, an id it gives its
+own blocks (such as `masthead`, `note`, `highlights`, `sources`, `takeaways` or
+`story-3`), an id that starts with `ref-` or `ak-`, and `<id>-title` of another
+story or block, which its headline already takes. A brief has no headline of its
+own to link to.
 
 An input that uses none of `highlights`, `issue.note`, `id`, `why`, `caveat`,
 `status`, `figures`, `compare`, `quote`, `signals` or a source `kind` expands

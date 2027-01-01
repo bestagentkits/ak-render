@@ -2,10 +2,13 @@
  * Picking one series or one category out of a chart.
  *
  * The named marks carry `ak-chart-hi` in both drawings and the figure says how
- * to read it: `series` and `label` draw them in the accent and quiet the rest,
- * `group` (a category of a several-series chart) keeps the series colours, so
- * they still tell the series apart, and fades the other categories. A chart
- * with no highlight gets the same classes as ever, and no sheet.
+ * to read it. Where colour is the key to a legend (a pie or donut, a chart of
+ * several series) every mark keeps its colour and the unnamed ones fade, so a
+ * reader can still tell which is which: `series` fades the other series,
+ * `group` (a category of a several-series chart) the other categories, and
+ * `label` on a pie or donut the other slices. On a single series with no
+ * legend, `label` draws the named mark in the accent and quiets the rest. A
+ * chart with no highlight gets the same classes as ever, and no sheet.
  */
 
 import { seriesClass } from './chart-scales.js';
@@ -86,15 +89,18 @@ export function withHighlightNote(
 export const HIGHLIGHT_MARKUP = 'data-ak-highlight="';
 
 const CHART = '.ak-chart[data-ak-highlight]';
-const ACCENTED = '.ak-chart:is([data-ak-highlight="series"],[data-ak-highlight="label"])';
+const ACCENTED =
+  '.ak-chart[data-ak-highlight="label"]:not([data-ak-kind="pie"],[data-ak-kind="donut"])';
+const KEYED =
+  '.ak-chart:is([data-ak-highlight="series"],[data-ak-highlight="label"]:is([data-ak-kind="pie"],[data-ak-kind="donut"]))';
 
 export const CHART_HIGHLIGHT_CSS = [
   `${CHART}{--ak-muted:color-mix(in srgb,var(--ak-color-text-muted) 55%,var(--ak-color-surface))}`,
   `${ACCENTED} :is(.ak-chart-bar,.ak-chart-slice,.ak-chart-cell,.ak-chart-dot,.ak-chart-swatch):not(.ak-chart-hi){--ak-series:var(--ak-muted)}`,
-  // Lines and points follow only when a whole series is named: a named
-  // category leaves the lines as they are and stands its points out.
-  `.ak-chart[data-ak-highlight="series"] :is(.ak-chart-line,.ak-chart-point,.ak-chart-area,linearGradient):not(.ak-chart-hi){--ak-series:var(--ak-muted)}`,
   `${ACCENTED} .ak-chart-hi{--ak-series:var(--ak-color-accent)}`,
+  // Lines and points fade only when a whole series is named: a named category
+  // leaves the lines as they are and stands its points out.
+  `${KEYED} :is(.ak-chart-bar,.ak-chart-slice,.ak-chart-dot,.ak-chart-line,.ak-chart-point,.ak-chart-area,.ak-chart-swatch):not(.ak-chart-hi,:hover,:focus-visible){opacity:.4}`,
   `.ak-chart[data-ak-highlight="group"] :is(.ak-chart-bar,.ak-chart-dot,.ak-chart-point):not(.ak-chart-hi,:hover,:focus-visible){opacity:.35}`,
   // Flat fills, so the accent is not eased away; the outline repeats the
   // emphasis for a reader who cannot tell the colours apart.

@@ -1,0 +1,142 @@
+version: 1
+meta:
+  title: The Agent Ledger
+theme:
+  preset: newspaper
+blocks:
+  - type: publication-header
+    id: masthead
+    name: The Agent Ledger
+    date: 2026-12-21
+    issue: No. 149
+    tagline: Tools, models and the people who ship them
+    sections:
+      - Models
+      - Tooling
+  - type: section
+    id: note
+    surface: inverse
+    blocks:
+      - type: text
+        id: note-text
+        text: A short week. Two claims below are not confirmed, and say so.
+  - type: editorial-layout
+    id: front-page
+    label: More stories
+    rail:
+      - type: digest-list
+        id: highlights
+        variant: highlights
+        title: Highlights
+        items:
+          - title: A shared result format lets one lab re-score another
+            href: "#eval-format"
+          - title: A new price tier is rumoured but not announced
+            href: "#price-tier"
+          - title: The compiler release moves layout out of the model
+            href: "#st-04gnqjj1pill51"
+    lead:
+      - type: story
+        id: eval-format
+        prominence: lead
+        category: Models
+        title: Open model labs agree on one evaluation result format
+        href: https://news.example.com/2026/12/20/eval-format
+        source: Example News
+        meta: 2026-12-20
+        summary: Five labs agreed on one result schema, so a run published by one can be re-scored by another.
+        cites:
+          - eval-spec
+          - eval-thread
+        why: Scores from different labs can be checked instead of taken on trust.
+        caveat: The schema carries no scoring code, so the judge still differs.
+        status:
+          - updated
+        blocks:
+          - type: stats
+            items:
+              - label: Labs signed
+                value: "5"
+              - label: Runs re-scored
+                value: 1,250,000
+          - type: chart
+            kind: bar
+            title: Score gap after re-scoring (points)
+            labels:
+              - Lab A
+              - Lab B
+              - Lab C
+            series:
+              - label: points
+                values:
+                  - 0.4
+                  - 0.9
+                  - 1.6
+            highlight: Lab A
+        signals:
+          - source: Hacker News
+            value: 812
+            unit: points
+            basis: reported
+          - source: X
+            value: 1840000
+            unit: views
+            basis: inferred
+    aside:
+      - type: digest-list
+        id: briefs
+        title: In brief
+        items:
+          - title: A protocol draft adds typed tool errors
+            text: Comments close in January.
+      - type: story
+        id: price-tier
+        prominence: feature
+        category: Models
+        title: A cheaper price tier may be coming for long agent runs
+        summary: A forum post describes a tier nobody has announced.
+        cites:
+          - forum-post
+        caveat: One anonymous post; no provider has confirmed it.
+        status:
+          - rumor
+          - unconfirmed
+      - type: story
+        id: st-04gnqjj1pill51
+        prominence: feature
+        category: Tooling
+        title: A compiler release moves layout out of the model
+        href: https://dev.example.org/compiler-release
+        summary: Typed slots replace free-form HTML, and the team reports fewer retries.
+        cites:
+          - release-notes
+        blocks:
+          - type: quote
+            text: We stopped reviewing markup and started reviewing claims.
+            cite: A maintainer on the release thread
+      - type: list
+        id: insights
+        title: Takeaways
+        items:
+          - text: Check the two unconfirmed items again before acting on them.
+            badge: Assessment
+  - type: references
+    id: sources
+    title: Sources
+    items:
+      - id: eval-spec
+        title: Result schema
+        href: https://example.com/schema
+        kind: official
+      - id: eval-thread
+        title: Discussion of the schema
+        href: https://hn.example.com/item?id=4102
+        kind: community
+      - id: forum-post
+        title: Forum post about pricing
+        href: https://forum.example.com/t/4411
+        kind: community
+      - id: release-notes
+        title: Release notes
+        href: https://dev.example.org/releases/1.4
+        kind: official

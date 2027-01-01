@@ -61,7 +61,7 @@ Kinds that bind data, use an overlay, or arrived after the first seven (code in 
 - Labels drawn over filled marks carry `ak-chart-value--halo`, a surface-coloured paint-order stroke.
 - Funnel, waterfall, heatmap and gauge also carry a 360-unit drawing (`src/render/chart-compact.ts`, `ak-chart-compact`). A container query shows it instead of the wide one when the figure's plot area is under 560px, so a phone and a two-column card read every value without scrolling. A waterfall turns on its side there, one row per step.
 - The other wide-plot kinds keep the 560px canvas minimum and scroll sideways on a phone.
-- `highlight` picks one series or category. The named marks take the accent and an outline while the rest turn muted; for a category of a several-series chart the series keep their colours and the other categories fade. The chart's text summary names it, so colour is never the only cue. Kinds whose colour already carries the value (heatmap, waterfall), and gauge, sparkline and histogram, take none.
+- `highlight` picks one series or category. Where there is one series and no legend, the named marks take the accent and an outline while the rest turn muted. Where the legend colour is the only key (pie, donut, several series), every mark and swatch keeps its colour, the named ones take the outline and the others fade, so the parts stay tellable apart. The chart's text summary names it, so colour is never the only cue. Kinds whose colour already carries the value (heatmap, waterfall), and gauge, sparkline and histogram, take none.
 
 ## Diagrams without an adapter
 

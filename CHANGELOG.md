@@ -21,19 +21,23 @@ Release mechanics and the compatibility contract live in
 - A `story` holds up to four blocks in `blocks` (chart, stats, KPI cards, data
   table, benchmark comparison, quote, image, callout or text) and up to four
   `signals`, each with its source and a `reported` or `inferred` basis. (#545)
-- `chart` takes `highlight`, a series or category to draw in the accent; a name
-  that matches neither is a warning. (#545)
+- `chart` takes `highlight`, a series or category to pick out; a name that
+  matches neither is a warning. A single series takes the accent while the rest
+  turn muted; where the legend colour is the only key (pie, donut, several
+  series) the marks keep their colours and the others fade. (#545)
 - The `news-digest` intent of `compose` takes `figures`, `compare`, `quote` and
   `signals` on a story and turns them into stats, a highlighted bar chart, a
   quote and story signals. (#545)
 - `story`, `card` and `card-grid` items take `why`, `caveat` and `status`, and
   `references` items take `kind`. The page shows them as labelled lines, text
   flags and source chips, in the page language. They are what the author
-  states; nothing is inferred. (#545)
+  states; nothing is inferred. A deck outline composed from the page carries
+  the status, why, caveat and signal lines of its stories and cards. (#545)
 - The `news-digest` intent of `compose` takes a lasting story `id`, `why`,
   `caveat`, `status` and `sources[].kind`, and `investment-report` takes
-  `sources[].kind`. A duplicate or reserved id is refused at its path. Inputs
-  that use none of these expand as before. (#545)
+  `sources[].kind`. An id that repeats, is reserved (the compiler's own ids and
+  the `ref-` and `ak-` prefixes) or would take another heading's anchor is
+  refused at its path. Inputs that use none of these expand as before. (#545)
 - `compose` takes `content.locale` for both intents and writes its own headings
   and labels in Vietnamese for `vi`. (#534)
 - Quick audit reports `ui/broken-anchor`, a warning for an in-page link whose

@@ -9,7 +9,7 @@
 import { type DiagnosticBag, pathIndex, pathKey } from '../diagnostics.js';
 import { propMaxLength as capOf } from './block-limits.js';
 import { platformKey } from './publication-engagement.js';
-import { isReservedId, storyNamed } from './publication-ids.js';
+import { isReservedId, storyIds, storyNamed } from './publication-ids.js';
 import {
   PUBLICATION_LIMITS as L,
   type PublicationContent,
@@ -152,15 +152,16 @@ export function checkPublication(
 
   const counts = { lead: 0, top: 0, brief: 0 };
   const briefText = capOf('digest-list', 'items', 'text');
-  const storyIds = new Set<string>();
+  const given = new Set<string>();
+  const pageIds = new Set(storyIds(content));
   content.stories.forEach((story, index) => {
     const storyPath = pathIndex(pathKey(path, 'stories'), index);
     if (story.id !== undefined) {
       const at = pathKey(storyPath, 'id');
-      if (isReservedId(story.id))
+      if (isReservedId(story.id, pageIds))
         error(bag, at, `"${story.id}" is an id the composer gives its own blocks; pick another`);
-      else if (storyIds.has(story.id)) error(bag, at, `duplicate story id "${story.id}"`);
-      storyIds.add(story.id);
+      else if (given.has(story.id)) error(bag, at, `duplicate story id "${story.id}"`);
+      given.add(story.id);
     }
     if (story.prominence === 'brief') {
       for (const field of NOT_IN_A_BRIEF) {

@@ -32,7 +32,7 @@ describe('entry annotations', () => {
     expect(html.match(/class="ak-annot ak-why"/gu)).toHaveLength(3);
     expect(html.match(/class="ak-annot ak-caveat"/gu)).toHaveLength(3);
     expect(html).toContain(
-      '<div class="ak-annot ak-status"><span data-ak-status="vendor-reported">Vendor-reported</span> <span data-ak-status="developing">Developing</span></div>',
+      '<div class="ak-annot ak-status"><span data-ak-flag="vendor-reported">Vendor-reported</span> <span data-ak-flag="developing">Developing</span></div>',
     );
     expect(html).toContain(
       '<div class="ak-annot ak-why"><span class="ak-annot-label">Why it matters</span> It cuts the <strong>cost</strong> in half.</div>',

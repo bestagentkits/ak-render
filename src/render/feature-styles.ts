@@ -21,7 +21,7 @@ import { DIAGRAM_VIEWER_CSS } from './diagram-viewer.js';
 import { SHOWCASE_CSS } from './showcase-styles.js';
 import { SIGNAL_CSS } from './signals.js';
 import { STAT_LINK_CSS } from './stat-link.js';
-import { STORY_CHART_CSS, STORY_EXHIBIT_CSS } from './story-exhibit-styles.js';
+import { STORY_CHART_CSS, STORY_EXHIBIT_CSS, STORY_KPI_CSS } from './story-exhibit-styles.js';
 import { disclosureSummary, TRANSITION } from './style-units.js';
 
 /**
@@ -85,6 +85,8 @@ dialog.ak-dialog > p{color:var(--ak-color-text-muted)}
   'story-exhibit': STORY_EXHIBIT_CSS,
 
   'story-chart': STORY_CHART_CSS,
+
+  'story-kpi': STORY_KPI_CSS,
 
   signal: SIGNAL_CSS,
 
