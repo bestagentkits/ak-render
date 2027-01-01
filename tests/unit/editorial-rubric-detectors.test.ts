@@ -69,6 +69,45 @@ describe('editorial rubric structural scan cost', () => {
   });
 });
 
+describe('stories inside a titled section', () => {
+  const headline = 'A headline that runs far past what a brief can carry before it reads as prose';
+  const report = auditUiQuick(
+    {
+      version: 1,
+      meta: { title: headline },
+      blocks: [
+        {
+          type: 'section',
+          title: 'Markets',
+          blocks: [
+            {
+              type: 'story',
+              id: 'nested',
+              prominence: 'brief',
+              title: headline,
+              href: 'https://example.com/a',
+            },
+          ],
+        },
+      ],
+    },
+    { rubric: 'editorial' },
+  );
+  const about = (rule: string) =>
+    report.findings.filter((finding) => finding.rule === rule && finding.nodeId === 'nested');
+
+  it('measures the headline, which renders as an h3', () => {
+    expect(about('editorial/long-headline').map((finding) => finding.evidence)).toEqual([
+      `prominence=brief length=${headline.length} limit=72`,
+    ]);
+    expect(about('editorial/duplicate-h1')).toHaveLength(1);
+  });
+
+  it('sees that the headline is the only link to a source', () => {
+    expect(about('editorial/reference-visibility')).toHaveLength(1);
+  });
+});
+
 describe('advisory findings', () => {
   it('clamps an advisory finding asked for as an error to a warning', () => {
     const finding = uiFinding('editorial/uniform-weight', {

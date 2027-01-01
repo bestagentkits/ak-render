@@ -132,13 +132,15 @@ function forwardFinder(text: string, needle: string): (from: number) => number {
   };
 }
 
-/** The story title: the text of the first complete `<h2 class="ak-story-title">`. */
+/** A story headline opens as `<h2>`, or as `<h3>` inside a titled section. */
+const STORY_TITLE = /<h([23]) class="ak-story-title"/gu;
+
+/** The story title: the text of the first complete story headline. */
 function storyTitle(body: string): string {
-  const open = '<h2 class="ak-story-title"';
-  for (let at = body.indexOf(open); at !== -1; at = body.indexOf(open, at + 1)) {
-    const end = tagEnd(body, at);
+  for (const match of body.matchAll(STORY_TITLE)) {
+    const end = tagEnd(body, match.index);
     if (end === -1) continue;
-    const close = body.indexOf('</h2>', end);
+    const close = body.indexOf(`</h${match[1]}>`, end);
     return close === -1 ? '' : body.slice(end, close);
   }
   return '';
@@ -174,7 +176,7 @@ function readStories(markup: string): Story[] {
         prominence: attribute(tag, 'data-prominence') ?? 'feature',
         title: plainText(storyTitle(body)),
         attributed: body.includes('class="ak-story-meta"'),
-        linked: /<h2 class="ak-story-title"[^<>]*><a\s/u.test(body),
+        linked: /<h[23] class="ak-story-title"[^<>]*><a\s/u.test(body),
         image: body.includes('class="ak-story-photo"'),
         words: wordCount(plainText(body)),
       });
