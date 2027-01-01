@@ -9,6 +9,7 @@
  */
 
 import { graphemeBoundaries, snapOffset } from '../graphemes.js';
+import { isNamed, textClass } from './chart-highlight.js';
 import { clampTo, round, type TickBounds } from './chart-scales.js';
 import { clipText, rectPath, textValueLabel } from './chart-svg-parts.js';
 import type { ChartAnnotation, ChartMarker, KindRender } from './chart-types.js';
@@ -84,11 +85,14 @@ export function rowHeading(
   figure: string,
   y: number,
   width = COMPACT_WIDTH,
+  named = false,
 ): string {
   const room = width - figure.length * TICK_CHAR - 12;
-  return `<text class="ak-chart-label ak-chart-label--row" x="0" y="${y + 14}" text-anchor="start">${escapeText(
-    clipText(label, charsIn(room, ROW_CHAR)),
-  )}</text><text class="ak-chart-label" x="${width}" y="${y + 14}" text-anchor="end">${escapeText(figure)}</text>`;
+  // A bold label is a little wider, so it is clipped a little sooner.
+  const advance = named ? ROW_CHAR * 1.08 : ROW_CHAR;
+  return `<text class="${textClass('ak-chart-label ak-chart-label--row', named)}" x="0" y="${y + 14}" text-anchor="start">${escapeText(
+    clipText(label, charsIn(room, advance)),
+  )}</text><text class="${textClass('ak-chart-label', named)}" x="${width}" y="${y + 14}" text-anchor="end">${escapeText(figure)}</text>`;
 }
 
 export interface CompactStage {
@@ -109,7 +113,7 @@ export function compactFunnel(
     .map((stage, index) => {
       const y = index * STACK_ROW;
       const width = max <= 0 ? 0 : Math.max(2, (across * Math.max(0, stage.value)) / max);
-      return `${rowHeading(stage.label, stage.figure, y, across)}<rect class="ak-chart-bar ${stage.tone}" tabindex="0" x="${round(
+      return `${rowHeading(stage.label, stage.figure, y, across, isNamed(stage.tone))}<rect class="ak-chart-bar ${stage.tone}" tabindex="0" x="${round(
         (across - width) / 2,
       )}" y="${y + 20}" width="${round(width)}" height="18" rx="4"><title>${escapeText(stage.title)}</title></rect>`;
     })

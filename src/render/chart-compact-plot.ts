@@ -12,7 +12,7 @@ import {
   TITLE_CHAR,
   wrapText,
 } from './chart-compact.js';
-import { type ChartHighlight, toneClass } from './chart-highlight.js';
+import { type ChartHighlight, isNamed, toneClass } from './chart-highlight.js';
 import { annotationLayer } from './chart-overlays.js';
 import {
   clampTo,
@@ -384,6 +384,7 @@ export function compactTreemap(
         slice.figure,
         y,
         width - 16,
+        isNamed(tone),
       )}</g>`,
     );
   });

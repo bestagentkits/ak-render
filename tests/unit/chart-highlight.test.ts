@@ -84,6 +84,31 @@ describe('chart highlight', () => {
     }
   });
 
+  // The wide funnel writes inside its marks, which carry the outline there;
+  // its narrow drawing lists rows, as the bars do.
+  it.each([
+    ['bar', 2],
+    ['stacked-bar', 2],
+    ['progress', 2],
+    ['funnel', 1],
+  ])('sets the words of the named %s category bold', (kind, bold) => {
+    const all = drawings(figure({ kind, highlight: 'Grok' }));
+    for (const svg of all.slice(all.length - bold)) {
+      expect(svg).toMatch(/<text class="ak-chart-label[^"]* ak-chart-hi"[^>]*>Grok</u);
+      expect(svg).not.toMatch(/<text class="[^"]*ak-chart-hi"[^>]*>(?:Opus|Gemini)</u);
+    }
+  });
+
+  it('draws one outline round the whole of a named stack, and none unasked', () => {
+    const frames = (extra: Record<string, unknown>) =>
+      drawings(figure({ kind: 'stacked-bar', series: TWO, ...extra })).map(
+        (svg) => svg.match(/class="ak-chart-frame"/gu)?.length ?? 0,
+      );
+    expect(frames({ highlight: 'Grok' })).toEqual([1, 1]);
+    expect(frames({ highlight: 'New' })).toEqual([0, 0]);
+    expect(frames({})).toEqual([0, 0]);
+  });
+
   it('marks a scatter series by name', () => {
     const html = body(
       compile(

@@ -24,7 +24,7 @@ import { type CompactDrawing, SLIM_WIDTH } from './chart-compact.js';
 import { compactLines } from './chart-compact-plot.js';
 import { COMPACT_MAX_BARS, compactRows, type RowOverlays } from './chart-compact-rows.js';
 import { renderEncodedChart } from './chart-figure-encoded.js';
-import { toneClass, withHighlightNote } from './chart-highlight.js';
+import { textClass, toneClass, withHighlightNote } from './chart-highlight.js';
 import { chartHints, chartViewBox } from './chart-legibility.js';
 import {
   bandCentre,
@@ -145,6 +145,7 @@ export function barChart(input: ChartInput, options = defaultCartesian(input)): 
     input.labels,
     (index) => bandCentre(index, groups, frame),
     frame,
+    input.highlight?.label,
   )}${parts.join('')}`;
 }
 
@@ -220,6 +221,7 @@ export function lineChart(
     input.labels,
     (index) => pointX(index, count, frame),
     frame,
+    input.highlight?.label,
   )}${parts.join('')}`;
 }
 
@@ -284,6 +286,7 @@ export function barRows(
   return compactRows(
     input.labels.map((label, index) => ({
       label,
+      named: input.highlight?.label === index,
       marks: input.series.map((series, seriesIndex) => {
         const value = series.values[index] ?? 0;
         return {
@@ -385,7 +388,7 @@ export function progressChart(
     const centre = index * PROGRESS_ROW + PROGRESS_ROW / 2;
     const filled = round((trackWidth * Math.max(0, Math.min(value, max))) / max);
     parts.push(
-      `<text class="ak-chart-label ak-chart-label--row" x="0" y="${centre + 4}" text-anchor="start">${escapeText(label)}</text>`,
+      `<text class="${textClass('ak-chart-label ak-chart-label--row', input.highlight?.label === index)}" x="0" y="${centre + 4}" text-anchor="start">${escapeText(label)}</text>`,
     );
     parts.push(
       `<rect class="ak-chart-track" x="${trackStart}" y="${centre - 5}" width="${trackWidth}" height="10" rx="5"/>`,
@@ -396,7 +399,7 @@ export function progressChart(
       )}</title></rect>`,
     );
     parts.push(
-      `<text class="ak-chart-label" x="${WIDTH}" y="${centre + 4}" text-anchor="end">${escapeText(
+      `<text class="${textClass('ak-chart-label', input.highlight?.label === index)}" x="${WIDTH}" y="${centre + 4}" text-anchor="end">${escapeText(
         format(value),
       )}</text>`,
     );

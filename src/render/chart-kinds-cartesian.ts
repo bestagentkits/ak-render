@@ -118,6 +118,7 @@ export function stackedBarChart(
   const rows: StackedRow[] = [];
   input.labels.forEach((label, index) => {
     const segments: StackedRow['segments'][number][] = [];
+    const edges: number[] = [];
     let up = 0;
     let down = 0;
     const x = round(bandCentre(index, groups, frame) - width / 2);
@@ -145,6 +146,7 @@ export function stackedBarChart(
       const y2 = scaleY(clampTo(end, bounds), bounds, frame);
       const top = Math.min(y1, y2);
       const height = Math.abs(y1 - y2);
+      edges.push(y1, y2);
       const shown = percent ? `${raw(value)} (${share(amount)})` : raw(value);
       segments.push({
         from: start,
@@ -166,7 +168,14 @@ export function stackedBarChart(
       );
     });
     const sum = input.series.reduce((total, series) => total + (series.values[index] ?? 0), 0);
-    rows.push({ label, total: raw(sum), segments });
+    const named = input.highlight?.label === index;
+    rows.push({ label, named, total: raw(sum), segments });
+    if (named && edges.length > 0) {
+      const top = Math.min(...edges);
+      parts.push(
+        `<rect class="ak-chart-frame" x="${x}" y="${top}" width="${width}" height="${round(Math.max(1, Math.max(...edges) - top))}"/>`,
+      );
+    }
   });
   return {
     ...(input.labels.length * input.series.length > COMPACT_MAX_BARS
@@ -187,6 +196,7 @@ export function stackedBarChart(
       input.labels,
       (index) => bandCentre(index, groups, frame),
       frame,
+      input.highlight?.label,
     )}${parts.join('')}${axisTitles(
       frame,
       encoded.x.label,
