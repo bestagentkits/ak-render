@@ -444,14 +444,33 @@ const PRESENTER_ENGLISH = [
   'Speaker notes',
 ];
 
-/** String literals of two or more words, without the selector lists the scripts also hold. */
+/** Literals that look like words but are code, or Vietnamese words written without marks. */
+const NOT_ENGLISH = new Set([
+  'use strict',
+  'Backspace',
+  'End',
+  'Enter',
+  'Escape',
+  'Home',
+  'Shift',
+  'Tab',
+  'Content-Type',
+  'Bearer ',
+  'Trang ',
+  'Video',
+]);
+
+/** String literals that read as English words, short labels and joined fragments included. */
 function wordy(code: string): string[] {
   const bare = code.replace(/\/\*[\s\S]*?\*\//gu, '').replace(/^\s*\/\/.*$/gmu, '');
   return [...bare.matchAll(/'((?:[^'\\\n]|\\.)*)'|"((?:[^"\\\n]|\\.)*)"/gu)]
     .map((match) => match[1] ?? match[2] ?? '')
+    .filter((text) => /^[\x20-\x7e]*$/u.test(text) && !NOT_ENGLISH.has(text))
     .filter(
       (text) =>
-        /(?:^|\s)[A-Za-z]{2,}[,.]? [A-Za-z]{2,}/u.test(text) && /^[\x20-\x7e]*$/u.test(text),
+        /^[A-Z][a-z]+\b/u.test(text) || // a label: 'Pause', 'Zoom '
+        /(?:^|\s)[A-Za-z]{2,}[,.]? [A-Za-z]{2,}/u.test(text) || // a sentence
+        /^ [a-z]{2,}\b/u.test(text), // a fragment joined to a value: ' outgoing, '
     )
     .filter((text) => !/^[a-z0-9.#[\]:()="\\_-]+(?:, [a-z0-9.#[\]:()="\\_-]+)+$/u.test(text));
 }
@@ -464,10 +483,10 @@ describe('the runtime scripts of a Vietnamese page', () => {
     ['diagram viewer', () => DIAGRAM_VIEWER_RUNTIME],
     ['diagram motion', () => DIAGRAM_MOTION_RUNTIME],
     ['media', () => LIVE_MEDIA_RUNTIME],
-  ])('keeps no English sentence in the %s', (_name, script) => {
+  ])('keeps no English words in the %s', (_name, script) => {
     const code = localizeChromeRuntime(script(), 'vi');
     expect(code.length).toBeGreaterThan(100);
-    expect(wordy(code).filter((text) => text !== 'use strict')).toEqual([]);
+    expect(wordy(code)).toEqual([]);
   });
 });
 
