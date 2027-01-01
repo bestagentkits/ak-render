@@ -72,7 +72,7 @@ import {
   withLiveManifest,
 } from './live-frame.js';
 import { LIVE_MEDIA_CSS, liveMediaMarkup } from './live-media-runtime.js';
-import { QUOTE_BREAK_MARKUP, STAT_FIT_MARKUP } from './long-text.js';
+import { CODE_MARKUP, QUOTE_BREAK_MARKUP, STAT_FIT_MARKUP } from './long-text.js';
 import { applyMotionPolicy, motionPolicyOf, PRINT_STILL_CSS } from './motion.js';
 import { hasOutline, renderOutline } from './outline.js';
 import { screenOnlyDarkScheme } from './print-scheme.js';
@@ -256,6 +256,7 @@ const FEATURE_ORDER: readonly RuntimeFeature[] = [
   'stat-link',
   'stat-fit',
   'quote-break',
+  'code-wrap',
 ];
 
 function collectFeatures(ir: IrDocument, includeTheme: boolean): Set<RuntimeFeature> {
@@ -844,6 +845,7 @@ export function compile(spec: unknown, options: RenderOptions = {}): CompileResu
     [STAT_LINK_MARKUP, 'stat-link'],
     [STAT_FIT_MARKUP, 'stat-fit'],
     [QUOTE_BREAK_MARKUP, 'quote-break'],
+    [CODE_MARKUP, 'code-wrap'],
   ];
   for (const [markup, feature] of marked) {
     if (holdsMarkup(body, markup)) features.add(feature);

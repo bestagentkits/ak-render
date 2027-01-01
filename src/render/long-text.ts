@@ -14,12 +14,22 @@ import {
   STAT_FIGURE_WIDE,
   STAT_HEADLINE,
   STAT_HEADLINE_PHONE,
+  STILL_MARK,
 } from './style-units.js';
 
 /** Opens a stats list that holds long text; its presence turns on `stat-fit`. */
 export const STAT_FIT_MARKUP = 'class="ak-stats" data-ak-fit';
 /** Marks an attribution with a long word; its presence turns on `quote-break`. */
 export const QUOTE_BREAK_MARKUP = 'data-ak-break="cite"';
+
+/** Closes the class of a code panel; its presence turns on `code-wrap`. */
+export const CODE_MARKUP = 'ak-code">';
+
+// A code line scrolls sideways while the page is read. A picture of the whole
+// page cannot be scrolled, so there the line wraps, and a numbered line wraps
+// clear of the numbers.
+const STILL_CODE = `html[${STILL_MARK}] .ak-code pre`;
+export const CODE_WRAP_CSS = `@media screen{${STILL_CODE}{white-space:pre-wrap;overflow-wrap:anywhere}${STILL_CODE}:has(.ak-line~.ak-line) .ak-line{display:inline-block;width:100%;padding-inline-start:3.6em;text-indent:-3.6em;vertical-align:top}${STILL_CODE} .ak-line::before{text-indent:0}}`;
 
 /** Widths are counted in quarters of an em of the figure's own size. */
 const QUARTER = 4;

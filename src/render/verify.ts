@@ -83,6 +83,7 @@ const FEATURE_MARKERS: Readonly<Partial<Record<RuntimeFeature, string>>> = {
   'stat-link': '.ak-stat-link{',
   'stat-fit': '.ak-stats[data-ak-fit]{',
   'quote-break': '.ak-quote cite[data-ak-break]{',
+  'code-wrap': 'html[data-ak-still] .ak-code pre{',
 };
 
 /** Features whose behavior requires emitted JavaScript. */

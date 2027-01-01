@@ -18,12 +18,12 @@ import { CHART_HIGHLIGHT_CSS } from './chart-highlight.js';
 import { CITE_CSS, SOURCE_KIND_CSS } from './citations.js';
 import { scrollEdges } from './derived-variables.js';
 import { DIAGRAM_VIEWER_CSS } from './diagram-viewer.js';
-import { QUOTE_BREAK_CSS, STAT_FIT_CSS } from './long-text.js';
+import { CODE_WRAP_CSS, QUOTE_BREAK_CSS, STAT_FIT_CSS } from './long-text.js';
 import { SHOWCASE_CSS } from './showcase-styles.js';
 import { SIGNAL_CSS } from './signals.js';
 import { STAT_LINK_CSS } from './stat-link.js';
 import { STORY_CHART_CSS, STORY_EXHIBIT_CSS, STORY_KPI_CSS } from './story-exhibit-styles.js';
-import { disclosureSummary, TRANSITION } from './style-units.js';
+import { disclosureSummary, STILL_MARK, TRANSITION } from './style-units.js';
 
 /**
  * Selectors for a block that follows a visible block across `visibleWhen`
@@ -95,6 +95,7 @@ dialog.ak-dialog > p{color:var(--ak-color-text-muted)}
   'stat-link': STAT_LINK_CSS,
   'stat-fit': STAT_FIT_CSS,
   'quote-break': QUOTE_BREAK_CSS,
+  'code-wrap': CODE_WRAP_CSS,
 
   filter: `.ak-search{display:flex;flex-direction:column;gap:.5em;max-width:420px}
 .ak-search label{font-weight:550}
@@ -140,7 +141,7 @@ dialog.ak-dialog > p{color:var(--ak-color-text-muted)}
 .ak-toc a{display:block;margin-left:calc(var(--ak-border-width) * -1);padding:.42em 0 .42em 1.1em;border-left:2px solid transparent;color:var(--ak-color-text-muted);text-decoration:none;line-height:1.4;${TRANSITION}}
 .ak-toc a:hover{color:var(--ak-color-text);border-left-color:color-mix(in srgb,var(--ak-color-text) 30%,transparent)}
 .ak-toc a[aria-current]{color:var(--ak-color-accent);border-left-color:var(--ak-color-accent);font-weight:600}
-@media (min-width:1280px){.ak-shell--outline{max-width:1400px;display:grid;grid-template-columns:minmax(0,1fr) 216px;column-gap:calc(var(--ak-space-unit) * 8);align-items:start}.ak-shell--outline > *{grid-column:1}.ak-shell--outline > .ak-toc{display:block;grid-column:2;grid-row:1 / span 2;position:sticky;top:calc(var(--ak-space-unit) * 4);max-height:calc(100vh - var(--ak-space-unit) * 8);overflow-y:auto;padding-top:calc(var(--ak-space-unit) * 1)}}
+@media (min-width:1280px){.ak-shell--outline{max-width:1400px;display:grid;grid-template-columns:minmax(0,1fr) 216px;column-gap:calc(var(--ak-space-unit) * 8);align-items:start}.ak-shell--outline > *{grid-column:1}.ak-shell--outline > .ak-toc{display:block;grid-column:2;grid-row:1 / span 2;position:sticky;top:calc(var(--ak-space-unit) * 4);max-height:calc(100vh - var(--ak-space-unit) * 8);overflow-y:auto;padding-top:calc(var(--ak-space-unit) * 1)}html[${STILL_MARK}] .ak-shell--outline > .ak-toc{max-height:none;overflow:visible}}
 @media print{.ak-toc{display:none!important}}`,
   // A `visibleWhen` wrapper adds no box of its own; `hidden` must win over any
   // display a block sets, and the compiler already emitted the initial view.

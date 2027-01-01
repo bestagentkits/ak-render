@@ -103,6 +103,11 @@ Release mechanics and the compatibility contract live in
   window and scrolls by itself, and stands at full height in print and in PNG
   export. A short column sticks as before. Only pages with one of these two
   blocks change bytes. (#554)
+- A PNG export of a whole page no longer cuts off code, roadmaps or a long
+  contents list. In the picture long code lines wrap, a roadmap takes the width
+  it has (in a side column, one with three or more periods is listed by period),
+  and the contents list stands at full height. Reading the page is unchanged.
+  Pages with code, a roadmap or a contents list change bytes. (#555)
 - A `timeline-3d` block no longer makes its page scroll sideways on a 320px
   screen (#543).
 - Pages with `lang: vi` no longer show English compiler labels in data tables,
