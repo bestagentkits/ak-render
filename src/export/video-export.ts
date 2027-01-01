@@ -27,7 +27,7 @@ import type { Diagnostic } from '../diagnostics.js';
 import { assetReferenceId, decodeBase64, parseEmbeddedAssets } from '../spec/embedded-assets.js';
 import { settleDeck } from './deck-export.js';
 import { ExportError } from './export-errors.js';
-import { type BrowserCandidate, launchExportBrowser } from './page-export.js';
+import { type BrowserCandidate, launchExportBrowser, replyGate } from './page-export.js';
 import { isOneColour, readPngTile } from './png-stitch.js';
 import { guardSignals } from './signal-guard.js';
 import { stageVideoFiles, videoSidecar } from './video-files.js';
@@ -317,15 +317,18 @@ export async function exportVideo(options: VideoOptions): Promise<VideoReceipt> 
     // Also stop a stuck page well before the signal guard's cleanup deadline.
     navigationGrace = setTimeout(stop, 1_000);
   });
-  const watchdog = setTimeout(() => {
-    expired = true;
-    stop();
-  }, timeoutMs);
   const check = () => {
     if (signals.interrupted() || expired) {
       throw new ExportError('capture-failed', 'the export was interrupted');
     }
   };
+  const remaining = () => Math.max(1, timeoutMs - (Date.now() - started));
+  const gate = replyGate(remaining, check);
+  const watchdog = setTimeout(() => {
+    expired = true;
+    children.stop();
+    gate.afterReply(stop);
+  }, timeoutMs);
   let staged: ReturnType<typeof stageVideoFiles> | undefined;
   try {
     const ffmpeg = await findFfmpeg(children, options.ffmpeg);
@@ -417,16 +420,19 @@ export async function exportVideo(options: VideoOptions): Promise<VideoReceipt> 
     check();
     browser = await launchExportBrowser(options.executablePath, timeoutMs);
     check();
-    const page = await browser.browser.newPage({
-      viewport: { width: STAGE.width, height: STAGE.height },
-      deviceScaleFactor: scale,
-      colorScheme: options.colorScheme ?? 'light',
-      reducedMotion: 'no-preference',
-      serviceWorkers: 'block',
-      acceptDownloads: false,
-      locale: 'en-US',
-      timezoneId: 'UTC',
-    });
+    const { browser: launched } = browser;
+    const page = await gate.reply(() =>
+      launched.newPage({
+        viewport: { width: STAGE.width, height: STAGE.height },
+        deviceScaleFactor: scale,
+        colorScheme: options.colorScheme ?? 'light',
+        reducedMotion: 'no-preference',
+        serviceWorkers: 'block',
+        acceptDownloads: false,
+        locale: 'en-US',
+        timezoneId: 'UTC',
+      }),
+    );
     await page.route('**/*', (handle) =>
       serveVirtualPage(handle, options.html, options.baseDir, {
         blocked: () => {},
@@ -436,10 +442,12 @@ export async function exportVideo(options: VideoOptions): Promise<VideoReceipt> 
     const view = page as unknown as VideoPage;
     await view.addInitScript(holdAnimations);
     check();
-    await page.goto(`${AUDIT_ORIGIN}/`, { waitUntil: 'load', timeout: timeoutMs });
+    await gate.reply(() =>
+      page.goto(`${AUDIT_ORIGIN}/`, { waitUntil: 'load', timeout: remaining() }),
+    );
     signals.onSignal(stop);
     check();
-    await preparePage(view, () => Math.max(1, timeoutMs - (Date.now() - started)));
+    await preparePage(view, remaining);
     await backdrop(view);
     const encoder = startEncoder(
       children,

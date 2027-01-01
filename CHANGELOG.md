@@ -94,6 +94,10 @@ Release mechanics and the compatibility contract live in
 - The descenders of a `publication-header` name no longer run into the tagline
   or blurb under it: the name keeps room below that grows with its size. Only
   pages with a masthead change bytes. (#552)
+- An export that runs out of budget while the browser is still answering now
+  reports `timeout` instead of failing with an uncaught Playwright error and
+  never ending. It waits for that answer, up to two seconds past the budget,
+  before it closes the browser; this covers PNG, PDF and video export. (#553)
 - A `timeline-3d` block no longer makes its page scroll sideways on a 320px
   screen (#543).
 - Pages with `lang: vi` no longer show English compiler labels in data tables,
