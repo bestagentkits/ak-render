@@ -91,6 +91,9 @@ Release mechanics and the compatibility contract live in
 - Timeline dates on `paper-ink` and `data-console` slides read clearly over the
   patterned stage: they take the accent mixed toward the text colour. Only deck
   output in those two themes changes bytes. (#549)
+- The descenders of a `publication-header` name no longer run into the tagline
+  or blurb under it: the name keeps room below that grows with its size. Only
+  pages with a masthead change bytes. (#552)
 - A `timeline-3d` block no longer makes its page scroll sideways on a 320px
   screen (#543).
 - Pages with `lang: vi` no longer show English compiler labels in data tables,

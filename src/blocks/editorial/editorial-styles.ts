@@ -44,7 +44,9 @@ const regionChildren = (region: string) =>
 const MASTHEAD_CSS = [
   `.ak-masthead{display:flex;flex-direction:column;align-items:center;gap:${unit(1)};text-align:center;min-width:0}`,
   `.ak-masthead-meta{display:flex;flex-wrap:wrap;justify-content:space-between;gap:.25em 1em;width:100%;margin:0;padding:.55em 0;border-top:${HAIRLINE};border-bottom:var(--ak-border-width) solid var(--ak-color-border);color:${MUTED};${MONO_LABEL}}`,
-  `.ak-masthead-name{max-width:100%;margin:${unit(1)} 0 0;font-size:clamp(2.5rem,8.5vw,6rem);font-weight:800;line-height:.95;letter-spacing:-.02em;overflow-wrap:anywhere;text-wrap:balance}`,
+  // A line box this tight lets descenders hang below it; the room under the name
+  // grows with its size, so they stay clear of what follows.
+  `.ak-masthead-name{max-width:100%;margin:${unit(1)} 0 0;padding-bottom:.14em;font-size:clamp(2.5rem,8.5vw,6rem);font-weight:800;line-height:.95;letter-spacing:-.02em;overflow-wrap:anywhere;text-wrap:balance}`,
   `.ak-masthead-name[data-ak-long]{font-size:clamp(2.2rem,6.4vw,4.8rem)}`,
   `.ak-masthead-tagline{margin:0;color:${MUTED};${MONO_LABEL};letter-spacing:.24em}`,
   `.ak-masthead-blurb{max-width:62ch;margin:0;color:${MUTED};font-style:italic}`,
