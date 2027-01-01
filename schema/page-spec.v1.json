@@ -2397,6 +2397,10 @@
                     }
                   }
                 ]
+              },
+              "href": {
+                "type": "string",
+                "description": "Relative path (local asset) or an absolute URL with an allowlisted scheme."
               }
             },
             "additionalProperties": false,
@@ -8730,6 +8734,15 @@
           "type": "string",
           "maxLength": 200
         },
+        "variant": {
+          "type": "string",
+          "maxLength": 2000,
+          "enum": [
+            "briefs",
+            "highlights",
+            "ranked"
+          ]
+        },
         "items": {
           "type": "array",
           "items": {
@@ -8759,6 +8772,12 @@
               "href": {
                 "type": "string",
                 "description": "Relative path (local asset) or an absolute URL with an allowlisted scheme."
+              },
+              "value": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1000000000000000,
+                "description": "ranked only: one measure."
               }
             },
             "additionalProperties": false,
@@ -8800,6 +8819,14 @@
           "enum": [
             "broadsheet"
           ]
+        },
+        "rail": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 4,
+          "items": {
+            "$ref": "#/$defs/block"
+          }
         },
         "lead": {
           "type": "array",

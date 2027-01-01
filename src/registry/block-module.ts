@@ -116,6 +116,12 @@ export interface FeatureModule {
   };
   /** True when the feature announces changes and so needs the live region. */
   announces?: boolean;
+  /**
+   * Turns the feature on when the compiled body holds this markup, for a sheet
+   * that only one variant or slot of a block needs. Authored text is escaped,
+   * so a value with a quote in it matches compiler markup only.
+   */
+  markup?: string;
 }
 
 export interface BlockGroup {

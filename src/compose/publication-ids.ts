@@ -22,6 +22,8 @@ const STORY_FIELDS = [
 /** The one test every new composed output hangs on. */
 export function usesNewFields(content: PublicationContent): boolean {
   return (
+    content.highlights !== undefined ||
+    content.issue.note !== undefined ||
     content.stories.some((story) => STORY_FIELDS.some((field) => story[field] !== undefined)) ||
     (content.sources ?? []).some((source) => source.kind !== undefined)
   );
@@ -29,7 +31,7 @@ export function usesNewFields(content: PublicationContent): boolean {
 
 /** The ids the composer gives its own blocks, which a story may not take. */
 const RESERVED = new RegExp(
-  `^(?:masthead|front-page|briefs|insights|takeaways|data|sources|story-\\d+|topic-\\d+(?:-intro|-stories)?|data-.+-(?:chart|note|table|sources)|engagement(?:-(?:note|platforms|other-\\d+|${ENGAGEMENT_PLATFORMS.join('|')}))?)$`,
+  `^(?:masthead|note(?:-text)?|highlights|front-page|briefs|insights|takeaways|data|sources|story-\\d+|topic-\\d+(?:-intro|-stories)?|data-.+-(?:chart|note|table|sources)|engagement(?:-(?:note|platforms|other-\\d+|${ENGAGEMENT_PLATFORMS.join('|')}))?)$`,
   'u',
 );
 
@@ -53,4 +55,16 @@ export function storyIds(content: PublicationContent): string[] {
     taken.add(id);
     return id;
   });
+}
+
+/**
+ * The place of the story a reference names: by the id it gets, or as
+ * `story-N`, the Nth story of the input. -1 when no story answers to it.
+ */
+export function storyNamed(content: PublicationContent, reference: string): number {
+  const named = storyIds(content).indexOf(reference);
+  if (named >= 0) return named;
+  const place = /^story-([1-9]\d*)$/u.exec(reference);
+  const index = place === null ? -1 : Number(place[1]) - 1;
+  return index < content.stories.length ? index : -1;
 }

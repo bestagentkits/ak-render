@@ -47,6 +47,7 @@ import {
 } from './escape.js';
 import type { RenderContext } from './render-context.js';
 import { actionLinks, browserShot, SHOWCASE_RENDERERS } from './showcase-blocks.js';
+import { linkedFigure } from './stat-link.js';
 import { codeLines } from './syntax-highlight.js';
 import { toneBadge, valueTone } from './tone.js';
 
@@ -427,9 +428,11 @@ const RENDERERS: Record<string, Renderer> = {
           : `<dl class="ak-stats">${items
               .map(
                 (item, index) =>
-                  `<div class="ak-stat"><dt>${itemIcon(context, node, index, item)}${escapeText(str(item.label))}</dt><dd>${escapeText(
-                    str(item.value),
-                  )}</dd></div>`,
+                  `<div class="ak-stat"><dt>${itemIcon(context, node, index, item)}${escapeText(str(item.label))}</dt><dd>${
+                    str(item.href) === ''
+                      ? escapeText(str(item.value))
+                      : linkedFigure(str(item.value), str(item.label), str(item.href))
+                  }</dd></div>`,
               )
               .join('')}</dl>`,
       ].join(''),

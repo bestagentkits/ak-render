@@ -1,8 +1,9 @@
 /**
- * Editorial layout: a broadsheet composition of three semantic regions. The
- * author names what each region holds (lead, secondary, aside); the compiler
+ * Editorial layout: a broadsheet composition of semantic regions. The author
+ * names what each region holds (rail, lead, secondary, aside); the compiler
  * owns the columns, rules and breakpoints. Regions stay in reading order in the
- * DOM at every width, so no column is reordered with CSS.
+ * DOM at every width, so no column is reordered with CSS. With a rail, the
+ * secondary blocks run under the lead in its column.
  */
 
 import type { IrNode } from '../../ir.js';
@@ -23,6 +24,7 @@ import {
   storiesUnderLead,
   storyHeight,
 } from './column-balance.js';
+import { RAIL_MARKUP } from './summary-styles.js';
 
 /** Characters a rich-text prop prints, markup left out. */
 function printed(value: unknown): number {
@@ -150,6 +152,8 @@ export const editorialLayoutBlock: BlockModule = {
       'Editorial layout: `lead`, `secondary` and `aside` block lists; three columns wide, one when narrow.',
     props: {
       variant: enumStr(['broadsheet'], { default: 'broadsheet' }),
+      // Declared before `lead`: the order of these slots is their reading order.
+      rail: blocks({ maxItems: 4, description: 'Left summary column, read first.' }),
       lead: blocks({ required: true, maxItems: 6, description: 'Widest column: the lead story.' }),
       secondary: blocks({ maxItems: 8, description: 'Middle column: features.' }),
       aside: blocks({ maxItems: 8, description: 'Right rail: briefs, lists.' }),
@@ -157,28 +161,39 @@ export const editorialLayoutBlock: BlockModule = {
       ...anchorProps,
     },
     runtimeFeatures: ['broadsheet'],
-    a11y: 'Regions follow lead, secondary, aside in the DOM; the aside is a labelled <aside>.',
+    a11y: 'Regions follow rail, lead, secondary, aside in the DOM; the aside is a labelled <aside>.',
   }),
   render: (node, context) => {
     const leadIds = node.slots?.lead ?? [];
     const secondaryIds = node.slots?.secondary ?? [];
-    const moved = headsToMove(leadIds, secondaryIds, node.slots?.aside ?? [], context);
+    const railed = (node.slots?.rail ?? []).length > 0;
+    // With a rail, one column holds the lead and everything secondary under it.
+    const moved = railed
+      ? secondaryIds.length
+      : headsToMove(leadIds, secondaryIds, node.slots?.aside ?? [], context);
     const column = (ids: readonly string[]): string =>
       context.renderChildren({ ...node, children: [...ids] });
     const lead = column([...leadIds, ...secondaryIds.slice(0, moved)]);
     const secondary = column(secondaryIds.slice(moved));
     const aside = context.renderSlot(node, 'aside');
+    const rail = context.renderSlot(node, 'rail');
     const label = stringProp(node, 'label', chromeFor(context.ir.meta.locale)('Briefs'));
     return element(
       'div',
       nodeAttributes(node, {
         class: 'ak-block ak-broadsheet',
         'data-variant': stringProp(node, 'variant', 'broadsheet'),
-        'data-regions': ['lead', secondary === '' ? '' : 'secondary', aside === '' ? '' : 'aside']
+        'data-regions': [
+          rail === '' ? '' : 'rail',
+          'lead',
+          secondary === '' ? '' : 'secondary',
+          aside === '' ? '' : 'aside',
+        ]
           .filter((region) => region !== '')
           .join(' '),
       }),
       [
+        rail === '' ? '' : `<div ${RAIL_MARKUP}>${rail}</div>`,
         `<div class="ak-bs-lead">${lead}</div>`,
         secondary === '' ? '' : `<div class="ak-bs-secondary">${secondary}</div>`,
         aside === ''

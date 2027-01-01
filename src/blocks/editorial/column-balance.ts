@@ -10,6 +10,8 @@
 /** The editorial-layout grid at a 1440px desktop: with a rail, and without. */
 export const THREE_COLUMNS = [609, 364, 305] as const;
 export const TWO_COLUMNS = [657, 438] as const;
+/** With a rail: the column holding the lead and what follows it, then the aside. */
+export const RAILED_COLUMNS = [628, 290] as const;
 /** Lead and secondary on a tablet, where any rail drops below them. */
 export const TABLET_COLUMNS = [441, 294] as const;
 

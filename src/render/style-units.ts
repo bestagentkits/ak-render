@@ -24,3 +24,17 @@ export const EASE_OUT = 'cubic-bezier(.16,1,.3,1)';
 export const SLOW = 'calc(var(--ak-motion-duration) * 4)';
 export const MID = 'calc(var(--ak-motion-duration) * 1.6)';
 export const UNIT = (n: number) => `calc(var(--ak-space-unit) * ${n})`;
+
+/** One rule per value of an integer attribute, e.g. `[data-ak-pct="42"]{width:42%}`. */
+export function steppedRules(
+  selector: string,
+  attribute: string,
+  property: string,
+  step: number,
+): string {
+  const rules: string[] = [];
+  for (let value = 0; value <= 100; value += step) {
+    rules.push(`${selector}[${attribute}="${value}"]{${property}:${value}%}`);
+  }
+  return rules.join('');
+}

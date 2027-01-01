@@ -20,6 +20,7 @@ import { scrollEdges } from './derived-variables.js';
 import { DIAGRAM_VIEWER_CSS } from './diagram-viewer.js';
 import { SHOWCASE_CSS } from './showcase-styles.js';
 import { SIGNAL_CSS } from './signals.js';
+import { STAT_LINK_CSS } from './stat-link.js';
 import { STORY_CHART_CSS, STORY_EXHIBIT_CSS } from './story-exhibit-styles.js';
 import { disclosureSummary, TRANSITION } from './style-units.js';
 
@@ -88,6 +89,7 @@ dialog.ak-dialog > p{color:var(--ak-color-text-muted)}
   signal: SIGNAL_CSS,
 
   'chart-highlight': CHART_HIGHLIGHT_CSS,
+  'stat-link': STAT_LINK_CSS,
 
   filter: `.ak-search{display:flex;flex-direction:column;gap:.5em;max-width:420px}
 .ak-search label{font-weight:550}

@@ -5,11 +5,14 @@
  */
 
 import {
+  columnHeight,
   digestEstimate,
   type Estimate,
   type Exhibit,
   layoutSpread,
   listEstimate as listHeight,
+  RAILED_COLUMNS,
+  spread,
   storyHeight,
 } from '../blocks/editorial/column-balance.js';
 import type { PublicationStory } from './publication-slots.js';
@@ -104,6 +107,49 @@ export function planFrontPage(
           bestScore = score;
           best = { toLead, toRail, insights: place };
         }
+      }
+    }
+  }
+  return best;
+}
+
+export interface RailedPlan {
+  /** Top stories moved beside the lead column, into the aside: the last `toAside`. */
+  toAside: number;
+  /** Where the takeaways go, if there are any. */
+  insights: 'lead' | 'aside';
+}
+
+/**
+ * The same choice for a front page with a rail, where one column holds the lead
+ * and every story under it, beside the aside. The rail is a short list that no
+ * move can lengthen, so it is left out of the balance.
+ */
+export function planRailedPage(
+  lead: readonly Estimate[],
+  tops: readonly Estimate[],
+  briefs: Estimate | undefined,
+  insights: Estimate | undefined,
+): RailedPlan {
+  const places: RailedPlan['insights'][] = insights === undefined ? ['lead'] : ['aside', 'lead'];
+  let best: RailedPlan = { toAside: 0, insights: places[0] ?? 'lead' };
+  let bestScore = Number.POSITIVE_INFINITY;
+  for (let toAside = 0; toAside <= tops.length; toAside += 1) {
+    for (const place of places) {
+      const main = [...lead, ...tops.slice(0, tops.length - toAside)];
+      const aside = [
+        ...(briefs === undefined ? [] : [briefs]),
+        ...tops.slice(tops.length - toAside),
+      ];
+      if (insights !== undefined) (place === 'lead' ? main : aside).push(insights);
+      // An aside with nothing in it is the widest gap of all.
+      const score = spread([
+        columnHeight(main, RAILED_COLUMNS[0]),
+        columnHeight(aside, RAILED_COLUMNS[1]),
+      ]);
+      if (score < bestScore) {
+        bestScore = score;
+        best = { toAside, insights: place };
       }
     }
   }

@@ -8,21 +8,12 @@
  * page needs no inline style and no script to lay them out.
  */
 
-import { TRANSITION, UNIT } from '../../render/style-units.js';
+import { steppedRules, TRANSITION, UNIT } from '../../render/style-units.js';
 import { PIN_STEP } from './annotated-image.js';
 import { BREAKDOWN_SERIES } from './metric-breakdown.js';
 
 const MONO_LABEL =
   'font-family:var(--ak-font-mono);font-size:.7rem;font-weight:500;letter-spacing:.08em;text-transform:uppercase;color:var(--ak-color-text-muted)';
-
-/** One rule per value of an integer attribute, e.g. `[data-ak-pct="42"]{width:42%}`. */
-function steppedRules(selector: string, attribute: string, property: string, step: number): string {
-  const rules: string[] = [];
-  for (let value = 0; value <= 100; value += step) {
-    rules.push(`${selector}[${attribute}="${value}"]{${property}:${value}%}`);
-  }
-  return rules.join('');
-}
 
 const BENCHMARK_CSS = `.ak-bench{display:flex;flex-direction:column;gap:${UNIT(1.5)}}
 .ak-bench-summary{display:flex;flex-wrap:wrap;align-items:center;gap:.5em 1em;margin:0;font-family:var(--ak-font-mono);font-size:.78rem;letter-spacing:.03em;color:var(--ak-color-text-muted)}

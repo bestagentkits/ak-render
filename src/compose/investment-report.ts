@@ -18,6 +18,7 @@ import { SOURCE_KINDS, type SourceKind } from '../render/citations.js';
 import { LOCALE_PATTERN, META_LIMITS } from '../spec/normalize.js';
 import { propMaxLength as cap } from './block-limits.js';
 import type { SlotField } from './slot-schema.js';
+import { type Highlight, highlightsBlock, highlightsSlot } from './summary-slots.js';
 
 const RECOMMENDATIONS = ['invest', 'pass', 'hold', 'watch', 'buy', 'sell'] as const;
 type Recommendation = (typeof RECOMMENDATIONS)[number];
@@ -110,6 +111,7 @@ export const INVESTMENT_REPORT_SLOTS: SlotField = {
         },
       },
     },
+    highlights: highlightsSlot(false),
     thesis: {
       kind: 'object',
       required: true,
@@ -299,6 +301,7 @@ export interface InvestmentReportContent {
   locale?: string;
   currency?: (typeof CURRENCIES)[number];
   facts?: Fact[];
+  highlights?: Highlight[];
   thesis: { summary: string; recommendation?: Recommendation; points?: string[] };
   metrics?: Metric[];
   scenarios?: Scenarios;
@@ -504,6 +507,10 @@ export function expandInvestmentReport(
       ...(content.subtitle === undefined ? {} : { description: content.subtitle }),
     },
   ];
+
+  if (content.highlights !== undefined) {
+    blocks.push(highlightsBlock(content.highlights, chrome));
+  }
 
   const thesis = thesisBlocks(content, chrome);
   if (content.facts !== undefined && content.facts.length > 0) {

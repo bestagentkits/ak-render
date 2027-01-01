@@ -73,6 +73,7 @@ required; every other section appears only when its slot is filled.
 | --- | --- | --- |
 | `title`, `subtitle`, `eyebrow` | strings | `hero` (eyebrow defaults to "Investment report") |
 | `locale` | BCP 47 tag, e.g. `vi` | `meta.locale`; headings and labels compose writes are Vietnamese for `vi`, English for any other tag |
+| `highlights` | up to 8 `{text}` | a numbered "Highlights" `digest-list` under the hero |
 | `facts` | up to 12 `{label, value}` | `key-value` sidebar beside the thesis |
 | `thesis` | `{summary, recommendation?, points?}` | `callout` titled "Recommendation: Invest", plus a "Why" `list` |
 | `metrics` | up to 8 `{label, value, delta?, trend?, good?, caption?}` | `kpi` |
@@ -82,7 +83,7 @@ required; every other section appears only when its slot is filled.
 | `sources` | up to 20 `{title, href?, authors?, publisher?, year?, note?, kind?}` | `references` |
 | `currency` | ISO code | currency of scenario values when `format: currency` |
 
-Both intents write a few words themselves ("Why", "Risks", "In brief",
+Both intents write a few words themselves ("Why", "Risks", "Highlights", "In brief",
 "Takeaways"), including the labels on claims. Compose writes them in Vietnamese
 or in English only: set `locale: vi` with Vietnamese content, and expect English
 labels for every other language. `compose` and `validate` warn when the text
@@ -135,7 +136,8 @@ and is in the gallery as `compose-news-digest.html`.
 
 | Slot | Shape | Becomes |
 | --- | --- | --- |
-| `issue` | `{name, date?, number?, edition?, tagline?, description?}` | `publication-header` (the masthead and page h1) |
+| `issue` | `{name, date?, number?, edition?, tagline?, description?, note?}` | `publication-header` (the masthead and page h1); `note` on a dark band under it |
+| `highlights` | up to 8 `{text, story?}` | a numbered "Highlights" `digest-list` in the front-page `rail` |
 | `sections` | up to 12 `{title, description?}` | topic order; masthead navigation; one `section` per topic with standard stories |
 | `stories` | 1 to 40, in editorial order | `story` blocks and briefs, placed by `prominence` (below) |
 | `locale` | BCP 47 tag, e.g. `vi` | `meta.locale`; the words compose writes are Vietnamese for `vi`, English otherwise |
@@ -194,6 +196,20 @@ source link.
 - A cited id may appear once per list: a repeat is refused at its path
   (`uniqueItems` in the schema).
 
+### Highlights and the editors' note
+
+- `highlights` are the points a reader gets first, at most 200 characters each,
+  numbered in the order given. In `news-digest`, `story` names the story a
+  point links to: its `id`, or `story-N` for the Nth story of the input. A
+  name that matches no story, or a brief (which has no headline), is an error at
+  its path. They sit in a column before the lead; the other front-page stories
+  then run under the lead, and the briefs, with any last top stories, stay in
+  the right column. With no story to head a front page, the list stands alone.
+- `issue.note` is a short word from the editors (at most 600 characters), set
+  on a dark band under the masthead.
+
+Compose writes neither: both are the author's text, shown as supplied.
+
 ### Why, caveat, status and source kind
 
 These say what the text alone does not. Each is the author's statement: compose
@@ -241,12 +257,12 @@ category.
 lowercase letters, digits and hyphens, does not start with a hyphen, and is at
 most 48 characters.
 Compose refuses a duplicate, or an id it gives its own blocks (such as
-`masthead`, `sources`, `takeaways` or `story-3`), at
+`masthead`, `note`, `highlights`, `sources`, `takeaways` or `story-3`), at
 `content.stories[i].id`. A brief has no headline of its own to link to.
 
-An input that uses none of `id`, `why`, `caveat`, `status`, `figures`,
-`compare`, `quote`, `signals` or a source `kind` expands exactly as before, with
-positional ids (`story-1`, `story-2`). Once it
+An input that uses none of `highlights`, `issue.note`, `id`, `why`, `caveat`,
+`status`, `figures`, `compare`, `quote`, `signals` or a source `kind` expands
+exactly as before, with positional ids (`story-1`, `story-2`). Once it
 uses any of them, a story with no `id` gets one from its `url`, or its title
 when it has none, so adding or reordering stories does not move it. Changing
 that url or title changes the id: set `id` on any story other pages link to.

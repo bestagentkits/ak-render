@@ -9,7 +9,7 @@
 import { type DiagnosticBag, pathIndex, pathKey } from '../diagnostics.js';
 import { propMaxLength as capOf } from './block-limits.js';
 import { platformKey } from './publication-engagement.js';
-import { isReservedId } from './publication-ids.js';
+import { isReservedId, storyNamed } from './publication-ids.js';
 import {
   PUBLICATION_LIMITS as L,
   type PublicationContent,
@@ -240,6 +240,16 @@ export function checkPublication(
     error(bag, stories, `at most ${L.tops} top stories; mark the rest standard`);
   if (counts.brief > L.briefs)
     error(bag, stories, `at most ${L.briefs} briefs; mark the rest standard`);
+
+  content.highlights?.forEach(({ story: reference }, index) => {
+    if (reference === undefined) return;
+    const at = pathKey(pathIndex(pathKey(path, 'highlights'), index), 'story');
+    const place = storyNamed(content, reference);
+    if (place < 0)
+      error(bag, at, `no story has id "${reference}"; use a story's id, or story-N for the Nth`);
+    else if (content.stories[place]?.prominence === 'brief')
+      error(bag, at, 'a brief has no headline to link to; raise its prominence');
+  });
 
   content.insights?.forEach((insight, index) => {
     const insightPath = pathIndex(pathKey(path, 'insights'), index);

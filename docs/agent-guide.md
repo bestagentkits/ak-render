@@ -506,6 +506,13 @@ rendering never needs the token or the network.
   (`{source, value, unit?, basis}`). Set `highlight` on a `chart` to the series
   or category the headline is about; a name that matches neither is a warning.
   In `compose` write `figures`, `compare`, `quote` and `signals` instead.
+- To open a page with its points, give `editorial-layout` a `rail`: up to four
+  blocks in a column read before the lead, with the `secondary` blocks under
+  the lead. Put a `digest-list` with `variant: highlights` there, each item's
+  `href` a `#<id>` on the page, and `stats` whose items take `href`. A
+  `variant: ranked` list orders items by `value` and draws bars that compare
+  that list only, so keep one measure per list; `variant: briefs` sets short
+  items in a strip. In `compose` write `highlights` and `issue.note`.
 - For community buzz or reactions, quote posts in a `social-feed` (or one
   `social-post`) instead of retyping them into cards. Supply what the post
   says; the compiler draws a static card with no frame or platform script and

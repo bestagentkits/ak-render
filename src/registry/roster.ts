@@ -98,6 +98,7 @@ export const CORE_RUNTIME_FEATURES = [
   'story-chart',
   'signal',
   'chart-highlight',
+  'stat-link',
 ] as const;
 
 export type CoreRuntimeFeature = (typeof CORE_RUNTIME_FEATURES)[number];
@@ -444,6 +445,7 @@ export const CORE_BLOCK_DEFINITIONS: readonly BlockDefinition[] = [
         label: LABEL,
         value: str({ required: true, maxLength: 60 }),
         icon: iconProp(),
+        href: urlProp(),
       }),
       ...anchorProps,
     },

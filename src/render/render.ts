@@ -78,6 +78,7 @@ import { recipeCss } from './recipe-styles.js';
 import { buildRuntime, needsLiveRegion } from './runtime.js';
 import { sectionLinker } from './section-links.js';
 import { SIGNAL_MARKUP } from './signals.js';
+import { STAT_LINK_MARKUP } from './stat-link.js';
 import { STORY_CHART_MARKUP, STORY_EXHIBIT_MARKUP } from './story-exhibit-styles.js';
 import { BASE_CSS, FEATURE_CSS } from './styles.js';
 import { inverseSurfaceCss, usesInverseSurface } from './surface-styles.js';
@@ -245,6 +246,7 @@ const FEATURE_ORDER: readonly RuntimeFeature[] = [
   'story-chart',
   'signal',
   'chart-highlight',
+  'stat-link',
 ];
 
 function collectFeatures(ir: IrDocument, includeTheme: boolean): Set<RuntimeFeature> {
@@ -779,8 +781,6 @@ export function compile(spec: unknown, options: RenderOptions = {}): CompileResu
 
   const includeThemeToggle = options.themeToggle !== false;
   const features = collectFeatures(ir, includeThemeToggle);
-  const moduleFeatures = registry.features.filter((feature) => features.has(feature.name));
-
   stage('compile.verify-ir', () => {
     const irDiagnostics = verifyIr(ir, features);
     if (irDiagnostics.some((diagnostic) => diagnostic.severity === 'error')) {
@@ -830,6 +830,12 @@ export function compile(spec: unknown, options: RenderOptions = {}): CompileResu
   if (body.includes(STORY_CHART_MARKUP)) features.add('story-chart');
   if (body.includes(SIGNAL_MARKUP)) features.add('signal');
   if (body.includes(HIGHLIGHT_MARKUP)) features.add('chart-highlight');
+  if (body.includes(STAT_LINK_MARKUP)) features.add('stat-link');
+  // A block group's own sheet for one variant or slot is found the same way.
+  for (const feature of registry.features) {
+    if (feature.markup !== undefined && body.includes(feature.markup)) features.add(feature.name);
+  }
+  const moduleFeatures = registry.features.filter((feature) => features.has(feature.name));
   // Faces come first and need the rendered text, which decides their subsets.
   const motionUsed = usedMotionRecipes(ir, body);
   // Only diagram recipes with no drawing to move: nothing of motion ships.

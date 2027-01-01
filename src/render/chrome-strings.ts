@@ -216,6 +216,8 @@ const VI = {
   regressed: 'giảm sút',
   unchanged: 'không đổi',
   Briefs: 'Tin vắn',
+  'Bars show relative interest within this list.':
+    'Độ dài thanh thể hiện mức quan tâm tương đối trong danh sách này.',
   Sections: 'Chuyên mục',
   Download: 'Tải xuống',
   'Open link': 'Mở liên kết',

@@ -18,6 +18,7 @@ import { MAX_SIGNALS, SIGNAL_BASES, type Signal } from '../render/signals.js';
 import { LOCALE_PATTERN, META_LIMITS } from '../spec/normalize.js';
 import { propMaxLength as cap } from './block-limits.js';
 import type { SlotField } from './slot-schema.js';
+import { type Highlight, highlightsSlot, STORY_ID_MAX } from './summary-slots.js';
 
 export const PROMINENCES = ['lead', 'top', 'standard', 'brief'] as const;
 export type Prominence = (typeof PROMINENCES)[number];
@@ -59,6 +60,9 @@ const L = PUBLICATION_LIMITS;
 
 /** A masthead section label's cap (a `oneOf` prop, so not read by `propMaxLength`). */
 const SECTION_LABEL_MAX = 40;
+
+/** An editors' note longer than this is a story. */
+const NOTE_MAX = 600;
 
 /** Largest magnitude of a dataset number; far beyond any reported figure. */
 export const VALUE_LIMIT = 1e15;
@@ -247,8 +251,7 @@ const STORY: SlotField = {
     engagement: { kind: 'list', max: L.engagement, of: ENGAGEMENT },
     id: {
       kind: 'string',
-      // The headline's anchor adds `-title` and stays within the id cap.
-      max: 48,
+      max: STORY_ID_MAX,
       pattern: NODE_ID_PATTERN,
       description: 'Lasting id; a `#<id>` link reaches the story.',
     },
@@ -354,8 +357,14 @@ export const PUBLICATION_SLOTS: SlotField = {
           kind: 'text',
           max: Math.min(cap('publication-header', 'description'), META_LIMITS.description),
         },
+        note: {
+          kind: 'text',
+          max: NOTE_MAX,
+          description: 'A short word from the editors, on a dark band under the masthead.',
+        },
       },
     },
+    highlights: highlightsSlot(true),
     sections: {
       kind: 'list',
       max: L.sections,
@@ -499,7 +508,9 @@ export interface PublicationContent {
     edition?: string;
     tagline?: string;
     description?: string;
+    note?: string;
   };
+  highlights?: Highlight[];
   sections?: { title: string; description?: string }[];
   stories: PublicationStory[];
   insights?: { text: string; basis: (typeof INSIGHT_BASES)[number]; sources?: string[] }[];

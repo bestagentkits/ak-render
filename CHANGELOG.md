@@ -11,6 +11,13 @@ Release mechanics and the compatibility contract live in
 
 ### Added
 
+- `digest-list` takes `variant`: `briefs` (a strip), `highlights` (numbered
+  links) or `ranked` (ordered by each item's `value`, with bars that compare the
+  items of that list only). `editorial-layout` takes `rail`, a summary column
+  read before the lead, and a `stats` item takes `href`. (#545)
+- The `news-digest` intent of `compose` takes `highlights`, placed in the
+  front-page rail, and `issue.note`; `investment-report` takes `highlights`.
+  (#545)
 - A `story` holds up to four blocks in `blocks` (chart, stats, KPI cards, data
   table, benchmark comparison, quote, image, callout or text) and up to four
   `signals`, each with its source and a `reported` or `inferred` basis. (#545)
