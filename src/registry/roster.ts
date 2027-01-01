@@ -100,6 +100,8 @@ export const CORE_RUNTIME_FEATURES = [
   'signal',
   'chart-highlight',
   'stat-link',
+  'stat-fit',
+  'quote-break',
 ] as const;
 
 export type CoreRuntimeFeature = (typeof CORE_RUNTIME_FEATURES)[number];

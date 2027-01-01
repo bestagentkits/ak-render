@@ -79,6 +79,28 @@ describe('live frame parts', () => {
     expect(themed.live?.manifest).not.toBe(one.manifest);
   });
 
+  it('keep the manifest when a value or attribution grows too long for its room', () => {
+    const stats = (value: string, label = 'Users') => ({
+      type: 'stats',
+      id: 'kpis',
+      items: [{ label, value }],
+    });
+    const quote = (cite: string) => ({ type: 'quote', id: 'said', text: 'It held.', cite });
+    const short = live([stats('98'), quote('Ada')]).parts;
+    expect(live([TEXT]).parts.manifest).toBe(short.manifest);
+    const long = live([
+      stats('$1,250,000', 'Internationalisation'),
+      quote('ada.lovelace@analytical-engine.example.org'),
+    ]).parts;
+    expect(long.blocks[0]?.html).toContain('data-ak-fit');
+    expect(long.blocks[1]?.html).toContain('data-ak-break="cite"');
+    expect(long.manifest).toBe(short.manifest);
+    // A final page still carries only what its own text needs.
+    const final = compile({ ...BASE, blocks: [stats('98'), quote('Ada')] });
+    expect(final.html).not.toContain('.ak-stats[data-ak-fit]');
+    expect(final.html).not.toContain('.ak-quote cite[data-ak-break]');
+  });
+
   it('classify every scripted feature as mounted or remounted', () => {
     const scripted = DEFAULT_REGISTRY.features.filter((feature) => feature.script !== undefined);
     for (const feature of scripted) {

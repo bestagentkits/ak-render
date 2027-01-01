@@ -20,6 +20,17 @@ ${details} summary:hover{color:var(--ak-color-accent)}
 ${details}[open] summary{margin-bottom:calc(var(--ak-space-unit) * 1.5)}`;
 }
 
+/**
+ * The size of a `stats` figure at each width, for the theme and for the
+ * headline metrics dialect. A figure too long for its cell is capped by these,
+ * so the sheets that set them read them from here.
+ */
+export const STAT_FIGURE = 'calc(var(--ak-font-size-base) * pow(var(--ak-font-scale),3.6))';
+export const STAT_FIGURE_WIDE = 'calc(var(--ak-font-size-base) * pow(var(--ak-font-scale),4.4))';
+export const STAT_FIGURE_PHONE = 'calc(var(--ak-font-size-base) * 1.85)';
+export const STAT_HEADLINE = 'calc(var(--ak-font-size-base) * pow(var(--ak-font-scale),4.6))';
+export const STAT_HEADLINE_PHONE = 'calc(var(--ak-font-size-base) * 2.2)';
+
 export const EASE_OUT = 'cubic-bezier(.16,1,.3,1)';
 export const SLOW = 'calc(var(--ak-motion-duration) * 4)';
 export const MID = 'calc(var(--ak-motion-duration) * 1.6)';

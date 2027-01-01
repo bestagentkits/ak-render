@@ -14,6 +14,8 @@ const LITERALS = [
   'class="ak-stat-link"',
   'class="ak-bs-rail"',
   'data-ak-digest="highlights"',
+  'class="ak-stats" data-ak-fit',
+  'data-ak-break="cite"',
 ];
 
 // The first rule of each sheet those literals belong to.
@@ -28,6 +30,8 @@ const SHEETS = [
   '.ak-stat-link{',
   '.ak-bs-rail',
   '.ak-digest[data-ak-digest="highlights"]',
+  '.ak-stats[data-ak-fit]{',
+  '.ak-quote cite[data-ak-break]{',
 ];
 
 const STATS = { type: 'stats', items: [{ label: 'Score', value: '60' }] };
@@ -52,6 +56,31 @@ describe('feature sheets chosen by markup', () => {
     expect(bare).not.toContain('.ak-story-exhibits .ak-kpi-grid');
     const held = css(compile(doc([story([KPI])])).html);
     expect(held).toContain('.ak-story-exhibits .ak-kpi-grid');
+  });
+
+  it('give figures and attributions their fit rules only when one is long', () => {
+    const units = {
+      type: 'stats',
+      items: [
+        { label: 'Build', value: '47 min' },
+        { label: 'Reads', value: '3.1 times' },
+      ],
+    };
+    const short = css(
+      compile(doc([STATS, units, { type: 'quote', text: 'Said.', cite: 'Ada' }])).html,
+    );
+    expect(short).not.toContain('.ak-stats[data-ak-fit]{');
+    expect(short).not.toContain('.ak-quote cite[data-ak-break]{');
+    const long = css(
+      compile(
+        doc([
+          { type: 'stats', items: [{ label: 'Downloads', value: '$1,250,000' }] },
+          { type: 'quote', text: 'Said.', cite: 'Abcdefghij'.repeat(3) },
+        ]),
+      ).html,
+    );
+    expect(long).toContain('.ak-stats[data-ak-fit]{');
+    expect(long).toContain('.ak-quote cite[data-ak-break]{');
   });
 
   it('compiles a story of plain or linked figures with no figure cards', () => {

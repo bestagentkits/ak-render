@@ -76,6 +76,11 @@ Release mechanics and the compatibility contract live in
 - The aside of an `editorial-layout` fills its column from 1100px up; its blocks
   no longer shrink to the width of their content. Pages with an
   `editorial-layout` change bytes. (#546)
+- A long figure in a `stats` block stays on one line and shrinks to its cell
+  instead of breaking inside the number or being clipped, and a long word with
+  no place to break in a stats label, a stats value or a `quote` attribution no
+  longer makes the page scroll sideways. Only pages holding text that long
+  change bytes. (#547)
 - A `timeline-3d` block no longer makes its page scroll sideways on a 320px
   screen (#543).
 - Pages with `lang: vi` no longer show English compiler labels in data tables,

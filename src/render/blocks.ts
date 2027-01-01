@@ -45,6 +45,7 @@ import {
   inlineParagraphs,
   renderAttributes,
 } from './escape.js';
+import { breaksAttribution, QUOTE_BREAK_MARKUP, statFit } from './long-text.js';
 import type { RenderContext } from './render-context.js';
 import { actionLinks, browserShot, SHOWCASE_RENDERERS } from './showcase-blocks.js';
 import { linkedFigure } from './stat-link.js';
@@ -264,11 +265,12 @@ const RENDERERS: Record<string, Renderer> = {
 
   quote: (node) => {
     const cite = stringProp(node, 'cite');
+    const breaks = breaksAttribution(cite) ? ` ${QUOTE_BREAK_MARKUP}` : '';
     return element(
       'blockquote',
       nodeAttributes(node, { class: 'ak-block ak-quote' }),
       `<p>${inlineHtml(node.props.text)}</p>${
-        cite === '' ? '' : `<cite>${escapeText(cite)}</cite>`
+        cite === '' ? '' : `<cite${breaks}>${escapeText(cite)}</cite>`
       }`,
     );
   },
@@ -418,6 +420,11 @@ const RENDERERS: Record<string, Renderer> = {
 
   stats: (node, context) => {
     const items = objectListProp(node, 'items');
+    // A story sizes its own figures, and they already keep to one line there.
+    const inStory = node.parentId !== null && context.byId(node.parentId)?.type === 'story';
+    const fit = inStory
+      ? undefined
+      : statFit(items.map((item) => ({ label: str(item.label), value: str(item.value) })));
     return element(
       'section',
       nodeAttributes(node, { class: 'ak-block' }),
@@ -425,10 +432,10 @@ const RENDERERS: Record<string, Renderer> = {
         titleHeader(node, exhibitTitleLevel(node, context.byId)),
         items.length === 0
           ? ''
-          : `<dl class="ak-stats">${items
+          : `<dl class="ak-stats"${fit?.list ?? ''}>${items
               .map(
                 (item, index) =>
-                  `<div class="ak-stat"><dt>${itemIcon(context, node, index, item)}${escapeText(str(item.label))}</dt><dd>${
+                  `<div class="ak-stat"><dt>${itemIcon(context, node, index, item)}${escapeText(str(item.label))}</dt><dd${fit?.values[index] ?? ''}>${
                     str(item.href) === ''
                       ? escapeText(str(item.value))
                       : linkedFigure(str(item.value), str(item.label), str(item.href))

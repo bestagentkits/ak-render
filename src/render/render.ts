@@ -72,6 +72,7 @@ import {
   withLiveManifest,
 } from './live-frame.js';
 import { LIVE_MEDIA_CSS, liveMediaMarkup } from './live-media-runtime.js';
+import { QUOTE_BREAK_MARKUP, STAT_FIT_MARKUP } from './long-text.js';
 import { applyMotionPolicy, motionPolicyOf, PRINT_STILL_CSS } from './motion.js';
 import { hasOutline, renderOutline } from './outline.js';
 import { screenOnlyDarkScheme } from './print-scheme.js';
@@ -253,6 +254,8 @@ const FEATURE_ORDER: readonly RuntimeFeature[] = [
   'signal',
   'chart-highlight',
   'stat-link',
+  'stat-fit',
+  'quote-break',
 ];
 
 function collectFeatures(ir: IrDocument, includeTheme: boolean): Set<RuntimeFeature> {
@@ -839,9 +842,18 @@ export function compile(spec: unknown, options: RenderOptions = {}): CompileResu
     [SIGNAL_MARKUP, 'signal'],
     [HIGHLIGHT_MARKUP, 'chart-highlight'],
     [STAT_LINK_MARKUP, 'stat-link'],
+    [STAT_FIT_MARKUP, 'stat-fit'],
+    [QUOTE_BREAK_MARKUP, 'quote-break'],
   ];
   for (const [markup, feature] of marked) {
     if (holdsMarkup(body, markup)) features.add(feature);
+  }
+  // The length of a text turns these two on, and a revision can change it. A
+  // live frame carries both from the start, so such a change patches in place;
+  // their rules only reach the attributes long text gets.
+  if (live) {
+    features.add('stat-fit');
+    features.add('quote-break');
   }
   // A block group's own sheet for one variant or slot is found the same way.
   for (const feature of registry.features) {

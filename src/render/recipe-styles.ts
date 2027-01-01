@@ -18,6 +18,7 @@ import type { RuntimeFeature } from '../registry/roster.js';
 import { nonDefaultRecipes } from '../theme/recipes.js';
 import { at, type RecipeSheet, scoped, unit } from './recipe-scope.js';
 import { SKIN_SHEETS } from './skins/index.js';
+import { STAT_HEADLINE, STAT_HEADLINE_PHONE } from './style-units.js';
 
 export type { RecipeSheet } from './recipe-scope.js';
 
@@ -283,9 +284,9 @@ export const RECIPE_CSS: Readonly<
           scoped(
             METRICS_HEADLINE,
             '.ak-stat dd',
-            'margin-top:.35em;font-size:calc(var(--ak-font-size-base) * 3);font-size:calc(var(--ak-font-size-base) * pow(var(--ak-font-scale),4.6))',
+            `margin-top:.35em;font-size:calc(var(--ak-font-size-base) * 3);font-size:${STAT_HEADLINE}`,
           ),
-          `@media (max-width:480px){${scoped(METRICS_HEADLINE, '.ak-stat dd', 'font-size:calc(var(--ak-font-size-base) * 2.2)')}}`,
+          `@media (max-width:480px){${scoped(METRICS_HEADLINE, '.ak-stat dd', `font-size:${STAT_HEADLINE_PHONE}`)}}`,
         ].join('\n'),
       },
       {
