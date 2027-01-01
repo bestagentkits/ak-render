@@ -100,3 +100,72 @@ blocks:
     expect(broken(deck)).toEqual([]);
   });
 });
+
+const ENTRIES = `version: 1
+meta:
+  title: Links
+policy:
+  network: deny
+blocks:
+  - type: text
+    text:
+      - { text: 'The story', href: '#gemma' }
+      - { text: ' the card', href: '#numbers' }
+      - { text: ' its heading', href: '#prices-title' }
+  - type: story
+    id: gemma
+    title: Gemma ships
+    summary: A smaller model.
+  - type: card
+    id: numbers
+    title: Numbers
+    icon: chart-bar
+    blocks:
+      - type: card
+        title: Inner
+  - type: card
+    id: prices
+    title: Prices
+  - type: card
+    id: quiet
+    title: Nobody links here
+`;
+
+describe('in-page links to stories and cards', () => {
+  it('points `#<id>` at the headline of the story or card', () => {
+    const { html } = compile(ENTRIES);
+    expect(html).toContain('href="#gemma-title"');
+    expect(html).toContain('href="#numbers-title"');
+    expect(html).toContain('<h3 id="numbers-title">Numbers</h3>');
+    expect(html).toContain('<h3 id="prices-title">Prices</h3>');
+    expect(broken(ENTRIES)).toEqual([]);
+  });
+
+  it('gives a card heading an id only when something links to it', () => {
+    const { html } = compile(ENTRIES);
+    expect(html).toContain('<h3>Nobody links here</h3>');
+    expect(html).not.toContain('quiet-title');
+    // A card inside a linked card keeps its heading as it was.
+    expect(html).toContain('<h3>Inner</h3>');
+  });
+
+  it('keeps a target that already owns the name', () => {
+    const { html } = compile(`version: 1
+meta:
+  title: Links
+policy:
+  network: deny
+blocks:
+  - type: text
+    text: [{ text: 'See the source', href: '#ref-1' }]
+  - type: card
+    id: ref-1
+    title: A card with the name of a citation
+  - type: references
+    items:
+      - { id: '1', title: A source, href: 'https://example.test/a' }
+`);
+    expect(html).toContain('href="#ref-1"');
+    expect(html).not.toContain('ref-1-title');
+  });
+});

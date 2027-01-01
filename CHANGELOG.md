@@ -60,6 +60,8 @@ Release mechanics and the compatibility contract live in
   that cannot hold it, such as `sources` to `source` on a story. (#537)
 - An in-page link to a section `id` (`#stories`, as a masthead section link)
   now reaches that section instead of going nowhere. (#533)
+- An in-page link to a story or titled card `id` now reaches its headline
+  instead of going nowhere. Pages with no such link are unchanged. (#545)
 - `validate`, `repair` and `compose` warn when the text reads as Vietnamese but
   the page language is not, so chrome is no longer silently English. (#534)
 - Publication pages: a front-page lead far shorter than the column beside it
