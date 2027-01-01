@@ -1,0 +1,65 @@
+import { describe, expect, it } from 'vitest';
+import { headingWidths } from '../../src/render/figure-widths.js';
+import { joinDigitGroups, statFit } from '../../src/render/long-text.js';
+
+const face = (light: string, dark = light) =>
+  headingWidths({ light: { 'font-heading': light }, dark: { 'font-heading': dark } } as never);
+
+const fraunces = face('AK Fraunces, Georgia, serif');
+
+const fitted = (...values: string[]) =>
+  statFit(
+    values.map((value) => ({ label: 'Figure', value })),
+    fraunces,
+  );
+
+const size = (value: string): number => Number(/data-ak-em="(\d+)"/u.exec(value)?.[1] ?? 0);
+
+describe('fitting long figures', () => {
+  it('measures a figure grouped with no-break spaces as one run', () => {
+    for (const space of ['\u00a0', '\u202f', '\u2007']) {
+      const grouped = ['12', '500', '000,00'].join(space);
+      const [value] = fitted(`${grouped}\u00a0€`).values;
+      // Wider than its longest group of digits by far: it cannot wrap.
+      expect(size(value as string), JSON.stringify(space)).toBeGreaterThan(20);
+    }
+    expect(fitted('12 500 000').values).toEqual(['']);
+  });
+
+  it('joins the digit groups of a spaced number and nothing else', () => {
+    expect(joinDigitGroups('1 250 000')).toBe('1\u00a0250\u00a0000');
+    expect(joinDigitGroups('1 200 of 1 500 checks')).toBe('1\u00a0200 of 1\u00a0500 checks');
+    for (const plain of ['Q3 2026', 'In 2026 150 joined', '12 of 14', '3 1000', '47 min']) {
+      expect(joinDigitGroups(plain)).toBe(plain);
+    }
+  });
+
+  it('sizes a phrase that holds a spaced number by its widest part', () => {
+    const phrase = joinDigitGroups('1 200 of 1 500 checks passed');
+    const widest = Math.max(...phrase.split(' ').map((part) => size(fitted(part).values[0] ?? '')));
+    expect(size(fitted(phrase).values[0] as string)).toBe(widest);
+    // The phrase as one line would be several times as wide.
+    expect(size(fitted(phrase.replaceAll(' ', '\u00a0')).values[0] as string)).toBeGreaterThan(
+      widest * 2,
+    );
+  });
+
+  it('names the width of the list only when a figure is fitted', () => {
+    expect(fitted('$1,250,000', '60').list).toContain('data-ak-room="6"');
+    const labelled = statFit([{ label: 'Internationalisation', value: '12' }], fraunces);
+    expect(labelled.list).toContain('data-ak-fit');
+    expect(labelled.list).not.toContain('data-ak-room');
+    expect(fitted('60', '7').list).toBe('');
+  });
+
+  it('uses the widths of a bundled face only when both schemes head with it', () => {
+    expect(fraunces).toBeDefined();
+    expect(face('AK Fraunces, serif', 'AK Geist, sans-serif')).toBeUndefined();
+    expect(face('Georgia, serif')).toBeUndefined();
+    // A face with no table is estimated wider than a bundled one.
+    const items = [{ label: 'Reads', value: '$4,200,000' }];
+    expect(size(statFit(items).values[0] as string)).toBeGreaterThan(
+      size(statFit(items, fraunces).values[0] as string),
+    );
+  });
+});

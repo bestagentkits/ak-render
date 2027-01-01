@@ -77,10 +77,11 @@ Release mechanics and the compatibility contract live in
   no longer shrink to the width of their content. Pages with an
   `editorial-layout` change bytes. (#546)
 - A long figure in a `stats` block stays on one line and shrinks to its cell
-  instead of breaking inside the number or being clipped, and a long word with
-  no place to break in a stats label, a stats value or a `quote` attribution no
-  longer makes the page scroll sideways. Only pages holding text that long
-  change bytes. (#547)
+  instead of breaking inside the number or being clipped, and keeps the theme
+  size wherever it fits, also where digit groups are spaced apart and where the
+  list sits in a rail or an aligned stack. A long word with no place to break in
+  a stats label, a stats value or a `quote` attribution no longer makes the page
+  scroll sideways. Only pages holding text that long change bytes. (#547)
 - A headline link of a plain `digest-list` takes a tap over the first 44px of
   its item on screens up to 768px, and no word moves; the text past that can
   still be selected. An item shorter than that, such as a bare headline, grows

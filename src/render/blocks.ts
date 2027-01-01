@@ -45,7 +45,8 @@ import {
   inlineParagraphs,
   renderAttributes,
 } from './escape.js';
-import { breaksAttribution, QUOTE_BREAK_MARKUP, statFit } from './long-text.js';
+import { headingWidths } from './figure-widths.js';
+import { breaksAttribution, joinDigitGroups, QUOTE_BREAK_MARKUP, statFit } from './long-text.js';
 import type { RenderContext } from './render-context.js';
 import { actionLinks, browserShot, SHOWCASE_RENDERERS } from './showcase-blocks.js';
 import { linkedFigure } from './stat-link.js';
@@ -422,9 +423,15 @@ const RENDERERS: Record<string, Renderer> = {
     const items = objectListProp(node, 'items');
     // A story sizes its own figures, and they already keep to one line there.
     const inStory = node.parentId !== null && context.byId(node.parentId)?.type === 'story';
+    const values = items.map((item) =>
+      inStory ? str(item.value) : joinDigitGroups(str(item.value)),
+    );
     const fit = inStory
       ? undefined
-      : statFit(items.map((item) => ({ label: str(item.label), value: str(item.value) })));
+      : statFit(
+          items.map((item, index) => ({ label: str(item.label), value: values[index] as string })),
+          headingWidths(context.theme),
+        );
     return element(
       'section',
       nodeAttributes(node, { class: 'ak-block' }),
@@ -437,8 +444,8 @@ const RENDERERS: Record<string, Renderer> = {
                 (item, index) =>
                   `<div class="ak-stat"><dt>${itemIcon(context, node, index, item)}${escapeText(str(item.label))}</dt><dd${fit?.values[index] ?? ''}>${
                     str(item.href) === ''
-                      ? escapeText(str(item.value))
-                      : linkedFigure(str(item.value), str(item.label), str(item.href))
+                      ? escapeText(values[index] as string)
+                      : linkedFigure(values[index] as string, str(item.label), str(item.href))
                   }</dd></div>`,
               )
               .join('')}</dl>`,
