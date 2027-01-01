@@ -6,12 +6,13 @@
  * at module load. The loops run over fixed ranges, so the text is identical on
  * every run and output stays byte-deterministic.
  *
- * Three features, each emitted only when a page uses it:
+ * Four features, each emitted only when a page uses it:
  * - `layout-options`: grid columns 7–12 and `auto`, grid `gap`/`align`, stack
  *   `align`. A grid or stack opts in from its `check` only when it uses a
  *   non-default option, so existing pages keep their exact bytes.
  * - `layout-tracks`: the 12-track grid a `grid-item` turns on.
  * - `semantic-layout`: `sidebar-layout`, `main-aside` and `rail-layout`.
+ * - `side-column`: the sticky column of `main-aside` and `rail-layout`.
  *
  * The `visibleWhen` wrapper is matched as `[data-ak-when]`: its class is the
  * `state` feature's marker, which must not appear unless that feature is used.
@@ -23,10 +24,12 @@
 
 import type { IrNode } from '../../ir.js';
 import type { FeatureModule } from '../../registry/block-module.js';
+import { OFF_SLIDE, WHEN_READ } from '../../render/style-units.js';
 
 export const LAYOUT_OPTIONS_FEATURE = 'layout-options';
 export const LAYOUT_TRACKS_FEATURE = 'layout-tracks';
 export const SEMANTIC_LAYOUT_FEATURE = 'semantic-layout';
+export const SIDE_COLUMN_FEATURE = 'side-column';
 
 /** Number of tracks in a grid that holds grid items. */
 export const GRID_TRACKS = 12;
@@ -149,8 +152,23 @@ const SEMANTIC_LAYOUT_CSS = [
   `@media print{.ak-sidebar-layout,.ak-main-aside,.ak-rail-layout{display:block}.ak-layout-side,.ak-rail{position:static;overflow:visible;flex-wrap:wrap;margin:var(--ak-gap) 0}}`,
 ].join('\n');
 
+const SIDE = ':is(.ak-main-aside > .ak-layout-side,.ak-rail-layout > .ak-rail)';
+const FOCUSABLE = ':has(a[href],button,input,select,textarea,summary,[controls],iframe,[tabindex])';
+const TRAVELLING = `${WHEN_READ} ${SIDE}${FOCUSABLE}${OFF_SLIDE}`;
+// Room inside the scroll box for focus rings and card shadows, taken back by a
+// margin so that nothing moves.
+const SIDE_ROOM = 'calc(var(--ak-space-unit) * 2)';
+
+// A sticky column taller than the window holds its lower part off screen, where
+// a link focused from the keyboard is not seen. A column with something to focus
+// is capped to the window and scrolls by itself. One without could not be
+// scrolled from a keyboard, so it is left to the page; nor can a picture of the
+// whole page be scrolled, so there every column stands at its full height.
+const SIDE_COLUMN_CSS = `@media screen and (min-width:1024px) and (min-height:640px){${TRAVELLING}{top:calc(var(--ak-space-unit) * 2);max-height:calc(100vh - var(--ak-space-unit) * 4);overflow-y:auto;margin:calc(-1 * ${SIDE_ROOM});padding:${SIDE_ROOM};scroll-padding-block:${SIDE_ROOM};scrollbar-width:thin}${TRAVELLING} > *{flex-shrink:0}}`;
+
 export const LAYOUT_FEATURES: readonly FeatureModule[] = [
   { name: LAYOUT_OPTIONS_FEATURE, marker: '.ak-grid[data-gap="tight"]', css: LAYOUT_OPTIONS_CSS },
   { name: LAYOUT_TRACKS_FEATURE, marker: TRACKED, css: LAYOUT_TRACKS_CSS },
   { name: SEMANTIC_LAYOUT_FEATURE, marker: '.ak-sidebar-layout', css: SEMANTIC_LAYOUT_CSS },
+  { name: SIDE_COLUMN_FEATURE, marker: SIDE, css: SIDE_COLUMN_CSS },
 ];

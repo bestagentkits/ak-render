@@ -98,6 +98,11 @@ Release mechanics and the compatibility contract live in
   reports `timeout` instead of failing with an uncaught Playwright error and
   never ending. It waits for that answer, up to two seconds past the budget,
   before it closes the browser; this covers PNG, PDF and video export. (#553)
+- A side column of `main-aside` or `rail-layout` that is taller than the window
+  no longer hides a focused link: one with links or controls is capped to the
+  window and scrolls by itself, and stands at full height in print and in PNG
+  export. A short column sticks as before. Only pages with one of these two
+  blocks change bytes. (#554)
 - A `timeline-3d` block no longer makes its page scroll sideways on a 320px
   screen (#543).
 - Pages with `lang: vi` no longer show English compiler labels in data tables,

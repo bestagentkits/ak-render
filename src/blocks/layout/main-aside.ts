@@ -3,12 +3,12 @@
 import type { BlockModule } from '../../registry/block-module.js';
 import { anchorProps, blocks, define } from '../../registry/define-helpers.js';
 import { element, nodeAttributes } from '../../render/block-helpers.js';
-import { SEMANTIC_LAYOUT_BASE } from './semantic-layout-parts.js';
+import { STICKY_LAYOUT_BASE } from './semantic-layout-parts.js';
 
 export const mainAsideBlock: BlockModule = {
   definition: define({
     type: 'main-aside',
-    ...SEMANTIC_LAYOUT_BASE,
+    ...STICKY_LAYOUT_BASE,
     tags: ['aside', 'two-column', 'sticky', 'responsive'],
     useCases: ['report with a summary column', 'article with key facts'],
     purpose: 'Main content with an aside column that stays in view on wide screens.',

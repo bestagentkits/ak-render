@@ -6,7 +6,7 @@ import { anchorProps, blocks, define, str } from '../../registry/define-helpers.
 import { element, nodeAttributes, stringProp } from '../../render/block-helpers.js';
 import { chromeFor } from '../../render/chrome-strings.js';
 import type { RenderContext } from '../../render/render-context.js';
-import { SEMANTIC_LAYOUT_BASE } from './semantic-layout-parts.js';
+import { STICKY_LAYOUT_BASE } from './semantic-layout-parts.js';
 
 /** Rail blocks that are pure navigation; a rail of only these renders as <nav>. */
 const NAVIGATION_TYPES = new Set(['link', 'toolbar']);
@@ -19,7 +19,7 @@ function railIsNavigation(node: IrNode, context: RenderContext): boolean {
 export const railLayoutBlock: BlockModule = {
   definition: define({
     type: 'rail-layout',
-    ...SEMANTIC_LAYOUT_BASE,
+    ...STICKY_LAYOUT_BASE,
     tags: ['rail', 'navigation', 'responsive'],
     useCases: ['section links beside content', 'compact side toolbar'],
     purpose: 'Main content with a compact rail that becomes a top strip on narrow screens.',
