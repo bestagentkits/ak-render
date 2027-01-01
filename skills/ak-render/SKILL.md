@@ -384,3 +384,12 @@ These go beyond the core loop above. Reach for one when it saves a round trip.
 - **Fixes for common guesses.** `validate` with `suggest` and `repair` rename
   names such as `time` to `when` or `description` to `text` when only one fits,
   quote a number where text is wanted and read a lone string as `{text}`.
+- **Page language.** Set `meta.locale` to the language of the text. For `vi` the
+  compiler also writes its own labels in Vietnamese, and `compose` takes
+  `content.locale` (`news-digest`, `investment-report`) to set both. `validate`,
+  `repair` and `compose` warn when the text reads as Vietnamese and the language
+  says otherwise: fix the language rather than ignoring the warning.
+- **Links inside a page.** `#<section id>` reaches the section with that `id`.
+  `audit-ui` reports `ui/broken-anchor` for a link with no target, which a strict
+  `publish` refuses. Only a section (and a reference entry, as `#ref-<id>`) can be
+  a target: wrap the block in a `section` with that `id`, or drop the link.

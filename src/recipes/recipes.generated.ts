@@ -580,7 +580,7 @@ blocks:
       - type: social-feed
         posts:
           - platform: x
-            url: '#replace-with-the-post-url'
+            url: replace-with-the-post-url
             author: { name: Replace with the author, handle: replace }
             text: Replace with the post text, as supplied.
             date: '2026-01-01'
@@ -627,7 +627,7 @@ blocks:
         period: month
         summary: Replace with who Starter is for.
         features: [Replace with a feature, Replace with a limit]
-        cta: { label: Start free, href: '#start' }
+        cta: { label: Start free, href: replace-with-signup-page }
       - name: Team
         price: 24
         currency: USD
@@ -635,12 +635,12 @@ blocks:
         highlight: true
         summary: Replace with who Team is for.
         features: [Everything in Starter, Replace with a feature]
-        cta: { label: Start a trial, href: '#trial' }
+        cta: { label: Start a trial, href: replace-with-trial-page }
       - name: Enterprise
         price: Custom
         summary: Replace with who Enterprise is for.
         features: [Everything in Team, Replace with a feature]
-        cta: { label: Contact sales, href: '#contact' }
+        cta: { label: Contact sales, href: replace-with-contact-page }
   - type: testimonial
     items:
       - { quote: Replace with a short customer quote about the outcome., name: Replace with a name, role: Replace with role and company }
@@ -649,8 +649,8 @@ blocks:
     title: Replace with the closing call to action
     text: Replace with the reason to act now.
     actions:
-      - { label: Get started, href: '#start', variant: primary }
-      - { label: Read the docs, href: '#docs', variant: secondary }
+      - { label: Get started, href: replace-with-signup-page, variant: primary }
+      - { label: Read the docs, href: replace-with-docs-page, variant: secondary }
 `,
   },
   {

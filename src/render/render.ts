@@ -73,6 +73,7 @@ import { hasOutline, renderOutline } from './outline.js';
 import { screenOnlyDarkScheme } from './print-scheme.js';
 import { recipeCss } from './recipe-styles.js';
 import { buildRuntime, needsLiveRegion } from './runtime.js';
+import { sectionLinker } from './section-links.js';
 import { BASE_CSS, FEATURE_CSS } from './styles.js';
 import { inverseSurfaceCss, usesInverseSurface } from './surface-styles.js';
 import { SYNTAX_TOKEN_MARKUP } from './syntax-highlight.js';
@@ -515,13 +516,23 @@ function renderBody(
   }
   // The root is rendered as a node, not as its children: the page renderer owns
   // the `<main>` landmark and the h1 fallback.
-  const page = renderNode(rootNode, context);
+  const markup = renderNode(rootNode, context);
+  const linked = sectionLinker(ir, markup);
+  const page = linked(markup);
   const sprite = renderIconSprite(icons);
   return {
     body: `${page}${sprite}`,
     usesIcons: icons.size > 0,
     fontFaces,
-    ...(liveKeys === undefined ? {} : { live: { blocks, sprite, list: topList ?? '' } }),
+    ...(liveKeys === undefined
+      ? {}
+      : {
+          live: {
+            blocks: blocks.map((block) => ({ ...block, html: linked(block.html) })),
+            sprite,
+            list: linked(topList ?? ''),
+          },
+        }),
   };
 }
 

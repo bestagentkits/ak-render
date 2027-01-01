@@ -119,6 +119,18 @@ describe('validate({ suggest: true })', () => {
     expect(at(result.diagnostics, '$.blocks[0].titel').fixes).toBeUndefined();
   });
 
+  it('does not offer a rename the field would refuse', () => {
+    const result = validate(
+      spec(
+        "  - type: story\n    title: A headline\n    sources:\n      - { title: Example, href: 'https://example.com/a' }\n",
+      ),
+      { suggest: true },
+    );
+    const unknown = at(result.diagnostics, '$.blocks[0].sources');
+    expect(unknown.fixes).toBeUndefined();
+    expect(unknown.message).toContain('"source" does not take a list');
+  });
+
   it('suggests action types for an invalid action', () => {
     const result = validate(
       spec(

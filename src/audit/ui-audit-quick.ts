@@ -10,6 +10,7 @@
 
 import type { IrDocument } from '../ir.js';
 import { type CompileResult, compile } from '../render/render.js';
+import { ELEMENT_ID } from '../render/section-links.js';
 import type { ResolvedTheme } from '../theme/load-theme.js';
 import type { ThemeCatalog } from '../theme/theme-catalog.js';
 import type { Tokens } from '../theme/tokens.js';
@@ -164,6 +165,39 @@ function longChartLabelFindings(markup: string, locate: BlockLocator): UiFinding
   );
 }
 
+/** The id a fragment names: entities and percent-escapes decoded, as a browser reads it. */
+function fragmentId(raw: string): string {
+  const text = decodeText(raw);
+  try {
+    return decodeURIComponent(text);
+  } catch {
+    return text;
+  }
+}
+
+function brokenAnchorFindings(markup: string, locate: BlockLocator): UiFinding[] {
+  const ids = new Set([...markup.matchAll(ELEMENT_ID)].map((match) => decodeText(match[1] ?? '')));
+  // A deck's player also reads `#<slide id>` for the slide element `s-<slide id>`.
+  const deck = markup.includes('class="ak-slide ');
+  const missing = new Map<string, { count: number; at: number }>();
+  for (const match of markup.matchAll(/<a\b[^<>]*?\shref="#([^"<>]*)"/gu)) {
+    const id = fragmentId(match[1] ?? '');
+    // `#` and `#top` scroll to the top of any page.
+    if (id === '' || id.toLowerCase() === 'top') continue;
+    if (ids.has(id) || (deck && ids.has(`s-${id}`))) continue;
+    const current = missing.get(id);
+    if (current === undefined) missing.set(id, { count: 1, at: match.index });
+    else current.count += 1;
+  }
+  return [...missing].map(([id, { count, at }]) =>
+    uiFinding('ui/broken-anchor', {
+      message: `${count} link(s) to "#${id}" match no element on this page`,
+      ...locate.at(at),
+      evidence: `fragment=${id} count=${count}`,
+    }),
+  );
+}
+
 /** ASCII-only lowercase, so every index still lines up with the original. */
 function asciiLower(text: string): string {
   return text.replace(/[A-Z]+/gu, (run) => run.toLowerCase());
@@ -227,6 +261,7 @@ export function quickUiFindings(input: QuickAuditInput): UiFinding[] {
     findings.push(...themeContrastFindings(input.theme.dark, 'dark', '$.theme'));
   }
   findings.push(...wideTableFindings(markup, locate));
+  findings.push(...brokenAnchorFindings(markup, locate));
   findings.push(...longChartLabelFindings(markup, locate));
   if (input.rubric === 'editorial') {
     findings.push(...editorialStructuralFindings(markup, input.ir, (index) => locate.at(index)));

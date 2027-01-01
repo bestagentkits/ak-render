@@ -422,6 +422,7 @@ describe('compose: news-digest schema', () => {
       sources: Record<string, unknown>[];
     };
     // The longest values are all "x…"; give links, images and the chart real shapes.
+    (content as { locale?: string }).locale = 'vi-aaaaaaaa-bbbbbbbb-cccccccc-ddddd';
     const [first] = content.stories;
     if (first === undefined) throw new Error('no story');
     first.url = 'https://example.com/a';
@@ -595,6 +596,14 @@ describe('compose: news-digest links and outline', () => {
     expect(html).toMatch(/Sources?: <span class="ak-cite-group"><a class="ak-cite"/u);
   });
 
+  it('lands every in-page link on an element, the masthead topics included', () => {
+    const html = visibleText(compose(INPUT).result?.html ?? '');
+    const ids = new Set([...html.matchAll(/\sid="([^"]+)"/gu)].map((match) => match[1]));
+    const targets = [...html.matchAll(/<a\b[^<>]*?\shref="#([^"]+)"/gu)].map((match) => match[1]);
+    expect(targets).toContain('ak-sec-topic-1');
+    expect(targets.filter((target) => !ids.has(target))).toEqual([]);
+  });
+
   it('nests section stories and engagement lists under their section heading', () => {
     const html = compose(INPUT).result?.html ?? '';
     const headings = [...html.matchAll(/<h([1-6])[^>]*>(.*?)<\/h\1>/gu)].map(
@@ -607,7 +616,7 @@ describe('compose: news-digest links and outline', () => {
     expect(lists.length).toBe(8);
     for (const [level] of lists) expect(level).toBe(3);
     for (const id of ['topic-1', 'topic-2']) {
-      const start = html.indexOf(`id="${id}"`);
+      const start = html.indexOf(`data-ak-id="${id}"`);
       const section = html.slice(start, html.indexOf('</section>', start));
       expect(section).toMatch(/<h2[^>]*>/u);
       expect(section).toMatch(/<h3 class="ak-story-title"/u);
@@ -617,5 +626,48 @@ describe('compose: news-digest links and outline', () => {
     expect(html).toMatch(
       /<article[^>]*data-prominence="lead"[^>]*><p class="ak-story-kicker">[^<]*<\/p><h2 /u,
     );
+  });
+});
+
+describe('compose: news-digest language', () => {
+  const vietnamese = (locale?: string) =>
+    digest({
+      ...(locale === undefined ? {} : { locale }),
+      issue: { name: 'Bản tin công nghệ hằng ngày' },
+      stories: [
+        story('Các mô hình mới nhất đã được công bố', {
+          summary: 'Nhiều phòng thí nghiệm đưa ra phiên bản rẻ hơn và nhanh hơn trong tuần này.',
+          publishedAt: '2026-10-12',
+          engagement: [{ platform: 'hackernews', likes: 1500, basis: 'inferred' }],
+          sources: ['a'],
+        }),
+      ],
+      insights: [{ text: 'Giá giảm nhanh hơn dự đoán.', basis: 'assessment' }],
+      sources: [{ id: 'a', title: 'Thông báo chính thức', publishedAt: '12/10/2026' }],
+    });
+
+  it('writes the page and its own words in the language of the issue', () => {
+    const outcome = compose(vietnamese('vi'));
+    expect(outcome.diagnostics).toEqual([]);
+    const html = visibleText(outcome.result?.html ?? '');
+    expect(html).toContain('<html lang="vi"');
+    expect(html).toContain('Điểm chính');
+    expect(html).toContain('Nhận định');
+    expect(html).toContain('Tương tác của độc giả');
+    expect(html).toContain('≈1,5k điểm trên Hacker News');
+    expect(html).toContain('ước tính');
+    expect(html).toContain('Đăng ngày 12/10/2026.');
+    for (const english of ['Takeaways', 'Assessment', 'Reader engagement', 'points on']) {
+      expect(html).not.toContain(english);
+    }
+  });
+
+  it('warns when Vietnamese text has no page language, and only then', () => {
+    const outcome = compose(vietnamese());
+    expect(outcome.diagnostics.map((item) => [item.severity, item.path])).toEqual([
+      ['warning', 'spec.meta.locale'],
+    ]);
+    const names = digest({ stories: [story('Đà Nẵng opens a hub, Nguyễn Huệ says so today')] });
+    expect(compose(names).diagnostics).toEqual([]);
   });
 });

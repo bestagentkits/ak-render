@@ -71,6 +71,11 @@ Call `themes` for each preset's mood, best use, fonts and colours, and pass
 
 - Root fields are `version`, `meta`, `theme`, `policy`, `state`, `datasets`,
   `assets`, `blocks`. A block names its type with `type`.
+- Set `meta.locale` (`content.locale` in `compose`) to the language of the
+  text. For `vi` the server writes its own headings and labels in Vietnamese.
+- Link inside a page with `#<section id>`; only a `section` (or a reference
+  entry, `#ref-<id>`) can be a target. The quick audit reports a `#` link with
+  no target, and a strict `publish` refuses it.
 - No raw HTML, CSS or JS exists in the spec. Don't look for an escape hatch.
 - Never invent a number, date, name or finding. Leave the block out or ask.
 - The page stays offline. Allow remote media only when the user asks.

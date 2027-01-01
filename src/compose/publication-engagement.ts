@@ -13,7 +13,9 @@ import { PLATFORM_LABELS } from '../blocks/social/social-fields.js';
 import { METRICS, type Metric, metricNoun } from '../blocks/social/social-render.js';
 import { formatValue } from '../data/format-value.js';
 import type { JsonValue } from '../json.js';
+import type { Chrome, ChromeKey } from '../render/chrome-strings.js';
 import { propMaxLength as cap } from './block-limits.js';
+import type { PublicationLanguage } from './publication-expand.js';
 import type { EngagementObservation, PublicationStory } from './publication-slots.js';
 
 type Platform = EngagementObservation['platform'];
@@ -30,16 +32,14 @@ export function platformKey(observation: EngagementObservation): string {
 }
 
 /** The platform's name as a table title and in a phrase. */
-export function platformName(observation: EngagementObservation): string {
+export function platformName(observation: EngagementObservation, chrome: Chrome): string {
   return observation.platform === 'other'
-    ? (observation.platformName ?? 'another platform')
+    ? (observation.platformName ?? chrome('another platform'))
     : PLATFORM_LABELS[observation.platform];
 }
 
 /** Platforms where reach leads; elsewhere the vote or like count does. */
 const VIEW_LED: ReadonlySet<Platform> = new Set(['x', 'youtube', 'threads', 'linkedin']);
-
-const BASIS_LABELS = { reported: 'reported', inferred: 'inferred' } as const;
 
 interface Row {
   story: PublicationStory;
@@ -48,19 +48,29 @@ interface Row {
 }
 
 /** Counts in the platform's own nouns: "812 points · 341 comments". */
-function countsLine(platform: Platform, observation: EngagementObservation): string {
+function countsLine(
+  platform: Platform,
+  observation: EngagementObservation,
+  { chrome, marks }: PublicationLanguage,
+): string {
   return METRICS.flatMap((metric) => {
     const value = observation[metric];
     if (value === undefined) return [];
-    const shown = formatValue(value, { format: 'compact' });
-    return [
-      `${observation.basis === 'inferred' ? '≈' : ''}${shown} ${metricNoun(platform, metric, value)}`,
-    ];
+    const shown = formatValue(value, { format: 'compact', marks });
+    const noun = chrome(metricNoun(platform, metric, value) as ChromeKey);
+    return [`${observation.basis === 'inferred' ? '≈' : ''}${shown} ${noun}`];
   }).join(' · ');
 }
 
 /** One platform's stories, ranked by its own leading count. */
-function platformList(id: string, name: string, platform: Platform, rows: Row[]): JsonValue {
+function platformList(
+  id: string,
+  name: string,
+  platform: Platform,
+  rows: Row[],
+  language: PublicationLanguage,
+): JsonValue {
+  const { chrome } = language;
   const preference: readonly Metric[] = VIEW_LED.has(platform)
     ? ['views', 'likes', 'replies', 'reposts']
     : ['likes', 'views', 'replies', 'reposts'];
@@ -82,24 +92,30 @@ function platformList(id: string, name: string, platform: Platform, rows: Row[])
     const ranked = row.observation[leading] !== undefined;
     if (ranked) rank += 1;
     const title = ranked ? `${rank}. ${row.story.title}` : row.story.title;
+    const counts = countsLine(platform, row.observation, language);
     const text = [
-      countsLine(platform, row.observation),
-      BASIS_LABELS[row.observation.basis],
-      row.observation.asOf === undefined ? '' : `as of ${row.observation.asOf}`,
+      counts,
+      chrome(row.observation.basis),
+      row.observation.asOf === undefined
+        ? ''
+        : chrome('as of {date}', { date: row.observation.asOf }),
     ]
       .filter((part) => part !== '')
       .join(' · ');
     const href = row.observation.url ?? row.story.url;
     return {
       title: title.length <= titleMax ? title : row.story.title,
-      ...(text.length <= textMax ? { text } : { text: countsLine(platform, row.observation) }),
+      ...(text.length <= textMax ? { text } : { text: counts }),
       ...(href === undefined ? {} : { href }),
     };
   });
   return {
     type: 'digest-list',
     id,
-    title: `${name}, by ${metricNoun(platform, leading, 2)}`,
+    title: chrome('{name}, by {noun}', {
+      name,
+      noun: chrome(metricNoun(platform, leading, 2) as ChromeKey),
+    }),
     items,
   };
 }
@@ -108,7 +124,9 @@ function platformList(id: string, name: string, platform: Platform, rows: Row[])
 export function engagementBlocks(
   stories: readonly PublicationStory[],
   title: string,
+  language: PublicationLanguage,
 ): JsonValue | undefined {
+  const { chrome } = language;
   const byPlatform = new Map<string, Row[]>();
   stories.forEach((story, order) => {
     for (const observation of story.engagement ?? []) {
@@ -127,7 +145,7 @@ export function engagementBlocks(
     const first = (rows[0] as Row).observation;
     const id =
       first.platform === 'other' ? `engagement-other-${++others}` : `engagement-${first.platform}`;
-    return platformList(id, platformName(first), first.platform, rows);
+    return platformList(id, platformName(first, chrome), first.platform, rows, language);
   });
   return {
     type: 'section',
@@ -138,9 +156,14 @@ export function engagementBlocks(
         type: 'text',
         id: 'engagement-note',
         variant: 'caption',
-        text: `Each platform is ranked on its own counts; counts are never added or compared across platforms.${
-          inferred ? ' Inferred counts are the author’s estimates, not platform figures.' : ''
-        }`,
+        text: [
+          chrome(
+            'Each platform is ranked on its own counts; counts are never added or compared across platforms.',
+          ),
+          ...(inferred
+            ? [chrome('Inferred counts are the author’s estimates, not platform figures.')]
+            : []),
+        ].join(' '),
       },
       lists.length === 1
         ? (lists[0] as JsonValue)

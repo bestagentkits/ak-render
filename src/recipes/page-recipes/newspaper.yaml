@@ -46,7 +46,7 @@ blocks:
       - type: social-feed
         posts:
           - platform: x
-            url: '#replace-with-the-post-url'
+            url: replace-with-the-post-url
             author: { name: Replace with the author, handle: replace }
             text: Replace with the post text, as supplied.
             date: '2026-01-01'

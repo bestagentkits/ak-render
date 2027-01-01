@@ -13,7 +13,8 @@ import { DATA_LIMITS } from '../data/dataset-types.js';
 import { CURRENCIES } from '../data/format-value.js';
 import { type DiagnosticBag, pathIndex, pathKey } from '../diagnostics.js';
 import type { JsonValue } from '../json.js';
-import { META_LIMITS } from '../spec/normalize.js';
+import { type Chrome, type ChromeKey, chromeFor } from '../render/chrome-strings.js';
+import { LOCALE_PATTERN, META_LIMITS } from '../spec/normalize.js';
 import { propMaxLength as cap } from './block-limits.js';
 import type { SlotField } from './slot-schema.js';
 
@@ -48,7 +49,12 @@ const PERIOD_MAX = 24;
 /** Keeps chart scales finite; far beyond any real projection. */
 const VALUE_LIMIT = 1e15;
 
-const CHART_TITLE_SUFFIX = ' by scenario';
+const CHART_TITLE: ChromeKey = '{metric} by scenario';
+
+/** The words `CHART_TITLE` adds around a metric name, in the longest language. */
+const CHART_TITLE_ADDS = Math.max(
+  ...['en', 'vi'].map((lang) => chromeFor(lang)(CHART_TITLE, { metric: '' }).length),
+);
 
 /**
  * The metric names the chart axis, the chart title and the final-period
@@ -56,7 +62,7 @@ const CHART_TITLE_SUFFIX = ' by scenario';
  */
 const METRIC_MAX = Math.min(
   cap('chart', 'y', 'label'),
-  cap('chart', 'title') - CHART_TITLE_SUFFIX.length,
+  cap('chart', 'title') - CHART_TITLE_ADDS,
   cap('data-table', 'columns', 'label') - ' ()'.length - PERIOD_MAX,
 );
 
@@ -78,6 +84,13 @@ export const INVESTMENT_REPORT_SLOTS: SlotField = {
       kind: 'string',
       max: cap('hero', 'eyebrow'),
       description: 'Label above the headline. Default "Investment report".',
+    },
+    locale: {
+      kind: 'string',
+      pattern: LOCALE_PATTERN,
+      max: 35,
+      description:
+        'BCP 47 tag of the content, e.g. vi; sets the page language. Headings and labels the report writes itself are Vietnamese for vi, English otherwise. Default en.',
     },
     currency: {
       kind: 'string',
@@ -276,6 +289,7 @@ export interface InvestmentReportContent {
   title: string;
   subtitle?: string;
   eyebrow?: string;
+  locale?: string;
   currency?: (typeof CURRENCIES)[number];
   facts?: Fact[];
   thesis: { summary: string; recommendation?: Recommendation; points?: string[] };
@@ -353,9 +367,14 @@ const RECOMMENDATION_TONE: Readonly<Record<Recommendation, string>> = {
   sell: 'warning',
 };
 
-function titleCase(word: string): string {
-  return `${word.charAt(0).toUpperCase()}${word.slice(1)}`;
-}
+const RECOMMENDATION_LABEL: Readonly<Record<Recommendation, ChromeKey>> = {
+  invest: 'Invest',
+  buy: 'Buy',
+  hold: 'Hold',
+  watch: 'Watch',
+  pass: 'Pass',
+  sell: 'Sell',
+};
 
 /** Copy only the keys that are present, in the order given. */
 function pick<T extends object>(source: T, keys: readonly (keyof T)[]): Record<string, JsonValue> {
@@ -367,7 +386,7 @@ function pick<T extends object>(source: T, keys: readonly (keyof T)[]): Record<s
   return out;
 }
 
-function thesisBlocks(content: InvestmentReportContent): JsonValue[] {
+function thesisBlocks(content: InvestmentReportContent, chrome: Chrome): JsonValue[] {
   const { summary, recommendation, points } = content.thesis;
   const blocks: JsonValue[] = [
     {
@@ -376,8 +395,10 @@ function thesisBlocks(content: InvestmentReportContent): JsonValue[] {
       tone: recommendation === undefined ? 'info' : RECOMMENDATION_TONE[recommendation],
       title:
         recommendation === undefined
-          ? 'Investment thesis'
-          : `Recommendation: ${titleCase(recommendation)}`,
+          ? chrome('Investment thesis')
+          : chrome('Recommendation: {value}', {
+              value: chrome(RECOMMENDATION_LABEL[recommendation]),
+            }),
       text: summary,
     },
   ];
@@ -385,7 +406,7 @@ function thesisBlocks(content: InvestmentReportContent): JsonValue[] {
     blocks.push({
       type: 'list',
       id: 'thesis-points',
-      title: 'Why',
+      title: chrome('Why'),
       items: points.map((text) => ({ text })),
     });
   }
@@ -395,9 +416,10 @@ function thesisBlocks(content: InvestmentReportContent): JsonValue[] {
 function scenarioBlocks(
   scenarios: Scenarios,
   currency: string,
+  chrome: Chrome,
 ): { datasets: Record<string, JsonValue>; block: JsonValue } {
   const format = scenarios.format ?? 'currency';
-  const metric = scenarios.metric ?? 'Value';
+  const metric = scenarios.metric ?? chrome('Value');
   const valueFormat: Record<string, JsonValue> = {
     format,
     ...(format === 'currency' ? { currency } : {}),
@@ -425,25 +447,25 @@ function scenarioBlocks(
     ...(hasNote ? { note: item.note ?? '' } : {}),
   }));
   const columns: JsonValue[] = [
-    { key: 'scenario', label: 'Scenario' },
+    { key: 'scenario', label: chrome('Scenario') },
     ...(hasProbability
-      ? [{ key: 'probability', label: 'Probability', type: 'percent', decimals: 0 }]
+      ? [{ key: 'probability', label: chrome('Probability'), type: 'percent', decimals: 0 }]
       : []),
     { key: 'final', label: `${metric} (${lastPeriod})`, type: 'number', ...valueFormat },
-    ...(hasNote ? [{ key: 'note', label: 'Note' }] : []),
+    ...(hasNote ? [{ key: 'note', label: chrome('Note') }] : []),
   ];
   return {
     datasets: { scenarios: rows, 'scenario-summary': summaryRows },
     block: {
       type: 'section',
       id: 'scenarios',
-      title: scenarios.title ?? 'Scenarios',
+      title: scenarios.title ?? chrome('Scenarios'),
       blocks: [
         {
           type: 'chart',
           id: 'scenarios-chart',
           kind: 'line',
-          title: `${metric}${CHART_TITLE_SUFFIX}`,
+          title: chrome(CHART_TITLE, { metric }),
           dataRef: 'scenarios',
           x: { field: 'period' },
           y: { field: 'value', label: metric, ...valueFormat },
@@ -452,7 +474,7 @@ function scenarioBlocks(
         {
           type: 'data-table',
           id: 'scenarios-table',
-          title: 'Scenario summary',
+          title: chrome('Scenario summary'),
           dataRef: 'scenario-summary',
           columns,
         },
@@ -466,16 +488,17 @@ export function expandInvestmentReport(
   content: InvestmentReportContent,
   theme: string,
 ): Record<string, JsonValue> {
+  const chrome = chromeFor(content.locale);
   const blocks: JsonValue[] = [
     {
       type: 'hero',
-      eyebrow: content.eyebrow ?? 'Investment report',
+      eyebrow: content.eyebrow ?? chrome('Investment report'),
       title: content.title,
       ...(content.subtitle === undefined ? {} : { description: content.subtitle }),
     },
   ];
 
-  const thesis = thesisBlocks(content);
+  const thesis = thesisBlocks(content, chrome);
   if (content.facts !== undefined && content.facts.length > 0) {
     blocks.push({
       type: 'sidebar-layout',
@@ -483,7 +506,7 @@ export function expandInvestmentReport(
         {
           type: 'key-value',
           id: 'facts',
-          title: 'Key facts',
+          title: chrome('Key facts'),
           items: content.facts.map(({ label, value }) => ({ key: label, value })),
         },
       ],
@@ -505,7 +528,7 @@ export function expandInvestmentReport(
 
   let datasets: Record<string, JsonValue> | undefined;
   if (content.scenarios !== undefined) {
-    const scenarios = scenarioBlocks(content.scenarios, content.currency ?? 'USD');
+    const scenarios = scenarioBlocks(content.scenarios, content.currency ?? 'USD', chrome);
     datasets = scenarios.datasets;
     blocks.push(scenarios.block);
   }
@@ -514,7 +537,7 @@ export function expandInvestmentReport(
     blocks.push({
       type: 'risk-matrix',
       id: 'risks',
-      title: 'Risks',
+      title: chrome('Risks'),
       items: content.risks.map(({ area, impact, likelihood, mitigation }) => ({
         area,
         impact,
@@ -528,7 +551,7 @@ export function expandInvestmentReport(
     blocks.push({
       type: 'timeline',
       id: 'milestones',
-      title: 'Milestones',
+      title: chrome('Milestones'),
       items: content.milestones.map((milestone) => pick(milestone, ['when', 'title', 'text'])),
     });
   }
@@ -537,7 +560,7 @@ export function expandInvestmentReport(
     blocks.push({
       type: 'references',
       id: 'sources',
-      title: 'Sources',
+      title: chrome('Sources'),
       items: content.sources.map((source, index) => ({
         id: String(index + 1),
         title: source.title,
@@ -553,6 +576,7 @@ export function expandInvestmentReport(
     meta: {
       title: content.title,
       ...(content.subtitle === undefined ? {} : { description: content.subtitle }),
+      ...(content.locale === undefined ? {} : { locale: content.locale }),
     },
     theme: { preset: theme },
     ...(datasets === undefined ? {} : { datasets }),

@@ -19,7 +19,7 @@
   "evaluator": {
     "id": "ak-render/audit-ui",
     "version": "0.9.0",
-    "rules": "sha256:093419288bb2063cf0b3641e7fca7256e819b7d851037be1b156bc64b3c0bab4",
+    "rules": "sha256:0736d95c2d032924bb4376e156b5825e4c50734f1cd81f1d30b3f213bb4d15d4",
     "preset": "quick",
     "executionSite": "local",
     "network": "blocked",
@@ -92,5 +92,5 @@
   },
   "issuedAt": null,
   "ttlSeconds": null,
-  "digest": "sha256:e132fb573fbd0c864b61684a7060dc9e571b95eb11a1405ddb573450ea2da818"
+  "digest": "sha256:f754733e8f6cf2c7b5b7ea221d3d23b3634fa0293b061c36139d786663960c3c"
 }

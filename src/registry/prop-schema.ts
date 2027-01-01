@@ -571,6 +571,25 @@ function aliasTargets(
   });
 }
 
+/**
+ * Whether a list or map could move to a near-spelled field. A guess that the
+ * field refuses outright (`sources` to a `source` string) only costs another
+ * round. Errors deeper inside the value have their own fixes and do not count.
+ */
+function takesShape(
+  fields: Record<string, PropSchema>,
+  target: string,
+  value: unknown,
+  path: string,
+): boolean {
+  const schema = Object.hasOwn(fields, target) ? fields[target] : undefined;
+  if (schema === undefined || value === null || typeof value !== 'object') return true;
+  const at = pathKey(path, target);
+  const probe = new DiagnosticBag();
+  validateProp(schema, value, at, probe);
+  return probe.errors().every((error) => error.path !== at || fixHintsOf(error).length > 0);
+}
+
 /** The one target an alias stands for: the only required one, else the only one. */
 function soleTarget(fields: Record<string, PropSchema>, targets: string[]): string | undefined {
   const required = targets.filter((target) => fields[target]?.required === true);
@@ -593,9 +612,15 @@ function unknownKeyAdvice(
   if (split !== undefined) return { note: split, fixes: [] };
   const targets = aliasTargets(fields, record, key, path);
   if (targets.length === 0) {
-    const fixes = renameFixHints(key, Object.keys(fields), Object.keys(record));
+    const near = renameFixHints(key, Object.keys(fields), Object.keys(record));
+    const fixes = near.filter(
+      (fix) => !('renameTo' in fix) || takesShape(fields, fix.renameTo, record[key], path),
+    );
     const closest = fixes.flatMap((fix) => ('renameTo' in fix ? [fix.renameTo] : []));
-    return { note: closest.length === 0 ? '' : `; closest: ${closest.join(', ')}`, fixes };
+    if (closest.length > 0) return { note: `; closest: ${closest.join(', ')}`, fixes };
+    const refused = near.flatMap((fix) => ('renameTo' in fix ? [fix.renameTo] : []))[0];
+    const shape = Array.isArray(record[key]) ? 'list' : 'map';
+    return { note: refused === undefined ? '' : `; "${refused}" does not take a ${shape}`, fixes };
   }
   const only = soleTarget(fields, targets);
   const contested = Object.keys(record).some(

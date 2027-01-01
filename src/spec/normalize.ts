@@ -53,6 +53,7 @@ import { validateCondition } from './conditions.js';
 import { resolveEmbeddedAssets } from './embedded-asset-references.js';
 import { type EmbeddedAsset, parseEmbeddedAssets } from './embedded-assets.js';
 import { scanForbiddenKeys } from './forbidden.js';
+import { readsAsVietnamese } from './language-check.js';
 import { migrateSpec } from './migrate.js';
 import { blockedReason } from './network-policy.js';
 import { type ParseOptions, parseSpec } from './parse.js';
@@ -77,7 +78,7 @@ export interface NormalizeResult {
 }
 
 const THEME_PRESET_PATTERN = /^[a-z0-9][a-z0-9-]{0,63}$/;
-const LOCALE_PATTERN = /^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$/;
+export const LOCALE_PATTERN = /^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$/;
 const DEFAULT_THEME_PRESET = 'editorial';
 const THEME_FIELDS: readonly string[] = ['preset', 'extends', 'tokens', 'dark', 'recipes', 'icons'];
 
@@ -1283,6 +1284,17 @@ export function normalizeSpec(input: unknown, options: NormalizeOptions = {}): N
       severity: 'warning',
       path: pathKey('$.assets', id),
       message: `asset "${id}" is not used by any block; remove it so the file does not travel with the page`,
+    });
+  }
+
+  const pageLocale = envelope?.meta.locale ?? 'en';
+  if (!/^vi\b/u.test(pageLocale) && readsAsVietnamese(envelope?.meta.title ?? '', context.nodes)) {
+    bag.add({
+      code: 'SPEC_VALIDATION_ERROR',
+      severity: 'warning',
+      path: '$.meta.locale',
+      message: `the text reads as Vietnamese but the page language is "${pageLocale}": set meta.locale to vi (content.locale in compose)`,
+      details: { fix: 'set meta.locale: vi' },
     });
   }
 

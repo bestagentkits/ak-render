@@ -28,6 +28,15 @@ import { escapeAttribute, escapeText, inlineHtml, inlineParagraphs } from '../..
 import type { RenderContext } from '../../render/render-context.js';
 import { anchor, keepTokensWhole } from './editorial-helpers.js';
 
+/**
+ * A body that opens with a label ("Why it matters: …") takes no drop cap: the
+ * raised letter would split the label's first word.
+ */
+function openingMark(paragraph: string): string {
+  const words = paragraph.replace(/<[^>]*>/gu, '');
+  return /^[^.!?:]{2,40}:(?:\s|$)/u.test(words) ? ' data-ak-opening="label"' : '';
+}
+
 function citations(node: IrNode, context: RenderContext): string {
   const cites = citeIds(node.props.cites);
   if (cites.length === 0) return '';
@@ -81,7 +90,7 @@ export const storyBlock: BlockModule = {
       body: txt({
         maxLength: 6000,
         description:
-          'Story text; blank lines split paragraphs. A lead story opens with a drop cap.',
+          'Story text; blank lines split paragraphs. A lead story opens with a drop cap, unless its body opens with a label.',
       }),
       href: urlProp({ description: 'Makes the headline a link.' }),
       image: urlProp({ asset: 'images', description: 'Local photo or allowlisted URL.' }),
@@ -142,7 +151,7 @@ export const storyBlock: BlockModule = {
         paragraphs.length === 0
           ? ''
           : `<div class="ak-story-body">${paragraphs
-              .map((part) => `<p>${part}</p>`)
+              .map((part, index) => `<p${index === 0 ? openingMark(part) : ''}>${part}</p>`)
               .join('')}</div>`,
         citations(node, context),
       ].join(''),
