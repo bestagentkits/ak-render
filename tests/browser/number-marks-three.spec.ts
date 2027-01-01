@@ -32,6 +32,6 @@ test('the 3D runtime and a slider write with the page language marks', async ({ 
   // The section keeps the tick decimals, read from ticks written with a comma.
   await cloud.locator('.ak-pc-tools input').fill('0');
   await expect(height).toHaveText(/^\d+,\d+ m$/u);
-  await expect(cloud.locator('.ak-pc-status')).toContainText(/above \d+,\d+ m/u);
+  await expect(cloud.locator('.ak-pc-status')).toContainText(/phía trên \d+,\d+ m/u);
   expect(errors).toEqual([]);
 });

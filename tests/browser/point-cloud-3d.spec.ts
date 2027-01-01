@@ -41,6 +41,23 @@ async function posterPoint(page: Page, selector: string) {
 const selectedId = (page: Page) => page.locator('.ak-pc-pick dd').first();
 
 test.describe('point-cloud-3d', { tag: '@gl' }, () => {
+  test('a Vietnamese stats table never scrolls a 320px screen sideways', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 800 });
+    const source = readFileSync(join(fixtureDir, 'point-cloud-3d-depot.yaml'), 'utf8').replace(
+      'meta:\n',
+      'meta:\n  locale: vi\n',
+    );
+    const vi = compile(source, {
+      source: 'point-cloud-3d-depot',
+      pointCloudResolver: createPointCloudResolver(fixtureDir),
+    }).html;
+    await page.goto(`file://${workspace.write('point-cloud-narrow-vi', vi)}`);
+    await ready(page);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      320,
+    );
+  });
+
   test('draws a bounded share of 100,000 points in one call and says how many', async ({
     page,
   }) => {

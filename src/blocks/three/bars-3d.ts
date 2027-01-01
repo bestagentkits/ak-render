@@ -20,6 +20,7 @@ import {
   txt,
 } from '../../registry/define-helpers.js';
 import { element, nodeAttributes, stringProp, titleHeader } from '../../render/block-helpers.js';
+import { type Chrome, chromeFor } from '../../render/chrome-strings.js';
 import { escapeAttribute, escapeText } from '../../render/escape.js';
 import type { RenderContext } from '../../render/render-context.js';
 import { type BarsMode, barExtents, type Extent, niceTicks, valueDomain } from './bars-layout.js';
@@ -382,10 +383,11 @@ export function barsTable(
   marks?: NumberMarks,
 ): string {
   const { mode, categories, series, values } = model;
+  const chrome = chromeFor(marks?.language);
   const head = series.map(
     (entry) => `<th scope="col" class="ak-num">${escapeText(entry.label)}</th>`,
   );
-  if (mode === 'stacked') head.push('<th scope="col" class="ak-num">Total</th>');
+  if (mode === 'stacked') head.push(`<th scope="col" class="ak-num">${chrome('Total')}</th>`);
   const body = categories.map((category, c) => {
     const row = values[c] ?? [];
     const cells = series.map((entry, s) => {
@@ -410,7 +412,7 @@ export function barsTable(
   });
   return `<div class="ak-table-wrap ak-bars-data"><table><caption class="ak-sr">${escapeText(
     caption,
-  )}</caption><thead><tr><th scope="col">Category</th>${head.join(
+  )}</caption><thead><tr><th scope="col">${chrome('Category')}</th>${head.join(
     '',
   )}</tr></thead><tbody>${foldRows(body)}</tbody></table></div>${foldDisclosure(body.length, marks)}`;
 }
@@ -418,7 +420,7 @@ export function barsTable(
 /** A series without a tone takes its hue slot, so a dozen series stay apart in color. */
 const hueOf = (entry: Entry) => (entry.hue === undefined ? '' : ` data-series="${entry.hue}"`);
 
-function legend(series: Entry[], active: string): string {
+function legend(series: Entry[], active: string, chrome: Chrome): string {
   const items = series
     .map(
       (entry) =>
@@ -429,7 +431,7 @@ function legend(series: Entry[], active: string): string {
         )}"${hueOf(entry)}></span>${escapeText(entry.label)}</button>`,
     )
     .join('');
-  return `<div class="ak-bars-legend" role="group" aria-label="Series"><button type="button" disabled data-ak-bars-filter="" aria-pressed="${series.some((entry) => entry.id === active) ? 'false' : 'true'}">All</button>${items}</div>`;
+  return `<div class="ak-bars-legend" role="group" aria-label="${chrome('Series')}"><button type="button" disabled data-ak-bars-filter="" aria-pressed="${series.some((entry) => entry.id === active) ? 'false' : 'true'}">${chrome('All')}</button>${items}</div>`;
 }
 
 function renderBars(node: IrNode, context: RenderContext): string {
@@ -453,7 +455,7 @@ function renderBars(node: IrNode, context: RenderContext): string {
     }),
     [
       titleHeader(node),
-      legend(model.series, typeof filter === 'string' ? filter : ''),
+      legend(model.series, typeof filter === 'string' ? filter : '', chromeFor(marks.language)),
       `<div class="ak-3d-stage">${barsPoster(model, summary, unit, marks)}</div>`,
       `<figcaption class="ak-3d-caption">${escapeText(summary)}</figcaption>`,
       barsTable(model, summary, unit, typeof initial === 'string' ? initial : '', marks),

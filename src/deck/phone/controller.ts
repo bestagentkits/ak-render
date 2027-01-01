@@ -1,11 +1,17 @@
+import { localizeChromeRuntime } from '../../render/chrome-runtime.js';
+import { chromeFor } from '../../render/chrome-strings.js';
+
 /** The whole LAN page. It has no deck bytes, pairing key or external dependencies. */
-export function controller(nonce: string): string {
-  return `<!doctype html>
-<html lang="en"><head>
+export function controller(nonce: string, lang?: string): string {
+  const chrome = chromeFor(lang);
+  // The language of the words on the page: one without a table reads in English.
+  const pageLang = chrome('Slide remote') === 'Slide remote' ? 'en' : lang;
+  const page = `<!doctype html>
+<html lang="${pageLang}"><head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark">
-<title>Slide remote</title>
+<title>${chrome('Slide remote')}</title>
 <style nonce="${nonce}">
 *{box-sizing:border-box}
 [hidden]{display:none!important}
@@ -43,27 +49,28 @@ svg{width:34px;height:34px}
 .clock strong{font-size:clamp(17px,5vw,22px);display:block}
 #notes{white-space:pre-wrap;overflow-wrap:anywhere;font-size:18px;line-height:1.55;margin-top:8px}
 #hint{color:#b4bbca;font-size:14px;margin-top:16px}
+@media (max-width:359px){:lang(vi) .nav button{padding-inline:12px;font-size:17px;white-space:nowrap}:lang(vi) label{letter-spacing:.02em}:lang(vi) #jump{padding-inline:8px}:lang(vi) #timer{white-space:nowrap;padding-inline:10px}:lang(vi) #link{white-space:nowrap}:lang(vi) .clock{gap:8px}:lang(vi) .clock .small{white-space:nowrap;letter-spacing:.02em;font-size:12px}}
 </style></head><body><main>
-<header><h1>Slide remote</h1><span role="status" id="link">Connecting</span></header>
-<p id="tip">Connecting to the presenter…</p><strong id="code"></strong>
+<header><h1>${chrome('Slide remote')}</h1><span role="status" id="link">${chrome('Connecting')}</span></header>
+<p id="tip">${chrome('Connecting to the presenter…')}</p><strong id="code"></strong>
 <section id="stage" hidden>
 <div class="bar" aria-live="polite"><div><span id="position"></span><span id="count"></span></div><span id="reveal"></span></div>
-<progress aria-label="Slide progress" id="progress"></progress>
+<progress aria-label="${chrome('Slide progress')}" id="progress"></progress>
 <fieldset disabled>
 <div class="nav">
-<button id="back"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M27 16H5L16 5M5 16l11 11" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>Back</button>
-<button id="next"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M5 16H27L16 5M27 16L16 27" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>Next</button>
+<button id="back"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M27 16H5L16 5M5 16l11 11" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>${chrome('Back')}</button>
+<button id="next"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M5 16H27L16 5M27 16L16 27" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>${chrome('Next')}</button>
 </div>
 <div class="row">
-<label for="jump">Jump to</label><input id="jump" type="number" min="1" inputmode="numeric" required placeholder="Slide"><button id="go">Go</button>
+<label for="jump">${chrome('Jump to')}</label><input id="jump" type="number" min="1" inputmode="numeric" required placeholder="${chrome('Slide')}"><button id="go">${chrome('Go')}</button>
 </div>
 <div class="row clock">
-<div><span class="small">Elapsed</span><strong id="elapsed"></strong></div>
-<div><span class="small">Left</span><strong id="left"></strong></div>
-<button id="timer">Start</button>
+<div><span class="small">${chrome('Elapsed')}</span><strong id="elapsed"></strong></div>
+<div><span class="small">${chrome('Left')}</span><strong id="left"></strong></div>
+<button id="timer">${chrome('Start')}</button>
 </div>
 </fieldset>
-<section id="shared" hidden><h2>Speaker notes</h2><p id="notes" dir="auto"></p></section>
+<section id="shared" hidden><h2>${chrome('Speaker notes')}</h2><p id="notes" dir="auto"></p></section>
 <p id="hint" role="status"></p>
 </section></main>
 <script nonce="${nonce}">
@@ -199,4 +206,5 @@ svg{width:34px;height:34px}
   poll();
 }());
 </script></body></html>`;
+  return localizeChromeRuntime(page, lang);
 }

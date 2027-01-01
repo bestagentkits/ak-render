@@ -64,7 +64,7 @@ export const carouselBlock: BlockModule = {
         class: 'ak-block ak-carousel',
         'data-ak-carousel-root': 'true',
         role: 'group',
-        'aria-roledescription': 'carousel',
+        'aria-roledescription': chrome('carousel'),
         'aria-label': label,
       }),
       [

@@ -26,6 +26,7 @@ import {
   txt,
 } from '../../registry/define-helpers.js';
 import { element, nodeAttributes, stringProp, titleHeader } from '../../render/block-helpers.js';
+import { chromeFor } from '../../render/chrome-strings.js';
 import { escapeAttribute, escapeText } from '../../render/escape.js';
 import type { RenderContext } from '../../render/render-context.js';
 import { project, type SceneCamera, type Vec3 } from './scene-fallback.js';
@@ -591,18 +592,28 @@ function legend(model: TerrainModel, uid: string, marks: NumberMarks): string {
       )}</text>`;
     })
     .join('');
+  const chrome = chromeFor(marks.language);
+  const range = {
+    from: elevationText(field.min, unit, marks),
+    to: elevationText(field.max, unit, marks),
+  };
   const facts = [
-    `Elevation ${elevationText(field.min, unit, marks)} to ${elevationText(field.max, unit, marks)}`,
+    chrome('Elevation {from} to {to}', range),
     interval > 0
-      ? `contours every ${elevationText(interval, unit, marks)}, heavier every ${elevationText(interval * 5, unit, marks)}`
-      : 'no contours',
+      ? chrome('contours every {interval}, heavier every {major}', {
+          interval: elevationText(interval, unit, marks),
+          major: elevationText(interval * 5, unit, marks),
+        })
+      : chrome('no contours'),
     model.layout.exaggeration !== null
-      ? `vertical scale ×${withMarks(String(model.layout.exaggeration), marks)}`
+      ? chrome('vertical scale ×{factor}', {
+          factor: withMarks(String(model.layout.exaggeration), marks),
+        })
       : '',
-    `${field.cols} × ${field.rows} samples`,
+    chrome('{cols} × {rows} samples', { cols: field.cols, rows: field.rows }),
   ].filter((f) => f !== '');
   return `<div class="ak-tr-legend"><svg class="ak-tr-ramp" viewBox="0 0 320 44" role="img" aria-label="${escapeAttribute(
-    `Colour scale, low to high: ${elevationText(field.min, unit, marks)} to ${elevationText(field.max, unit, marks)}`,
+    chrome('Colour scale, low to high: {from} to {to}', range),
   )}"><defs><linearGradient id="ak-tr-ramp-${uid}">${gradient}</linearGradient></defs><rect x="8" y="4" width="304" height="14" rx="4" fill="url(#ak-tr-ramp-${uid})"/>${ticksSvg}</svg><p class="ak-tr-facts">${escapeText(facts.join(' · '))}</p></div>`;
 }
 
@@ -623,7 +634,7 @@ function markList(model: TerrainModel, selected: string, marks: NumberMarks): st
       )}</span></span>${note}</button></li>`;
     })
     .join('');
-  return `<ol class="ak-3d-objects ak-3d-hotspots ak-tr-marks" aria-label="Places">${items}</ol>`;
+  return `<ol class="ak-3d-objects ak-3d-hotspots ak-tr-marks" aria-label="${chromeFor(marks.language)('Places')}">${items}</ol>`;
 }
 
 export function renderTerrain(node: IrNode, context: RenderContext): string {

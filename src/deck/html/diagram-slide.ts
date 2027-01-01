@@ -3,24 +3,31 @@
  * An audience needs neither: a slide names each component by its label.
  */
 
-const NOTE =
-  '<p class="ak-caption">Rendered as a structured fallback because no diagram adapter is configured.</p>';
+import type { Chrome } from '../../render/chrome-strings.js';
+
 const NODE = /<span class="ak-flow-name">([^<]*)<\/span><code>([^<]*)<\/code>/gu;
 
-export function slideDiagram(markup: string): string {
+/** `chrome` is the deck's: the fallback wrote these words in that language. */
+export function slideDiagram(markup: string, chrome: Chrome): string {
   if (!markup.includes('data-ak-diagram-fallback')) return markup;
   const names = new Map([...markup.matchAll(NODE)].map((m) => [m[2] ?? '', m[1] ?? '']));
   const named = (id: string): string => names.get(id) ?? id;
+  // The three are fixed chrome words, with nothing a pattern reads as syntax.
+  const note = chrome(
+    'Rendered as a structured fallback because no diagram adapter is configured.',
+  );
+  const to = chrome('to');
+  const thenTo = chrome('then to {label}', { label: '' });
   return markup
-    .replace(NOTE, '')
+    .replace(`<p class="ak-caption">${note}</p>`, '')
     .replace(NODE, '<span class="ak-flow-name">$1</span>')
     .replace(
-      /(<li>|<\/span><span class="ak-sr">to<\/span>)<code>([^<]*)<\/code>/gu,
+      new RegExp(`(<li>|</span><span class="ak-sr">${to}</span>)<code>([^<]*)</code>`, 'gu'),
       (_all, before: string, id: string) =>
         `${before}<span class="ak-flow-name">${named(id)}</span>`,
     )
     .replace(
-      /(<span class="ak-sr">then to )([^<]*)(<\/span>)/gu,
+      new RegExp(`(<span class="ak-sr">${thenTo})([^<]*)(</span>)`, 'gu'),
       (_all, open: string, id: string, close: string) => `${open}${named(id)}${close}`,
     );
 }

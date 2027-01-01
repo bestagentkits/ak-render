@@ -178,7 +178,11 @@ export function lodOrder(indices: readonly number[], cube: (i: number) => Vec3):
   return out;
 }
 
-export function cloudLayout(node: IrNode, file: PointCloudColumns | undefined): CloudLayout {
+export function cloudLayout(
+  node: IrNode,
+  file: PointCloudColumns | undefined,
+  intensityLabel = 'Intensity',
+): CloudLayout {
   const columns = cloudColumns(node, file);
   const count = Math.min(columns.x.length, columns.y.length, columns.z.length);
   const axes = record(node.props.axes);
@@ -192,7 +196,7 @@ export function cloudLayout(node: IrNode, file: PointCloudColumns | undefined): 
   }
   const intensity = columns.intensity ? columns.intensity.slice(0, count) : null;
   const intensityScale = intensity
-    ? axisScale(intensity, { label: 'Intensity', ...record(axes.intensity) })
+    ? axisScale(intensity, { label: intensityLabel, ...record(axes.intensity) })
     : null;
 
   const clipped = new Uint8Array(count);

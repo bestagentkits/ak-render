@@ -20,6 +20,7 @@ import {
   stringProp,
   titleHeader,
 } from '../../render/block-helpers.js';
+import { type Chrome, chromeFor } from '../../render/chrome-strings.js';
 import { escapeText, renderAttributes } from '../../render/escape.js';
 import type { RenderContext } from '../../render/render-context.js';
 import { FILTER_BAR_TYPE } from '../controls/control-shared.js';
@@ -105,15 +106,15 @@ function caption(node: IrNode): string {
   return `<caption>${escapeText(text)}</caption>`;
 }
 
-function tools(node: IrNode, rows: number): string {
-  const label = stringProp(node, 'title', 'table');
+function tools(node: IrNode, rows: number, chrome: Chrome): string {
+  const label = stringProp(node, 'title', chrome('table'));
   // Node ids are unique on the page, so the input id is too.
   const id = `${node.id}-search`;
   return [
     '<div class="ak-dt-tools">',
-    `<label${renderAttributes({ class: 'ak-dt-search', for: id })}><span class="ak-sr">Search ${escapeText(label)}</span>`,
-    `<input${renderAttributes({ id, type: 'search', placeholder: 'Search rows', autocomplete: 'off', 'data-ak-dt-search': true })} /></label>`,
-    `<p class="ak-dt-count" data-ak-dt-count>${rows} rows</p>`,
+    `<label${renderAttributes({ class: 'ak-dt-search', for: id })}><span class="ak-sr">${chrome('Search {label}', { label: escapeText(label) })}</span>`,
+    `<input${renderAttributes({ id, type: 'search', placeholder: chrome('Search rows'), autocomplete: 'off', 'data-ak-dt-search': true })} /></label>`,
+    `<p class="ak-dt-count" data-ak-dt-count>${chrome('{count} rows', { count: rows })}</p>`,
     '</div>',
   ].join('');
 }
@@ -132,6 +133,7 @@ function filteredByBar(node: IrNode, context: RenderContext): boolean {
 
 function render(node: IrNode, context: RenderContext): string {
   const marks = numberMarks(context.ir.meta.locale);
+  const chrome = chromeFor(context.ir.meta.locale);
   const columns = resolveColumns(node).map((column) => ({
     ...column,
     format: { ...column.format, marks },
@@ -166,9 +168,9 @@ function render(node: IrNode, context: RenderContext): string {
   const searchable = rows.length > SEARCH_THRESHOLD && !filteredByBar(node, context);
   const empty =
     rows.length === 0
-      ? '<p class="ak-dt-empty">No rows.</p>'
+      ? `<p class="ak-dt-empty">${chrome('No rows.')}</p>`
       : searchable
-        ? '<p class="ak-dt-empty" data-ak-dt-empty hidden>No rows match the search.</p>'
+        ? `<p class="ak-dt-empty" data-ak-dt-empty hidden>${chrome('No rows match the search.')}</p>`
         : '';
   return element(
     'section',
@@ -179,7 +181,7 @@ function render(node: IrNode, context: RenderContext): string {
     }),
     [
       titleHeader(node),
-      searchable ? tools(node, rows.length) : '',
+      searchable ? tools(node, rows.length, chrome) : '',
       `<div class="ak-table-wrap"><table>${caption(node)}<thead><tr>${head}</tr></thead><tbody>${body}</tbody>${foot}</table></div>`,
       empty,
     ].join(''),

@@ -23,6 +23,7 @@ import {
   txt,
 } from '../../registry/define-helpers.js';
 import { element, nodeAttributes, stringProp, titleHeader } from '../../render/block-helpers.js';
+import { type Chrome, type ChromeKey, chromeFor } from '../../render/chrome-strings.js';
 import { escapeAttribute, escapeText } from '../../render/escape.js';
 import type { RenderContext } from '../../render/render-context.js';
 import {
@@ -109,7 +110,22 @@ export interface MorphTarget {
   description: string;
 }
 
-export function targetsOf(node: IrNode): MorphTarget[] {
+/** What an unlabelled target is called; translated like any other compiler word. */
+const SHAPE_NAMES: Readonly<Record<string, ChromeKey>> = {
+  sphere: 'Sphere',
+  cube: 'Cube',
+  capsule: 'Capsule',
+  cylinder: 'Cylinder',
+  cone: 'Cone',
+  gem: 'Gem',
+  blob: 'Blob',
+  star: 'Star',
+  torus: 'Torus',
+  knot: 'Knot',
+  twist: 'Twist',
+};
+
+export function targetsOf(node: IrNode, chrome: Chrome = chromeFor(undefined)): MorphTarget[] {
   const raw = node.props.targets;
   const rows = Array.isArray(raw) ? (raw.filter(isPlainObject) as Row[]) : [];
   return rows.map((row) => {
@@ -117,7 +133,11 @@ export function targetsOf(node: IrNode): MorphTarget[] {
     return {
       id: String(row.id),
       label:
-        typeof row.label === 'string' ? row.label : shape.charAt(0).toUpperCase() + shape.slice(1),
+        typeof row.label === 'string'
+          ? row.label
+          : SHAPE_NAMES[shape]
+            ? chrome(SHAPE_NAMES[shape])
+            : shape,
       shape,
       tone: typeof row.tone === 'string' ? row.tone : 'accent',
       description: typeof row.description === 'string' ? row.description : '',
@@ -152,8 +172,8 @@ export function morphCamera(): SceneCamera {
 }
 
 /** Everything the runtime mounts, resolved at compile time. */
-export function morphConfig(node: IrNode, state: Row): Record<string, JsonValue> {
-  const targets = targetsOf(node);
+export function morphConfig(node: IrNode, state: Row, chrome: Chrome): Record<string, JsonValue> {
+  const targets = targetsOf(node, chrome);
   const camera = morphCamera();
   const duration = typeof node.props.duration === 'number' ? node.props.duration : DEFAULT_DURATION;
   const mode = typeof node.props.timeline === 'string' ? node.props.timeline : 'loop';
@@ -326,7 +346,7 @@ export function morphGlyph(target: MorphTarget): string {
   )}">${facePaths(faces, (n) => Math.round(n * 2) / 2)}</g></svg>`;
 }
 
-function targetList(targets: readonly MorphTarget[], current: number): string {
+function targetList(targets: readonly MorphTarget[], current: number, chrome: Chrome): string {
   const items = targets
     .map((target, i) => {
       const note =
@@ -340,12 +360,13 @@ function targetList(targets: readonly MorphTarget[], current: number): string {
       )}</span>${note}</span></button></li>`;
     })
     .join('');
-  return `<ol class="ak-3d-objects ak-mo-targets" aria-label="Shapes">${items}</ol>`;
+  return `<ol class="ak-3d-objects ak-mo-targets" aria-label="${chrome('Shapes')}">${items}</ol>`;
 }
 
 export function renderMorph(node: IrNode, context: RenderContext): string {
-  const config = morphConfig(node, context.ir.state);
-  const targets = targetsOf(node);
+  const chrome = chromeFor(context.ir.meta.locale);
+  const config = morphConfig(node, context.ir.state, chrome);
+  const targets = targetsOf(node, chrome);
   const morph = config.morph as Row;
   const current = typeof morph.initial === 'number' ? morph.initial : 0;
   const summary = stringProp(node, 'summary');
@@ -365,7 +386,7 @@ export function renderMorph(node: IrNode, context: RenderContext): string {
       titleHeader(node),
       `<div class="ak-3d-stage">${shown ? morphPoster(shown, summary, uid) : ''}</div>`,
       `<figcaption class="ak-3d-caption">${escapeText(summary)}<span class="ak-mo-meta">${escapeText(sequence)}</span></figcaption>`,
-      targetList(targets, current),
+      targetList(targets, current, chrome),
     ].join(''),
   );
 }

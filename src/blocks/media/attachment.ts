@@ -113,7 +113,7 @@ function render(
   return [
     `<figure${renderAttributes(nodeAttributes(node, { class: 'ak-block ak-attachment' }))}>`,
     `<a${link}>`,
-    `<span class="ak-attachment-badge" aria-hidden="true">${escapeText(file.badge || 'FILE')}</span>`,
+    `<span class="ak-attachment-badge" aria-hidden="true">${escapeText(file.badge || chrome('FILE'))}</span>`,
     `<span class="ak-attachment-body"><span class="ak-attachment-name">${escapeText(file.name)}</span>`,
     `<span class="ak-attachment-meta">${escapeText([...file.meta, action].join(' · '))}</span></span>`,
     `<svg class="ak-attachment-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v12m-5-5 5 5 5-5M5 20h14"/></svg>`,

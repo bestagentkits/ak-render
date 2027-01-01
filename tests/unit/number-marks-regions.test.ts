@@ -63,7 +63,7 @@ describe('figures in the other 3D blocks', () => {
 
   it('writes terrain elevations and scale with the page marks', () => {
     const text = render('vi', terrain);
-    expect(text).toContain('vertical scale ×1,5');
+    expect(text).toContain('tỷ lệ chiều đứng ×1,5');
     expect(text).not.toMatch(/\d\.\d+ m/u);
     expect(text).toMatch(/\d,\d+ m/u);
     expect(render('en', terrain)).toContain('vertical scale ×1.5');
@@ -75,7 +75,7 @@ describe('figures in the other 3D blocks', () => {
   });
 
   it('groups the folded row count with the page marks', () => {
-    expect(render('vi', network)).toContain('Show 1.080 more rows');
+    expect(render('vi', network)).toContain('Hiện thêm 1.080 dòng');
     expect(render('en', network)).toContain('Show 1,080 more rows');
   });
 
@@ -87,7 +87,7 @@ describe('figures in the other 3D blocks', () => {
       axes: { x: { label: 'A' }, y: { label: 'B' }, z: { label: 'C' } },
       data: { x: axis, y: axis, z: axis },
     };
-    expect(render('vi', scatter)).toContain('Show 1.080 more rows');
+    expect(render('vi', scatter)).toContain('Hiện thêm 1.080 dòng');
     expect(render('en', scatter)).toContain('Show 1,080 more rows');
   });
 

@@ -52,6 +52,7 @@ import type { PresetEntry } from '../theme/presets.js';
 import { builtinThemeCatalog, type ThemeCatalog } from '../theme/theme-catalog.js';
 import { type RenderContext, renderNode } from './blocks.js';
 import { localizeChromeRuntime } from './chrome-runtime.js';
+import { chromeFor } from './chrome-strings.js';
 import { CITE_MARKUP } from './citations.js';
 import { DIAGRAM_VIEWER_MARKUP } from './diagram-viewer.js';
 import { assembleDocument } from './document.js';
@@ -287,7 +288,11 @@ function buildCss(
   for (const feature of moduleFeatures) sheets.push(feature.css);
   if (usesIcons) sheets.push(ICON_CSS);
   // Recipes restyle feature surfaces, so they follow every feature sheet.
-  const recipes = recipeCss(theme.recipes, features);
+  // The one word a skin writes: the technical skin's section tab.
+  const recipes = recipeCss(theme.recipes, features).replaceAll(
+    'content:"SEC. "',
+    `content:"${chromeFor(ir.meta.locale)('SEC. ')}"`,
+  );
   if (recipes !== '') sheets.push(recipes);
   // Motion recipes are keyed on their own attribute and follow the feature
   // sheets they animate; the theme still overrides their duration.

@@ -24,6 +24,7 @@ import {
 } from '../../registry/define-helpers.js';
 import type { PropSchema } from '../../registry/prop-schema.js';
 import { element, nodeAttributes, stringProp, titleHeader } from '../../render/block-helpers.js';
+import { type Chrome, chromeFor } from '../../render/chrome-strings.js';
 import { escapeAttribute, escapeText } from '../../render/escape.js';
 import type { RenderContext } from '../../render/render-context.js';
 import {
@@ -557,7 +558,7 @@ export function productPoster(model: ProductModel, label: string): string {
     label,
   )}" preserveAspectRatio="xMidYMid meet">${shadow}${marks}${pins}</svg>`;
 }
-function variantControl(node: IrNode, current: string): string {
+function variantControl(node: IrNode, current: string, chrome: Chrome): string {
   const variants = rows(node, 'variants');
   if (variants.length === 0) return '';
   const options = variants
@@ -568,10 +569,10 @@ function variantControl(node: IrNode, current: string): string {
       )}</option>`;
     })
     .join('');
-  return `<label class="ak-3d-control ak-product-variant"><span class="ak-3d-control-label">Finish</span><select disabled data-ak-product-variant>${options}</select></label>`;
+  return `<label class="ak-3d-control ak-product-variant"><span class="ak-3d-control-label">${chrome('Finish')}</span><select disabled data-ak-product-variant>${options}</select></label>`;
 }
 
-function finishList(node: IrNode, current: string): string {
+function finishList(node: IrNode, current: string, chrome: Chrome): string {
   const variants = rows(node, 'variants');
   if (variants.length === 0) return '';
   const items = variants
@@ -581,7 +582,7 @@ function finishList(node: IrNode, current: string): string {
       return `<li${id === current ? ' aria-current="true"' : ''}>${name}</li>`;
     })
     .join('');
-  return `<div class="ak-product-finishes"><span class="ak-3d-control-label">Finishes</span><ul>${items}</ul></div>`;
+  return `<div class="ak-product-finishes"><span class="ak-3d-control-label">${chrome('Finishes')}</span><ul>${items}</ul></div>`;
 }
 
 function hotspotList(hotspots: readonly PlacedHotspot[], selected: string): string {
@@ -608,9 +609,10 @@ export function renderProduct(node: IrNode, context: RenderContext): string {
   const selected = stateValue(node, 'bind', state);
   const variant = model.variant === undefined ? '' : String(model.variant.id);
   const exploded = isExploded(stateValue(node, 'explodeBind', state));
+  const chrome = chromeFor(context.ir.meta.locale);
   const controls = [
-    variantControl(node, variant),
-    `<div class="ak-3d-control" role="group" aria-label="View"><button type="button" disabled data-ak-product-explode aria-pressed="${exploded}">Exploded view</button><button type="button" disabled data-ak-product-reset>Reset view</button></div>`,
+    variantControl(node, variant, chrome),
+    `<div class="ak-3d-control" role="group" aria-label="${chrome('View')}"><button type="button" disabled data-ak-product-explode aria-pressed="${exploded}">${chrome('Exploded view')}</button><button type="button" disabled data-ak-product-reset>${chrome('Reset view')}</button></div>`,
   ].join('');
   return element(
     'figure',
@@ -625,7 +627,7 @@ export function renderProduct(node: IrNode, context: RenderContext): string {
       `<div class="ak-3d-controls">${controls}</div>`,
       `<div class="ak-3d-stage">${productPoster(model, summary)}</div>`,
       `<figcaption class="ak-3d-caption">${escapeText(summary)}</figcaption>`,
-      finishList(node, variant),
+      finishList(node, variant, chrome),
       hotspotList(model.hotspots, typeof selected === 'string' ? selected : ''),
     ].join(''),
   );

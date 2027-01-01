@@ -12,6 +12,8 @@ import { inlinePlainText } from '../../inline-text.js';
 import type { IrDocument } from '../../ir.js';
 import type { JsonValue } from '../../json.js';
 import { MOTION_EASINGS } from '../../motion/recipes.js';
+import { localizeChromeRuntime } from '../../render/chrome-runtime.js';
+import { type Chrome, type ChromeKey, chromeFor } from '../../render/chrome-strings.js';
 import { escapeAttribute, escapeText, serializeJsonForScript } from '../../render/escape.js';
 import { embeddedFamilies, embeddedFontCss } from '../../render/font-faces.js';
 import {
@@ -121,72 +123,64 @@ const button = (
   attributes = '',
 ): string =>
   `<button type="button" data-ak-do="${name}" aria-label="${label}" title="${label}"${toggle ? ' aria-pressed="false"' : ''}${attributes}>${inner}</button>`;
-/** What the phone's "More" panel shows, in the languages besides English. */
-const MENU_WORDS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
-  vi: {
-    'More controls': 'Điều khiển khác',
-    Autoplay: 'Tự động phát',
-    Loop: 'Lặp lại',
-    'Black screen': 'Màn hình đen',
-    'Light or dark': 'Sáng hoặc tối',
-    Fullscreen: 'Toàn màn hình',
-    'Keyboard shortcuts': 'Phím tắt',
-  },
-};
-
-/** The presenting bar, its "More" panel named in the deck's language. */
-function controls(lang: string | undefined): string {
-  const words = MENU_WORDS[(lang ?? '').toLowerCase().split(/[-_]/u)[0] ?? ''];
-  const say = (name: string): string => words?.[name] ?? name;
+/** The presenting bar, its words in the deck's language; the keys stay as typed. */
+function controls(chrome: Chrome): string {
   /** A control a phone moves into the "More" panel, where it shows its name. */
-  const extra = (name: string, label: string, inner: string, toggle = false): string => {
-    const [, title = label, key = ''] = /^(.*?)( \(.*\))?$/u.exec(label) ?? [];
-    return button(name, `${say(title)}${key}`, inner, toggle, ` data-ak-name="${say(title)}"`);
-  };
+  const extra = (
+    name: string,
+    word: ChromeKey,
+    key: string,
+    inner: string,
+    toggle = false,
+  ): string =>
+    button(name, `${chrome(word)} (${key})`, inner, toggle, ` data-ak-name="${chrome(word)}"`);
   return [
-    '<nav class="ak-bar" aria-label="Presentation controls" hidden>',
-    button('prev', 'Previous (Left arrow)', icon('M15 5l-7 7 7 7')),
-    button('jump', 'Jump to a slide', ''),
-    button('next', 'Next (Right arrow or Space)', icon('M9 5l7 7-7 7')),
+    `<nav class="ak-bar" aria-label="${chrome('Presentation controls')}" hidden>`,
+    button('prev', chrome('Previous (Left arrow)'), icon('M15 5l-7 7 7 7')),
+    button('jump', chrome('Jump to a slide'), ''),
+    button('next', chrome('Next (Right arrow or Space)'), icon('M9 5l7 7-7 7')),
     '<i></i>',
     button(
       'overview',
-      'Overview (O)',
+      chrome('Overview (O)'),
       icon('M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z'),
       true,
     ),
     // Ahead of the controls it opens, so Tab goes from it into them.
     button(
       'more',
-      say('More controls'),
+      chrome('More controls'),
       icon('M5 12h.01M12 12h.01M19 12h.01'),
       false,
       ' aria-expanded="false" aria-controls="ak-more-controls"',
     ),
     '<span class="ak-extra" id="ak-more-controls" role="group" aria-label="' +
-      say('More controls') +
+      chrome('More controls') +
       '">',
-    extra('autoplay', 'Autoplay (A)', icon('M7 5l12 7-12 7z'), true),
+    extra('autoplay', 'Autoplay', 'A', icon('M7 5l12 7-12 7z'), true),
     extra(
       'loop',
-      'Loop (L)',
+      'Loop',
+      'L',
       icon('M17 3l3 3-3 3M4 11V9a3 3 0 013-3h13M7 21l-3-3 3-3M20 13v2a3 3 0 01-3 3H4'),
       true,
     ),
-    extra('blackout', 'Black screen (B)', icon('M3 5h18v12H3zM8 21h8M4 6l16 10'), true),
+    extra('blackout', 'Black screen', 'B', icon('M3 5h18v12H3zM8 21h8M4 6l16 10'), true),
     extra(
       'theme',
-      'Light or dark (T)',
+      'Light or dark',
+      'T',
       icon('M12 3a9 9 0 100 18 9 9 0 000-18zM12 3v18M12 8l6-3M12 13l8-4M12 18l7-4'),
     ),
-    extra('fullscreen', 'Fullscreen (F)', icon('M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5'), true),
-    extra('help', 'Keyboard shortcuts (?)', '<span aria-hidden="true">?</span>'),
+    extra('fullscreen', 'Fullscreen', 'F', icon('M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5'), true),
+    extra('help', 'Keyboard shortcuts', '?', '<span aria-hidden="true">?</span>'),
     '</span>',
     '</nav>',
   ].join('');
 }
 
-const SHORTCUTS: readonly (readonly [string, string])[] = [
+/** Key names as a keyboard prints them, then what they do. */
+const SHORTCUTS: readonly (readonly [string, ChromeKey])[] = [
   ['Right, Space, Page Down', 'Next step or slide'],
   ['Left, Shift+Space, Page Up', 'Back'],
   ['Home, End', 'First or last slide'],
@@ -199,14 +193,20 @@ const SHORTCUTS: readonly (readonly [string, string])[] = [
   ['Esc', 'Close'],
 ];
 
-const OVERLAYS = [
-  '<progress class="ak-progress" max="1" value="0" aria-hidden="true" hidden></progress>',
-  '<button type="button" class="ak-veil" aria-label="Screen is black. Press any key to return" hidden></button>',
-  '<div class="ak-panel" data-ak-panel="jump" hidden><div class="ak-card" role="dialog" aria-modal="true" aria-labelledby="ak-jump-title"><h2 id="ak-jump-title">Jump to slide</h2><form><input type="number" min="1" inputmode="numeric" aria-label="Slide number"><button type="submit">Go</button></form></div></div>',
-  `<div class="ak-panel" data-ak-panel="help" hidden><div class="ak-card" role="dialog" aria-modal="true" aria-labelledby="ak-help-title"><h2 id="ak-help-title">Keyboard shortcuts</h2><dl>${SHORTCUTS.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl><button type="button" data-ak-do="help">Close</button></div></div>`,
-  '<div class="ak-toast" role="status" hidden><span></span><button type="button">Dismiss</button></div>',
-  '<div class="ak-sr" data-ak-status role="status" aria-live="polite"></div>',
-].join('');
+function overlays(chrome: Chrome): string {
+  // Key names that are words are translated; the rest print as the keys do.
+  const keys = SHORTCUTS.map(
+    ([key, does]) => `<dt>${chrome(key as ChromeKey)}</dt><dd>${chrome(does)}</dd>`,
+  ).join('');
+  return [
+    '<progress class="ak-progress" max="1" value="0" aria-hidden="true" hidden></progress>',
+    `<button type="button" class="ak-veil" aria-label="${chrome('Screen is black. Press any key to return')}" hidden></button>`,
+    `<div class="ak-panel" data-ak-panel="jump" hidden><div class="ak-card" role="dialog" aria-modal="true" aria-labelledby="ak-jump-title"><h2 id="ak-jump-title">${chrome('Jump to slide')}</h2><form><input type="number" min="1" inputmode="numeric" aria-label="${chrome('Slide number')}"><button type="submit">${chrome('Go')}</button></form></div></div>`,
+    `<div class="ak-panel" data-ak-panel="help" hidden><div class="ak-card" role="dialog" aria-modal="true" aria-labelledby="ak-help-title"><h2 id="ak-help-title">${chrome('Keyboard shortcuts')}</h2><dl>${keys}</dl><button type="button" data-ak-do="help">${chrome('Close')}</button></div></div>`,
+    `<div class="ak-toast" role="status" hidden><span></span><button type="button">${chrome('Dismiss')}</button></div>`,
+    '<div class="ak-sr" data-ak-status role="status" aria-live="polite"></div>',
+  ].join('');
+}
 
 function plain(value: unknown): string {
   return (inlinePlainText(value as JsonValue) ?? '').replace(/\s+/gu, ' ').trim();
@@ -502,15 +502,18 @@ export function compileDeck(input: unknown, options: CompileDeckOptions = {}): C
     ...(pointCloudResolver === undefined ? {} : { pointCloudResolver }),
     ...(localAssetCheck === undefined ? {} : { localAssetCheck }),
   });
+  const chrome = chromeFor(deck.meta.lang);
   const context: ObjectContext = {
+    chrome,
     assets: parseEmbeddedAssets(shared.assets).assets,
     widgets: new Map(
       [...rendered.markup].map(([id, html]) => [
         id,
         // A slide shows its disclosures open and has no handler for a copy button.
-        slideDiagram(html)
+        slideDiagram(html, chrome)
           .replace(/<details(?![^>]*\sopen)/gu, '<details open')
-          .replace(/<button type="button" class="ak-code-copy"[^>]*>Copy<\/button>/gu, ''),
+          // Every button of this class is a Copy button, in whatever language.
+          .replace(/<button type="button" class="ak-code-copy"[^>]*>[^<]*<\/button>/gu, ''),
       ]),
     ),
     heading: resolved.theme.heading,
@@ -686,10 +689,11 @@ export function compileDeck(input: unknown, options: CompileDeckOptions = {}): C
       }
     }
     const name = slideName(slide);
-    const label = `Slide ${i + 1} of ${slides.length}${name === '' ? '' : `: ${name}`}`;
+    const position = chrome('Slide {number} of {total}', { number: i + 1, total: slides.length });
+    const label = `${position}${name === '' ? '' : `: ${name}`}`;
     const steps = played?.slides[slide.id]?.builds ?? slide.stepCount;
     return [
-      `<section class="ak-slide ak-l-${slide.layout}" id="s-${slide.id}" data-ak-slide="${slide.id}" data-ak-step="${steps}" aria-roledescription="slide" aria-label="${escapeAttribute(label)}" data-steps="${steps}">`,
+      `<section class="ak-slide ak-l-${slide.layout}" id="s-${slide.id}" data-ak-slide="${slide.id}" data-ak-step="${steps}" aria-roledescription="${chrome('slide')}" aria-label="${escapeAttribute(label)}" data-steps="${steps}">`,
       `<div class="ak-frame ak-bg-${slide.background}"><div class="ak-stage">`,
       decor(
         slide,
@@ -702,7 +706,7 @@ export function compileDeck(input: unknown, options: CompileDeckOptions = {}): C
       logo === undefined || logoBox(slide.layout) === undefined
         ? ''
         : `<img class="ak-brand-logo" src="${logo.uri}" alt="">`,
-      `</div></div><button type="button" class="ak-pick" aria-label="${escapeAttribute(`Go to ${label}`)}"></button></section>`,
+      `</div></div><button type="button" class="ak-pick" aria-label="${escapeAttribute(chrome('Go to {label}', { label }))}"></button></section>`,
     ].join('');
   });
 
@@ -752,7 +756,7 @@ export function compileDeck(input: unknown, options: CompileDeckOptions = {}): C
   }
   const themed = new Set(embeddedFamilies(theme).map((font) => font.family));
   const editor = options.editable === true ? editableParts(deck, options) : undefined;
-  const player =
+  const player = localizeChromeRuntime(
     played === undefined
       ? DECK_RUNTIME
       : deckRuntime(
@@ -760,7 +764,9 @@ export function compileDeck(input: unknown, options: CompileDeckOptions = {}): C
             '(AK_MOTION)',
             () => `(${serializeJsonForScript(played.slides as unknown as JsonValue)})`,
           ),
-        );
+        ),
+    deck.meta.lang,
+  );
   const script = editor?.runtime ?? player;
   const css = [
     embeddedFontCss(theme, markup),
@@ -810,7 +816,7 @@ export function compileDeck(input: unknown, options: CompileDeckOptions = {}): C
     '<body>',
     `<main class="ak-doc">${markup}</main>`,
     rendered.sprite,
-    ...(editor === undefined ? [controls(deck.meta.lang), OVERLAYS] : [editor.data]),
+    ...(editor === undefined ? [controls(chrome), overlays(chrome)] : [editor.data]),
     `<script nonce="${scriptNonce}">${script}</script>`,
     '</body>',
     '</html>',

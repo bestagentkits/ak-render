@@ -28,6 +28,7 @@ import {
   txt,
 } from '../../registry/define-helpers.js';
 import { element, nodeAttributes, stringProp, titleHeader } from '../../render/block-helpers.js';
+import { type Chrome, chromeFor } from '../../render/chrome-strings.js';
 import { escapeAttribute, escapeText } from '../../render/escape.js';
 import type { RenderContext } from '../../render/render-context.js';
 import {
@@ -582,7 +583,7 @@ function toneSwatch(tone: string): string {
 }
 
 /** Layer chips: buttons the runtime enables, plain labels without JS. */
-function legend(p: Prepared): string {
+function legend(p: Prepared, chrome: Chrome): string {
   if (p.layers.length === 0) return '';
   const counts = p.layers.map(() => 0);
   for (const m of p.markers) if (m.layer >= 0) counts[m.layer] = (counts[m.layer] ?? 0) + 1;
@@ -591,11 +592,11 @@ function legend(p: Prepared): string {
     (l, i) =>
       `<li><button type="button" disabled data-ak-globe-layer="${escapeAttribute(l.id)}" aria-pressed="true">${toneSwatch(l.tone)}<span>${escapeText(l.label)}</span><span class="ak-net-count">${counts[i] ?? 0}</span></button></li>`,
   );
-  return `<ul class="ak-net-legend ak-globe-layers" aria-label="Layers">${items.join('')}</ul>`;
+  return `<ul class="ak-net-legend ak-globe-layers" aria-label="${chrome('Layers')}">${items.join('')}</ul>`;
 }
 
 /** The time scrubber: every step up to the chosen one is shown. Disabled without JS. */
-function timeControl(p: Prepared, node: IrNode): string {
+function timeControl(p: Prepared, node: IrNode, chrome: Chrome): string {
   if (p.times.length < 2) return '';
   // The last step the opening cutoff shows.
   let index = 0;
@@ -603,12 +604,10 @@ function timeControl(p: Prepared, node: IrNode): string {
     if (shownAt(t, p.cut)) index = i;
   });
   const id = escapeAttribute(`ak-globe-${node.id}-time`);
-  return `<div class="ak-globe-time"><label for="${id}">Up to <output>${escapeText(
+  return `<div class="ak-globe-time"><label for="${id}">${chrome('Up to')} <output>${escapeText(
     p.times[index] ?? '',
   )}</output></label><input id="${id}" type="range" min="0" max="${p.times.length - 1}" step="1" value="${index}" disabled data-ak-globe-time aria-valuetext="${escapeAttribute(p.times[index] ?? '')}"><span class="ak-globe-time-ends"><span>${escapeText(p.times[0] ?? '')}</span><span>${escapeText(p.times[p.times.length - 1] ?? '')}</span></span></div>`;
 }
-
-const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? '' : 's'}`;
 
 const formatValue = (value: number | null, marks: NumberMarks) =>
   value === null ? '<span class="ak-net-none">—</span>' : escapeText(formatNumber(value, marks));
@@ -632,13 +631,17 @@ function markerTable(
   valueLabel: string,
   selected: string,
   marks: NumberMarks,
+  chrome: Chrome,
 ): string {
   const hasValue = p.markers.some((m) => m.value !== null);
   const hasTime = p.markers.some((m) => m.time !== '');
   const hasLayer = p.layers.length > 0;
-  const head = `<th scope="col">Place</th><th scope="col">Latitude</th><th scope="col">Longitude</th>${
-    hasLayer ? '<th scope="col">Layer</th>' : ''
-  }${hasValue ? `<th scope="col">${escapeText(valueLabel)}</th>` : ''}${hasTime ? '<th scope="col">Time</th>' : ''}`;
+  const th = (word: string) => `<th scope="col">${word}</th>`;
+  const head = `${th(chrome('Place'))}${th(chrome('Latitude'))}${th(chrome('Longitude'))}${
+    hasLayer ? th(chrome('Layer')) : ''
+  }${hasValue ? th(escapeText(valueLabel)) : ''}${hasTime ? th(chrome('Time')) : ''}`;
+  const coordinate = (value: number, axis: 'lat' | 'lon') =>
+    withMarks(formatCoordinate(value, axis, chrome), marks);
   const body = p.markers.map((m, i) => {
     const layer = p.layers[m.layer];
     const description = m.description
@@ -646,24 +649,27 @@ function markerTable(
       : '';
     return `<tr${rowAttrs('row', m.id, layer?.id ?? '', m.time, markerOn(p, i))}><th scope="row"><button type="button" disabled data-ak-3d-pick="${escapeAttribute(m.id)}" aria-pressed="${
       m.id === selected ? 'true' : 'false'
-    }"><span class="ak-3d-name">${escapeText(m.label)}</span>${description}</button></th><td>${withMarks(formatCoordinate(m.lat, 'lat'), marks)}</td><td>${withMarks(formatCoordinate(m.lon, 'lon'), marks)}</td>${
+    }"><span class="ak-3d-name">${escapeText(m.label)}</span>${description}</button></th><td>${coordinate(m.lat, 'lat')}</td><td>${coordinate(m.lon, 'lon')}</td>${
       hasLayer
         ? `<td>${layer ? `${toneSwatch(layer.tone)}${escapeText(layer.label)}` : ''}</td>`
         : ''
     }${hasValue ? `<td>${formatValue(m.value, marks)}</td>` : ''}${hasTime ? `<td>${escapeText(m.time)}</td>` : ''}</tr>`;
   });
-  return `<div class="ak-net-table ak-globe-table" tabindex="0" role="region" aria-label="Places"><table><caption>${count(p.markers.length, 'place')}</caption><thead><tr>${head}</tr></thead><tbody>${foldRows(body)}</tbody></table></div>${foldDisclosure(body.length, marks)}`;
+  const total = p.markers.length;
+  const caption = chrome(total === 1 ? '{count} place' : '{count} places', { count: total });
+  return `<div class="ak-net-table ak-globe-table" tabindex="0" role="region" aria-label="${chrome('Places')}"><table><caption>${caption}</caption><thead><tr>${head}</tr></thead><tbody>${foldRows(body)}</tbody></table></div>${foldDisclosure(body.length, marks)}`;
 }
 
 /** Every route with its great-circle distance. */
-function arcTable(p: Prepared, valueLabel: string, marks: NumberMarks): string {
+function arcTable(p: Prepared, valueLabel: string, marks: NumberMarks, chrome: Chrome): string {
   if (p.arcs.length === 0) return '';
   const hasValue = p.arcs.some((a) => a.value !== null);
   const hasTime = p.arcs.some((a) => a.time !== '');
   const hasLayer = p.layers.length > 0;
-  const head = `<th scope="col">Route</th><th scope="col">From</th><th scope="col">To</th><th scope="col">Distance</th>${
-    hasLayer ? '<th scope="col">Layer</th>' : ''
-  }${hasValue ? `<th scope="col">${escapeText(valueLabel)}</th>` : ''}${hasTime ? '<th scope="col">Time</th>' : ''}`;
+  const th = (word: string) => `<th scope="col">${word}</th>`;
+  const head = `${th(chrome('Route'))}${th(chrome('From'))}${th(chrome('To'))}${th(chrome('Distance'))}${
+    hasLayer ? th(chrome('Layer')) : ''
+  }${hasValue ? th(escapeText(valueLabel)) : ''}${hasTime ? th(chrome('Time')) : ''}`;
   const body = p.arcs.map((a, i) => {
     const layer = p.layers[a.layer];
     return `<tr${rowAttrs('arc', String(i), layer?.id ?? '', a.time, arcOn(p, a))}><th scope="row">${escapeText(a.label)}</th><td>${escapeText(
@@ -674,7 +680,9 @@ function arcTable(p: Prepared, valueLabel: string, marks: NumberMarks): string {
         : ''
     }${hasValue ? `<td>${formatValue(a.value, marks)}</td>` : ''}${hasTime ? `<td>${escapeText(a.time)}</td>` : ''}</tr>`;
   });
-  return `<div class="ak-net-table ak-globe-table" tabindex="0" role="region" aria-label="Routes"><table><caption>${count(p.arcs.length, 'route')}</caption><thead><tr>${head}</tr></thead><tbody>${foldRows(body)}</tbody></table></div>${foldDisclosure(body.length, marks)}`;
+  const total = p.arcs.length;
+  const caption = chrome(total === 1 ? '{count} route' : '{count} routes', { count: total });
+  return `<div class="ak-net-table ak-globe-table" tabindex="0" role="region" aria-label="${chrome('Routes')}"><table><caption>${caption}</caption><thead><tr>${head}</tr></thead><tbody>${foldRows(body)}</tbody></table></div>${foldDisclosure(body.length, marks)}`;
 }
 
 export function renderGlobe(node: IrNode, context: RenderContext): string {
@@ -687,7 +695,8 @@ export function renderGlobe(node: IrNode, context: RenderContext): string {
   const p = prepare(node, start);
   const marks = numberMarks(context.ir.meta.locale);
   const summary = stringProp(node, 'summary');
-  const valueLabel = stringProp(node, 'valueLabel') || 'Value';
+  const chrome = chromeFor(context.ir.meta.locale);
+  const valueLabel = stringProp(node, 'valueLabel') || chrome('Value');
   return element(
     'figure',
     nodeAttributes(node, {
@@ -700,9 +709,9 @@ export function renderGlobe(node: IrNode, context: RenderContext): string {
       titleHeader(node),
       `<div class="ak-3d-stage">${globePoster(p, node, summary)}</div>`,
       `<figcaption class="ak-3d-caption">${escapeText(summary)}</figcaption>`,
-      `<div class="ak-globe-controls">${legend(p)}${timeControl(p, node)}</div>`,
-      markerTable(p, valueLabel, start.selected ?? '', marks),
-      arcTable(p, valueLabel, marks),
+      `<div class="ak-globe-controls">${legend(p, chrome)}${timeControl(p, node, chrome)}</div>`,
+      markerTable(p, valueLabel, start.selected ?? '', marks, chrome),
+      arcTable(p, valueLabel, marks, chrome),
     ].join(''),
   );
 }

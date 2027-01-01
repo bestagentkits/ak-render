@@ -46,6 +46,16 @@ Release mechanics and the compatibility contract live in
 
 ### Fixed
 
+- A `timeline-3d` block no longer makes its page scroll sideways on a 320px
+  screen (#543).
+- Pages with `lang: vi` no longer show English compiler labels in data tables,
+  progress, code review and reference blocks, the diagram viewer and motion
+  controls, 3D blocks, or the deck player, presenter and phone remote. The
+  Vietnamese "Next" button now reads "Tiếp theo", and a wide point-cloud table
+  no longer scrolls the page sideways on a narrow phone. (#538)
+- A deck outline composed from a Page Spec keeps the slots of layout blocks and
+  reads the page's `meta.locale`. (#539)
+- The editorial audit reads story titles inside sections. (#540)
 - `validate` and `repair` no longer suggest renaming a list or map to a field
   that cannot hold it, such as `sources` to `source` on a story. (#537)
 - An in-page link to a section `id` (`#stories`, as a masthead section link)

@@ -212,7 +212,10 @@ export function sizeFactor(v: number, scale: AxisScale): number {
   return Math.sqrt(a * a + (b * b - a * a) * t);
 }
 
-export function scatterLayout(node: IrNode): ScatterLayout {
+export function scatterLayout(
+  node: IrNode,
+  words: { size: string; value: string } = { size: 'Size', value: 'Value' },
+): ScatterLayout {
   const data = record(node.props.data);
   const axes = record(node.props.axes);
   const x = numbers(data.x) ?? [];
@@ -251,8 +254,8 @@ export function scatterLayout(node: IrNode): ScatterLayout {
     y: axisScale(y.slice(0, count), record(axes.y)),
     z: axisScale(z.slice(0, count), record(axes.z)),
   };
-  const sizeScale = size ? axisScale(size, { label: 'Size', ...record(axes.size) }) : null;
-  const colorScale = value ? axisScale(value, { label: 'Value', ...record(axes.color) }) : null;
+  const sizeScale = size ? axisScale(size, { label: words.size, ...record(axes.size) }) : null;
+  const colorScale = value ? axisScale(value, { label: words.value, ...record(axes.color) }) : null;
   const clipped: boolean[] = [];
   let clippedCount = 0;
   for (let i = 0; i < count; i += 1) {

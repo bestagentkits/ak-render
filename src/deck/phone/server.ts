@@ -17,8 +17,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import qrcode from 'qrcode-generator';
+import { type Chrome, chromeFor } from '../../render/chrome-strings.js';
 import type { CompileDeckOptions } from '../html/compile.js';
 import { compileConsole } from '../presenter/compile-presenter.js';
+import { validateDeck } from '../validate.js';
 import { controller } from './controller.js';
 import { hostControls } from './host.js';
 import { PhoneSession, Refused, ticket } from './session.js';
@@ -91,11 +93,11 @@ function headers(request: IncomingMessage, response: ServerResponse, origin: URL
   if (request.headers.host !== origin.host) throw new Refused(403);
 }
 
-function refuse(response: ServerResponse, error: unknown) {
+function refuse(response: ServerResponse, error: unknown, chrome: Chrome) {
   response.writeHead(error instanceof Refused ? error.status : 400, {
-    'Content-Type': 'text/plain',
+    'Content-Type': 'text/plain; charset=utf-8',
   });
-  response.end('Request refused. Open the presenter and make a new invitation.');
+  response.end(chrome('Request refused. Open the presenter and make a new invitation.'));
 }
 
 function json(response: ServerResponse, value: unknown) {
@@ -111,18 +113,21 @@ function qrCode(link: string) {
 }
 
 /** An owner-only, one-use launcher. The terminal, URLs and audience get no secret. */
-function launcher(origin: URL, secret: string) {
+function launcher(origin: URL, secret: string, lang: string | undefined) {
+  const label = chromeFor(lang)('Open private presenter');
+  // The language of the words: one without a table reads in English.
+  const pageLang = label === 'Open private presenter' ? 'en' : lang;
   const dir = mkdtempSync(join(tmpdir(), 'ak-render-present-'));
   const path = join(dir, 'presenter.html');
   const remove = () => rmSync(dir, { recursive: true, force: true });
   try {
     writeFileSync(
       path,
-      `<!doctype html><html lang="en"><meta charset="utf-8">
-<title>Open private presenter</title><meta name="referrer" content="no-referrer">
+      `<!doctype html><html lang="${pageLang}"><meta charset="utf-8">
+<title>${label}</title><meta name="referrer" content="no-referrer">
 <form method="post" action="${origin.origin}/presenter">
 <input type="hidden" name="open" value="${secret}">
-<button type="submit">Open private presenter</button></form>
+<button type="submit">${label}</button></form>
 <script>document.forms[0].submit()</script></html>`,
       { mode: 0o600 },
     );
@@ -155,7 +160,10 @@ export async function startBridge({
   const open = ticket();
   const access = ticket();
   const session = new PhoneSession();
-  const consoleHtml = compileConsole(deck, options, hostControls(access)).html;
+  // The phone's pages speak the deck's language. A broken deck is reported below.
+  const lang = validateDeck(deck, { ...options, strict: false }).deck?.meta.lang;
+  const chrome = chromeFor(lang);
+  const consoleHtml = compileConsole(deck, options, hostControls(access, chrome)).html;
   const remote = httpsServer({ cert, key, minVersion: 'TLSv1.2' });
   const local = httpServer();
   let launch: ReturnType<typeof launcher> | undefined;
@@ -166,7 +174,7 @@ export async function startBridge({
   try {
     const outside = new URL(`https://${address}:${await listen(remote, address, port)}`);
     const inside = new URL(`http://127.0.0.1:${await listen(local, '127.0.0.1', 0)}`);
-    launch = launcher(inside, open);
+    launch = launcher(inside, open, lang);
     let opened = false;
     async function laptop(request: IncomingMessage, response: ServerResponse) {
       headers(request, response, inside);
@@ -195,7 +203,7 @@ export async function startBridge({
           'Content-Type': 'text/html; charset=utf-8',
           'Content-Security-Policy': `default-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'; script-src 'nonce-${nonce}'; style-src 'nonce-${nonce}'; connect-src 'self'`,
         });
-        return response.end(controller(nonce));
+        return response.end(controller(nonce, lang));
       }
       const credential = authorize(request, outside);
       const body = await input(request, 1024);
@@ -204,10 +212,10 @@ export async function startBridge({
       throw new Refused(404);
     }
     local.on('request', (req, res) => {
-      void laptop(req, res).catch((e) => refuse(res, e));
+      void laptop(req, res).catch((e) => refuse(res, e, chrome));
     });
     remote.on('request', (req, res) => {
-      void phone(req, res).catch((e) => refuse(res, e));
+      void phone(req, res).catch((e) => refuse(res, e, chrome));
     });
     return { url: launch.url, controller: outside.origin, close: stop };
   } catch (error) {

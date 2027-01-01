@@ -14,6 +14,7 @@
  */
 
 import { diagramFreezeHook } from '../motion/diagram-motion.js';
+import { type Chrome, chromeFor } from './chrome-strings.js';
 import { escapeAttribute } from './escape.js';
 import { MOTION_ALLOWED } from './motion.js';
 
@@ -21,36 +22,42 @@ import { MOTION_ALLOWED } from './motion.js';
 export const DIAGRAM_VIEWER_MARKUP = 'data-ak-dv-bar';
 
 /** Controls the compiler emits around a contract 2 canvas, by declared capability. */
-export function diagramViewerBar(capabilities: readonly string[], title: string): string {
+export function diagramViewerBar(
+  capabilities: readonly string[],
+  title: string,
+  chrome: Chrome = chromeFor(undefined),
+): string {
   const has = (name: string): boolean => capabilities.includes(name);
   if (capabilities.length === 0) return '';
   const label = escapeAttribute(title);
   const parts: string[] = [];
   if (has('search')) {
     parts.push(
-      `<input type="search" class="ak-dv-search" data-ak-dv-search placeholder="Find a node" aria-label="Find a node in ${label}" autocomplete="off" spellcheck="false">`,
+      `<input type="search" class="ak-dv-search" data-ak-dv-search placeholder="${chrome('Find a node')}" aria-label="${chrome('Find a node in {label}', { label })}" autocomplete="off" spellcheck="false">`,
     );
   }
   if (has('zoom')) {
     parts.push(
       '<span class="ak-dv-zoom">' +
-        '<button type="button" class="ak-dv-btn" data-ak-dv-zoom="out" aria-label="Zoom out">−</button>' +
-        '<button type="button" class="ak-dv-btn" data-ak-dv-zoom="in" aria-label="Zoom in">+</button>' +
-        '<button type="button" class="ak-dv-btn" data-ak-dv-zoom="fit">Fit</button>' +
-        '<button type="button" class="ak-dv-btn" data-ak-dv-zoom="reset" aria-label="Actual size">1:1</button>' +
+        `<button type="button" class="ak-dv-btn" data-ak-dv-zoom="out" aria-label="${chrome('Zoom out')}">−</button>` +
+        `<button type="button" class="ak-dv-btn" data-ak-dv-zoom="in" aria-label="${chrome('Zoom in')}">+</button>` +
+        `<button type="button" class="ak-dv-btn" data-ak-dv-zoom="fit">${chrome('Fit')}</button>` +
+        `<button type="button" class="ak-dv-btn" data-ak-dv-zoom="reset" aria-label="${chrome('Actual size')}">1:1</button>` +
         '</span>',
     );
   }
   if (has('focus') || has('trace') || has('search')) {
-    parts.push('<button type="button" class="ak-dv-btn" data-ak-dv-clear>Clear</button>');
+    parts.push(
+      `<button type="button" class="ak-dv-btn" data-ak-dv-clear>${chrome('Clear')}</button>`,
+    );
   }
   const hint = has('trace')
-    ? 'Select a node. Shift+select a second node to trace a route.'
+    ? chrome('Select a node. Shift+select a second node to trace a route.')
     : has('focus')
-      ? 'Select a node to see its connections.'
+      ? chrome('Select a node to see its connections.')
       : '';
   parts.push(`<span class="ak-dv-status" role="status" data-ak-dv-status>${hint}</span>`);
-  return `<div class="ak-dv-bar" data-ak-dv-bar role="group" aria-label="Diagram controls: ${label}" hidden>${parts.join('')}</div>`;
+  return `<div class="ak-dv-bar" data-ak-dv-bar role="group" aria-label="${chrome('Diagram controls: {label}', { label })}" hidden>${parts.join('')}</div>`;
 }
 
 /** The details panel, filled by the runtime when a node, relationship or route is selected. */

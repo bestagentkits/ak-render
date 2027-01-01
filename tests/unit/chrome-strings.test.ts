@@ -1,8 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { formatValue } from '../../src/data/format-value.js';
 import { numberMarks } from '../../src/data/number-marks.js';
+import { DECK_RUNTIME } from '../../src/deck/html/runtime.js';
+import { controller } from '../../src/deck/phone/controller.js';
+import { hostControls } from '../../src/deck/phone/host.js';
+import { presenterRuntime } from '../../src/deck/presenter/presenter-runtime.js';
+import { DIAGRAM_MOTION_RUNTIME } from '../../src/motion/diagram-motion.js';
 import { CHROME_RUNTIME_SOURCES, localizeChromeRuntime } from '../../src/render/chrome-runtime.js';
 import { chromeFor } from '../../src/render/chrome-strings.js';
+import { DIAGRAM_VIEWER_RUNTIME } from '../../src/render/diagram-viewer.js';
+import { LIVE_MEDIA_RUNTIME } from '../../src/render/live-media-runtime.js';
 import { compile } from '../../src/render/render.js';
 
 /** Blocks whose chrome the compiler writes, with every authored word in Vietnamese. */
@@ -171,16 +178,23 @@ datasets:
 
   it('pins every replaced statement to a runtime that still has it', async () => {
     const { readFileSync } = await import('node:fs');
+    // The sources of the page's modules, and the scripts the other surfaces emit.
     const runtimes = [
-      'render/runtime.ts',
-      'blocks/data-table/data-table-runtime.ts',
-      'blocks/controls/controls-runtime.ts',
-      'blocks/composition/composition-runtime.ts',
-      'blocks/product/product-runtime.ts',
-      'blocks/review/review-runtime.ts',
-    ]
-      .map((path) => readFileSync(new URL(`../../src/${path}`, import.meta.url), 'utf8'))
-      .join('\n');
+      ...[
+        'render/runtime.ts',
+        'blocks/data-table/data-table-runtime.ts',
+        'blocks/controls/controls-runtime.ts',
+        'blocks/composition/composition-runtime.ts',
+        'blocks/product/product-runtime.ts',
+        'blocks/review/review-runtime.ts',
+      ].map((path) => readFileSync(new URL(`../../src/${path}`, import.meta.url), 'utf8')),
+      DIAGRAM_VIEWER_RUNTIME,
+      DIAGRAM_MOTION_RUNTIME,
+      LIVE_MEDIA_RUNTIME,
+      DECK_RUNTIME,
+      presenterRuntime(hostControls('k').runtime),
+      controller('n'),
+    ].join('\n');
     for (const source of CHROME_RUNTIME_SOURCES) expect(runtimes, source).toContain(source);
     expect(localizeChromeRuntime(runtimes, 'en')).toBe(runtimes);
   });

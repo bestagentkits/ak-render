@@ -23,6 +23,7 @@ import {
   txt,
 } from '../../registry/define-helpers.js';
 import { element, nodeAttributes, stringProp, titleHeader } from '../../render/block-helpers.js';
+import { type Chrome, chromeFor } from '../../render/chrome-strings.js';
 import { escapeAttribute, escapeText } from '../../render/escape.js';
 import type { RenderContext } from '../../render/render-context.js';
 import { project } from './scene-fallback.js';
@@ -281,16 +282,23 @@ export function narrative(milestone: Milestone, index: number, count: number): s
   )}</span>${note}`;
 }
 
-function navigation(milestones: readonly Milestone[], current: number): string {
+function navigation(milestones: readonly Milestone[], current: number, chrome: Chrome): string {
   const count = milestones.length;
   const shown = milestones[current];
-  const valueText = shown === undefined ? '' : `${current + 1} of ${count}: ${shown.label}`;
-  return `<div class="ak-3d-control ak-tl-nav" role="group" aria-label="Milestone navigation"><button type="button" disabled data-ak-tl-step="-1" aria-label="Previous milestone">Prev</button><input type="range" class="ak-tl-scrub" disabled data-ak-tl-scrub min="1" max="${count}" step="1" value="${current + 1}" aria-label="Milestone" aria-valuetext="${escapeAttribute(
+  const valueText =
+    shown === undefined
+      ? ''
+      : chrome('{current} of {count}: {label}', {
+          current: current + 1,
+          count,
+          label: shown.label,
+        });
+  return `<div class="ak-3d-control ak-tl-nav" role="group" aria-label="${chrome('Milestone navigation')}"><button type="button" disabled data-ak-tl-step="-1" aria-label="${chrome('Previous milestone')}">${chrome('Prev')}</button><input type="range" class="ak-tl-scrub" disabled data-ak-tl-scrub min="1" max="${count}" step="1" value="${current + 1}" aria-label="${chrome('Milestone')}" aria-valuetext="${escapeAttribute(
     valueText,
-  )}"><button type="button" disabled data-ak-tl-step="1" aria-label="Next milestone">Next</button><button type="button" disabled data-ak-tl-overview aria-pressed="true">Overview</button></div>`;
+  )}"><button type="button" disabled data-ak-tl-step="1" aria-label="${chrome('Next milestone')}">${chrome('Next')}</button><button type="button" disabled data-ak-tl-overview aria-pressed="true">${chrome('Overview')}</button></div>`;
 }
 
-function milestoneList(milestones: readonly Milestone[], current: number): string {
+function milestoneList(milestones: readonly Milestone[], current: number, chrome: Chrome): string {
   const items = milestones
     .map((m, i) => {
       const date = m.date === '' ? '' : `<span class="ak-tl-date">${escapeText(m.date)}</span>`;
@@ -303,7 +311,7 @@ function milestoneList(milestones: readonly Milestone[], current: number): strin
       )}</span>${note}</button></li>`;
     })
     .join('');
-  return `<ol class="ak-tl-list" aria-label="Milestones">${items}</ol>`;
+  return `<ol class="ak-tl-list" aria-label="${chrome('Milestones')}">${items}</ol>`;
 }
 
 export function renderTimeline(node: IrNode, context: RenderContext): string {
@@ -312,6 +320,7 @@ export function renderTimeline(node: IrNode, context: RenderContext): string {
   const summary = stringProp(node, 'summary');
   const uid = node.id.replace(/[^A-Za-z0-9_-]/gu, '-');
   const shown = milestones[initial];
+  const chrome = chromeFor(context.ir.meta.locale);
   return element(
     'figure',
     nodeAttributes(node, {
@@ -327,9 +336,9 @@ export function renderTimeline(node: IrNode, context: RenderContext): string {
       `<div class="ak-tl-card" aria-live="polite">${
         shown === undefined ? '' : narrative(shown, initial, milestones.length)
       }</div></div>`,
-      navigation(milestones, initial),
+      navigation(milestones, initial, chrome),
       `<figcaption class="ak-3d-caption">${escapeText(summary)}</figcaption>`,
-      milestoneList(milestones, initial),
+      milestoneList(milestones, initial, chrome),
     ].join(''),
   );
 }

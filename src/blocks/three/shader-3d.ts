@@ -18,6 +18,7 @@ import {
   txt,
 } from '../../registry/define-helpers.js';
 import { element, nodeAttributes, stringProp, titleHeader } from '../../render/block-helpers.js';
+import { type Chrome, type ChromeKey, chromeFor } from '../../render/chrome-strings.js';
 import { escapeAttribute, escapeText } from '../../render/escape.js';
 import type { RenderContext } from '../../render/render-context.js';
 import { TONES } from './scene-ir.js';
@@ -399,22 +400,24 @@ export function shaderPoster(params: ShaderParams, label: string, uid: string): 
   }"${filterAttr}>${paths.join('')}</g>${overlays.join('')}</svg>`;
 }
 
-const title = (value: string) => value.charAt(0).toUpperCase() + value.slice(1).replace('-', ' ');
+const title = (value: string, chrome: Chrome) =>
+  chrome((value.charAt(0).toUpperCase() + value.slice(1).replace('-', ' ')) as ChromeKey);
 const formatValue = (value: number, marks: NumberMarks) => withMarks(String(round(value)), marks);
 
 function controlsHtml(node: IrNode, params: ShaderParams, marks: NumberMarks): string {
   const kinds = CONTROL_KINDS.filter((kind) => stringList(node.props.controls).includes(kind));
   if (kinds.length === 0) return '';
+  const chrome = chromeFor(marks.language);
   const parts: string[] = [];
   if (kinds.includes('preset')) {
     const buttons = SHADER_PRESETS.map(
       (preset) =>
         `<button type="button" disabled data-ak-sh-preset="${preset}" aria-pressed="${
           preset === params.preset ? 'true' : 'false'
-        }">${title(preset)}</button>`,
+        }">${title(preset, chrome)}</button>`,
     ).join('');
     parts.push(
-      `<div class="ak-sh-presets" role="group" aria-label="Effect preset">${buttons}</div>`,
+      `<div class="ak-sh-presets" role="group" aria-label="${chrome('Effect preset')}">${buttons}</div>`,
     );
   }
   for (const param of SHADER_PARAMS) {
@@ -423,7 +426,7 @@ function controlsHtml(node: IrNode, params: ShaderParams, marks: NumberMarks): s
     // The input's value stays machine-readable; only the readout takes the page's marks.
     const value = String(round(params[param]));
     parts.push(
-      `<div class="ak-sh-control"><label><span>${title(param)}</span><input type="range" disabled data-ak-sh-param="${param}" min="${min}" max="${max}" step="${step}" value="${value}"></label><output>${formatValue(params[param], marks)}</output></div>`,
+      `<div class="ak-sh-control"><label><span>${title(param, chrome)}</span><input type="range" disabled data-ak-sh-param="${param}" min="${min}" max="${max}" step="${step}" value="${value}"></label><output>${formatValue(params[param], marks)}</output></div>`,
     );
   }
   return `<div class="ak-sh-controls">${parts.join('')}</div>`;
@@ -433,7 +436,17 @@ function renderShader(node: IrNode, context: RenderContext): string {
   const params = shaderParams(node, context.ir.state);
   const summary = stringProp(node, 'summary');
   const uid = node.id.replace(/[^A-Za-z0-9_-]/gu, '-');
-  const passes = params.post.length > 0 ? params.post.join(', ') : 'no post-processing';
+  const chrome = chromeFor(context.ir.meta.locale);
+  const passes =
+    params.post.length > 0
+      ? params.post.map((pass) => chrome(pass)).join(', ')
+      : chrome('no post-processing');
+  const meta = [
+    title(params.preset, chrome),
+    title(params.shape, chrome),
+    passes,
+    chrome('seed {seed}', { seed: params.seed }),
+  ].join(' · ');
   const config = { ...params, bind: bindings(node) };
   return element(
     'figure',
@@ -446,9 +459,7 @@ function renderShader(node: IrNode, context: RenderContext): string {
     [
       titleHeader(node),
       `<div class="ak-3d-stage">${shaderPoster(params, summary, uid)}</div>`,
-      `<figcaption class="ak-3d-caption">${escapeText(summary)}<span class="ak-sh-meta">${escapeText(
-        `${title(params.preset)} · ${title(params.shape)} · ${passes} · seed ${params.seed}`,
-      )}</span></figcaption>`,
+      `<figcaption class="ak-3d-caption">${escapeText(summary)}<span class="ak-sh-meta">${escapeText(meta)}</span></figcaption>`,
       controlsHtml(node, params, numberMarks(context.ir.meta.locale)),
     ].join(''),
   );

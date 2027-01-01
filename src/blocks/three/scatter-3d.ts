@@ -13,6 +13,7 @@ import {
   txt,
 } from '../../registry/define-helpers.js';
 import { element, nodeAttributes, stringProp, titleHeader } from '../../render/block-helpers.js';
+import { chromeFor } from '../../render/chrome-strings.js';
 import { escapeAttribute, escapeText } from '../../render/escape.js';
 import type { RenderContext } from '../../render/render-context.js';
 import {
@@ -355,7 +356,9 @@ function legend(layout: ScatterLayout, filter: string, marks?: NumberMarks): str
         )}<span class="ak-sc-count">${formatCount(counts[i] ?? 0, marks)}</span></button></li>`;
       })
       .join('');
-    parts.push(`<ul class="ak-sc-groups" aria-label="Groups">${items}</ul>`);
+    parts.push(
+      `<ul class="ak-sc-groups" aria-label="${chromeFor(marks?.language)('Groups')}">${items}</ul>`,
+    );
   } else if (layout.value && layout.colorScale) {
     const scale = layout.colorScale;
     const steps = Array.from({ length: COLOR_STEPS }, (_, i) => `<span class="q${i}"></span>`).join(
@@ -387,26 +390,34 @@ function legend(layout: ScatterLayout, filter: string, marks?: NumberMarks): str
 }
 
 function statusText(layout: ScatterLayout, marks?: NumberMarks): string {
+  const chrome = chromeFor(marks?.language);
   const shown = layout.count - layout.clippedCount;
   const clipped =
     layout.clippedCount > 0
-      ? `; ${formatCount(layout.clippedCount, marks)} outside the axis bounds are clipped`
+      ? chrome('; {count} outside the axis bounds are clipped', {
+          count: formatCount(layout.clippedCount, marks),
+        })
       : '';
-  return `${formatCount(shown, marks)} of ${formatCount(layout.count, marks)} points plotted${clipped}.`;
+  return chrome('{shown} of {total} points plotted{clipped}.', {
+    shown: formatCount(shown, marks),
+    total: formatCount(layout.count, marks),
+    clipped,
+  });
 }
 
 function table(layout: ScatterLayout, selected: string, marks?: NumberMarks): string {
   const figure = (v: number | undefined) => withMarks(String(v), marks);
-  const head = ['Point', ...AXES.map((axis) => axisTitle(layout.scales[axis]))];
+  const chrome = chromeFor(marks?.language);
+  const head = [chrome('Point'), ...AXES.map((axis) => axisTitle(layout.scales[axis]))];
   if (layout.size && layout.sizeScale) head.push(axisTitle(layout.sizeScale));
   if (layout.value && layout.colorScale) head.push(axisTitle(layout.colorScale));
-  if (layout.group) head.push('Group');
+  if (layout.group) head.push(chrome('Group'));
   const rows: string[] = [];
   for (let i = 0; i < layout.count; i += 1) {
     const id = layout.ids[i] ?? '';
     const cells = [
       `<th scope="row">${escapeText(id)}${
-        layout.clipped[i] ? ' <small class="ak-sc-clip">clipped</small>' : ''
+        layout.clipped[i] ? ` <small class="ak-sc-clip">${chrome('clipped')}</small>` : ''
       }</th>`,
       `<td>${figure(layout.x[i])}</td><td>${figure(layout.y[i])}</td><td>${figure(layout.z[i])}</td>`,
     ];
@@ -417,10 +428,8 @@ function table(layout: ScatterLayout, selected: string, marks?: NumberMarks): st
     const mark = id === selected ? ' aria-selected="true"' : '';
     rows.push(`<tr data-ak-sc-point="${escapeAttribute(id)}"${mark}>${cells.join('')}</tr>`);
   }
-  return `<div class="ak-sc-table" role="region" tabindex="0" aria-label="Data: ${formatCount(
-    layout.count,
-    marks,
-  )} points"><table><thead><tr>${head
+  const label = chrome('Data: {count} points', { count: formatCount(layout.count, marks) });
+  return `<div class="ak-sc-table" role="region" tabindex="0" aria-label="${label}"><table><thead><tr>${head
     .map((h) => `<th scope="col">${escapeText(h)}</th>`)
     .join(
       '',
@@ -434,7 +443,8 @@ function stateValue(node: IrNode, key: string, state: Record<string, JsonValue>)
 }
 
 export function renderScatter(node: IrNode, context: RenderContext): string {
-  const layout = scatterLayout(node);
+  const chrome = chromeFor(context.ir.meta.locale);
+  const layout = scatterLayout(node, { size: chrome('Size'), value: chrome('Value') });
   const summary = stringProp(node, 'summary');
   const selected = stateValue(node, 'bind', context.ir.state);
   const filterValue = stateValue(node, 'filterBind', context.ir.state);

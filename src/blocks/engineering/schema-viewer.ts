@@ -29,7 +29,9 @@ import {
   str,
   titleHeader,
 } from '../../render/block-helpers.js';
+import { type Chrome, chromeFor } from '../../render/chrome-strings.js';
 import { escapeText, inlineHtml } from '../../render/escape.js';
+import type { RenderContext } from '../../render/render-context.js';
 
 interface SchemaField {
   type: string;
@@ -75,13 +77,13 @@ export function buildSchemaTree(fields: readonly Record<string, unknown>[]): Sch
   return root;
 }
 
-function nodeLine(node: SchemaNode): string {
+function nodeLine(node: SchemaNode, chrome: Chrome): string {
   const field = node.field;
   const type = field === undefined ? 'object' : field.type;
   return `<span class="ak-schema-name">${escapeText(node.name)}</span><span${
     field === undefined ? ' class="ak-schema-type" data-implicit' : ' class="ak-schema-type"'
   }>${escapeText(type)}</span>${
-    field?.required === true ? '<span class="ak-schema-required">required</span>' : ''
+    field?.required === true ? `<span class="ak-schema-required">${chrome('required')}</span>` : ''
   }`;
 }
 
@@ -90,24 +92,25 @@ function description(node: SchemaNode): string {
   return str(value) === '' ? '' : `<p class="ak-schema-desc">${inlineHtml(value)}</p>`;
 }
 
-function renderChildren(parent: SchemaNode): string {
+function renderChildren(parent: SchemaNode, chrome: Chrome): string {
   const items = [...parent.children.values()].map((child) => {
     if (child.children.size === 0) {
-      return `<li><div class="ak-schema-row">${nodeLine(child)}</div>${description(child)}</li>`;
+      return `<li><div class="ak-schema-row">${nodeLine(child, chrome)}</div>${description(child)}</li>`;
     }
-    return `<li><details open><summary class="ak-schema-row">${nodeLine(child)}</summary>${description(
+    return `<li><details open><summary class="ak-schema-row">${nodeLine(child, chrome)}</summary>${description(
       child,
-    )}${renderChildren(child)}</details></li>`;
+    )}${renderChildren(child, chrome)}</details></li>`;
   });
   return `<ul>${items.join('')}</ul>`;
 }
 
-function renderSchemaViewer(node: IrNode): string {
+function renderSchemaViewer(node: IrNode, context: RenderContext): string {
+  const chrome = chromeFor(context.ir.meta.locale);
   const tree = buildSchemaTree(objectListProp(node, 'fields'));
   return element(
     'section',
     nodeAttributes(node, { class: 'ak-block ak-schema-block' }),
-    `${titleHeader(node)}<div class="ak-schema">${renderChildren(tree)}</div>`,
+    `${titleHeader(node)}<div class="ak-schema">${renderChildren(tree, chrome)}</div>`,
   );
 }
 

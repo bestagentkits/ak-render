@@ -1,21 +1,22 @@
+import { type Chrome, chromeFor } from '../../render/chrome-strings.js';
 import { serializeJsonForScript } from '../../render/escape.js';
 
 /** Wired into the console only on the speaker's loopback listener. */
-export function hostControls(key: string) {
-  const markup = `<button id="phone-open" type="button" aria-haspopup="dialog">Pair phone</button>
+export function hostControls(key: string, chrome: Chrome = chromeFor(undefined)) {
+  const markup = `<button id="phone-open" type="button" aria-haspopup="dialog">${chrome('Pair phone')}</button>
 <dialog id="phone" aria-labelledby="phone-title">
-  <h2 id="phone-title">Phone remote</h2>
+  <h2 id="phone-title">${chrome('Phone remote')}</h2>
   <p id="phone-tip" role="status"></p>
-  <img id="phone-qr" alt="One-time pairing invitation" width="246" height="246" hidden>
+  <img id="phone-qr" alt="${chrome('One-time pairing invitation')}" width="246" height="246" hidden>
   <strong id="phone-code" hidden></strong>
   <p id="phone-time"></p>
-  <label hidden><input id="phone-notes" type="checkbox" autocomplete="off"> Share current speaker notes</label>
+  <label hidden><input id="phone-notes" type="checkbox" autocomplete="off"> ${chrome('Share current speaker notes')}</label>
   <p id="phone-error" role="alert"></p>
   <div>
-    <button type="button" id="phone-start" class="apv-primary">Show QR code</button>
-    <button type="button" id="phone-approve" class="apv-primary" hidden>Approve phone</button>
-    <button type="button" id="phone-end" hidden>Revoke</button>
-    <button type="button" id="phone-close">Close</button>
+    <button type="button" id="phone-start" class="apv-primary">${chrome('Show QR code')}</button>
+    <button type="button" id="phone-approve" class="apv-primary" hidden>${chrome('Approve phone')}</button>
+    <button type="button" id="phone-end" hidden>${chrome('Revoke')}</button>
+    <button type="button" id="phone-close">${chrome('Close')}</button>
   </div>
 </dialog>`;
   const css = `
