@@ -9,6 +9,7 @@ import { enumStr, list, txt } from '../registry/define-helpers.js';
 import type { PropSchema } from '../registry/prop-schema.js';
 import type { Chrome, ChromeKey } from './chrome-strings.js';
 import { inlineHtml } from './escape.js';
+import { OFF_SLIDE, PAGE_LABEL, SLIDE_LABEL_SIZE, storySeparator } from './style-units.js';
 
 export const ENTRY_STATUSES = [
   'new',
@@ -92,19 +93,22 @@ export function entryNotes(entry: Readonly<Record<string, JsonValue>>, chrome: C
   );
 }
 
-// 0.85rem keeps the smallest words above the reading floor, on a slide too.
-const LABEL =
-  'font-family:var(--ak-font-mono);font-size:.85rem;font-weight:700;line-height:1.5;letter-spacing:.06em;text-transform:uppercase';
-
 export const ANNOTATION_CSS = [
   `.ak-annot{margin:0;overflow-wrap:anywhere}`,
   `.ak-status{display:flex;flex-wrap:wrap;gap:.4em}`,
-  `.ak-status > span{padding:0 .6em;border:var(--ak-border-width) solid currentColor;border-radius:999px;color:var(--ak-color-text);${LABEL}}`,
+  `.ak-status > span{padding:0 .6em;border:var(--ak-border-width) solid currentColor;border-radius:999px;color:var(--ak-color-text);${PAGE_LABEL};font-weight:600}`,
   // A claim still open is ruled with dashes: its words say so, the rule repeats it.
   `.ak-status > [data-ak-flag="unconfirmed"],.ak-status > [data-ak-flag="rumor"]{border-style:dashed}`,
-  `.ak-annot-label{display:block;${LABEL}}`,
+  `.ak-annot-label{display:block;margin-bottom:.25em;${PAGE_LABEL};font-weight:700}`,
   `.ak-why{padding-top:.5em;border-top:var(--ak-border-width) solid var(--ak-color-border);color:var(--ak-color-text)}`,
   `.ak-why > .ak-annot-label{color:var(--ak-color-accent)}`,
   `.ak-caveat{padding:.5em .75em;border:var(--ak-border-width) dashed var(--ak-color-text-muted);border-radius:var(--ak-radius-medium);color:var(--ak-color-text-muted)}`,
   `.ak-caveat > .ak-annot-label{color:var(--ak-color-text)}`,
+  // The flags stand clear of the headline's descenders, the notes keep a step
+  // off what they comment on, and their lines are set like the standfirst's.
+  `.ak-annot.ak-status${OFF_SLIDE}{margin-top:.3em}`,
+  `:not(.ak-why) + .ak-annot:is(.ak-why,.ak-caveat)${OFF_SLIDE}{margin-top:var(--ak-space-unit)}`,
+  `.ak-annot:is(.ak-why,.ak-caveat)${OFF_SLIDE}{line-height:1.45}`,
+  storySeparator('.ak-annot'),
+  `.ak-slide .ak-status > span,.ak-slide .ak-annot-label{${SLIDE_LABEL_SIZE}}`,
 ].join('\n');

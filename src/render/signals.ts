@@ -12,6 +12,7 @@ import { enumStr, list, num, obj, str } from '../registry/define-helpers.js';
 import type { PropSchema } from '../registry/prop-schema.js';
 import type { Chrome, ChromeKey } from './chrome-strings.js';
 import { escapeText } from './escape.js';
+import { SLIDE_LABEL_SIZE } from './style-units.js';
 
 export const SIGNAL_BASES = ['reported', 'inferred'] as const;
 
@@ -94,11 +95,12 @@ export function signalList(
     : `<ul ${SIGNAL_MARKUP} aria-label="${chrome('Signals')}">${items.join('')}</ul>`;
 }
 
-// 0.85rem keeps the smallest words above the reading floor, on a slide too.
+// The figure is the datum, so it is set above the words that place it.
 export const SIGNAL_CSS = [
-  `.ak-signals{display:flex;flex-wrap:wrap;gap:.35em 1.5em;margin:0;padding:.5em 0 0;border-top:var(--ak-border-width) solid var(--ak-color-border);list-style:none;color:var(--ak-color-text-muted);font-size:.85rem;line-height:1.5;overflow-wrap:anywhere}`,
+  `.ak-signals{display:flex;flex-wrap:wrap;gap:.35em 1.5em;margin:0;padding:.5em 0 0;border-top:var(--ak-border-width) solid var(--ak-color-border);list-style:none;color:var(--ak-color-text-muted);font-size:.75rem;line-height:1.5;overflow-wrap:anywhere}`,
   `.ak-signals > li{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 .4em;min-width:0}`,
-  `.ak-signal-source{font-family:var(--ak-font-mono);font-weight:700;letter-spacing:.06em;text-transform:uppercase}`,
-  `.ak-signals strong{color:var(--ak-color-text);font-variant-numeric:tabular-nums}`,
+  `.ak-signal-source{font-family:var(--ak-font-mono);font-size:.72rem;font-weight:500;letter-spacing:.08em;text-transform:uppercase}`,
+  `.ak-signals strong{color:var(--ak-color-text);font-size:.95rem;font-weight:700;font-variant-numeric:tabular-nums}`,
   `.ak-signal-basis{font-style:italic}`,
+  `.ak-slide .ak-signals,.ak-slide .ak-signal-source,.ak-slide .ak-signals strong{${SLIDE_LABEL_SIZE}}`,
 ].join('\n');

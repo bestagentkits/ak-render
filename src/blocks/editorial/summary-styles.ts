@@ -52,6 +52,9 @@ const RAIL_CSS = [
   // A label word wider than its cell wraps rather than run out of it.
   `.ak-bs-rail .ak-stats .ak-stat dt{overflow-wrap:anywhere}`,
   `.ak-bs-rail .ak-stats .ak-stat dt::before{flex-shrink:0}`,
+  // An inverse band just above casts its shadow over the top of every column,
+  // and its deep padding leaves a slab around the one line it usually holds.
+  `[data-surface="inverse"]:has(+ ${RAIL}){box-shadow:none;padding-block:${unit(3)}}`,
   `@media (min-width:700px){`,
   `${RAIL}{grid-template-columns:minmax(0,1fr) minmax(0,2fr)}`,
   `${RAIL} > .ak-bs-rail{padding-right:${unit(3)}}`,
@@ -63,10 +66,16 @@ const RAIL_CSS = [
   `${RAIL}{grid-template-columns:minmax(0,1fr) minmax(0,3fr)}`,
   `${RAIL_ASIDE}{grid-template-columns:minmax(0,24fr) minmax(0,52fr) minmax(0,24fr)}`,
   `${RAIL_ASIDE} > .ak-bs-lead{padding-right:${unit(3)}}`,
+  // The rail is the short column, so its links and figures travel with the
+  // reader instead of leaving it empty beside a long lead.
+  `@media screen and (min-height:800px){${RAIL} > .ak-bs-rail{align-self:start;position:sticky;top:${unit(2)}}}`,
   // The two-across strip aligns to the start; the column stretches its blocks again.
   `${RAIL} > .ak-bs-aside{grid-column:auto;display:flex;flex-direction:column;align-items:stretch;margin-top:0;padding:0 0 0 ${unit(3)};border-top:0;border-left:${HAIRLINE}}`,
   `${RAIL} > .ak-bs-aside .ak-story[data-prominence="feature"] .ak-story-title{font-size:clamp(1.2rem,1.7vw,1.5rem)}`,
   `}`,
+  // Stories in the aside are ruled off like those under the lead, except where
+  // the aside runs two across.
+  `@media (min-width:1100px),(max-width:699px){.ak-bs-rail ~ .ak-bs-aside > .ak-story + .ak-story{padding-top:${unit(2)};border-top:var(--ak-border-width) solid var(--ak-color-border)}}`,
 ].join('\n');
 
 const sheet = (variant: DigestVariant): string => `.ak-digest[${digestMarkup(variant)}]`;
@@ -94,12 +103,14 @@ const HIGHLIGHTS_CSS = [
 const RANKED = sheet('ranked');
 const RANKED_CSS = [
   `${RANKED} .ak-digest-note{margin:0;color:${MUTED};font-size:.8rem;line-height:1.4}`,
-  `${RANKED} .ak-digest-item{position:relative;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:baseline;column-gap:.75em;padding-left:2rem}`,
-  `${RANKED} .ak-digest-item[data-ak-rank]::before{content:attr(data-ak-rank);position:absolute;top:${unit(1)};left:0;color:var(--ak-color-accent);${MONO};font-size:.85rem;font-weight:700;font-variant-numeric:tabular-nums}`,
-  `${RANKED} .ak-digest-item > :is(.ak-digest-date,.ak-digest-bar,.ak-digest-text){grid-column:1 / -1}`,
+  `${RANKED} .ak-digest-item{display:grid;grid-template-columns:1.25rem minmax(0,1fr) auto;align-items:baseline;column-gap:.75em}`,
+  // The number is a column of its own, so it shares the title's baseline.
+  `${RANKED} .ak-digest-item[data-ak-rank]::before{content:attr(data-ak-rank);grid-column:1;color:var(--ak-color-accent);${MONO};font-size:.85rem;font-weight:700;font-variant-numeric:tabular-nums}`,
+  `${RANKED} .ak-digest-item[data-ak-rank]:has(> .ak-digest-date)::before{grid-row:2}`,
+  `${RANKED} .ak-digest-item > :is(.ak-digest-date,.ak-digest-bar,.ak-digest-text){grid-column:2 / -1}`,
+  `${RANKED} .ak-digest-title-line{grid-column:2}`,
   touchTarget('ranked'),
-  `@media (max-width:768px){${RANKED} .ak-digest-item[data-ak-rank]::before{top:13px}}`,
-  `${RANKED} .ak-digest-value{font-weight:700;font-variant-numeric:tabular-nums;text-align:right}`,
+  `${RANKED} .ak-digest-value{grid-column:3;font-weight:700;font-variant-numeric:tabular-nums;text-align:right}`,
   `${RANKED} .ak-digest-bar{display:block;height:6px;margin:.2em 0;border-radius:999px;overflow:hidden;background:color-mix(in srgb,${INK} 10%,transparent);${EXACT}}`,
   `${RANKED} .ak-digest-fill{display:block;height:100%;background:var(--ak-color-accent);${EXACT}}`,
   `${RANKED} .ak-digest-fill[data-ak-pct="0"]{display:none}`,

@@ -7,6 +7,8 @@
  * whose stories hold nothing carries none of it.
  */
 
+import { OFF_SLIDE, storySeparator } from './style-units.js';
+
 /** Opens the exhibits of a story; its presence turns on this sheet. */
 export const STORY_EXHIBIT_MARKUP = 'class="ak-story-exhibits"';
 
@@ -20,6 +22,9 @@ export const STORY_CHART_MARKUP = `${STORY_EXHIBIT_MARKUP} data-ak-charted`;
 // 10px under an 800px plot, and the narrow drawing's 360 units do so under
 // 267px, where the slim one of 220 units takes over.
 const FIGURE_IN_STORY = '.ak-story-exhibits[data-ak-charted] .ak-chart';
+// Bars and plots start at the title's edge, and the legend, the notes and the
+// rule over the data table end where they do. A round drawing stays centred.
+const EDGED = `${FIGURE_IN_STORY}[data-ak-compact]:not([data-ak-kind="pie"],[data-ak-kind="donut"],[data-ak-kind="gauge"])`;
 const CHARTED = `${FIGURE_IN_STORY}[data-ak-compact] .ak-chart-canvas`;
 // Kinds drawn on an 800-unit frame; one with too many bars for a narrow drawing
 // keeps it at full size and scrolls.
@@ -36,6 +41,8 @@ const FIGURE = 'calc(var(--ak-font-size-base) * 1.75)';
 export const STORY_CHART_CSS = [
   `${CHARTED}>svg.ak-chart-slim{display:none}`,
   '@media screen{',
+  `${EDGED} > :not(figcaption,.ak-details[open]){max-width:420px}`,
+  `${EDGED} .ak-chart-canvas>svg.ak-chart-compact{margin-inline:0 auto}`,
   `${FIGURE_IN_STORY}:not([data-ak-compact]):is(${WIDE_KINDS}) .ak-chart-canvas>svg{min-width:800px}`,
   '@container ak-chart (max-width:799px){',
   `${CHARTED}>svg:not(.ak-chart-compact){display:none}`,
@@ -56,11 +63,16 @@ export const STORY_KPI_ATTRIBUTE = 'data-ak-holds="kpi"';
 // The card's own fit rules read this size, so a value too wide for its card
 // still shrinks to one line.
 export const STORY_KPI_CSS = [
+  // A theme that tapes its cards reaches above them; the tape clears the text.
+  `.ak-story > .ak-story-exhibits[data-ak-holds="kpi"]:has(> :first-child .ak-kpi-grid)${OFF_SLIDE}{margin-top:calc(var(--ak-space-unit) * 2)}`,
   `.ak-story-exhibits .ak-kpi-grid > .ak-kpi-card{--ak-kpi-size:var(--ak-figure)}`,
   `.ak-story-exhibits .ak-kpi-grid > .ak-kpi-card > .ak-kpi-value:not([data-ak-len]){font-size:var(--ak-kpi-size)}`,
 ].join('\n');
 
 export const STORY_EXHIBIT_CSS = [
+  // Evidence is set off from the words around it, and from the next story.
+  `.ak-story > .ak-story-exhibits${OFF_SLIDE}{margin-block:${unit(1)}}`,
+  storySeparator('.ak-story-exhibits'),
   // Words may break here only when nothing else fits, so a table column keeps
   // its words whole although the story around it breaks anywhere.
   `.ak-story-exhibits{display:flex;flex-direction:column;gap:${unit(2)};min-width:0;overflow-wrap:break-word}`,

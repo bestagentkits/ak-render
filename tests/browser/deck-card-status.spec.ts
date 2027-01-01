@@ -50,6 +50,14 @@ test('card status flags keep their words on screen and in print', async ({ page 
   const flags = page.locator('.ak-status > span');
   const words = ['Unconfirmed', 'Corrected'];
   await expect(flags).toHaveText(words);
+  // A slide is read across a room, so its flags keep the larger label size.
+  const rem = await page.evaluate(() =>
+    Number.parseFloat(getComputedStyle(document.documentElement).fontSize),
+  );
+  const size = await flags
+    .first()
+    .evaluate((flag) => Number.parseFloat(getComputedStyle(flag).fontSize));
+  expect(size).toBeCloseTo(rem * 0.85, 1);
 
   await page.keyboard.press('ArrowRight');
   await page.keyboard.press('ArrowLeft');
