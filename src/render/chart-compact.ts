@@ -17,6 +17,8 @@ import { escapeText } from './escape.js';
 export type CompactDrawing = NonNullable<KindRender['compact']>;
 
 export const COMPACT_WIDTH = 360;
+/** The narrow drawing of a chart in a column too narrow for 360 units. */
+export const SLIM_WIDTH = 220;
 // Advance widths that overestimate the label faces, so a clipped label fits.
 const ROW_CHAR = 7.4;
 const TICK_CHAR = 8;
@@ -60,10 +62,11 @@ export function markerLines(
   markers: readonly ChartMarker[],
   category: string | undefined,
   y: number,
+  width = COMPACT_WIDTH,
 ): { body: string; height: number } {
   const lines = markers
     .filter((marker) => String(marker.x) === category)
-    .flatMap((marker) => wrapText(marker.label));
+    .flatMap((marker) => wrapText(marker.label, width));
   return {
     body: lines
       .map(
@@ -97,19 +100,23 @@ export interface CompactStage {
   tone: string;
 }
 
-export function compactFunnel(stages: readonly CompactStage[], max: number): CompactDrawing {
+export function compactFunnel(
+  stages: readonly CompactStage[],
+  max: number,
+  across = COMPACT_WIDTH,
+): CompactDrawing {
   const body = stages
     .map((stage, index) => {
       const y = index * STACK_ROW;
-      const width = max <= 0 ? 0 : Math.max(2, (COMPACT_WIDTH * Math.max(0, stage.value)) / max);
-      return `${rowHeading(stage.label, stage.figure, y)}<rect class="ak-chart-bar ${stage.tone}" tabindex="0" x="${round(
-        (COMPACT_WIDTH - width) / 2,
+      const width = max <= 0 ? 0 : Math.max(2, (across * Math.max(0, stage.value)) / max);
+      return `${rowHeading(stage.label, stage.figure, y, across)}<rect class="ak-chart-bar ${stage.tone}" tabindex="0" x="${round(
+        (across - width) / 2,
       )}" y="${y + 20}" width="${round(width)}" height="18" rx="4"><title>${escapeText(stage.title)}</title></rect>`;
     })
     .join('');
   return {
     body,
-    viewBox: { width: COMPACT_WIDTH, height: Math.max(1, stages.length) * STACK_ROW },
+    viewBox: { width: across, height: Math.max(1, stages.length) * STACK_ROW },
   };
 }
 
@@ -133,15 +140,16 @@ export function compactWaterfall(
   markers: readonly ChartMarker[],
   annotations: readonly ChartAnnotation[],
   categories: readonly string[],
+  width = COMPACT_WIDTH,
 ): CompactDrawing {
   const span = bounds.max - bounds.min;
   const xAt = (value: number) =>
-    span > 0 ? round(((clampTo(value, bounds) - bounds.min) / span) * COMPACT_WIDTH) : 0;
+    span > 0 ? round(((clampTo(value, bounds) - bounds.min) / span) * width) : 0;
   const tops: number[] = [];
   let height = 0;
   const rows = steps.map((step, index) => {
-    const marked = markerLines(markers, categories[index], height);
-    const heading = rowHeading(step.label, step.figure, height);
+    const marked = markerLines(markers, categories[index], height, width);
+    const heading = rowHeading(step.label, step.figure, height, width);
     // The bar and what sits on it move down past the marker lines.
     const y = height + marked.height;
     tops.push(y);
@@ -152,7 +160,7 @@ export function compactWaterfall(
       bounds.min < 0
         ? `<line class="ak-chart-axis" x1="${xAt(0)}" y1="${y + 18}" x2="${xAt(0)}" y2="${y + 40}"/>`
         : '';
-    return `<rect class="ak-chart-track" x="0" y="${y + 21}" width="${COMPACT_WIDTH}" height="16" rx="3"/>${heading}${marked.body}<path class="ak-chart-bar ${step.tone}" tabindex="0" d="${rectPath(
+    return `<rect class="ak-chart-track" x="0" y="${y + 21}" width="${width}" height="16" rx="3"/>${heading}${marked.body}<path class="ak-chart-bar ${step.tone}" tabindex="0" d="${rectPath(
       Math.min(start, end),
       y + 21,
       Math.max(1, Math.abs(end - start)),
@@ -162,13 +170,13 @@ export function compactWaterfall(
   const notes = annotations.map((note, number) => {
     const index = categories.indexOf(String(note.x));
     if (index < 0) return '';
-    const x = Math.min(COMPACT_WIDTH - 10, Math.max(10, xAt(note.y)));
+    const x = Math.min(width - 10, Math.max(10, xAt(note.y)));
     const y = (tops[index] ?? 0) + 29;
     return `<g class="ak-chart-note"><circle class="ak-chart-note-dot" cx="${x}" cy="${y}" r="10"/><text class="ak-chart-note-number" x="${x}" y="${y + 4}" text-anchor="middle">${number + 1}</text></g>`;
   });
   return {
     body: `${rows.join('')}${notes.join('')}`,
-    viewBox: { width: COMPACT_WIDTH, height: Math.max(STACK_ROW, height) },
+    viewBox: { width, height: Math.max(STACK_ROW, height) },
   };
 }
 
@@ -187,12 +195,14 @@ export function compactHeatmap(
   rowLabels: readonly string[],
   columnLabels: readonly string[],
   cells: readonly CompactCell[],
+  width = COMPACT_WIDTH,
 ): CompactDrawing {
   // The row labels take what they need, up to a little over a quarter.
   const longest = Math.max(0, ...rowLabels.map((label) => label.length));
-  const left = Math.min(100, Math.max(36, Math.ceil(longest * ROW_CHAR) + 10));
+  const most = Math.round((width * 100) / COMPACT_WIDTH);
+  const left = Math.min(most, Math.max(36, Math.ceil(longest * ROW_CHAR) + 10));
   const columns = Math.max(columnLabels.length, 1);
-  const across = COMPACT_WIDTH - left;
+  const across = width - left;
   const widest = Math.min(8, Math.max(1, ...columnLabels.map((label) => label.length)));
   // Every `every`th column is labelled. The last labelled one is centred under a
   // column that may be narrower than it, so the grid gives up enough of the
@@ -247,5 +257,5 @@ export function compactHeatmap(
       }" text-anchor="middle">${escapeText(clipText(label, charsIn(cellWidth * every - 4, TICK_CHAR)))}</text>`,
     );
   });
-  return { body: parts.join(''), viewBox: { width: COMPACT_WIDTH, height: axis + 28 } };
+  return { body: parts.join(''), viewBox: { width, height: axis + 28 } };
 }

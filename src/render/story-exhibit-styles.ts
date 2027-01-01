@@ -15,19 +15,36 @@ const unit = (factor: number): string => `calc(var(--ak-space-unit) * ${factor})
 /** Marks exhibits that hold a chart; its presence turns on the chart rule. */
 export const STORY_CHART_MARKUP = `${STORY_EXHIBIT_MARKUP} data-ak-charted`;
 
-// The full-page drawing scales its labels down with its box, and a story column
-// is rarely wide enough to keep them readable. Phones already choose a drawing
-// by whether the labels fit, so this only reaches wider screens.
-const CHARTED = '.ak-story-exhibits[data-ak-charted] .ak-chart[data-ak-compact] .ak-chart-canvas';
+// A drawing scales its labels down with its box, and a story column is rarely
+// wide enough for the full-page one: its 800 units print 10.5px labels below
+// 10px under an 800px plot, and the narrow drawing's 360 units do so under
+// 267px, where the slim one of 220 units takes over.
+const FIGURE_IN_STORY = '.ak-story-exhibits[data-ak-charted] .ak-chart';
+const CHARTED = `${FIGURE_IN_STORY}[data-ak-compact] .ak-chart-canvas`;
+// Kinds drawn on an 800-unit frame; one with too many bars for a narrow drawing
+// keeps it at full size and scrolls.
+const WIDE_KINDS = ['bar', 'line', 'area', 'scatter', 'histogram', 'stacked-bar', 'stacked-bar-100']
+  .map((kind) => `[data-ak-kind="${kind}"]`)
+  .join(',');
 
 /** A story's figure size before the headline above it caps it. */
 const FIGURE = 'calc(var(--ak-font-size-base) * 1.75)';
 
 export const STORY_CHART_CSS = [
-  '@media screen and (min-width:561px){@container ak-chart (max-width:719px){',
+  `${CHARTED}>svg.ak-chart-slim{display:none}`,
+  '@media screen{',
+  `${FIGURE_IN_STORY}:not([data-ak-compact]):is(${WIDE_KINDS}) .ak-chart-canvas>svg{min-width:800px}`,
+  '@container ak-chart (max-width:799px){',
   `${CHARTED}>svg:not(.ak-chart-compact){display:none}`,
   `${CHARTED}>svg.ak-chart-compact{display:block;min-width:0;max-width:420px;margin-inline:auto}`,
+  `${CHARTED}>svg.ak-chart-slim{display:none}`,
+  '}',
+  '@container ak-chart (max-width:266px){',
+  `${CHARTED}>svg.ak-chart-compact:not(.ak-chart-slim){display:none}`,
+  `${CHARTED}>svg.ak-chart-slim{display:block;min-width:163px;max-width:257px}`,
   '}}',
+  // A note's number is a label too.
+  `${FIGURE_IN_STORY} .ak-chart-compact .ak-chart-note-number{font-size:13.5px}`,
 ].join('\n');
 
 /** Marks exhibits that hold figure cards; inside a tag it turns on their rules. */
@@ -44,6 +61,9 @@ export const STORY_EXHIBIT_CSS = [
   // Words may break here only when nothing else fits, so a table column keeps
   // its words whole although the story around it breaks anywhere.
   `.ak-story-exhibits{display:flex;flex-direction:column;gap:${unit(2)};min-width:0;overflow-wrap:break-word}`,
+  // The broadsheet's last column sizes a story to its contents; one that holds
+  // figures takes the whole column, so they are not drawn narrower than it.
+  `@media (min-width:1100px){.ak-broadsheet[data-regions~="secondary"] .ak-bs-aside > .ak-story:has(> .ak-story-exhibits){align-self:stretch}}`,
   `.ak-story-exhibits > .ak-block,.ak-story-exhibits > [data-ak-when] > .ak-block{min-width:0;margin:0}`,
   `.ak-story-exhibits .ak-section-head{margin-bottom:${unit(1)}}`,
   `.ak-story-exhibits .ak-section-head :is(h3,h4){font-size:1.05rem;line-height:1.3;letter-spacing:0}`,

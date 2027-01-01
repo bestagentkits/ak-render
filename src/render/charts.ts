@@ -20,7 +20,7 @@
  */
 
 import { withMarks } from '../data/number-marks.js';
-import type { CompactDrawing } from './chart-compact.js';
+import { type CompactDrawing, SLIM_WIDTH } from './chart-compact.js';
 import { compactLines } from './chart-compact-plot.js';
 import { COMPACT_MAX_BARS, compactRows, type RowOverlays } from './chart-compact-rows.js';
 import { renderEncodedChart } from './chart-figure-encoded.js';
@@ -254,19 +254,22 @@ export function sparkline(input: ChartInput): string {
 }
 
 /** The narrow donut: a ring that fills its 360 units, so the total stays large. */
-const NARROW_RING = { width: 360, height: 260, radius: 124, inner: 84 };
+const NARROW_RING = { width: 360, height: 260, radius: 124, inner: 84, whole: 8, name: 18 };
+/** The slim ring keeps nearly the same hole in fewer units. */
+const SLIM_RING = { width: SLIM_WIDTH, height: 216, radius: 104, inner: 78, whole: 6, name: 15 };
 
 export function narrowDonut(input: ChartInput): CompactDrawing {
+  const ring = input.compactWidth === SLIM_WIDTH ? SLIM_RING : NARROW_RING;
   return {
-    body: radialChart(input, true, NARROW_RING),
-    viewBox: { width: NARROW_RING.width, height: NARROW_RING.height },
+    body: radialChart(input, true, ring),
+    viewBox: { width: ring.width, height: ring.height },
   };
 }
 
 /** A total too long for the hole at full size is set smaller. */
-function totalClass(text: string, narrow: boolean): string {
-  if (!narrow || text.length <= 8) return 'ak-chart-total';
-  return `ak-chart-total ak-chart-total--${text.length <= 11 ? 'long' : 'longest'}`;
+export function totalClass(text: string, whole: number): string {
+  if (text.length <= whole) return 'ak-chart-total';
+  return `ak-chart-total ak-chart-total--${text.length <= whole + 3 ? 'long' : 'longest'}`;
 }
 
 /** A narrow row drawing of single bars from zero, or none when there are too many. */
@@ -294,6 +297,7 @@ export function barRows(
     })),
     bounds,
     overlays,
+    input.compactWidth,
   );
 }
 
@@ -345,10 +349,10 @@ export function radialChart(
   if (donut) {
     const figure = formatNumber(sum, input.marks);
     parts.push(
-      `<text class="${totalClass(figure, narrow !== undefined)}" x="${centreX}" y="${centreY - 2}" text-anchor="middle">${escapeText(
+      `<text class="${totalClass(figure, narrow?.whole ?? Number.POSITIVE_INFINITY)}" x="${centreX}" y="${centreY - 2}" text-anchor="middle">${escapeText(
         figure,
       )}</text><text class="ak-chart-label" x="${centreX}" y="${centreY + (narrow ? 22 : 16)}" text-anchor="middle">${escapeText(
-        narrow ? clipText(series.label, 18) : series.label,
+        narrow ? clipText(series.label, narrow.name) : series.label,
       )}</text>`,
     );
   }
@@ -482,6 +486,7 @@ function narrowBody(input: ChartInput): CompactDrawing | undefined {
         format,
         title,
         highlight: input.highlight,
+        width: input.compactWidth,
       });
     case 'donut':
       return input.series.length === 0 ? undefined : narrowDonut(input);
@@ -498,11 +503,30 @@ function narrowBody(input: ChartInput): CompactDrawing | undefined {
   }
 }
 
+/** The narrow drawing of a figure and, for a very narrow column, the slim one. */
+export function narrowSvgs(
+  narrow: CompactDrawing | undefined,
+  slim: CompactDrawing | undefined,
+  names: Record<string, string>,
+): string {
+  return [narrow, slim]
+    .map((drawing, index) =>
+      drawing === undefined
+        ? ''
+        : `<svg class="ak-chart-compact${index === 0 ? '' : ' ak-chart-slim'}" viewBox="0 0 ${drawing.viewBox.width} ${drawing.viewBox.height}" role="img"${renderAttributes(names)}>${drawing.body}</svg>`,
+    )
+    .join('');
+}
+
 /** Render one chart block as a figure containing SVG, a summary, and a table. */
 export function renderChart(input: ChartInput): string {
   if (input.encoded !== undefined) return renderEncodedChart(input, input.encoded);
   const { body, frame } = chartBody(input);
   const narrow = narrowBody(input);
+  const slim =
+    input.slim && narrow !== undefined
+      ? narrowBody({ ...input, compactWidth: SLIM_WIDTH })
+      : undefined;
   const chrome = chromeFor(input.marks?.language);
   const summary = withHighlightNote(textSummary(input), input.highlight, chrome);
   const ariaLabel = input.title === undefined ? summary : `${input.title}. ${summary}`;
@@ -522,13 +546,11 @@ export function renderChart(input: ChartInput): string {
         'aria-label': ariaLabel,
         'data-ak-chart': input.id,
       },
-    )}><title>${escapeText(input.title ?? chrome('Chart'))}</title>${body}</svg>${
-      narrow === undefined
-        ? ''
-        : `<svg class="ak-chart-compact" viewBox="0 0 ${narrow.viewBox.width} ${narrow.viewBox.height}" role="img"${renderAttributes(
-            { 'aria-label': ariaLabel },
-          )}>${narrow.body}</svg>`
-    }</div>`,
+    )}><title>${escapeText(input.title ?? chrome('Chart'))}</title>${body}</svg>${narrowSvgs(
+      narrow,
+      slim,
+      { 'aria-label': ariaLabel },
+    )}</div>`,
     legend(input),
     `<p class="ak-sr">${escapeText(summary)}</p>`,
     `<details class="ak-details"><summary>${chrome('Chart data table')}</summary><div class="ak-chart-table-scroll">${dataTable(input)}</div></details>`,

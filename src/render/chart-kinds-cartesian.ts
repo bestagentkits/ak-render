@@ -75,6 +75,7 @@ export function encodedSeriesChart(input: ChartInput, encoded: EncodedChart): Ki
         x: encoded.x.label,
         y: encoded.y.label,
         highlight: input.highlight,
+        width: input.compactWidth,
       });
   return {
     ...(narrow === undefined ? {} : { compact: narrow }),
@@ -171,11 +172,16 @@ export function stackedBarChart(
     ...(input.labels.length * input.series.length > COMPACT_MAX_BARS
       ? {}
       : {
-          compact: compactStacked(rows, bounds, {
-            markers: encoded.markers,
-            annotations: encoded.annotations,
-            categories: input.labels,
-          }),
+          compact: compactStacked(
+            rows,
+            bounds,
+            {
+              markers: encoded.markers,
+              annotations: encoded.annotations,
+              categories: input.labels,
+            },
+            input.compactWidth,
+          ),
         }),
     body: `${boundedGridAndTicks(bounds, frame, percent ? share : tickFormatter(encoded.y.format, bounds))}${categoryLabels(
       input.labels,
@@ -241,6 +247,7 @@ export function scatterChart(input: ChartInput, encoded: EncodedChart): KindRend
       markers: encoded.markers,
       annotations: encoded.annotations,
       highlight: input.highlight,
+      width: input.compactWidth,
     },
   );
   const xs = points.map((point) => point.x);

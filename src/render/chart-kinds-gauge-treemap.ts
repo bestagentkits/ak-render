@@ -3,13 +3,14 @@
  * treemap is a squarified layout of tinted, labelled cells.
  */
 
-import { COMPACT_WIDTH } from './chart-compact.js';
+import { COMPACT_WIDTH, SLIM_WIDTH } from './chart-compact.js';
 import { compactTreemap } from './chart-compact-plot.js';
 import { toneClass } from './chart-highlight.js';
 import { numberFormatter, round, seriesClass, WIDTH } from './chart-scales.js';
 import { clipText, rectPath } from './chart-svg-parts.js';
 import { squarify } from './chart-treemap-layout.js';
 import type { ChartInput, EncodedChart, KindRender } from './chart-types.js';
+import { totalClass } from './charts.js';
 import { chromeFor } from './chrome-strings.js';
 import { escapeText } from './escape.js';
 
@@ -34,6 +35,8 @@ interface GaugeDial {
   cy: number;
   outer: number;
   inner: number;
+  /** Set on the slim dial: its width, and the longest total its hole takes whole. */
+  slim?: { width: number; whole: number };
 }
 
 interface GaugeReading {
@@ -57,6 +60,13 @@ function gaugeBody(dial: GaugeDial, reading: GaugeReading, targetBelow: boolean)
   const parts = [
     `<path class="ak-chart-track" d="${band(cx, cy, outer, inner, start, 2 * Math.PI)}"/>`,
   ];
+  const { slim } = dial;
+  // On a slim dial a long bound is moved in from the edge it would cross.
+  const within = (x: number, text: string): number => {
+    if (slim === undefined) return x;
+    const half = text.length * 4.2;
+    return round(Math.min(Math.max(x, half), slim.width - half));
+  };
   if (reading.ratio > 0) {
     parts.push(
       `<path class="ak-chart-slice ak-chart-gauge ${seriesClass(0)}" tabindex="0" d="${band(
@@ -86,12 +96,12 @@ function gaugeBody(dial: GaugeDial, reading: GaugeReading, targetBelow: boolean)
     );
   }
   parts.push(
-    `<text class="ak-chart-total" x="${cx}" y="${cy - 14}" text-anchor="middle">${escapeText(reading.value)}</text>`,
+    `<text class="${totalClass(reading.value, slim?.whole ?? Number.POSITIVE_INFINITY)}" x="${cx}" y="${cy - 14}" text-anchor="middle">${escapeText(reading.value)}</text>`,
     `<text class="ak-chart-label" x="${cx}" y="${cy + 6}" text-anchor="middle">${escapeText(reading.label)}</text>`,
-    `<text class="ak-chart-label" x="${cx - (outer + inner) / 2}" y="${cy + 22}" text-anchor="middle">${escapeText(
+    `<text class="ak-chart-label" x="${within(cx - (outer + inner) / 2, reading.min)}" y="${cy + 22}" text-anchor="middle">${escapeText(
       reading.min,
     )}</text>`,
-    `<text class="ak-chart-label" x="${cx + (outer + inner) / 2}" y="${cy + 22}" text-anchor="middle">${escapeText(
+    `<text class="ak-chart-label" x="${within(cx + (outer + inner) / 2, reading.max)}" y="${cy + 22}" text-anchor="middle">${escapeText(
       reading.max,
     )}</text>`,
   );
@@ -124,17 +134,31 @@ export function gaugeChart(input: ChartInput, encoded: EncodedChart): KindRender
     };
     targetText = `; ${chrome('target {value}', { value: format(target) })}`;
   }
+  const slim = input.compactWidth === SLIM_WIDTH;
+  const dial: GaugeDial = slim
+    ? {
+        cx: SLIM_WIDTH / 2,
+        cy: 118,
+        outer: 104,
+        inner: 76,
+        slim: { width: SLIM_WIDTH, whole: 6 },
+      }
+    : { cx: COMPACT_WIDTH / 2, cy: 160, outer: 140, inner: 104 };
   return {
     body: gaugeBody({ cx: WIDTH / 2, cy: 200, outer: 160, inner: 118 }, reading, false),
     viewBox: { width: WIDTH, height: 232 },
     compact: {
       body: gaugeBody(
-        { cx: COMPACT_WIDTH / 2, cy: 160, outer: 140, inner: 104 },
+        dial,
         // The label sits inside the band, so it is clipped to the hole.
-        { ...reading, label: clipText(label, 22) },
+        { ...reading, label: clipText(label, slim ? 15 : 22) },
         true,
       ),
-      viewBox: { width: COMPACT_WIDTH, height: reading.target === undefined ? 190 : 214 },
+      // The dial's centre line, then room for the bounds and the target.
+      viewBox: {
+        width: dial.cx * 2,
+        height: dial.cy + (reading.target === undefined ? 30 : 54),
+      },
     },
     legend: [],
     summary: `${chrome('{label}: {value} on a scale of {min} to {max}', {
@@ -214,6 +238,7 @@ export function treemapChart(input: ChartInput, encoded: EncodedChart): KindRend
           tone: toneClass(input.highlight, index, index),
         };
       }),
+      input.compactWidth,
     ),
     legend: [],
     summary: `${input.series[0]?.label ?? 'Total'} ${format(total)}: ${input.labels

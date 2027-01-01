@@ -219,3 +219,123 @@ for (const [name, chart] of Object.entries(CHARTS)) {
     }
   });
 }
+
+const LABELS = ['Closed model', 'Open model', 'Small model'];
+const ONE = [{ label: 'Score', values: [65, 60, 34] }];
+const TWO = [
+  { label: 'One', values: [1, 2, 3] },
+  { label: 'Two', values: [3, 2, 1] },
+];
+const MANY = Array.from({ length: 61 }, (_, at) => `Item ${at}`);
+const DRAWN: readonly object[] = [
+  { kind: 'bar', labels: LABELS, series: ONE },
+  { kind: 'line', labels: LABELS, series: TWO },
+  { kind: 'donut', labels: LABELS, series: ONE },
+  { kind: 'progress', labels: LABELS, series: ONE },
+  { kind: 'stacked-bar', labels: LABELS, series: TWO },
+  { kind: 'funnel', labels: LABELS, series: ONE },
+  { kind: 'waterfall', labels: LABELS, series: ONE },
+  { kind: 'treemap', labels: LABELS, series: ONE },
+  { kind: 'gauge', labels: ['Load'], series: [{ label: 'Load', values: [72] }], y: { min: 0, max: 100 } },
+  {
+    kind: 'heatmap',
+    data: [
+      { d: 'Monday', h: 'Morning', n: 1 },
+      { d: 'Tuesday', h: 'Evening', n: 5 },
+    ],
+    x: { field: 'd' },
+    y: { field: 'h' },
+    value: { field: 'n' },
+  },
+  {
+    kind: 'scatter',
+    data: [
+      { a: 1, b: 2 },
+      { a: 3, b: 4 },
+      { a: 5, b: 3 },
+    ],
+    x: { field: 'a', label: 'Latency' },
+    y: { field: 'b', label: 'Cost' },
+    annotations: [{ x: 3, y: 4, text: 'Peak' }],
+  },
+  // Too many bars for a narrow drawing: it keeps the wide one and scrolls.
+  { kind: 'bar', labels: MANY, series: [{ label: 'S', values: MANY.map((_, at) => at) }] },
+];
+
+/** Every region holds every kind of chart, four to a story. */
+const chartPage = (preset: string, rail: boolean) => {
+  const region = (name: string) =>
+    [0, 4, 8].map((from) =>
+      story(
+        `${name}-${from}`,
+        'feature',
+        DRAWN.slice(from, from + 4).map((chart) => ({ type: 'chart', title: 'T', ...chart })),
+      ),
+    );
+  return {
+    version: 1,
+    meta: { title: 'Charts inside stories' },
+    theme: { preset },
+    blocks: [
+      {
+        type: 'editorial-layout',
+        ...(rail ? { rail: region('rail') } : {}),
+        lead: region('lead'),
+        secondary: region('secondary'),
+        aside: region('aside'),
+      },
+    ],
+  };
+};
+
+/** The smallest text each story chart draws, as the reader sees it. */
+const drawnText = (page: Page) =>
+  page.evaluate(() =>
+    [...document.querySelectorAll<HTMLElement>('.ak-story-exhibits figure.ak-chart')].map(
+      (figure) => {
+        const canvas = figure.querySelector<HTMLElement>('.ak-chart-canvas');
+        const shown = [...(canvas?.querySelectorAll(':scope > svg') ?? [])].filter(
+          (svg) => getComputedStyle(svg).display !== 'none',
+        );
+        const sizes = shown.flatMap((svg) =>
+          [...svg.querySelectorAll('text')]
+            .filter((text) => getComputedStyle(text).opacity !== '0' && text.textContent !== '')
+            .map(
+              (text) =>
+                Number.parseFloat(getComputedStyle(text).fontSize) * (text.getScreenCTM()?.a ?? 0),
+            ),
+        );
+        return {
+          at: `${figure.dataset.akKind} in ${figure.closest('.ak-story')?.getAttribute('aria-labelledby')}`,
+          drawings: shown.length,
+          smallest: Math.min(...sizes),
+          scrolls: (canvas?.scrollWidth ?? 0) > (canvas?.clientWidth ?? 0) + 1,
+          compact: figure.hasAttribute('data-ak-compact'),
+        };
+      },
+    ),
+  );
+
+for (const rail of [false, true]) {
+  test(`chart labels in a story stay readable (${rail ? 'with' : 'without'} a rail)`, async ({
+    page,
+  }) => {
+    await open(page, `story-charts-${rail}`, chartPage('executive-report', rail), 320);
+    for (const width of [320, 390, 560, 700, 768, 1024, 1100, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      const found = await drawnText(page);
+      expect(found).toHaveLength((rail ? 4 : 3) * DRAWN.length);
+      for (const chart of found) {
+        const at = `${chart.at} at ${width}px`;
+        expect(chart.drawings, `${at} shows one drawing`).toBe(1);
+        expect(chart.smallest, at).toBeGreaterThanOrEqual(10);
+        // A narrow column redraws the chart rather than hide half of it.
+        if (chart.compact) expect(chart.scrolls, `${at} needs no scroll`).toBe(false);
+      }
+      const over = await page.evaluate(
+        () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      );
+      expect(over, `sideways scroll at ${width}px`).toBeLessThanOrEqual(0);
+    }
+  });
+}

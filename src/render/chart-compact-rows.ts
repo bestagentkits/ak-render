@@ -94,6 +94,7 @@ export function compactRows(
   rows: readonly CompactRow[],
   bounds: TickBounds,
   overlays: RowOverlays = NO_OVERLAYS,
+  across = COMPACT_WIDTH,
 ): CompactDrawing {
   const several = rows.some((row) => row.marks.length > 1);
   const figureRoom = several
@@ -102,13 +103,14 @@ export function compactRows(
           FIGURE_CHAR,
       ) + 8
     : 0;
-  const width = COMPACT_WIDTH - figureRoom;
+  const width = across - figureRoom;
   const xAt = scale(bounds, width);
   const tops: number[] = [];
   let height = 0;
   const body = rows.map((row, index) => {
-    const marked = markerLines(overlays.markers, overlays.categories[index], height);
-    const heading = rowHeading(row.label, several ? '' : (row.marks[0]?.figure ?? ''), height);
+    const marked = markerLines(overlays.markers, overlays.categories[index], height, across);
+    const figureAtEnd = several ? '' : (row.marks[0]?.figure ?? '');
+    const heading = rowHeading(row.label, figureAtEnd, height, across);
     // The bars and what sits on them move down past the marker lines.
     const y = height + marked.height;
     tops.push(y);
@@ -116,7 +118,7 @@ export function compactRows(
     const bars = row.marks.map((mark, position) => {
       const top = y + 21 + position * BAR_ROW;
       const figure = several
-        ? `<text class="ak-chart-label" x="${COMPACT_WIDTH}" y="${top + 13}" text-anchor="end">${escapeText(mark.figure)}</text>`
+        ? `<text class="ak-chart-label" x="${across}" y="${top + 13}" text-anchor="end">${escapeText(mark.figure)}</text>`
         : '';
       return `<rect class="ak-chart-track" x="0" y="${top}" width="${width}" height="${BAR}" rx="3"/>${bar(
         mark,
@@ -129,7 +131,7 @@ export function compactRows(
   });
   return {
     body: `${body.join('')}${notes(overlays, tops, xAt, width)}`,
-    viewBox: { width: COMPACT_WIDTH, height: Math.max(STACK_ROW, height) },
+    viewBox: { width: across, height: Math.max(STACK_ROW, height) },
   };
 }
 
@@ -147,20 +149,21 @@ export function compactStacked(
   rows: readonly StackedRow[],
   bounds: TickBounds,
   overlays: RowOverlays = NO_OVERLAYS,
+  width = COMPACT_WIDTH,
 ): CompactDrawing {
-  const xAt = scale(bounds, COMPACT_WIDTH);
+  const xAt = scale(bounds, width);
   const tops: number[] = [];
   let height = 0;
   const body = rows.map((row, index) => {
-    const marked = markerLines(overlays.markers, overlays.categories[index], height);
-    const heading = rowHeading(row.label, row.total, height);
+    const marked = markerLines(overlays.markers, overlays.categories[index], height, width);
+    const heading = rowHeading(row.label, row.total, height, width);
     const y = height + marked.height;
     tops.push(y);
     let x = 0;
     let line = y + 53;
     const keys = row.segments.map((mark) => {
       const room = 14 + Math.ceil(mark.figure.length * FIGURE_CHAR);
-      if (x > 0 && x + room > COMPACT_WIDTH) {
+      if (x > 0 && x + room > width) {
         x = 0;
         line += KEY_ROW;
       }
@@ -169,13 +172,13 @@ export function compactStacked(
       return key;
     });
     height = line + 13;
-    return `${heading}${marked.body}<rect class="ak-chart-track" x="0" y="${y + 21}" width="${COMPACT_WIDTH}" height="${BAR}" rx="3"/>${row.segments
+    return `${heading}${marked.body}<rect class="ak-chart-track" x="0" y="${y + 21}" width="${width}" height="${BAR}" rx="3"/>${row.segments
       .filter((mark) => mark.from !== mark.to)
       .map((mark) => bar(mark, xAt, y + 21, bounds))
       .join('')}${keys.join('')}`;
   });
   return {
-    body: `${body.join('')}${notes(overlays, tops, xAt, COMPACT_WIDTH)}`,
-    viewBox: { width: COMPACT_WIDTH, height: Math.max(STACK_ROW, height) },
+    body: `${body.join('')}${notes(overlays, tops, xAt, width)}`,
+    viewBox: { width, height: Math.max(STACK_ROW, height) },
   };
 }
