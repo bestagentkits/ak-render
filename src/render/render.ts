@@ -11,6 +11,7 @@
 
 import type { ModelAssetResult, ResolvedModelAsset } from '../assets/model-assets.js';
 import type { PointCloudColumns, PointCloudResolver } from '../assets/point-cloud-assets.js';
+import { NARROW_CHART_FEATURE } from '../blocks/chart/chart-narrow.js';
 import { numberMarks } from '../data/number-marks.js';
 import { type Diagnostic, DiagnosticBag, pathKey } from '../diagnostics.js';
 import type { DiagramAdapter } from '../diagram/adapter.js';
@@ -262,13 +263,18 @@ const FEATURE_ORDER: readonly RuntimeFeature[] = [
   'hero-text',
 ];
 
-/** Style-only sheets a later revision of a page can come to need. */
+/**
+ * What a later revision of a page can come to need without loading anything
+ * else: style sheets, and copying, which is wired once for the whole page.
+ */
 const LATE_FEATURES: readonly RuntimeFeature[] = [
   'stat-fit',
   'quote-break',
   'code-wrap',
   'table-fit',
   'hero-text',
+  'copy',
+  'syntax',
 ];
 
 function collectFeatures(ir: IrDocument, includeTheme: boolean): Set<RuntimeFeature> {
@@ -868,10 +874,12 @@ export function compile(spec: unknown, options: RenderOptions = {}): CompileResu
     if (holdsMarkup(body, markup)) features.add(feature);
   }
   // A revision can turn any of these on: a text that grew too long, or the first
-  // code panel, table or hero. A live frame carries them from the start, so such
-  // a change patches in place; their rules only reach the blocks that need them.
+  // code panel, table or hero, or a chart moved into a column. A live frame
+  // carries them from the start, so such a change patches in place; their rules
+  // only reach the blocks that need them.
   if (live) {
     for (const feature of LATE_FEATURES) features.add(feature);
+    if (features.has('chart')) features.add(NARROW_CHART_FEATURE.name);
   }
   // A block group's own sheet for one variant or slot is found the same way.
   for (const feature of registry.features) {
@@ -977,10 +985,10 @@ export function compile(spec: unknown, options: RenderOptions = {}): CompileResu
       recipes: resolved.recipes,
       outline: renderOutline(ir),
       // Declared by the blocks themselves: the theme toggle alone announces nothing.
-      liveRegion: needsLiveRegion(
-        new Set(ir.nodes.flatMap((node) => node.runtimeFeatures)),
-        moduleFeatures,
-      ),
+      // A live frame may gain a block that announces, so it has the region already.
+      liveRegion:
+        live ||
+        needsLiveRegion(new Set(ir.nodes.flatMap((node) => node.runtimeFeatures)), moduleFeatures),
       ...(edit === undefined
         ? {}
         : {

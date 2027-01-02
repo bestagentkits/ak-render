@@ -113,6 +113,25 @@ describe('live frame parts', () => {
     expect(final).not.toContain('html[data-ak-still] .ak-code pre{');
   });
 
+  it('keep the manifest when a first code panel arrives', () => {
+    const code = { type: 'code', id: 'run', language: 'ts', text: 'const runs = 3;' };
+    expect(live([TEXT, code]).parts.manifest).toBe(live([TEXT]).parts.manifest);
+    // A final page without one still carries neither its colours nor its copy.
+    const final = compile({ ...BASE, blocks: [TEXT] }).html;
+    expect(final).not.toContain('.ak-tk-k{');
+    expect(final).not.toContain('function copyText(');
+  });
+
+  it('keep the manifest when a chart moves into a column', () => {
+    const grid = (blocks: unknown[]) => ({ type: 'grid', id: 'pair', blocks });
+    const words = { type: 'text', id: 'aside', text: 'Beside it.' };
+    const moved = { ...CHART, id: 'second', title: 'Churn' };
+    const beside = live([CHART, grid([words, { ...words, id: 'other' }])]).parts.manifest;
+    expect(live([CHART, grid([words, moved])]).parts.manifest).toBe(beside);
+    const final = compile({ ...BASE, blocks: [CHART] }).html;
+    expect(final).not.toContain('ak-chart-slim{display:none}');
+  });
+
   it('classify every scripted feature as mounted or remounted', () => {
     const scripted = DEFAULT_REGISTRY.features.filter((feature) => feature.script !== undefined);
     for (const feature of scripted) {
