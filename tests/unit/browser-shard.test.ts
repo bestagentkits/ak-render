@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 // @ts-expect-error -- plain ESM script without type declarations
 import { filterFor, plan, specFiles } from '../../scripts/browser-shard.mjs';
@@ -9,6 +12,14 @@ describe('browser-shard', () => {
     const files: string[] = specFiles();
     expect(files.length).toBeGreaterThan(100);
     for (const total of [1, 2, 6]) expect(flat(plan(files, {}, total))).toEqual(files);
+  });
+
+  it('collects every name Playwright runs by default', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'ak-shard-'));
+    const names = ['a.spec.ts', 'b.test.ts', 'c.spec.tsx', 'd.spec.mjs'];
+    for (const name of [...names, 'helper.ts', 'spec.json']) writeFileSync(join(dir, name), '');
+    expect(specFiles(dir)).toEqual(names);
+    rmSync(dir, { recursive: true, force: true });
   });
 
   it('balances by recorded time, with a default for a new file', () => {

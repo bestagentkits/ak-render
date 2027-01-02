@@ -61,3 +61,12 @@ jobs:
       - name: Playwright timings
         if: always()
         run: node scripts/playwright-timings.mjs --top 25
+      # For `node scripts/browser-shard.mjs --record`.
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: playwright-report-${{ strategy.job-index }}
+          path: playwright-report/results.json
+          if-no-files-found: ignore
+          retention-days: 7
+          overwrite: true

@@ -25,6 +25,13 @@ permissions:
   contents: write
   id-token: write # npm provenance through OIDC
 
+# Dev pushes release one run at a time, in push order: the beta job waits for
+# its tests, so its own group alone would let an older commit publish after a
+# newer one. Other runs each get their own group.
+concurrency:
+  group: ${{ github.ref == 'refs/heads/dev' && 'release-dev' || format('release-run-{0}', github.run_id) }}
+  cancel-in-progress: false
+
 env:
   PNPM_VERSION: 9.15.0
 
@@ -60,7 +67,8 @@ jobs:
           fi
 
   # The tests run beside each other and ahead of the publish jobs, which need
-  # them all. No package cache here either (see the publish job).
+  # them all. Neither they nor the publish job use a package cache (the browser
+  # tests do: they build nothing that is published).
   verify-unit:
     name: Unit tests before the release (${{ matrix.shard }}/3)
     needs: resolve
@@ -81,7 +89,7 @@ jobs:
           node-version: 22.x
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
-      - run: pnpm test --shard=${{ matrix.shard }}/3
+      - run: pnpm run test --shard=${{ matrix.shard }}/3
 
   verify-browser:
     name: Browser tests before the release
@@ -252,7 +260,7 @@ jobs:
           node-version: 22.x
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
-      - run: pnpm test --shard=${{ matrix.shard }}/3
+      - run: pnpm run test --shard=${{ matrix.shard }}/3
 
   beta:
     name: Publish a beta from dev

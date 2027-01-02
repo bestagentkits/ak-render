@@ -82,7 +82,7 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
-      - run: pnpm test --shard=${{ matrix.shard }}/2
+      - run: pnpm run test --shard=${{ matrix.shard }}/2
       # The generated-file checks are not tests, so one shard runs them.
       - if: matrix.shard == 1
         run: |
@@ -120,7 +120,7 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
-      - run: pnpm test --shard=${{ matrix.shard }}/2
+      - run: pnpm run test --shard=${{ matrix.shard }}/2
       # One step each: a Windows shell would carry on past a failed line.
       - if: matrix.shard == 1
         run: pnpm fonts:check

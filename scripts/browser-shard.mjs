@@ -16,12 +16,14 @@ const ROOT = join(fileURLToPath(import.meta.url), '..', '..');
 const SPECS = join(ROOT, 'tests', 'browser');
 const WEIGHTS = join(SPECS, 'shard-weights.json');
 export const DEFAULT_SECONDS = 20;
+// What Playwright collects by default.
+const TEST_FILE = /\.(spec|test)\.[cm]?[jt]sx?$/;
 
 /** Spec files under tests/browser, as paths relative to it. */
 export function specFiles(dir = SPECS) {
   return readdirSync(dir, { recursive: true })
     .map((name) => String(name).replaceAll('\\', '/'))
-    .filter((name) => name.endsWith('.spec.ts'))
+    .filter((name) => TEST_FILE.test(name))
     .sort();
 }
 
@@ -78,6 +80,11 @@ function main(args) {
   }
   const weights = JSON.parse(readFileSync(WEIGHTS, 'utf8'));
   const shard = plan(specFiles(), weights, total)[index - 1];
+  // An empty filter would run the whole suite.
+  if (shard.files.length === 0) {
+    console.error(`shard ${index}/${total} has no files`);
+    process.exit(2);
+  }
   console.error(
     `shard ${index}/${total}: ${shard.files.length} files, ~${shard.seconds}s of tests`,
   );
