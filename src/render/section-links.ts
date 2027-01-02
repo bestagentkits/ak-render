@@ -17,6 +17,15 @@ const FRAGMENT_LINK = /(<a\b[^<>]*?\shref="#)([^"<>]+)(?=")/gu;
  */
 export const ELEMENT_ID = /<[A-Za-z][^<>]*?\sid="([^"<>]*)"/gu;
 
+/** The anchors of the sections a link on the compiled page points at, in the spec's order. */
+export function linkedSections(ir: IrDocument, page: string): string[] {
+  const linked = new Set(Array.from(page.matchAll(FRAGMENT_LINK), (match) => match[2] ?? ''));
+  return ir.nodes
+    .filter((node) => node.type === 'section')
+    .map((node) => sectionAnchor(node.id))
+    .filter((anchor) => linked.has(anchor));
+}
+
 /**
  * Give a card's heading the id links aim at. Only a linked card gets one, so a
  * page that links to none keeps its markup. The card's own heading is the first

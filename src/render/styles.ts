@@ -71,13 +71,16 @@ const OPENS = [
  * with it. A sheet breaks early for that only between siblings, so below the
  * outline's width `.ak-main` gives up its box, and so does a section the page
  * ends in, which hands its margin to its first child. On a page with a night
- * band, a section on it keeps its box, which is its ground. Keeping the last
- * block with the footer cuts that block, so what reads as one thing in it is
- * not cut. A long listing or table still runs over: held whole, it would leave
- * the sheet before it empty.
+ * band, a section on it keeps its box, which is its ground. So does a section
+ * a link points at: a PDF has a destination only for what has a box. Keeping
+ * the last block with the footer cuts that block, so what reads as one thing in
+ * it is not cut. A long listing or table still runs over: held whole, it would
+ * leave the sheet before it empty.
  */
-export function colophonPrintCss(banded: boolean): string {
-  const plain = banded ? ':not([data-surface])' : '';
+export function colophonPrintCss(banded: boolean, linked: readonly string[]): string {
+  const targets = linked.map((anchor) => `#${anchor}`).join(',');
+  // `:where` keeps the exclusion from outweighing any other rule.
+  const plain = `${banded ? ':not([data-surface])' : ''}${targets && `:not(:where(${targets}))`}`;
   return `@media print{.ak-shell>.ak-colophon{margin-top:var(--ak-gap);break-before:avoid}
 ${LAST}:is(${WHOLE}),${LAST} :is(${WHOLE}){break-inside:avoid}
 ${LAST} :is(${OPENS}){break-after:avoid}}

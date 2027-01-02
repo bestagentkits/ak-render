@@ -701,6 +701,45 @@ test('a night band that ends a page with charts keeps its ground on paper', asyn
   expect(band.ground).toContain('gradient');
 });
 
+// A PDF names a destination for each linked element that has a box on paper.
+const linkedThrice = (chart: boolean) =>
+  compile({
+    version: 1,
+    meta: { title: 'Linked' },
+    blocks: [
+      {
+        type: 'publication-header',
+        name: 'Linked',
+        sections: ['first', 'second', 'third'].map((id) => ({ label: id, href: `#${id}` })),
+      },
+      ...['first', 'second', 'third'].map((id, at) => ({
+        type: 'section',
+        id,
+        title: `Part ${id}`,
+        blocks: [paragraph(at, 12), ...(chart && id === 'third' ? [bars('Start time')] : [])],
+      })),
+    ],
+  } as never).html;
+
+const LINKED: readonly (readonly [string, () => string])[] = [
+  ['a front page', () => fromFile('fixtures/pages/newspaper-frontpage.yaml')],
+  ['three sections', () => linkedThrice(false)],
+  ['three sections and a chart', () => linkedThrice(true)],
+];
+
+for (const [at, [name, html]] of LINKED.entries()) {
+  test(`every section link of ${name} has a destination in the PDF`, async () => {
+    test.setTimeout(90_000);
+    const page = html();
+    const out = join(workspace.dir(), `linked-${at}.pdf`);
+    await exportPage({ html: page, format: 'pdf', out, baseDir: pagesDir });
+    const pdf = readFileSync(out, 'latin1');
+    const linked = [...new Set(Array.from(page.matchAll(/href="#(ak-sec-[^"]+)"/g), (m) => m[1]))];
+    expect(linked.length).toBeGreaterThan(1);
+    expect(linked.filter((anchor) => !pdf.includes(`/${anchor} [`))).toEqual([]);
+  });
+}
+
 /** Seventeen figures too long for a third of a sheet, under a hero. */
 const longFigures = () =>
   compile({

@@ -179,7 +179,9 @@ Release mechanics and the compatibility contract live in
   bytes.
 - On paper the footer line of a page stands closer and takes the end of the
   last block with it instead of a sheet to itself, also where the page ends in
-  a section. What reads as one thing in that block, such as a card, a callout,
+  a section. A section that a link on the page points at keeps its box, so the
+  link still works in the PDF; the footer can then stand on a sheet of its own.
+  What reads as one thing in that block, such as a card, a callout,
   a call to action, a figure with its caption, a calendar, a list item or a
   code or terminal panel of under twenty lines, is not cut for it, and a header
   stays with what it opens. Long code, lists and tables run over as before.
