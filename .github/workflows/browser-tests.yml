@@ -1,0 +1,63 @@
+name: Browser tests
+
+# The whole Chromium suite, split so no runner carries much more than another.
+# Called by ci.yml for pull requests and branch pushes, and by release.yml
+# before a stable publish.
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+env:
+  PNPM_VERSION: 9.15.0
+
+jobs:
+  browser:
+    name: ${{ matrix.project }} ${{ matrix.shard }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        project: [chromium]
+        shard: [1/6, 2/6, 3/6, 4/6, 5/6, 6/6]
+        # Software GL is CPU-bound, so it runs apart from the rest (two
+        # workers, see playwright.config.ts) and is split by test count.
+        include:
+          - project: chromium-gl
+            shard: 1/2
+          - project: chromium-gl
+            shard: 2/2
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: ${{ env.PNPM_VERSION }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.x
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright install --with-deps chromium
+      # The deck print checks read the PDF with poppler, and the deck video
+      # checks encode with ffmpeg. The step above has just refreshed the package
+      # lists.
+      - run: sudo apt-get install -y --no-install-recommends poppler-utils ffmpeg
+      - name: Run the tests
+        env:
+          PROJECT: ${{ matrix.project }}
+          SHARD: ${{ matrix.shard }}
+          DECK_MATRIX_PRINT: required
+          DECK_VIDEO: required
+        run: |
+          set -euo pipefail
+          if [[ "$PROJECT" == chromium ]]; then
+            node scripts/browser-shard.mjs --shard "$SHARD" > "$RUNNER_TEMP/specs.txt"
+            mapfile -t SPECS < "$RUNNER_TEMP/specs.txt"
+            pnpm test:browser --project="$PROJECT" "${SPECS[@]}"
+          else
+            pnpm test:browser --project="$PROJECT" --shard="$SHARD"
+          fi
+      - name: Playwright timings
+        if: always()
+        run: node scripts/playwright-timings.mjs --top 25

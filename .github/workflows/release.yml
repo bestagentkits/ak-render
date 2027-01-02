@@ -59,9 +59,41 @@ jobs:
             echo "$TAG has no tag yet; releasing $GITHUB_SHA"
           fi
 
+  # The tests run beside each other and ahead of the publish jobs, which need
+  # them all. No package cache here either (see the publish job).
+  verify-unit:
+    name: Unit tests before the release (${{ matrix.shard }}/3)
+    needs: resolve
+    if: needs.resolve.outputs.release == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    strategy:
+      matrix:
+        shard: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: ${{ env.PNPM_VERSION }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.x
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: pnpm test --shard=${{ matrix.shard }}/3
+
+  verify-browser:
+    name: Browser tests before the release
+    needs: resolve
+    if: needs.resolve.outputs.release == 'true'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/browser-tests.yml
+
   publish:
     name: Publish ${{ needs.resolve.outputs.tag }}
-    needs: resolve
+    needs: [resolve, verify-unit, verify-browser]
     if: needs.resolve.outputs.release == 'true'
     runs-on: ubuntu-latest
     # One release per version at a time: a manual tag push and the main push
@@ -112,20 +144,14 @@ jobs:
       - run: pnpm lint
       - run: pnpm typecheck
       - run: pnpm build
-      - run: pnpm test
       - run: pnpm fonts:check
       - run: pnpm canvas-fonts:check
       - run: pnpm canvas-runtime:check
       - run: pnpm schema:check
       - run: pnpm snapshots:check
       - run: pnpm gallery:check
+      # The clean-install check drives a browser.
       - run: pnpm exec playwright install --with-deps chromium
-      # The deck print checks read the PDF with poppler. The step above has just
-      # refreshed the package lists.
-      - run: sudo apt-get install -y --no-install-recommends poppler-utils
-      - run: pnpm test:browser
-        env:
-          DECK_MATRIX_PRINT: required
       - run: pnpm test:package
       - run: pnpm test:clean-install
 
@@ -204,8 +230,33 @@ jobs:
             --target "$GITHUB_SHA" \
             "${PRERELEASE[@]}"
 
+  # The fast gates only: the browser suite and the other platforms run in CI and
+  # again for a stable release. Tests run on the committed version, before the
+  # beta version is applied, so the version-pin tests still hold.
+  beta-unit:
+    name: Unit tests before the beta (${{ matrix.shard }}/3)
+    if: github.ref == 'refs/heads/dev'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    strategy:
+      matrix:
+        shard: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: ${{ env.PNPM_VERSION }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.x
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: pnpm test --shard=${{ matrix.shard }}/3
+
   beta:
     name: Publish a beta from dev
+    needs: beta-unit
     if: github.ref == 'refs/heads/dev'
     runs-on: ubuntu-latest
     # Betas number themselves from existing tags, so they run one at a time; a
@@ -232,13 +283,8 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
-      # The fast gates only: the full suite (browser, cross-platform) runs for a
-      # stable release on main. These run on the committed version, before the
-      # beta version is applied, so the version-pin tests still hold.
       - run: pnpm lint
       - run: pnpm typecheck
-      - run: pnpm build
-      - run: pnpm test
 
       - name: Plan the beta and apply its version to this checkout
         id: plan

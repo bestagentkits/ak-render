@@ -64,6 +64,7 @@
     "lint": "biome check .",
     "lint:fix": "biome check --write .",
     "test": "vitest run",
+    "test:changed": "vitest run --changed origin/dev",
     "test:browser": "playwright test",
     "test:package": "node scripts/package-smoke.mjs",
     "test:clean-install": "node scripts/clean-install-verify.mjs",

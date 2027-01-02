@@ -64,12 +64,13 @@ jobs:
       - run: pnpm typecheck
 
   unit:
-    name: Unit tests (Node ${{ matrix.node }})
+    name: Unit tests (Node ${{ matrix.node }}, ${{ matrix.shard }}/2)
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
         node: [20.x, 22.x]
+        shard: [1, 2]
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -81,21 +82,24 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
-      - run: pnpm test
-      - run: pnpm fonts:check
-      - run: pnpm canvas-fonts:check
-      - run: pnpm canvas-runtime:check
-      - run: pnpm schema:check
-      - run: pnpm capabilities:check
-      - run: pnpm plugin:cursor:check
-      - run: pnpm snapshots:check
+      - run: pnpm test --shard=${{ matrix.shard }}/2
+      # The generated-file checks are not tests, so one shard runs them.
+      - if: matrix.shard == 1
+        run: |
+          pnpm fonts:check
+          pnpm canvas-fonts:check
+          pnpm canvas-runtime:check
+          pnpm schema:check
+          pnpm capabilities:check
+          pnpm plugin:cursor:check
+          pnpm snapshots:check
       # The gallery script imports TypeScript test fixtures, which needs Node 22.
-      - if: matrix.node != '20.x'
+      - if: matrix.shard == 1 && matrix.node != '20.x'
         run: pnpm gallery:check
 
   # Ubuntu on Node 22 is already covered by the unit job.
   cross-platform:
-    name: ${{ matrix.os }} (Node ${{ matrix.node }})
+    name: ${{ matrix.os }} (Node ${{ matrix.node }}, ${{ matrix.shard }}/2)
     needs: scope
     if: needs.scope.outputs.crossPlatform == 'true'
     runs-on: ${{ matrix.os }}
@@ -104,6 +108,7 @@ jobs:
       matrix:
         os: [macos-latest, windows-latest]
         node: [22.x]
+        shard: [1, 2]
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -115,46 +120,28 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
-      - run: pnpm test
-      - run: pnpm fonts:check
-      - run: pnpm canvas-fonts:check
-      - run: pnpm canvas-runtime:check
-      - run: pnpm schema:check
-      - run: pnpm capabilities:check
-      - run: pnpm snapshots:check
-      - run: pnpm gallery:check
+      - run: pnpm test --shard=${{ matrix.shard }}/2
+      # One step each: a Windows shell would carry on past a failed line.
+      - if: matrix.shard == 1
+        run: pnpm fonts:check
+      - if: matrix.shard == 1
+        run: pnpm canvas-fonts:check
+      - if: matrix.shard == 1
+        run: pnpm canvas-runtime:check
+      - if: matrix.shard == 1
+        run: pnpm schema:check
+      - if: matrix.shard == 1
+        run: pnpm capabilities:check
+      - if: matrix.shard == 1
+        run: pnpm snapshots:check
+      - if: matrix.shard == 1
+        run: pnpm gallery:check
 
   browser:
-    name: Browser tests (${{ matrix.shard }}/3)
+    name: Browser
     needs: scope
     if: needs.scope.outputs.browser == 'true'
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2, 3]
-    steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-        with:
-          version: ${{ env.PNPM_VERSION }}
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22.x
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm exec playwright install --with-deps chromium
-      # The deck print checks read the PDF with poppler, and the deck video
-      # checks encode with ffmpeg. The step above has just refreshed the package
-      # lists.
-      - run: sudo apt-get install -y --no-install-recommends poppler-utils ffmpeg
-      - run: pnpm test:browser --shard=${{ matrix.shard }}/3
-        env:
-          DECK_MATRIX_PRINT: required
-          DECK_VIDEO: required
-      - name: Playwright timings
-        if: always()
-        run: node scripts/playwright-timings.mjs --top 25
+    uses: ./.github/workflows/browser-tests.yml
 
   package:
     name: Build and package smoke

@@ -12,7 +12,7 @@ import { appendFileSync } from 'node:fs';
 // Paths no browser, package or cross-platform check reads. docs/artifacts holds
 // browser baselines, so it is not safe for the browser lane.
 const DOCS = [/\.md$/, /^docs\/(?!artifacts\/)/, /^plans\//, /^LICENSE$/, /^llms\.txt$/];
-const NON_CI_WORKFLOWS = [/^\.github\/(?!workflows\/ci\.yml$)/];
+const NON_CI_WORKFLOWS = [/^\.github\/(?!workflows\/(ci|browser-tests)\.yml$)/];
 const CLOUD = [/^apps\/cloud\//];
 // Spikes: neither the Chromium suite nor the packed tarball reads them. Unit
 // tests import them, so they stay unsafe for the macOS and Windows unit runs.
