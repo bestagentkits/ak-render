@@ -34,8 +34,31 @@ const MONO_LABEL = `font-family:var(--ak-font-mono);font-size:.72rem;line-height
  * The large factor turns the comparison into a switch without a container
  * query, whose condition could not read the theme's measure token.
  */
-const READING_COLUMN =
-  'min(100%,max(var(--ak-measure),min(100%,calc((var(--ak-measure) * 1.25 - 100%) * 10000))))';
+const readingColumn = (measure: string) =>
+  `min(100%,max(${measure},min(100%,calc((${measure} * 1.25 - 100%) * 10000))))`;
+const READING_COLUMN = readingColumn('var(--ak-measure)');
+// A story whose column hangs from the left, under the title it stands below.
+const HANGING_STORY =
+  ':is(.ak-main:has(> .ak-page-title) .ak-story,.ak-section > .ak-story,.ak-section > [data-ak-when] > .ak-story)';
+// On paper a story is a column of boxes, not a grid: a sheet parts the rows of a
+// grid wherever it ends, so a headline could be left without what follows it.
+// The measure is registered so that it is resolved against the story's own font,
+// as the grid's track is, and every part of the story takes one width.
+const PAPER_MEASURE = 'var(--ak-story-measure)';
+const PAPER_COLUMN = readingColumn(PAPER_MEASURE);
+const STORY_PRINT_CSS = [
+  `@property --ak-story-measure{syntax:"<length-percentage>";inherits:true;initial-value:100%}`,
+  `@media print{.ak-story{--ak-story-measure:var(--ak-measure);display:flex;flex-direction:column}`,
+  `.ak-story > *{width:${PAPER_COLUMN};margin-inline:auto}`,
+  `${HANGING_STORY} > *{margin-inline:0 auto}`,
+  `.ak-story > .ak-story-photo{width:min(100%,calc(${PAPER_MEASURE} * 1.5));margin-inline:auto}`,
+  `${HANGING_STORY} > .ak-story-photo{width:${PAPER_COLUMN};margin-inline:0 auto}`,
+  // A headline is never the last thing on a sheet, even in a story that has
+  // nothing else. A line under it that ends its story is left free: holding it
+  // would keep the whole story with whatever follows on the page.
+  `.ak-story > .ak-story-title{break-after:avoid}`,
+  `.ak-story > :is(.ak-story-kicker,.ak-status,.ak-story-meta):not(:last-child){break-after:avoid}}`,
+].join('');
 
 /** Children of a region, directly or inside a `visibleWhen` wrapper. */
 const regionChildren = (region: string) =>
@@ -89,8 +112,8 @@ const STORY_CSS = [
   // Under a left-aligned page-title h1 the column and its photo hang from the
   // h1's left edge instead, like the page's prose, rather than float beside it.
   // A story standing alone in a section does the same under the section title.
-  `:is(.ak-main:has(> .ak-page-title) .ak-story,.ak-section > .ak-story,.ak-section > [data-ak-when] > .ak-story){grid-template-columns:[full-start text-start] minmax(0,${READING_COLUMN}) [text-end] minmax(0,1fr) [full-end]}`,
-  `:is(.ak-main:has(> .ak-page-title) .ak-story,.ak-section > .ak-story,.ak-section > [data-ak-when] > .ak-story) > .ak-story-photo{grid-column:text;width:100%}`,
+  `${HANGING_STORY}{grid-template-columns:[full-start text-start] minmax(0,${READING_COLUMN}) [text-end] minmax(0,1fr) [full-end]}`,
+  `${HANGING_STORY} > .ak-story-photo{grid-column:text;width:100%}`,
   `.ak-story-photo img{display:block;width:100%;max-width:100%;height:auto;border:var(--ak-border-width) solid var(--ak-color-border);background:var(--ak-color-surface-raised)}`,
   `.ak-story-photo figcaption{color:${MUTED};font-size:.78rem;line-height:1.4}`,
   `.ak-story-credit{display:block;font-family:var(--ak-font-mono);font-size:.66rem;text-transform:uppercase;letter-spacing:.08em}`,
@@ -107,7 +130,8 @@ const STORY_CSS = [
   `.ak-digest-title-line a{color:inherit;text-decoration:none}`,
   `.ak-digest-title-line a:hover{text-decoration:underline;text-underline-offset:.15em}`,
   `.ak-digest-text{color:${MUTED};font-size:.9em;line-height:1.4}`,
-  `@media print{.ak-story-photo,.ak-digest-item{break-inside:avoid}.ak-story-title{break-after:avoid}}`,
+  `@media print{.ak-story-photo,.ak-digest-item{break-inside:avoid}}`,
+  STORY_PRINT_CSS,
 ].join('\n');
 
 const BROADSHEET_CSS = [

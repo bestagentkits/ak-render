@@ -500,3 +500,116 @@ test('a section rule is never torn from its title', async () => {
   }
   expect(torn).toEqual([]);
 });
+
+/** What of `parts` stands on another sheet than the first of them, in drawing order. */
+function split(pages: readonly string[][], parts: readonly string[]): string[] {
+  const text = pages.map((lines) => lines.join(''));
+  const whole = text.join('');
+  const sheet = (offset: number) => {
+    let end = 0;
+    return (
+      text.findIndex((on) => {
+        end += on.length;
+        return end > offset;
+      }) + 1
+    );
+  };
+  const [head = '', ...followers] = parts.map(key);
+  const start = whole.indexOf(head);
+  if (start < 0) return [`"${parts[0]}" not found`];
+  return followers.flatMap((follower, n) => {
+    const at = whole.indexOf(follower, start + head.length);
+    if (at < 0) return [`"${parts[n + 1]}" not found after "${parts[0]}"`];
+    const [from, to] = [sheet(start), sheet(at + follower.length - 1)];
+    return from === to ? [] : [`"${parts[0]}" on sheet ${from}, "${parts[n + 1]}" on sheet ${to}`];
+  });
+}
+
+interface Story {
+  category?: string;
+  title: string;
+  source?: string;
+  summary?: string;
+}
+
+/** A headline with its kicker, its source line and how its text opens. */
+const opening = ({ category, title, source, summary }: Story) =>
+  [category, title, source, summary?.split(' ').slice(0, 3).join(' ')].filter(
+    (part): part is string => part !== undefined,
+  );
+
+const storiesOf = (node: unknown): Story[] => {
+  if (Array.isArray(node)) return node.flatMap(storiesOf);
+  if (node === null || typeof node !== 'object') return [];
+  const own = (node as { type?: string }).type === 'story' ? [node as Story] : [];
+  return [...own, ...Object.values(node).flatMap(storiesOf)];
+};
+
+test('a printed story headline stays with its source line and opening words', async () => {
+  test.skip(!hasPoppler, 'needs pdftotext');
+  test.setTimeout(120_000);
+  const parted: string[] = [];
+  const report = parse(
+    readFileSync(join(root, 'fixtures/editorial-rubric/corpus/vi-report-table-chart.yaml'), 'utf8'),
+  );
+  const columns = await printed(compile(report as never).html, 'story-report');
+  for (const story of storiesOf(report)) parted.push(...split(columns, opening(story)));
+  // One story moved down a sheet a line at a time, until the sheet ends in its head.
+  const story = {
+    type: 'story',
+    category: 'Harbour',
+    title: 'Wharfside headline',
+    source: 'Sourcing desk',
+    summary: 'Standfirst opens the story with a short account.',
+    body: 'Closing words of the body. '.repeat(30),
+  };
+  for (let lead = 12; lead <= 20; lead += 1) {
+    const html = compile({
+      version: 1,
+      meta: { title: 'Sweep' },
+      theme: { preset: 'crimson-press' },
+      blocks: [
+        ...Array.from({ length: lead }, (_, at) => ({
+          type: 'text',
+          text: `Filler line ${at + 1}.`,
+        })),
+        story,
+      ],
+    } as never).html;
+    const pages = await printed(html, `story-${lead}`);
+    parted.push(...split(pages, opening(story)).map((fault) => `${lead} lines: ${fault}`));
+  }
+  expect(parted).toEqual([]);
+});
+
+test('a printed story that ends in its source line is not held to what follows it', async () => {
+  test.skip(!hasPoppler, 'needs pdftotext');
+  test.setTimeout(120_000);
+  const brief = {
+    type: 'story',
+    prominence: 'brief',
+    title: 'Wharfside headline',
+    source: 'Sourcing desk',
+  };
+  const ended: number[] = [];
+  for (let lead = 14; lead <= 24; lead += 1) {
+    const html = compile({
+      version: 1,
+      meta: { title: 'Sweep' },
+      theme: { preset: 'crimson-press' },
+      blocks: [
+        ...Array.from({ length: lead }, (_, at) => ({
+          type: 'text',
+          text: `Filler line ${at + 1}.`,
+        })),
+        brief,
+        { type: 'section', title: 'Afterwards', blocks: [paragraph(0, 2)] },
+      ],
+    } as never).html;
+    const pages = await printed(html, `brief-${lead}`);
+    expect(split(pages, [brief.title, brief.source])).toEqual([]);
+    // Some sheet ends with the brief and leaves the next section to the next.
+    if (split(pages, [brief.title, 'Afterwards']).length > 0) ended.push(lead);
+  }
+  expect(ended.length).toBeGreaterThan(0);
+});

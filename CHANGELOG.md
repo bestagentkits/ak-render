@@ -162,6 +162,10 @@ Release mechanics and the compatibility contract live in
   on the sheet of its title. A tab panel title printed with its panels stays on
   the sheet of its panel. Only pages with a section title, a roadmap, a
   diagram, tabs or a broadsheet front page change bytes.
+- On paper a `story` headline stays with its kicker, its source line and the
+  start of its text, so a sheet no longer ends in a headline whose source or
+  text is on the next one. On paper a story is set as a column of boxes instead
+  of a grid, in the same places. Only pages with a story change bytes. (#557)
 - On paper a chart is held whole, so its title is never left at the foot of a
   sheet with the drawing on the next, and no sheet ends in an empty part of a
   chart. This can move more to the next sheet, so on a page with a chart an
