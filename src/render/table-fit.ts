@@ -2,10 +2,11 @@
  * Tables on a surface that cannot be scrolled. A table wider than its column
  * scrolls sideways while the page is read; a picture of the whole page and paper
  * cannot. There an exporter measures each table and records how far it has to
- * give way (see `fitStill`), and the rules below lay out that level. A surface
- * nothing measured, such as paper printed by a reader, takes the fallback: wrap,
- * and in a narrow column or with many columns, share the width evenly. A page
- * without a table carries none of the rules.
+ * give way (see `fitStill`), and brings the rules that lay out that level with
+ * it, so no page carries them. A surface nothing measured, such as paper printed
+ * by a reader, takes the fallback in the page's own sheet: wrap, and in a narrow
+ * column or with many columns, share the width evenly. A page without a table
+ * carries none of the rules.
  */
 
 import { PAPER_FIT, STILL_FIT, STILL_MARK, UNIT } from './style-units.js';
@@ -91,11 +92,10 @@ function levels(page: string, mark: string): string {
   ].join('');
 }
 
-function rules(media: string, page: string, mark: string): string {
+function fallback(media: string, page: string, mark: string): string {
   const unmeasured = `.ak-table-wrap:not([${mark}])`;
   const wrap = `${page} ${unmeasured}`;
   return [
-    levels(page, mark),
     wrapped(wrap),
     `@media (max-width:560px){${squeezed(`${wrap}:not(${CARDS} *)`)}}`,
     ...NARROW_COLUMNS.map(
@@ -108,7 +108,16 @@ function rules(media: string, page: string, mark: string): string {
 }
 
 // Printed from the page, paper carries no still mark; a slide has no `.ak-main`.
+const SCREEN = `html[${STILL_MARK}] .ak-main`;
+const PAPER = 'html:root .ak-main';
+
 export const TABLE_FIT_CSS = [
-  `@media screen{${rules('screen', `html[${STILL_MARK}] .ak-main`, STILL_FIT)}}`,
-  `@media print{${rules('print', 'html:root .ak-main', PAPER_FIT)}}`,
+  `@media screen{${fallback('screen', SCREEN, STILL_FIT)}}`,
+  `@media print{${fallback('print', PAPER, PAPER_FIT)}}`,
+].join('');
+
+/** The layout of each recorded level, which the exporter adds to a page it fits. */
+export const TABLE_LEVEL_CSS = [
+  `@media screen{${levels(SCREEN, STILL_FIT)}}`,
+  `@media print{${levels(PAPER, PAPER_FIT)}}`,
 ].join('');

@@ -14,15 +14,30 @@
  * marked apart, so a measure taken on one never lays out the other.
  */
 
-import { TABLE_LEVELS, TABLE_MARKS } from '../render/table-fit.js';
+import { STILL_FIT } from '../render/style-units.js';
+import { TABLE_LEVEL_CSS, TABLE_LEVELS, TABLE_MARKS } from '../render/table-fit.js';
+
+// A board that does not fit wraps its columns. Only a fitted page is marked.
+const BOARD_CSS = `@media screen{html .ak-kanban[${STILL_FIT}]{overflow:visible;scroll-snap-type:none}html .ak-kanban[${STILL_FIT}] .ak-kanban-cols{grid-auto-flow:row;grid-template-columns:repeat(auto-fit,minmax(min(100%,232px),1fr))}}`;
+
+/** The rules for what the fit marks. The page does not carry them itself. */
+export const STILL_FIT_CSS = `${TABLE_LEVEL_CSS}${BOARD_CSS}`;
 
 /**
  * Runs inside the page. It is serialized, so it refers to nothing outside its
  * own body and its arguments.
  */
-export function fitStill(marks: readonly [string, string], levels: number): void {
+export function fitStill(marks: readonly [string, string], levels: number, css: string): void {
   const main = document.querySelector('.ak-main');
   if (main === null) return;
+  // A constructed sheet is not held back by the page's style policy.
+  const added = 'data-ak-fit-rules';
+  if (!document.documentElement.hasAttribute(added)) {
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync(css);
+    document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+    document.documentElement.setAttribute(added, '');
+  }
   const [screen, paper] = marks;
   const mark = window.matchMedia('print').matches ? paper : screen;
   for (const held of main.querySelectorAll(`[${screen}],[${paper}]`)) {
@@ -121,7 +136,7 @@ export function fitStill(marks: readonly [string, string], levels: number): void
  * serialized function; the shim keeps them harmless.
  */
 export const stillFitScript = (): string =>
-  `(function(){var __name=function(f){return f};(${fitStill.toString()})(${JSON.stringify(TABLE_MARKS)},${TABLE_LEVELS})})();`;
+  `(function(){var __name=function(f){return f};(${fitStill.toString()})(${JSON.stringify(TABLE_MARKS)},${TABLE_LEVELS},${JSON.stringify(STILL_FIT_CSS)})})();`;
 
 /** True when the page holds something the fit can act on. */
 export const needsStillFit = (html: string): boolean =>
