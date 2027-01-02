@@ -212,6 +212,8 @@ const riso: DeckSkinCss = {
     `${METRIC}:nth-of-type(odd) p:first-child{rotate:-2deg}`,
     `${METRIC} p:first-child{text-shadow:3px 3px 0 ${tint(20, 'text')}}`,
     `${METRIC_RULE}{width:3px;background:${TEXT};rotate:4deg}`,
+    // Accent alone is too light for a small date over the speckle.
+    `${STAGE} .ak-timeline time{color:${ACCENT_INK}}`,
     `${AGENDA_ROW}{border-bottom:2px solid ${TEXT}}`,
     `${TABLE} table{border:3px solid ${TEXT};background:${SURFACE}}`,
     `${TABLE} th{background:${tint(16, 'accent', SURFACE)};color:${TEXT}}`,
@@ -219,6 +221,7 @@ const riso: DeckSkinCss = {
   phone: [
     `.ak-frame${PLAIN}{background:${speckle(10, 14)},${BG};border:3px solid ${TEXT};border-radius:${CUT};box-shadow:6px 6px 0 ${TEXT}}`,
     `.ak-frame${PLAIN} .ak-slot-title h2{align-self:flex-start;background:${marker}}`,
+    `.ak-frame${PLAIN} .ak-timeline time{color:${ACCENT_INK}}`,
   ].join('\n'),
 };
 
@@ -343,6 +346,8 @@ const consoleSkin: DeckSkinCss = {
     `${STAGE} .ak-rule{width:88px;height:8px;margin-top:-2px;border-radius:0;background:${SEGMENTS}}`,
     `${on('closing', '.ak-rule')}{left:596px}`,
     `${KICKER}{color:${ACCENT_INK}}`,
+    // Accent alone is too light for a small date over the dot matrix.
+    `${STAGE} .ak-timeline time{color:${ACCENT_INK}}`,
     panels(readout),
     `${COMPARE_LEAD}{border-color:${ACCENT};border-top-width:10px}`,
     `${STEP_NO}{border-radius:4px}`,
@@ -355,6 +360,7 @@ const consoleSkin: DeckSkinCss = {
   ].join('\n'),
   phone: [
     `.ak-frame${PLAIN}{background:${dots(16)},${BG};border:1px solid ${tint(40, 'accent', 'var(--ak-color-border)')};border-left:8px solid ${ACCENT};border-radius:4px}`,
+    `.ak-frame${PLAIN} .ak-timeline time{color:${ACCENT_INK}}`,
   ].join('\n'),
 };
 

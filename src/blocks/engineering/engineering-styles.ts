@@ -5,7 +5,7 @@
  */
 
 import { scrollEdges } from '../../render/derived-variables.js';
-import { EASE_OUT, MID, TRANSITION, UNIT } from '../../render/style-units.js';
+import { EASE_OUT, MID, STILL_MARK, TRANSITION, UNIT } from '../../render/style-units.js';
 import { ROADMAP_MAX_PERIODS } from './roadmap.js';
 
 const HAIRLINE = 'var(--ak-border-width) solid var(--ak-color-border)';
@@ -63,6 +63,14 @@ function roadmapPlacement(): string {
   return rules.join('\n');
 }
 
+// A picture of the whole page cannot be scrolled. In one the grid takes the
+// width it has, and in a side column, which three periods do not fit, the list
+// by period that a phone and print show stands in for it.
+const STILL = `html[${STILL_MARK}]`;
+const SIDE_COLUMN = ':is(.ak-bs-rail,.ak-bs-secondary,.ak-bs-aside,.ak-layout-side,.ak-rail)';
+const CRAMPED = `${STILL} ${SIDE_COLUMN} .ak-roadmap:has(>.ak-roadmap-grid:not([data-ak-cols="2"]))`;
+const ROADMAP_STILL_CSS = `@media screen{${STILL} .ak-roadmap-grid{min-width:0;overflow-wrap:anywhere}${CRAMPED}{display:none}${CRAMPED}+.ak-roadmap-agenda{display:flex}}`;
+
 export const ROADMAP_CSS = `.ak-roadmap{position:relative;overflow-x:auto;overscroll-behavior-x:contain;border:${HAIRLINE};border-radius:var(--ak-radius-large);background:var(--ak-fill);box-shadow:var(--ak-elevation-card)}
 ${scrollEdges('.ak-roadmap')}
 .ak-roadmap:focus-visible{outline:0;box-shadow:var(--ak-ring)}
@@ -91,7 +99,8 @@ ${roadmapPlacement()}
 .ak-roadmap-period{margin:0 0 ${UNIT(1)};${MONO_LABEL};color:var(--ak-color-accent)}
 .ak-roadmap-agenda ul{list-style:none;margin:0 0 0 .3em;padding:0 0 0 ${UNIT(1.5)};border-left:2px solid color-mix(in srgb,var(--ak-color-accent) 30%,var(--ak-color-border));display:flex;flex-direction:column;gap:${UNIT(1)}}
 @media (max-width:560px){.ak-roadmap{display:none}.ak-roadmap-agenda{display:flex}}
-@media print{.ak-roadmap{display:none}.ak-roadmap-agenda{display:flex}.ak-roadmap-entry{break-inside:avoid}}`;
+@media print{.ak-roadmap{display:none}.ak-roadmap-agenda{display:flex}.ak-roadmap-period{break-after:avoid}.ak-roadmap-entry{break-inside:avoid}}
+${ROADMAP_STILL_CSS}`;
 
 export const TEST_RESULTS_CSS = `.ak-tests{display:flex;flex-direction:column;gap:${UNIT(2)}}
 .ak-tests-summary{--ak-tone:var(--ak-color-success);display:flex;flex-direction:column;gap:${UNIT(1.75)};padding:${UNIT(2.5)};border:var(--ak-border-width) solid color-mix(in srgb,var(--ak-tone) 32%,var(--ak-color-border));border-radius:var(--ak-radius-large);background:color-mix(in srgb,var(--ak-tone) 7%,var(--ak-fill));box-shadow:var(--ak-elevation-card)}

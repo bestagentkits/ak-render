@@ -378,7 +378,9 @@ const BROADSHEET = skin('broadsheet', {
       `border:4px double ${TEXT};border-radius:0;background:transparent;padding:${unit(2)} ${unit(3)};text-align:center;align-items:center`,
     ],
     [CALLOUT_GLYPH, 'content:none'],
-    [`${CALLOUT} p`, 'max-width:var(--ak-measure)'],
+    // A centred box sizes each line of it to its content, so a word with no
+    // place to break has to be allowed to break or it widens the page.
+    [`${CALLOUT} p`, 'max-width:var(--ak-measure);overflow-wrap:anywhere'],
     // A short note still sits centred; a long one reads from a steady left edge.
     [`${CALLOUT} p:not(.ak-label)`, 'text-align:start'],
     // The label is a paragraph too, and its rule spans the whole box.

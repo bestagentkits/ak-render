@@ -79,6 +79,93 @@ describe('live frame parts', () => {
     expect(themed.live?.manifest).not.toBe(one.manifest);
   });
 
+  it('keep the manifest when a value or attribution grows too long for its room', () => {
+    const stats = (value: string, label = 'Users') => ({
+      type: 'stats',
+      id: 'kpis',
+      items: [{ label, value }],
+    });
+    const quote = (cite: string) => ({ type: 'quote', id: 'said', text: 'It held.', cite });
+    const short = live([stats('98'), quote('Ada')]).parts;
+    expect(live([TEXT]).parts.manifest).toBe(short.manifest);
+    const long = live([
+      stats('$1,250,000', 'Internationalisation'),
+      quote('ada.lovelace@analytical-engine.example.org'),
+    ]).parts;
+    expect(long.blocks[0]?.html).toContain('data-ak-fit');
+    expect(long.blocks[1]?.html).toContain('data-ak-break="cite"');
+    expect(long.manifest).toBe(short.manifest);
+    // A final page still carries only what its own text needs.
+    const final = compile({ ...BASE, blocks: [stats('98'), quote('Ada')] });
+    expect(final.html).not.toContain('.ak-stats[data-ak-fit]');
+    expect(final.html).not.toContain('.ak-quote cite[data-ak-break]');
+  });
+
+  const nav = {
+    type: 'publication-header',
+    id: 'top',
+    name: 'The Chronicle',
+    sections: [{ label: 'Models', href: '#models' }],
+  };
+  const section = { type: 'section', id: 'models', title: 'Models', blocks: [TEXT] };
+
+  it('keep the manifest when a section that a link points at arrives', () => {
+    const before = live([nav]).parts;
+    const after = live([nav, section]);
+    expect(after.parts.manifest).toBe(before.manifest);
+    // The header was already on the page, and its link now has a target, so a
+    // frame that holds the old one is sent the new one.
+    const held = new Set(before.blocks.map((block) => block.hash));
+    const patch = livePatchPayload(after.parts, 2, held);
+    expect(patch.blocks.top?.html).toContain('href="#ak-sec-models"');
+    expect(after.page.html).toContain(patch.blocks.top?.html);
+    // The other way round, a section that stood there is not replaced for the
+    // mark only paper reads. A frame loaded now has it.
+    const alone = live([section]).parts;
+    const linked = livePatchPayload(after.parts, 3, new Set(alone.blocks.map((b) => b.hash)));
+    expect(linked.blocks.models?.html).toBeUndefined();
+    expect(after.page.html).toMatch(/id="ak-sec-models" data-ak-linked/u);
+  });
+
+  it('leaves page text that quotes a stamp as written', () => {
+    // The stamp the header carries before its link has a target.
+    const early = live([nav]).parts.blocks[0]?.hash ?? '';
+    const quoted = `data-ak-live-key="top" data-ak-live-hash="${early}"`;
+    const { page } = live([nav, { type: 'text', id: 'note', text: quoted }, section]);
+    expect(page.html).toContain(`data-ak-live-hash="${early}"`);
+  });
+
+  it('keep the manifest when a first table or hero arrives', () => {
+    const table = { type: 'table', id: 'grid', columns: ['Step'], rows: [['Build']] };
+    const plain = live([TEXT]).parts.manifest;
+    expect(live([TEXT, table]).parts.manifest).toBe(plain);
+    expect(live([TEXT, HERO]).parts.manifest).toBe(plain);
+    // A final page still carries only what its own blocks need.
+    const final = compile({ ...BASE, blocks: [TEXT] }).html;
+    expect(final).not.toContain('.ak-table-wrap table{min-width:0}');
+    expect(final).not.toContain('.ak-hero p{overflow-wrap');
+    expect(final).not.toContain('html[data-ak-still] .ak-code pre{');
+  });
+
+  it('keep the manifest when a first code panel arrives', () => {
+    const code = { type: 'code', id: 'run', language: 'ts', text: 'const runs = 3;' };
+    expect(live([TEXT, code]).parts.manifest).toBe(live([TEXT]).parts.manifest);
+    // A final page without one still carries neither its colours nor its copy.
+    const final = compile({ ...BASE, blocks: [TEXT] }).html;
+    expect(final).not.toContain('.ak-tk-k{');
+    expect(final).not.toContain('function copyText(');
+  });
+
+  it('keep the manifest when a chart moves into a column', () => {
+    const grid = (blocks: unknown[]) => ({ type: 'grid', id: 'pair', blocks });
+    const words = { type: 'text', id: 'aside', text: 'Beside it.' };
+    const moved = { ...CHART, id: 'second', title: 'Churn' };
+    const beside = live([CHART, grid([words, { ...words, id: 'other' }])]).parts.manifest;
+    expect(live([CHART, grid([words, moved])]).parts.manifest).toBe(beside);
+    const final = compile({ ...BASE, blocks: [CHART] }).html;
+    expect(final).not.toContain('ak-chart-slim{display:none}');
+  });
+
   it('classify every scripted feature as mounted or remounted', () => {
     const scripted = DEFAULT_REGISTRY.features.filter((feature) => feature.script !== undefined);
     for (const feature of scripted) {

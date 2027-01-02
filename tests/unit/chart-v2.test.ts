@@ -507,8 +507,9 @@ describe('chart v2 kind rules', () => {
 });
 
 describe('chart v2 geometry', () => {
-  // The pins read the wide drawing; the narrow one has its own tests.
-  const wide = (html: string) => html.replace(/<svg class="ak-chart-compact"[\s\S]*?<\/svg>/u, '');
+  // The pins read the wide drawing; the narrow and paper ones have their own tests.
+  const wide = (html: string) =>
+    html.replace(/<svg class="ak-chart-(?:compact|paper)"[\s\S]*?<\/svg>/gu, '');
 
   it('places histogram bin edges on clean steps deterministically', () => {
     const samples = [290, 310, 380, 420, 780, 920, 1140, 1310, 1620, 1840, 2210, 2480];

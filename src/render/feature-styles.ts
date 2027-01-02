@@ -18,11 +18,14 @@ import { CHART_HIGHLIGHT_CSS } from './chart-highlight.js';
 import { CITE_CSS, SOURCE_KIND_CSS } from './citations.js';
 import { scrollEdges } from './derived-variables.js';
 import { DIAGRAM_VIEWER_CSS } from './diagram-viewer.js';
+import { CODE_WRAP_CSS, HERO_TEXT_CSS, QUOTE_BREAK_CSS, STAT_FIT_CSS } from './long-text.js';
 import { SHOWCASE_CSS } from './showcase-styles.js';
 import { SIGNAL_CSS } from './signals.js';
+import { STAT_HOLD_CSS } from './stat-hold.js';
 import { STAT_LINK_CSS } from './stat-link.js';
 import { STORY_CHART_CSS, STORY_EXHIBIT_CSS, STORY_KPI_CSS } from './story-exhibit-styles.js';
-import { disclosureSummary, TRANSITION } from './style-units.js';
+import { disclosureSummary, STILL_MARK, TRANSITION } from './style-units.js';
+import { TABLE_FIT_CSS } from './table-fit.js';
 
 /**
  * Selectors for a block that follows a visible block across `visibleWhen`
@@ -92,6 +95,12 @@ dialog.ak-dialog > p{color:var(--ak-color-text-muted)}
 
   'chart-highlight': CHART_HIGHLIGHT_CSS,
   'stat-link': STAT_LINK_CSS,
+  'stat-fit': STAT_FIT_CSS,
+  'stat-hold': STAT_HOLD_CSS,
+  'quote-break': QUOTE_BREAK_CSS,
+  'code-wrap': CODE_WRAP_CSS,
+  'table-fit': TABLE_FIT_CSS,
+  'hero-text': HERO_TEXT_CSS,
 
   filter: `.ak-search{display:flex;flex-direction:column;gap:.5em;max-width:420px}
 .ak-search label{font-weight:550}
@@ -137,7 +146,7 @@ dialog.ak-dialog > p{color:var(--ak-color-text-muted)}
 .ak-toc a{display:block;margin-left:calc(var(--ak-border-width) * -1);padding:.42em 0 .42em 1.1em;border-left:2px solid transparent;color:var(--ak-color-text-muted);text-decoration:none;line-height:1.4;${TRANSITION}}
 .ak-toc a:hover{color:var(--ak-color-text);border-left-color:color-mix(in srgb,var(--ak-color-text) 30%,transparent)}
 .ak-toc a[aria-current]{color:var(--ak-color-accent);border-left-color:var(--ak-color-accent);font-weight:600}
-@media (min-width:1280px){.ak-shell--outline{max-width:1400px;display:grid;grid-template-columns:minmax(0,1fr) 216px;column-gap:calc(var(--ak-space-unit) * 8);align-items:start}.ak-shell--outline > *{grid-column:1}.ak-shell--outline > .ak-toc{display:block;grid-column:2;grid-row:1 / span 2;position:sticky;top:calc(var(--ak-space-unit) * 4);max-height:calc(100vh - var(--ak-space-unit) * 8);overflow-y:auto;padding-top:calc(var(--ak-space-unit) * 1)}}
+@media (min-width:1280px){.ak-shell--outline{max-width:1400px;display:grid;grid-template-columns:minmax(0,1fr) 216px;column-gap:calc(var(--ak-space-unit) * 8);align-items:start}.ak-shell--outline > *{grid-column:1}.ak-shell--outline > .ak-toc{display:block;grid-column:2;grid-row:1 / span 2;position:sticky;top:calc(var(--ak-space-unit) * 4);max-height:calc(100vh - var(--ak-space-unit) * 8);overflow-y:auto;padding-top:calc(var(--ak-space-unit) * 1)}html[${STILL_MARK}] .ak-shell--outline > .ak-toc{max-height:none;overflow:visible}}
 @media print{.ak-toc{display:none!important}}`,
   // A `visibleWhen` wrapper adds no box of its own; `hidden` must win over any
   // display a block sets, and the compiler already emitted the initial view.
@@ -228,5 +237,5 @@ ${verticalFlow('.ak-flow-tall:not(.ak-widget *)')}
 @container ak-flow (max-width:45rem){${verticalFlow('.ak-flow')}}
 @container ak-flow (max-width:32rem){.ak-flow-map li{grid-template-columns:2rem minmax(0,1fr)}.ak-flow-map li:not([data-ak-cont]){padding-top:0}.ak-flow-map .ak-flow-from{grid-column:1 / -1;margin-bottom:.3rem}.ak-flow-map .ak-flow-link-label{grid-column:2;grid-row:2;justify-self:start;max-width:100%;margin-bottom:.25rem;left:0}.ak-flow-map .ak-flow-arrow{grid-column:1;grid-row:3;margin-left:.75rem}.ak-flow-map .ak-flow-to{grid-column:2;grid-row:3}.ak-flow-map [data-ak-cont] .ak-flow-arrow{margin-left:.75rem}.ak-flow-map .ak-flow-arrow::before{content:"";left:0;bottom:0}.ak-flow-map [data-ak-more] .ak-flow-arrow::after{content:"";left:0;top:0}.ak-flow-map [data-ak-cont] .ak-flow-link-label{left:0}.ak-flow-steps .ak-flow-link-label{flex-basis:100%;margin-left:2.6rem;padding-left:0}}
 @media (max-width:640px){${verticalFlow('.ak-widget .ak-flow')}}
-@media print{.ak-diagram-fallback{box-shadow:none}.ak-flow > li,.ak-flow-links li{break-inside:avoid}}`,
+@media print{.ak-diagram-fallback{box-shadow:none}.ak-flow > li,.ak-flow-links li{break-inside:avoid}.ak-diagram-fallback .ak-flow > li:first-child{break-before:avoid}}`,
 };

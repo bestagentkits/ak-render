@@ -3,7 +3,7 @@ import { runDiagramAdapter } from '../diagram/adapter.js';
 import { readDiagramGraph } from '../diagram/semantic-graph.js';
 import type { IconSize } from '../icons/icon-packs.js';
 import { renderIcon } from '../icons/icon-render.js';
-import type { IrNode } from '../ir.js';
+import type { IrDocument, IrNode } from '../ir.js';
 import { isPlainObject, type JsonValue } from '../json.js';
 import {
   DIAGRAM_MOTION_RECIPES,
@@ -45,6 +45,14 @@ import {
   inlineParagraphs,
   renderAttributes,
 } from './escape.js';
+import { headingWidths } from './figure-widths.js';
+import {
+  breaksAttribution,
+  holdFigures,
+  joinFigureParts,
+  QUOTE_BREAK_MARKUP,
+  statFit,
+} from './long-text.js';
 import type { RenderContext } from './render-context.js';
 import { actionLinks, browserShot, SHOWCASE_RENDERERS } from './showcase-blocks.js';
 import { linkedFigure } from './stat-link.js';
@@ -181,27 +189,28 @@ function itemIcon(
   });
 }
 
+/**
+ * The heading the document title gives a page no block heads. Every page needs
+ * exactly one h1: a hero, a publication header or a level-1 heading provides it.
+ */
+export function pageTitleMarkup(ir: IrDocument): string {
+  const headed = ir.nodes.some(
+    (node) =>
+      node.type === 'hero' ||
+      node.type === 'publication-header' ||
+      (node.type === 'heading' && numberProp(node, 'level', 2) === 1),
+  );
+  return headed ? '' : `<h1 class="ak-page-title">${escapeText(ir.meta.title)}</h1>`;
+}
+
 const RENDERERS: Record<string, Renderer> = {
   ...SHOWCASE_RENDERERS,
-  page: (node, context) => {
-    // Every page needs exactly one h1. A hero (or an explicit level-1 heading)
-    // provides it; otherwise the document title does, so a page without a hero
-    // is still correctly structured.
-    const hasH1 = context.ir.nodes.some(
-      (candidate) =>
-        candidate.type === 'hero' ||
-        candidate.type === 'publication-header' ||
-        (candidate.type === 'heading' && numberProp(candidate, 'level', 2) === 1),
-    );
-    const title = hasH1
-      ? ''
-      : `<h1 class="ak-page-title">${escapeText(context.ir.meta.title)}</h1>`;
-    return element(
+  page: (node, context) =>
+    element(
       'main',
       { class: 'ak-main', id: 'ak-main-content', 'aria-label': context.ir.meta.title },
-      `${title}${context.renderChildren(node)}`,
-    );
-  },
+      `${pageTitleMarkup(context.ir)}${context.renderChildren(node)}`,
+    ),
 
   section: (node, context) =>
     element(
@@ -264,11 +273,12 @@ const RENDERERS: Record<string, Renderer> = {
 
   quote: (node) => {
     const cite = stringProp(node, 'cite');
+    const breaks = breaksAttribution(cite) ? ` ${QUOTE_BREAK_MARKUP}` : '';
     return element(
       'blockquote',
       nodeAttributes(node, { class: 'ak-block ak-quote' }),
       `<p>${inlineHtml(node.props.text)}</p>${
-        cite === '' ? '' : `<cite>${escapeText(cite)}</cite>`
+        cite === '' ? '' : `<cite${breaks}>${escapeText(cite)}</cite>`
       }`,
     );
   },
@@ -418,6 +428,17 @@ const RENDERERS: Record<string, Renderer> = {
 
   stats: (node, context) => {
     const items = objectListProp(node, 'items');
+    // A story sizes its own figures, and they already keep to one line there.
+    const inStory = node.parentId !== null && context.byId(node.parentId)?.type === 'story';
+    const values = items.map((item) =>
+      inStory ? str(item.value) : joinFigureParts(str(item.value)),
+    );
+    const fit = inStory
+      ? undefined
+      : statFit(
+          items.map((item, index) => ({ label: str(item.label), value: values[index] as string })),
+          headingWidths(context.theme),
+        );
     return element(
       'section',
       nodeAttributes(node, { class: 'ak-block' }),
@@ -425,13 +446,13 @@ const RENDERERS: Record<string, Renderer> = {
         titleHeader(node, exhibitTitleLevel(node, context.byId)),
         items.length === 0
           ? ''
-          : `<dl class="ak-stats">${items
+          : `<dl class="ak-stats"${fit?.list ?? ''}>${items
               .map(
                 (item, index) =>
-                  `<div class="ak-stat"><dt>${itemIcon(context, node, index, item)}${escapeText(str(item.label))}</dt><dd>${
+                  `<div class="ak-stat"><dt>${itemIcon(context, node, index, item)}${escapeText(str(item.label))}</dt><dd${fit?.values[index] ?? ''}>${
                     str(item.href) === ''
-                      ? escapeText(str(item.value))
-                      : linkedFigure(str(item.value), str(item.label), str(item.href))
+                      ? escapeText(values[index] as string)
+                      : linkedFigure(values[index] as string, str(item.label), str(item.href))
                   }</dd></div>`,
               )
               .join('')}</dl>`,
@@ -549,7 +570,7 @@ const RENDERERS: Record<string, Renderer> = {
     const body = rows
       .map((row) => {
         const cells = (Array.isArray(row) ? row : [])
-          .map((cell, index) => `<td${align(index)}>${inlineHtml(cell)}</td>`)
+          .map((cell, index) => `<td${align(index)}>${holdFigures(inlineHtml(cell))}</td>`)
           .join('');
         return `<tr>${cells}</tr>`;
       })

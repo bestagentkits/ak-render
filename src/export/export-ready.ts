@@ -15,6 +15,8 @@
  */
 
 import { STILL_MARK } from '../render/style-units.js';
+import type { ExportFormat } from './export-errors.js';
+import { needsStillFit, stillFitScript } from './still-fit.js';
 
 /** Pixel signal of one frozen frame, sampled at a fixed grid. */
 export interface FrameSignal {
@@ -183,19 +185,36 @@ export const hasScenes = (html: string): boolean => /\sdata-ak-3d[\s=>]/u.test(h
 
 /**
  * Prepare a compiled page for a capture without evaluate: pin high quality, mark
- * it as a still and inline the settle script under the page's own CSP nonce. A
- * page without a script nonce has no runtime and therefore no scene; it is
- * returned pinned and marked only.
+ * it as a still and inline, under the page's own CSP nonce, the fit of its
+ * tables and flows and the settling of its scenes. A page without a script nonce
+ * has no runtime; it is returned pinned and marked only. A sheet of paper cannot
+ * be measured from inside the page, so a PDF keeps the sheets' own print rules.
  */
-export function withExportReadyScript(html: string, budgetMs: number): string {
+export function withExportReadyScript(
+  html: string,
+  budgetMs: number,
+  format: ExportFormat = 'png',
+): string {
   const pinned = withStillMark(withHighQuality(html));
   const nonce = /<script\b[^>]*\snonce="([^"]+)"/iu.exec(pinned)?.[1];
-  if (nonce === undefined || !hasScenes(pinned)) return pinned;
-  const call = `(${settleForExport.toString()})(${probeScenes.toString()}, ${measureFrameSignal.toString()}, ${MIN_FRAME_COLORS}, ${MIN_FRAME_LIT}, ${Math.max(1, Math.floor(budgetMs))});`;
+  if (nonce === undefined) return pinned;
+  const calls: string[] = [];
+  // Measured again once the fonts are in, which can change what fits.
+  if (format === 'png' && needsStillFit(pinned)) {
+    calls.push(
+      `var fit = function () { ${stillFitScript()} }; fit(); document.fonts.ready.then(fit);`,
+    );
+  }
+  if (hasScenes(pinned)) {
+    calls.push(
+      `(${settleForExport.toString()})(${probeScenes.toString()}, ${measureFrameSignal.toString()}, ${MIN_FRAME_COLORS}, ${MIN_FRAME_LIT}, ${Math.max(1, Math.floor(budgetMs))});`,
+    );
+  }
+  if (calls.length === 0) return pinned;
   // Runs after the runtime: the window load event fires once every script has run.
   // A bundler that keeps function names (wrangler does) may emit `__name(...)`
   // calls inside the serialized functions; the shim keeps them harmless.
-  const script = `<script nonce="${nonce}">(function () { var __name = function (f) { return f; }; addEventListener('load', function () { ${call} }); })();</script>`;
+  const script = `<script nonce="${nonce}">(function () { var __name = function (f) { return f; }; addEventListener('load', function () { ${calls.join(' ')} }); })();</script>`;
   const at = pinned.lastIndexOf('</body>');
   return at === -1 ? `${pinned}${script}` : `${pinned.slice(0, at)}${script}${pinned.slice(at)}`;
 }

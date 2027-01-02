@@ -94,6 +94,21 @@ describe('audit-ui quick preset', () => {
     expect(findings[0]?.message).toContain('"A rather long category name"');
   });
 
+  it('does not take the names listed under a treemap on a sheet for labels of its drawing', () => {
+    const treemap = page([
+      {
+        type: 'chart',
+        kind: 'treemap',
+        title: 'Bytes',
+        labels: ['Fonts', 'A rather long module name'],
+        series: [{ label: 'kB', values: [96, 2] }],
+      },
+    ]);
+    expect(auditUiQuick(treemap).findings.map((finding) => finding.rule)).not.toContain(
+      'ui/long-chart-label',
+    );
+  });
+
   it('flags a theme text colour below 4.5:1 on its surface', () => {
     const { theme } = compile(CLEAN, { source: 'clean' });
     const findings = quickUiFindings({

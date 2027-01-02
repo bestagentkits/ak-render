@@ -15,12 +15,14 @@
  * this layer ships on every page.
  */
 
+import { STAT_FIGURE_WIDE } from './style-units.js';
+
 const EASE_OUT = 'cubic-bezier(.16,1,.3,1)';
 const SLOW = 'calc(var(--ak-motion-duration) * 4)';
 
 export const SIGNATURE_CSS = `h1,h2,h3,h4{text-wrap:balance}
 p,li,dd,blockquote{text-wrap:pretty}
-@media (min-width:769px){.ak-hero{padding-top:calc(var(--ak-space-unit) * 7);padding-bottom:calc(var(--ak-space-unit) * 4)}.ak-hero h1{max-width:17ch;font-size:max(calc(var(--ak-font-size-base) * pow(var(--ak-font-scale),5)),min(6.2vw,calc(var(--ak-font-size-base) * pow(var(--ak-font-scale),7.2))));line-height:.98;letter-spacing:-.045em}.ak-hero p:not(.ak-eyebrow){font-size:calc(var(--ak-font-size-base) * 1.28)}.ak-main > .ak-section > .ak-section-head h2{font-size:calc(var(--ak-font-size-base) * pow(var(--ak-font-scale),2.6));letter-spacing:-.03em}.ak-stat dd{font-size:calc(var(--ak-font-size-base) * pow(var(--ak-font-scale),4.4));letter-spacing:-.045em}}
+@media (min-width:769px){.ak-hero{padding-top:calc(var(--ak-space-unit) * 7);padding-bottom:calc(var(--ak-space-unit) * 4)}.ak-hero h1{max-width:17ch;font-size:max(calc(var(--ak-font-size-base) * pow(var(--ak-font-scale),5)),min(6.2vw,calc(var(--ak-font-size-base) * pow(var(--ak-font-scale),7.2))));line-height:.98;letter-spacing:-.045em}.ak-hero p:not(.ak-eyebrow){font-size:calc(var(--ak-font-size-base) * 1.28)}.ak-main > .ak-section > .ak-section-head h2{font-size:calc(var(--ak-font-size-base) * pow(var(--ak-font-scale),2.6));letter-spacing:-.03em}.ak-stat dd{font-size:${STAT_FIGURE_WIDE};letter-spacing:-.045em}}
 @keyframes ak-enter{from{opacity:0;transform:translateY(18px)}to{opacity:1;transform:none}}
 @media (prefers-reduced-motion:no-preference){.ak-hero > *{animation:ak-enter ${SLOW} ${EASE_OUT} both}.ak-hero > :nth-child(2){animation-delay:calc(var(--ak-motion-duration) * .5)}.ak-hero > :nth-child(3){animation-delay:var(--ak-motion-duration)}.ak-hero > :nth-child(n + 4){animation-delay:calc(var(--ak-motion-duration) * 1.5)}}
 .ak-main :is(p,li,dd,td,figcaption) > a:not(.ak-btn,.ak-cite){text-decoration:none;background-image:linear-gradient(currentColor,currentColor),linear-gradient(color-mix(in srgb,currentColor 32%,transparent),color-mix(in srgb,currentColor 32%,transparent));background-size:0 1.5px,100% 1px;background-position:0 100%,0 100%;background-repeat:no-repeat;padding-bottom:.1em;transition:background-size ${SLOW} ${EASE_OUT},color var(--ak-motion-duration) var(--ak-motion-easing)}

@@ -11,6 +11,7 @@
 
 import type { ModelAssetResult, ResolvedModelAsset } from '../assets/model-assets.js';
 import type { PointCloudColumns, PointCloudResolver } from '../assets/point-cloud-assets.js';
+import { NARROW_CHART_FEATURE } from '../blocks/chart/chart-narrow.js';
 import { numberMarks } from '../data/number-marks.js';
 import { type Diagnostic, DiagnosticBag, pathKey } from '../diagnostics.js';
 import type { DiagramAdapter } from '../diagram/adapter.js';
@@ -51,7 +52,7 @@ import { loadTheme, type ResolvedTheme, resolveTheme } from '../theme/load-theme
 import type { PresetEntry } from '../theme/presets.js';
 import { builtinThemeCatalog, type ThemeCatalog } from '../theme/theme-catalog.js';
 import { ANNOTATION_MARKUP } from './annotations.js';
-import { type RenderContext, renderNode } from './blocks.js';
+import { pageTitleMarkup, type RenderContext, renderNode } from './blocks.js';
 import { holdsMarkup } from './body-markup.js';
 import { HIGHLIGHT_MARKUP } from './chart-highlight.js';
 import { localizeChromeRuntime } from './chrome-runtime.js';
@@ -68,10 +69,13 @@ import {
   type LiveFrameParts,
   liveBlockKeys,
   liveManifest,
+  liveStamp,
+  restamp,
   withLiveKey,
   withLiveManifest,
 } from './live-frame.js';
 import { LIVE_MEDIA_CSS, liveMediaMarkup } from './live-media-runtime.js';
+import { CODE_MARKUP, HERO_MARKUP, QUOTE_BREAK_MARKUP, STAT_FIT_MARKUP } from './long-text.js';
 import { applyMotionPolicy, motionPolicyOf, PRINT_STILL_CSS } from './motion.js';
 import { hasOutline, renderOutline } from './outline.js';
 import { screenOnlyDarkScheme } from './print-scheme.js';
@@ -79,15 +83,23 @@ import { recipeCss } from './recipe-styles.js';
 import { buildRuntime, needsLiveRegion } from './runtime.js';
 import { sectionLinker } from './section-links.js';
 import { SIGNAL_MARKUP } from './signals.js';
+import { STAT_HOLD_MARKUP } from './stat-hold.js';
 import { STAT_LINK_MARKUP } from './stat-link.js';
 import {
   STORY_CHART_MARKUP,
   STORY_EXHIBIT_MARKUP,
   STORY_KPI_ATTRIBUTE,
 } from './story-exhibit-styles.js';
-import { BASE_CSS, FEATURE_CSS } from './styles.js';
+import {
+  BASE_CSS,
+  colophonPrintCss,
+  FEATURE_CSS,
+  SECTION_HEAD_MARKUP,
+  SECTION_PRINT_CSS,
+} from './styles.js';
 import { inverseSurfaceCss, usesInverseSurface } from './surface-styles.js';
 import { SYNTAX_TOKEN_MARKUP } from './syntax-highlight.js';
+import { TABLE_MARKUP } from './table-fit.js';
 import { verifyDocument, verifyIr } from './verify.js';
 
 /** Capabilities the page displays from a remote origin: `img-src` and `media-src`. */
@@ -253,6 +265,27 @@ const FEATURE_ORDER: readonly RuntimeFeature[] = [
   'signal',
   'chart-highlight',
   'stat-link',
+  'stat-fit',
+  'stat-hold',
+  'quote-break',
+  'code-wrap',
+  'table-fit',
+  'hero-text',
+];
+
+/**
+ * What a later revision of a page can come to need without loading anything
+ * else: style sheets, and copying, which is wired once for the whole page.
+ */
+const LATE_FEATURES: readonly RuntimeFeature[] = [
+  'stat-fit',
+  'stat-hold',
+  'quote-break',
+  'code-wrap',
+  'table-fit',
+  'hero-text',
+  'copy',
+  'syntax',
 ];
 
 function collectFeatures(ir: IrDocument, includeTheme: boolean): Set<RuntimeFeature> {
@@ -296,8 +329,11 @@ function buildCss(
   usesIcons: boolean,
   motionUsed: ReadonlySet<string>,
   live: boolean,
+  titled: boolean,
 ): string {
-  const sheets = [BASE_CSS];
+  const banded = usesInverseSurface(ir.nodes);
+  const sheets = [BASE_CSS, colophonPrintCss(banded)];
+  if (titled) sheets.push(SECTION_PRINT_CSS);
   for (const feature of FEATURE_ORDER) {
     if (!features.has(feature)) continue;
     const sheet = FEATURE_CSS[feature];
@@ -319,7 +355,7 @@ function buildCss(
   if (live) sheets.push(LIVE_MOTION_CSS, LIVE_MEDIA_CSS);
   sheets.push(theme.css);
   // The night band redeclares colour tokens, so it must follow the theme sheet.
-  if (usesInverseSurface(ir.nodes)) sheets.push(inverseSurfaceCss(theme));
+  if (banded) sheets.push(inverseSurfaceCss(theme));
   sheets.push(PRINT_STILL_CSS);
   // See `motion.ts` for what each effective motion state keeps.
   return applyMotionPolicy(sheets.join('\n'), motionPolicyOf(theme.motionPolicy));
@@ -484,6 +520,8 @@ function renderBody(
   const liveKeys = renderOptions.liveKeys;
   const rootNode = byId.get(ir.rootId);
   const blocks: LiveFrameBlock[] = [];
+  /** Each live block's markup before any live attribute, by key. */
+  const written = new Map<string, string>();
   let topList: string | undefined;
   const renderList = (ids: readonly string[]): string => {
     const top = liveKeys !== undefined && topList === undefined && ids === rootNode?.children;
@@ -494,6 +532,7 @@ function renderBody(
         let meta: Omit<LiveFrameBlock, 'html'> | undefined;
         const keyed = top
           ? (plain: string) => {
+              written.set(liveKeys[index] ?? child.id, plain);
               meta = {
                 key: liveKeys[index] ?? child.id,
                 hash: blockHash(plain),
@@ -541,7 +580,18 @@ function renderBody(
   // the `<main>` landmark and the h1 fallback.
   const markup = renderNode(rootNode, context);
   const linked = sectionLinker(ir, markup);
-  const page = linked(markup);
+  // Linking can change a block whose source did not change, such as a link whose
+  // section has arrived. A live frame patches by hash, so each block is hashed as
+  // it stands on the page. The mark only paper reads is left out: a section that
+  // gains a link is not worth replacing in an open frame.
+  const stamps = new Map<string, string>();
+  const hashed = blocks.map((block) => {
+    const hash = blockHash(linked(written.get(block.key) ?? '', { marks: false }));
+    stamps.set(liveStamp(block.key, block.hash), liveStamp(block.key, hash));
+    return { ...block, hash };
+  });
+  const settle = (html: string): string => restamp(linked(html), stamps);
+  const page = settle(markup);
   const sprite = renderIconSprite(icons);
   return {
     body: `${page}${sprite}`,
@@ -551,9 +601,10 @@ function renderBody(
       ? {}
       : {
           live: {
-            blocks: blocks.map((block) => ({ ...block, html: linked(block.html) })),
+            blocks: hashed.map((block) => ({ ...block, html: settle(block.html) })),
             sprite,
-            list: linked(topList ?? ''),
+            title: pageTitleMarkup(ir),
+            list: settle(topList ?? ''),
           },
         }),
   };
@@ -839,9 +890,23 @@ export function compile(spec: unknown, options: RenderOptions = {}): CompileResu
     [SIGNAL_MARKUP, 'signal'],
     [HIGHLIGHT_MARKUP, 'chart-highlight'],
     [STAT_LINK_MARKUP, 'stat-link'],
+    [STAT_FIT_MARKUP, 'stat-fit'],
+    [STAT_HOLD_MARKUP, 'stat-hold'],
+    [QUOTE_BREAK_MARKUP, 'quote-break'],
+    [CODE_MARKUP, 'code-wrap'],
+    [TABLE_MARKUP, 'table-fit'],
+    [HERO_MARKUP, 'hero-text'],
   ];
   for (const [markup, feature] of marked) {
     if (holdsMarkup(body, markup)) features.add(feature);
+  }
+  // A revision can turn any of these on: a text that grew too long, or the first
+  // code panel, table or hero, or a chart moved into a column. A live frame
+  // carries them from the start, so such a change patches in place; their rules
+  // only reach the blocks that need them.
+  if (live) {
+    for (const feature of LATE_FEATURES) features.add(feature);
+    if (features.has('chart')) features.add(NARROW_CHART_FEATURE.name);
   }
   // A block group's own sheet for one variant or slot is found the same way.
   for (const feature of registry.features) {
@@ -885,7 +950,19 @@ export function compile(spec: unknown, options: RenderOptions = {}): CompileResu
   const css = stage('compile.css', () =>
     [
       fonts,
-      paper(buildCss(features, moduleFeatures, resolved, ir, usesIcons, motionUsed, live)),
+      paper(
+        buildCss(
+          features,
+          moduleFeatures,
+          resolved,
+          ir,
+          usesIcons,
+          motionUsed,
+          live,
+          // A later revision of a live frame may add its first title.
+          live || body.includes(SECTION_HEAD_MARKUP),
+        ),
+      ),
       editable ? `${EDITOR_CSS}\n${EDITOR_WIDGET_CSS}\n${HISTORY_CSS}` : '',
     ]
       .filter((sheet) => sheet !== '')
@@ -935,10 +1012,10 @@ export function compile(spec: unknown, options: RenderOptions = {}): CompileResu
       recipes: resolved.recipes,
       outline: renderOutline(ir),
       // Declared by the blocks themselves: the theme toggle alone announces nothing.
-      liveRegion: needsLiveRegion(
-        new Set(ir.nodes.flatMap((node) => node.runtimeFeatures)),
-        moduleFeatures,
-      ),
+      // A live frame may gain a block that announces, so it has the region already.
+      liveRegion:
+        live ||
+        needsLiveRegion(new Set(ir.nodes.flatMap((node) => node.runtimeFeatures)), moduleFeatures),
       ...(edit === undefined
         ? {}
         : {
@@ -978,12 +1055,14 @@ export function compile(spec: unknown, options: RenderOptions = {}): CompileResu
   if (liveBody !== undefined) {
     const outline = renderOutline(ir);
     const manifest = liveManifest(assembled.html, {
-      list: liveBody.list,
+      // The title stands right before the list, and comes and goes with a hero.
+      list: `${liveBody.title}${liveBody.list}`,
       sprite: liveBody.sprite,
       outline,
     });
     assembled.html = withLiveManifest(assembled.html, manifest);
-    livePartsResult = { manifest, blocks: liveBody.blocks, sprite: liveBody.sprite, outline };
+    const { blocks, sprite, title } = liveBody;
+    livePartsResult = { manifest, blocks, sprite, outline, title };
   }
   const { hash, bytes } = stage('compile.hash', () => ({
     hash: stableHash(assembled.html),

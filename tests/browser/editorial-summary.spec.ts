@@ -9,6 +9,7 @@ import { withStillMark } from '../../src/export/export-ready.js';
 import { exportPage } from '../../src/export/page-export.js';
 import { compile } from '../../src/render/render.js';
 import { pngPixels } from '../unit/support/png-pixels.js';
+import { atEveryShot } from './at-every-shot.js';
 import { browserWorkspace } from './browser-workspace.js';
 
 /**
@@ -421,31 +422,6 @@ test('a rail with nothing to focus never becomes a scroll box', async ({ page })
     overflowY: 'visible',
   });
 });
-
-/**
- * Runs `work` and reads `probe` from the page each time a screenshot is taken of
- * it: the state of the page the picture is made from. The exporter and the audit
- * drive the same Playwright page class as this test, so their pages are read too.
- */
-async function atEveryShot<T>(
-  page: Page,
-  probe: () => T,
-  work: () => Promise<unknown>,
-): Promise<T[]> {
-  const shared = Object.getPrototypeOf(page) as Pick<Page, 'screenshot'>;
-  const { screenshot } = shared;
-  const seen: T[] = [];
-  shared.screenshot = async function (this: Page, options) {
-    seen.push((await this.evaluate(probe)) as T);
-    return screenshot.call(this, options);
-  };
-  try {
-    await work();
-  } finally {
-    shared.screenshot = screenshot;
-  }
-  return seen;
-}
 
 /** What the rail holds out of sight, and where its fourth figure is on the page. */
 const railAtShot = () => {

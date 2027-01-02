@@ -81,6 +81,12 @@ const FEATURE_MARKERS: Readonly<Partial<Record<RuntimeFeature, string>>> = {
   signal: '.ak-signals{',
   'chart-highlight': '.ak-chart[data-ak-highlight]{',
   'stat-link': '.ak-stat-link{',
+  'stat-fit': '.ak-stats[data-ak-fit]{',
+  'stat-hold': '.ak-stats:has(>:nth-child(13))',
+  'quote-break': '.ak-quote cite[data-ak-break]{',
+  'code-wrap': 'html[data-ak-still] .ak-code pre{',
+  'table-fit': 'html[data-ak-still] .ak-main .ak-table-wrap:not([data-ak-still-fit])',
+  'hero-text': '.ak-hero p{overflow-wrap',
 };
 
 /** Features whose behavior requires emitted JavaScript. */

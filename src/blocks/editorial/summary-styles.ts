@@ -1,7 +1,7 @@
 /**
  * Sheets for the summary parts of the editorial blocks: the three
- * `digest-list` variants and the `editorial-layout` rail. Each is a feature of
- * its own, turned on by the markup that needs it, so a page that uses none of
+ * `digest-list` variants, the links of a plain digest list and the
+ * `editorial-layout` rail. Each is a feature of its own, turned on by the markup that needs it, so a page that uses none of
  * them carries none of their rules.
  *
  * - `broadsheet-rail`: a summary column before the lead. Three columns from
@@ -11,6 +11,7 @@
  * - `digest-ranked`: a ranked list whose bars measure each item against the
  *   largest value in the same list.
  * - `digest-briefs`: a strip of short items, each under its own rule.
+ * - `digest-links`: touch targets for the headline links of a plain list.
  */
 
 import type { FeatureModule } from '../../registry/block-module.js';
@@ -23,6 +24,8 @@ export type DigestVariant = (typeof DIGEST_VARIANTS)[number];
 export const RAIL_MARKUP = 'class="ak-bs-rail"';
 /** Marks a digest list that takes a variant. */
 export const digestMarkup = (variant: DigestVariant): string => `data-ak-digest="${variant}"`;
+/** Marks a plain digest list that holds a headline link. */
+export const DIGEST_LINKS_MARKUP = 'data-ak-linked="digest"';
 
 const INK = 'var(--ak-color-text)';
 const MUTED = 'var(--ak-color-text-muted)';
@@ -41,6 +44,8 @@ const TRAVELLING = `${RAIL} > .ak-bs-rail:has(a[href])`;
 // Room inside the scroll box for the focus ring of a link on its edge, taken
 // back by a margin so that nothing moves.
 const RING = unit(1);
+// The size of a figure in a story, which is as large as one in the rail is set.
+const RAIL_FIGURE = 'var(--ak-figure,calc(var(--ak-font-size-base) * 1.75))';
 
 const RAIL_CSS = [
   `.ak-bs-rail{display:flex;flex-direction:column;gap:var(--ak-gap);min-width:0}`,
@@ -54,7 +59,15 @@ const RAIL_CSS = [
   // value too long for any readable size still wraps.
   `.ak-bs-rail .ak-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr))}`,
   `.ak-bs-rail .ak-stats > .ak-stat{container-type:inline-size;min-width:0;padding:${unit(1.5)} ${unit(2)}}`,
-  `.ak-bs-rail .ak-stats .ak-stat dd{font-size:min(var(--ak-figure,calc(var(--ak-font-size-base) * 1.75)),12cqi);overflow-wrap:anywhere}`,
+  `.ak-bs-rail .ak-stats .ak-stat dd{font-size:min(${RAIL_FIGURE},12cqi);overflow-wrap:anywhere}`,
+  // A list with long text is fitted to its cells by rules that outrank the one
+  // above and stop at the theme's size, so here they stop at the rail's. The
+  // class after the attribute outranks the headline metrics dialect too.
+  `.ak-main .ak-bs-rail .ak-stats[data-ak-fit].ak-stats{--ak-stat-cap:${RAIL_FIGURE}}`,
+  // A phrase list is fitted for a word that a narrow cell of the page would
+  // split. The rail sets no figure large enough for that, so there it keeps the
+  // size an unfitted figure has.
+  `.ak-main .ak-bs-rail .ak-stats[data-ak-fit="phrase"].ak-stats{--ak-stat-cap:min(${RAIL_FIGURE},12cqi)}`,
   `.ak-bs-rail .ak-stats .ak-stat dd > a{max-width:100%;overflow-wrap:anywhere}`,
   // A label word wider than its cell wraps rather than run out of it.
   `.ak-bs-rail .ak-stats .ak-stat dt{overflow-wrap:anywhere}`,
@@ -145,6 +158,17 @@ const BRIEFS_CSS = [
   touchTarget('briefs'),
 ].join('\n');
 
+const LINKED = `.ak-digest[${DIGEST_LINKS_MARKUP}]`;
+/**
+ * On narrow screens a headline link of a plain list answers over the first 44px
+ * of its item, so no word moves and the item's text past that stays its own to
+ * select.
+ * Only an item shorter than a target grows to one, as two of them could not
+ * otherwise keep their targets apart. Nothing is tapped on paper, which is
+ * narrow too.
+ */
+const LINKS_CSS = `@media screen and (max-width:768px){${LINKED} .ak-digest-item[data-ak-link]{position:relative;min-height:calc(44px + var(--ak-border-width))}${LINKED} .ak-digest-title-line a::after{content:"";position:absolute;inset:0 0 auto;height:44px}${LINKED} .ak-digest-text a{position:relative;z-index:1}}`;
+
 const digestFeature = (variant: DigestVariant, css: string): FeatureModule => ({
   name: `digest-${variant}`,
   marker: `${sheet(variant)} `,
@@ -162,4 +186,5 @@ export const SUMMARY_FEATURES: readonly FeatureModule[] = [
   digestFeature('highlights', HIGHLIGHTS_CSS),
   digestFeature('ranked', RANKED_CSS),
   digestFeature('briefs', BRIEFS_CSS),
+  { name: 'digest-links', marker: `${LINKED} `, markup: DIGEST_LINKS_MARKUP, css: LINKS_CSS },
 ];

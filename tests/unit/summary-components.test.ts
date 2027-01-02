@@ -249,9 +249,10 @@ describe('stats item links', () => {
       story('alpha'),
     ]);
     expect(body(page)).toContain(
-      '<dd><a class="ak-stat-link" href="#alpha-title" rel="noreferrer noopener" aria-label="60%: Score">60%</a></dd>',
+      '<dd data-ak-em="10"><a class="ak-stat-link" href="#alpha-title" rel="noreferrer noopener" aria-label="60%: Score">60%</a></dd>',
     );
-    expect(body(page)).toContain('<dd>-50%</dd>');
+    // "-50%" is wider than the narrowest cell, so both figures of the list carry a size.
+    expect(body(page)).toContain('<dd data-ak-em="10">-50%</dd>');
     expect(css(page)).toContain('.ak-stat-link{');
     expect(css(page)).toContain('min-height:44px');
   });

@@ -42,6 +42,7 @@ import {
 } from './export-ready.js';
 import { PngStitcher, readPngTile, type StitchIo } from './png-stitch.js';
 import { guardSignals, type SignalGuard } from './signal-guard.js';
+import { type FitPage, needsStillFit, PAPER_WIDTH, settleStillFit } from './still-fit.js';
 
 export {
   EXPORT_FORMATS,
@@ -89,6 +90,8 @@ interface ExportPage {
   route(url: string, handler: (route: RouteLike) => Promise<void>): Promise<void>;
   goto(url: string, options: { waitUntil: string; timeout: number }): Promise<unknown>;
   evaluate<R>(fn: () => R | Promise<R>): Promise<R>;
+  setViewportSize(size: { width: number; height: number }): Promise<void>;
+  emulateMedia(options: { media: 'print' }): Promise<void>;
   waitForFunction(
     fn: () => boolean,
     arg: undefined,
@@ -281,26 +284,31 @@ async function exportToFile(options: ExportOptions, signals: SignalGuard): Promi
   };
   signals.onSignal(close);
   let expired = false;
+  let step = 'loading the page';
+  const gate = replyGate(remaining, () => {
+    if (expired) throw late(step);
+  });
   const watchdog = setTimeout(() => {
     expired = true;
-    void close();
+    gate.afterReply(() => void close());
   }, remaining());
-  let step = 'loading the page';
   let pageError: string | undefined;
   let blockedRequests = 0;
   let missingAssets = 0;
   try {
-    const page = await browser.newPage({
-      viewport: options.deck ? DECK_VIEWPORT : (options.viewport ?? { width: 1440, height: 900 }),
-      colorScheme: options.colorScheme ?? 'light',
-      // The first, settled frame: the same pose on every export.
-      reducedMotion: 'reduce',
-      deviceScaleFactor: options.scale ?? 2,
-      serviceWorkers: 'block',
-      acceptDownloads: false,
-      locale: 'en-US',
-      timezoneId: 'UTC',
-    });
+    const page = await gate.reply(() =>
+      browser.newPage({
+        viewport: options.deck ? DECK_VIEWPORT : (options.viewport ?? { width: 1440, height: 900 }),
+        colorScheme: options.colorScheme ?? 'light',
+        // The first, settled frame: the same pose on every export.
+        reducedMotion: 'reduce',
+        deviceScaleFactor: options.scale ?? 2,
+        serviceWorkers: 'block',
+        acceptDownloads: false,
+        locale: 'en-US',
+        timezoneId: 'UTC',
+      }),
+    );
     page.on('pageerror', (error) => {
       pageError ??= firstLine(error);
     });
@@ -316,22 +324,28 @@ async function exportToFile(options: ExportOptions, signals: SignalGuard): Promi
       }),
     );
     try {
-      await page.goto(`${AUDIT_ORIGIN}/`, { waitUntil: 'load', timeout: remaining() });
+      await gate.reply(() =>
+        page.goto(`${AUDIT_ORIGIN}/`, { waitUntil: 'load', timeout: remaining() }),
+      );
       step = 'loading fonts';
-      await page.waitForFunction(() => document.fonts.status === 'loaded', undefined, {
-        timeout: remaining(),
-      });
+      await gate.reply(() =>
+        page.waitForFunction(() => document.fonts.status === 'loaded', undefined, {
+          timeout: remaining(),
+        }),
+      );
       if (!options.deck) {
         step = 'drawing the 3D scenes';
         // A deck carries no 3D runtime; its figures are stills and are counted as such.
-        await page.waitForFunction(
-          () =>
-            [...document.querySelectorAll('[data-ak-3d]')].every(
-              (el) =>
-                !['static', 'loading'].includes(el.getAttribute('data-ak-3d-state') ?? 'static'),
-            ),
-          undefined,
-          { timeout: remaining() },
+        await gate.reply(() =>
+          page.waitForFunction(
+            () =>
+              [...document.querySelectorAll('[data-ak-3d]')].every(
+                (el) =>
+                  !['static', 'loading'].includes(el.getAttribute('data-ak-3d-state') ?? 'static'),
+              ),
+            undefined,
+            { timeout: remaining() },
+          ),
         );
       }
     } catch (error) {
@@ -388,6 +402,16 @@ async function exportToFile(options: ExportOptions, signals: SignalGuard): Promi
     }
     step = 'settling the diagrams';
     await settleDiagrams(page);
+    // A deck slide is fitted to its own frame, and holds nothing of a page's.
+    if (!options.deck && needsStillFit(html)) {
+      step = 'fitting tables and flows';
+      // A sheet of paper is narrower than the window, so it is measured as one.
+      if (options.format === 'pdf') {
+        await page.setViewportSize({ width: PAPER_WIDTH, height: 900 });
+        await page.emulateMedia({ media: 'print' });
+      }
+      await settleStillFit(page as unknown as FitPage);
+    }
     step = 'capturing';
     let written: { bytes: number; tiles: number };
     let deck: ExportReceipt['deck'];
@@ -672,6 +696,33 @@ function withDeadline<T>(work: Promise<T>, ms: number): Promise<T> {
     );
   });
   return Promise.race([work, expiry]).finally(() => clearTimeout(timer));
+}
+
+/** How long past its budget an export waits for a reply that is already due. */
+const REPLY_GRACE_MS = 2_000;
+
+/**
+ * Holds the close of a spent budget back while a call that replies with a browser
+ * object (a page, a response, a handle) is due. Playwright binds such a reply in
+ * its own message loop: once the close has dropped the object, binding it throws
+ * outside any promise, and the call never settles. `stopIfSpent` throws when the
+ * budget is gone, so no such call starts or returns after that.
+ */
+export function replyGate(remaining: () => number, stopIfSpent: () => void) {
+  let due: Promise<unknown> = Promise.resolve();
+  return {
+    async reply<T>(call: () => Promise<T>): Promise<T> {
+      stopIfSpent();
+      const work = withDeadline(call(), remaining() + REPLY_GRACE_MS);
+      due = work.catch(() => undefined);
+      const value = await work;
+      stopIfSpent();
+      return value;
+    },
+    afterReply(close: () => void): void {
+      void due.then(() => close());
+    },
+  };
 }
 
 /** Write through a staged sibling so a reader never sees half a file. */

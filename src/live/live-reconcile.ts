@@ -4,8 +4,8 @@
  * It is the live frame of the current revision (`LiveSession.livePage`) cut
  * into the parts an open frame can take in place (`render/live-frame.ts`):
  * the block order, each block's hash and lifecycle, the markup of every block
- * the viewer does not already hold, the icon sprite, the outline, and the
- * asset manifest. All of it is compiler output of a validated spec; nothing in
+ * the viewer does not already hold, the page title, the icon sprite, the
+ * outline, and the asset manifest. All of it is compiler output of a validated spec; nothing in
  * it comes from the agent unchecked, and it never carries the spec itself.
  *
  * No Node-only import is allowed here; the Worker bundles this module.
@@ -33,6 +33,7 @@ export interface LivePatchPayload {
   blocks: Record<string, LivePatchBlock>;
   sprite: string;
   outline: string;
+  title: string;
 }
 
 /** The `have` query: block hashes the viewer's frame already shows. */
@@ -66,5 +67,6 @@ export function livePatchPayload(
     blocks,
     sprite: parts.sprite,
     outline: parts.outline,
+    title: parts.title,
   };
 }

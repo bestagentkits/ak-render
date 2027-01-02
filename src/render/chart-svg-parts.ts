@@ -21,6 +21,25 @@ import { escapeText } from './escape.js';
 
 export type NumberFormatter = (value: number) => string;
 
+/** Han, kana, Hangul and full-width forms, which are about as wide as their type size. */
+const WIDE_CHARACTER =
+  /[\u1100-\u115f\u2e80-\u303e\u3041-\u33ff\u3400-\u4dbf\u4e00-\u9fff\ua000-\ua4cf\ua960-\ua97f\uac00-\ud7a3\uf900-\ufaff\ufe10-\ufe19\ufe30-\ufe6f\uff00-\uff60\uffe0-\uffe6\u{20000}-\u{3fffd}]/gu;
+
+/** How many of a text's characters are wide. */
+export const wideCount = (text: string): number => text.match(WIDE_CHARACTER)?.length ?? 0;
+
+/** The advance of one mono character, in ems. */
+export const ADVANCE = 0.6;
+/** The mono characters a wide one takes the room of: it is an em. */
+export const MONO_WIDE = 1 / ADVANCE;
+
+/**
+ * The room a text takes, in narrow characters. The rows of a narrow drawing
+ * are lettered in a proportional face, where a wide character takes two.
+ */
+export const columns = (text: string, wide = 2): number =>
+  text.length + wideCount(text) * (wide - 1);
+
 /** Horizontal gridlines with value ticks; the zero line reads as the axis. */
 export function gridAndTicks(
   bounds: TickBounds,
@@ -126,7 +145,7 @@ function labelRooms(
   const rooms = new Map<number, number>();
   // Decomposed text counts each mark; a reader sees one letter.
   const length = (index: number) =>
-    rooms.get(index) ?? (labels[index] ?? '').normalize('NFC').length;
+    rooms.get(index) ?? columns((labels[index] ?? '').normalize('NFC'), MONO_WIDE);
   for (let at = 1; at < shown.length; at += 1) {
     const [before, after] = [shown[at - 1] as number, shown[at] as number];
     const gap = position(after) - position(before);
@@ -141,7 +160,7 @@ function labelRooms(
       // What a short neighbour leaves over is used only inside the drawing.
       const x = position(index);
       const inside = Math.floor((2 * Math.min(x, width - x)) / LABEL_ADVANCE);
-      const keep = Math.max(3, half, Math.min(both - other, inside));
+      const keep = Math.max(3, half, Math.min(Math.floor(both - other), inside));
       if (keep < own) rooms.set(index, keep);
     }
   }
@@ -162,7 +181,7 @@ export function categoryLabels(
     const room = rooms.get(index);
     parts.push(
       `<text class="ak-chart-label${index === named ? ' ak-chart-hi' : ''}" x="${position(index)}" y="${frame.height - frame.bottom + 20}" text-anchor="middle">${escapeText(
-        room === undefined ? label : clipText(label, room),
+        room === undefined ? label : clipText(label, room, MONO_WIDE),
       )}</text>`,
     );
   }
@@ -248,11 +267,14 @@ export function plotFor(
   };
 }
 
-/** Shorten text to `max` characters with an ellipsis, cut between whole graphemes. */
-export function clipText(text: string, max: number): string {
+/** Shorten text to `max` columns with an ellipsis, cut between whole graphemes. */
+export function clipText(text: string, max: number, wide = 2): string {
   // Measured composed, so decomposed Vietnamese is not cut for its marks.
   const whole = text.normalize('NFC');
-  if (whole.length <= max) return text;
-  const end = snapOffset(graphemeBoundaries(whole), Math.max(1, max - 1));
-  return `${whole.slice(0, end)}…`;
+  // A text that exactly fills its room is not a rounding hair over it.
+  const over = (said: string, room: number) => columns(said, wide) > room + 1e-6;
+  if (!over(whole, max)) return text;
+  let end = Math.max(1, max - 1);
+  while (end > 1 && over(whole.slice(0, end), max - 1)) end -= 1;
+  return `${whole.slice(0, snapOffset(graphemeBoundaries(whole), end))}…`;
 }

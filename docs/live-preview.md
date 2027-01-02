@@ -99,7 +99,7 @@ the `x-live-viewer` header; a `?t=` query parameter is never accepted.
 | `GET /v1/live/:id/frame[?still=1]` | The compiled page of the current revision, served with `sandbox allow-scripts …` (an opaque origin) and `frame-ancestors 'self'`. `still=1` is the motion-off variant. The shell itself asks for `live=1` frames (see [Live reveal motion](#live-reveal-motion) and [In-place updates](#in-place-updates)). |
 | `GET /v1/live/:id/m/:assetKey/frame` | The same frame, loaded under the asset base so the page's relative image and media paths resolve to the route below. Needs the viewer cookie like `/frame`. Local surface only. |
 | `GET /v1/live/:id/m/:assetKey/<path>` | One local file the current revision references (see [Media lifecycle](#media-lifecycle)). Authorized by the asset key alone, because the sandboxed frame cannot send the cookie. Local surface only. |
-| `GET /v1/live/:id/patch` | The same live frame as reconcilable JSON parts (`ak-render.live-patch/v1`): block order, hashes, lifecycles, the markup of blocks the viewer does not already hold, the icon sprite, the outline and the asset manifest. Never the spec. See [In-place updates](#in-place-updates). |
+| `GET /v1/live/:id/patch` | The same live frame as reconcilable JSON parts (`ak-render.live-patch/v1`): block order, hashes, lifecycles, the markup of blocks the viewer does not already hold, the page title, the icon sprite, the outline and the asset manifest. Never the spec. See [In-place updates](#in-place-updates). |
 
 The viewer token (`lv1.<epoch>.<exp>.<hmac>`) is scoped to one session, expires
 with it, and names the session's viewer epoch; `cancel`, `disable` and expiry
@@ -248,10 +248,15 @@ unchecked.
 
 1. **Parts.** Each top-level block of a live frame carries its key (author `id`
    or `#<index>`, as events name it), a hash of its compiled markup (independent
-   of its live marks) and a lifecycle. The icon sprite and the outline are
-   separate regions. Everything else (head, CSP, stylesheet with its font
-   subsets and feature sheets, runtime, theme attributes, page title fallback)
-   hashes into the frame's **manifest**, recorded on its root element.
+   of its live marks) and a lifecycle. The page title fallback, the icon sprite
+   and the outline are separate regions. Everything else (head, CSP, stylesheet
+   with its font subsets and feature sheets, runtime, theme attributes) hashes
+   into the frame's **manifest**, recorded on its root element. A live frame
+   carries what a later revision can come to need without loading anything else
+   (the sheets of long figures and attributions, code and its highlighting,
+   tables, hero text and the slim drawing of a chart moved into a column, the
+   copy button of a code panel and the announcer region), so the first such
+   block patches in place.
 2. **Fetch.** After a commit's events, the shell asks `GET …/patch` with the
    viewer's marks and the hashes its frame already holds (`have`, at most 256);
    the answer carries markup only for blocks it does not hold.
@@ -262,7 +267,7 @@ unchecked.
 4. **Apply.** The shell posts the parts to the sandboxed frame. The frame takes
    messages only from its parent and only with its own manifest, parses every
    new block before touching the page, then removes, replaces, inserts and
-   reorders in one task, swaps the sprite and outline, and only then mounts
+   reorders in one task, swaps the title, sprite and outline, and only then mounts
    widgets, syncs bindings, keeps the reader's place and hands new and changed
    blocks to the live choreography. It answers `applied` with its new holdings.
 5. **Order.** The shell applies one revision at a time and always the latest:

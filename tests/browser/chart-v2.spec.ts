@@ -222,8 +222,9 @@ for (const width of [320, 375, 1024]) {
 
 test('a donut keeps its total large in a phone card', async ({ page }) => {
   await open(page, 'donut-phone', PLOTS, 320);
+  // A donut beside another chart has two narrow drawings; the reader sees one.
   const size = await page
-    .locator('[data-ak-kind="donut"] .ak-chart-compact .ak-chart-total')
+    .locator('[data-ak-kind="donut"] .ak-chart-compact:visible .ak-chart-total')
     .evaluate(
       (text) =>
         Number.parseFloat(getComputedStyle(text).fontSize) *

@@ -9,7 +9,7 @@
  * - each top-level block, keyed like live events (author `id`, or `#<index>`),
  *   with a hash of its compiled markup and the lifecycle its widgets need;
  * - the page-level regions that may change between revisions without touching
- *   any asset: the icon sprite and the outline navigation;
+ *   any asset: the page title, the icon sprite and the outline navigation;
  * - a manifest: the hash of everything else in the document (head, CSP,
  *   stylesheet, fonts, runtime, theme attributes, page frame). Two frames with
  *   the same manifest load the same assets, so swapping blocks between them is
@@ -86,6 +86,12 @@ export const CORE_LIFECYCLES: Readonly<Record<CoreRuntimeFeature, LiveLifecycle>
   signal: 'static',
   'chart-highlight': 'static',
   'stat-link': 'static',
+  'stat-fit': 'static',
+  'stat-hold': 'static',
+  'quote-break': 'static',
+  'code-wrap': 'static',
+  'table-fit': 'static',
+  'hero-text': 'static',
   // Lifecycle motion recipes are caught from the markup (`LIFECYCLE_MOTION`).
   motion: 'static',
   // Page-level wiring that reads the whole document: the print handler queries
@@ -122,6 +128,8 @@ export interface LiveFrameParts {
   sprite: string;
   /** The outline navigation, or '' when the page is too short for one. */
   outline: string;
+  /** The page title heading, or '' when a block heads the page. */
+  title: string;
 }
 
 /** Every feature a node and its nested blocks declare. */
@@ -192,12 +200,29 @@ export function liveBlockKeys(spec: unknown, ir: IrDocument): string[] {
 
 const OPENING_TAG = /^(\s*<[a-zA-Z][\w-]*)([^>]*)>/u;
 
+/** The two attributes a frame patches a block by. */
+export function liveStamp(key: string, hash: string): string {
+  return `data-ak-live-key="${escapeAttribute(key)}" data-ak-live-hash="${hash}"`;
+}
+
 /** Key a top-level block's outer element (its `visibleWhen` wrapper, if any). */
 export function withLiveKey(html: string, block: Omit<LiveFrameBlock, 'html'>): string {
   return html.replace(
     OPENING_TAG,
     (_match, open: string, rest: string) =>
-      `${open}${rest} data-ak-live-key="${escapeAttribute(block.key)}" data-ak-live-hash="${block.hash}" data-ak-live-life="${block.life}">`,
+      `${open}${rest} ${liveStamp(block.key, block.hash)} data-ak-live-life="${block.life}">`,
+  );
+}
+
+/** A stamp inside an opening tag, so page text that quotes one is left as written. */
+const LIVE_STAMP = /(<[a-zA-Z][^<>]*?\s)(data-ak-live-key="[^"]*" data-ak-live-hash="[a-z0-9]+")/gu;
+
+/** Replace the stamps named in `stamps`, each keyed by the stamp it replaces. */
+export function restamp(html: string, stamps: ReadonlyMap<string, string>): string {
+  if (stamps.size === 0) return html;
+  return html.replace(
+    LIVE_STAMP,
+    (_match, tag: string, stamp: string) => `${tag}${stamps.get(stamp) ?? stamp}`,
   );
 }
 
@@ -208,7 +233,8 @@ export function blockHash(html: string): string {
 
 /**
  * The frame's manifest: its document with every reconcilable region cut out.
- * `list` is the exact top-level block list the page renderer emitted.
+ * `list` is the page title heading, if any, and the top-level block list, as the
+ * page renderer emitted them.
  */
 export function liveManifest(
   html: string,

@@ -13,9 +13,9 @@ import { encodedSeriesChart, scatterChart, stackedBarChart } from './chart-kinds
 import { encodedOriginalKind, funnelChart, heatmapChart } from './chart-kinds-composite.js';
 import { gaugeChart, treemapChart } from './chart-kinds-gauge-treemap.js';
 import { histogramChart, waterfallChart } from './chart-kinds-histogram-waterfall.js';
-import { chartHints, chartViewBox } from './chart-legibility.js';
+import { chartHints, chartViewBox, sheetDrawing } from './chart-legibility.js';
 import { annotationLayer, annotationList, markerLayer, overlaySummary } from './chart-overlays.js';
-import { numberFormatter, safeId } from './chart-scales.js';
+import { numberFormatter, safeId, WIDTH } from './chart-scales.js';
 import { renderLegend, renderTable, seriesTable } from './chart-text.js';
 import type { ChartInput, EncodedChart, KindRender } from './chart-types.js';
 import { narrowSvgs } from './charts.js';
@@ -88,7 +88,18 @@ export function renderEncodedChart(input: ChartInput, encoded: EncodedChart): st
     input.slim && drawn.compact !== undefined
       ? drawKind({ ...input, compactWidth: SLIM_WIDTH }, encoded).compact
       : undefined;
-  const compact = narrowSvgs(drawn.compact, slim, { 'aria-labelledby': labelledBy });
+  // A sheet is too narrow for a treemap's wide drawing, which also leaves its small parts
+  // unnamed, so there it takes the narrow layout at the wide drawing's width.
+  const paper =
+    input.kind === 'treemap'
+      ? drawKind({ ...input, compactWidth: WIDTH }, encoded).compact
+      : undefined;
+  const compact = narrowSvgs(drawn.compact, slim, { 'aria-labelledby': labelledBy }, paper);
+  const viewBox = chartViewBox(drawn.body, drawn.viewBox.width, drawn.viewBox.height);
+  const sheet =
+    drawn.compact === undefined
+      ? undefined
+      : sheetDrawing(input.kind, drawn.body, viewBox, drawn.compact.body, overlays);
 
   return [
     `<figure class="ak-chart"${renderAttributes({
@@ -101,10 +112,11 @@ export function renderEncodedChart(input: ChartInput, encoded: EncodedChart): st
         overlays !== '',
       ),
       'data-ak-compact': compact === '' ? undefined : 'on',
+      'data-ak-sheet': sheet === undefined ? undefined : 'on',
       'data-ak-highlight': input.highlight?.mode,
     })}>`,
     caption,
-    `<div class="ak-chart-canvas"><svg viewBox="${chartViewBox(drawn.body, drawn.viewBox.width, drawn.viewBox.height)}" role="img"${renderAttributes(
+    `<div class="ak-chart-canvas"><svg viewBox="${sheet?.viewBox ?? viewBox}" role="img"${renderAttributes(
       {
         'aria-labelledby': labelledBy,
         'data-ak-chart': input.id,
@@ -112,7 +124,7 @@ export function renderEncodedChart(input: ChartInput, encoded: EncodedChart): st
     )}><title${renderAttributes({ id: `${base}-title` })}>${escapeText(
       input.title ?? chrome('Chart'),
     )}</title><desc${renderAttributes({ id: `${base}-desc` })}>${escapeText(summary)}</desc>${
-      drawn.body
+      sheet?.body ?? drawn.body
     }${overlays}</svg>${compact}</div>`,
     renderLegend(drawn.legend),
     annotationList(annotations, xFormat, yFormat),

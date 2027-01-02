@@ -8,11 +8,13 @@ import {
   COMPACT_WIDTH,
   type CompactDrawing,
   rowHeading,
+  SLIM_WIDTH,
   TEXT_LINE,
   TITLE_CHAR,
   wrapText,
 } from './chart-compact.js';
 import { type ChartHighlight, isNamed, toneClass } from './chart-highlight.js';
+import { astray, reaches } from './chart-legibility.js';
 import { annotationLayer } from './chart-overlays.js';
 import {
   clampTo,
@@ -27,6 +29,8 @@ import {
 import {
   boundedGridAndTicks,
   clipText,
+  columns,
+  MONO_WIDE,
   type NumberFormatter,
   numericXTicks,
   rectPath,
@@ -38,6 +42,8 @@ import { escapeText } from './escape.js';
 // Overestimates of one character at the narrow sizes.
 const CHAR = 8.4;
 const VALUE_CHAR = 8.4;
+/** The lead a figure of the usual narrow drawing has over every other point. */
+const NARROW_LEAD = 5;
 /** Height of the plot itself; titles and marker labels add to the drawing. */
 const LINE_PLOT = 180;
 const SCATTER_PLOT = 250;
@@ -149,7 +155,7 @@ const within = (x: number, width: number, across: number, from = 0): number =>
 function categories(labels: readonly string[], frame: Frame): string {
   const placed = labels.map((label, index) => {
     const text = clipText(label, CATEGORY_CHARS);
-    const width = text.length * CHAR;
+    const width = columns(text) * CHAR;
     const x = within(pointX(index, labels.length, frame), width, frame.width);
     return { text, x, left: x - width / 2, right: x + width / 2 };
   });
@@ -180,8 +186,10 @@ interface Mark {
 
 /**
  * Points with their figures. A figure is left on screen when it fits above or
- * below its point clear of every point and figure already there; `first` names
- * the marks that get the room before the others.
+ * below its point clear of every point and figure already there, and stands
+ * plainly nearest its own point; `first` names the marks that get the room
+ * before the others. The slim drawing sets its points so close that it asks for
+ * more of a lead, even over a point drawn on the same spot.
  */
 function points(marks: readonly Mark[], first: readonly number[], frame: Frame): string {
   const taken: Box[] = marks.map((mark) => ({
@@ -191,16 +199,35 @@ function points(marks: readonly Mark[], first: readonly number[], frame: Frame):
     bottom: mark.cy + 5,
   }));
   const labels: ({ x: number; y: number } | undefined)[] = [];
+  const spot = (mark: Mark) => ({ x: mark.cx, y: mark.cy });
+  const slim = frame.width === SLIM_WIDTH;
+  const others = (own: Mark) =>
+    marks
+      .filter((mark) => (slim ? mark !== own : mark.cx !== own.cx || mark.cy !== own.cy))
+      .map(spot);
   const order = [...new Set([...first, ...marks.map((_, index) => index)])];
   for (const index of order) {
     const mark = marks[index];
     if (mark === undefined) continue;
+    // Points on one spot that say one thing share one figure, as on a sheet.
+    const said = marks.some(
+      (other, at) =>
+        labels[at] !== undefined &&
+        other.cx === mark.cx &&
+        other.cy === mark.cy &&
+        other.text === mark.text,
+    );
+    if (said) continue;
     const width = mark.text.length * VALUE_CHAR;
     const x = within(mark.cx, width, frame.width, frame.left);
     for (const y of [mark.cy - 10, mark.cy + 20]) {
       const box = { left: x - width / 2, right: x + width / 2, top: y - 11, bottom: y + 3 };
       const inside = box.top >= 0 && box.bottom <= frame.height - frame.bottom + 4;
       if (!inside || taken.some((other) => meets(box, other))) continue;
+      // The figure's middle stands about four units above its baseline.
+      const lead = slim ? undefined : NARROW_LEAD;
+      const rivals = others(mark);
+      if (astray(x, y - 4, spot(mark), rivals, lead) || reaches(box, spot(mark), rivals)) continue;
       taken.push(box);
       labels[index] = { x, y: round(y) };
       break;
@@ -358,9 +385,9 @@ export function compactTreemap(
   rects.forEach((rect, index) => {
     const slice = slices[index] as CompactSlice;
     const tone = slice.tone;
+    const across = (text: string) => columns(text.normalize('NFC'), MONO_WIDE) * CHAR;
     const fits =
-      rect.height >= 46 &&
-      rect.width - 14 >= Math.max(slice.label.length * CHAR, slice.figure.length * CHAR);
+      rect.height >= 46 && rect.width - 14 >= Math.max(across(slice.label), across(slice.figure));
     if (slice.value > 0) {
       cells.push(
         `<path class="ak-chart-cell ${tone}" tabindex="0" d="${rectPath(

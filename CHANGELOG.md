@@ -73,6 +73,138 @@ Release mechanics and the compatibility contract live in
 
 ### Fixed
 
+- The aside of an `editorial-layout` fills its column from 1100px up; its blocks
+  no longer shrink to the width of their content. Pages with an
+  `editorial-layout` change bytes. (#546)
+- A long figure in a `stats` block stays on one line and shrinks to its cell
+  instead of breaking inside the number or being clipped, and keeps the theme
+  size wherever it fits, also where digit groups are spaced apart and where the
+  list sits in a rail or an aligned stack. A long word with no place to break in
+  a stats label, a stats value, a `quote` attribution or a `newspaper` callout
+  or alert no longer makes the page scroll sideways. Only pages holding text
+  that long, and `newspaper` pages, change bytes. A currency or percent sign
+  written apart from its number, as in `12 500 000,00 €` or `62 %`, stays on
+  the number's line. (#547)
+- A headline link of a plain `digest-list` takes a tap over the first 44px of
+  its item on screens up to 768px, and no word moves; the text past that can
+  still be selected. An item shorter than that, such as a bare headline, grows
+  to it, so a list of bare headlines stands taller on phones; on paper it does
+  not. Only pages with such a link change bytes. (#548)
+- Timeline dates on `paper-ink` and `data-console` slides read clearly over the
+  patterned stage: they take the accent mixed toward the text colour. Only deck
+  output in those two themes changes bytes. (#549)
+- The descenders of a `publication-header` name no longer run into the tagline
+  or blurb under it: the name keeps room below that grows with its size. Only
+  pages with a masthead change bytes. (#552)
+- An export that runs out of budget while the browser is still answering now
+  reports `timeout` instead of failing with an uncaught Playwright error and
+  never ending. It waits for that answer, up to two seconds past the budget,
+  before it closes the browser; this covers PNG, PDF and video export. (#553)
+- A side column of `main-aside` or `rail-layout` that is taller than the window
+  no longer hides a focused link: one with links or controls is capped to the
+  window and scrolls by itself, and stands at full height in print and in PNG
+  export. A short column sticks as before. Only pages with one of these two
+  blocks change bytes. (#554)
+- A PNG export of a whole page no longer cuts off code, roadmaps, tables,
+  kanban boards, diagram flows or a long contents list. Before a PNG or local
+  PDF export, and before `audit-ui` evidence, each table, board and flow is
+  measured, and one that fits is captured as it reads. A table that does not
+  gives up its minimum width, then wraps at spaces with figures and dates held
+  whole, then sits tighter, then takes smaller type, never under 12px, and only
+  then stacks each row into a card of labelled values, titled by its first cell,
+  with the values two across where they fit. A figure or date that would be set
+  on two lines is held whole from the start. A status pill in a measured table
+  is never set smaller than it reads unfitted, or than at a tighter step. A board wraps its columns, and a flow that does not fit in a
+  row, or whose edge labels would lie over its nodes, runs top to bottom. Also
+  in the picture, long code lines wrap, including in a block with `motion`, a
+  roadmap takes the width it has (in a side column, one with three or more
+  periods is listed by period), the strip of a narrow `rail-layout` stacks and
+  the contents list stands at full height. The layout rules for a measured
+  table or board come with the exporter, not with the page. A table nothing
+  measured, printed from a browser or exported to PDF by the cloud service,
+  wraps, and in a narrow column or with many columns shares the width evenly.
+  Pages with code, a table, a roadmap, a contents list or a `sidebar-layout`,
+  `main-aside` or `rail-layout` change bytes. (#555)
+- A cell of a plain `table` keeps a figure with spaced digit groups, such as
+  `1 250 000`, and an ISO date such as `2026-01-31` on one line, read or
+  exported. Pages with such a cell change bytes. (#555)
+- On paper, long code lines and tables stay in their columns, and the blocks of
+  a side column or a rail follow one another at the full width of the sheet,
+  none laid over another where a page ends, with a figure or callout there kept
+  on one page. Pages with a `sidebar-layout`, `main-aside` or `rail-layout`
+  change bytes. (#555)
+- A chart in a column of a layout (the rail of `rail-layout`, the side of
+  `main-aside` or `sidebar-layout`, the rail, secondary or aside of
+  `editorial-layout`, or a `grid` or `bento` of several columns) also carries a
+  slim drawing, used under 267px, so its lettering is 9px or larger where it
+  was as small as 5px. In the strip of a narrow `rail-layout` such a chart is at least
+  18rem wide, or 85% of a narrower strip. The strip scrolls by itself: the page
+  no longer scrolls sideways with it. Only pages with such a chart or a
+  `rail-layout` change bytes.
+- A chart 560px to 685px wide on a page, as in `main-aside` at 768px or on a
+  printed sheet, has lettering of 9px or larger. From 620px, as on a sheet, a
+  chart with axes, rows or cells draws across its canvas with larger labels and
+  the figures that fit, where that keeps its names apart and says no less than
+  the narrow drawing; elsewhere it uses the narrow drawing. A treemap there
+  draws its narrow layout across the full width, so its small parts are named
+  too. Where a page shows
+  a narrow drawing in a canvas wider than it, it now starts in line with the
+  title instead of standing centred (a ring stays centred). The
+  `minimal` chart recipe of `data-console` and `executive-report` no longer sets
+  labels smaller than the other themes. A value label of a line, area or scatter
+  chart, on a sheet or in a narrow or slim drawing, is shown only where it
+  stands plainly nearest its own point, by its middle and by the edge of its
+  box; a sheet may set it under the point, or beside a scatter dot. Points on
+  one spot that say one thing share one figure. The point and the table still
+  give a value left out.
+  Names written in Japanese, Chinese, Korean or full-width letters get the room
+  those take, so they are not drawn over one another, and a long one is
+  shortened to the room there is. On a wide screen a funnel shows as many of
+  them as its name column holds, and starts its longest bar a little further
+  along. Pages with a chart change bytes.
+- On paper a section title, with the rule over it, and a roadmap period name
+  stay on the sheet of what follows them. The columns of a `newspaper` front
+  page follow one another on a portrait sheet. A diagram shown as a list starts
+  on the sheet of its title. A tab panel title printed with its panels stays on
+  the sheet of its panel. Only pages with a section title, a roadmap, a
+  diagram, tabs or a broadsheet front page change bytes.
+- On paper a `story` headline stays with its kicker, its source line and the
+  start of its text, so a sheet no longer ends in a headline whose source or
+  text is on the next one. On paper a story is set as a column of boxes instead
+  of a grid, in the same places. Only pages with a story change bytes. (#557)
+- On paper a chart is held whole, so its title is never left at the foot of a
+  sheet with the drawing on the next, and no sheet ends in an empty part of a
+  chart. This can move more to the next sheet, so on a page with a chart an
+  accordion item's title stays with what follows it. Pages with a chart change
+  bytes.
+- On paper the footer line of a page stands closer and takes the end of the
+  last block with it instead of a sheet to itself, also where the page ends in
+  a section. A section that a link on the page points at keeps its box, so the
+  link still works in the PDF; the footer can then stand on a sheet of its own.
+  What reads as one thing in that block, such as a card, a callout,
+  a call to action, a figure with its caption, a calendar, a list item or a
+  code or terminal panel of under twenty lines, is not cut for it, and a header
+  stays with what it opens. Long code, lists and tables run over as before.
+  Every page changes bytes; decks do not for this.
+- On paper a night band stays inside the sheet, so a link to its section works
+  in the PDF.
+- On paper a table keeps its header with its first row and does not cut a row,
+  and a sortable data table that runs on shows its column names again at the top
+  of each sheet instead of an empty band. A figure card of `stats` or `kpi` is
+  not cut in two, and a `stats` list of up to twelve figures is held whole. A
+  longer one runs over, and its last row keeps to the columns of the rows above
+  it; on a deck slide, which never runs over, it keeps the columns it has on
+  screen. Pages with a table, `stats` or `kpi` change bytes.
+- A live preview patches the first table, code panel, hero, long figure or long
+  attribution of a page, and a chart moved into a column, into the frame in place
+  instead of reloading it. A live frame carries those sheets, and the copy button
+  of code panels, from the start.
+- A hero with a very long word in its eyebrow or description no longer scrolls a
+  phone page sideways or loses the end of the word. A short phrase in a stats
+  value, such as "light + dark", now wraps only at its spaces: where a narrow
+  cell would split a word, the figure is set slightly smaller. The values of
+  such a list, worded ones included, are set at one size. Pages with a hero, or
+  with a stats value that has such a word, change bytes. (#556)
 - A `timeline-3d` block no longer makes its page scroll sideways on a 320px
   screen (#543).
 - Pages with `lang: vi` no longer show English compiler labels in data tables,

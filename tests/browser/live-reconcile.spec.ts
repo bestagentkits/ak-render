@@ -237,6 +237,33 @@ test('a new or replaced block appears in the open frame, without a reload or a f
   await expect(page.locator('#say')).toContainText('Preview updated to revision');
 });
 
+test('a first table and a first hero patch in place, and the page title makes way', async ({
+  page,
+}) => {
+  const { sessionId, previewUrl } = await start();
+  await page.goto(previewUrl);
+  expect(await shown(page, add(sessionId, [text('a', 'First block.')]))).toBe('frame');
+  const frame = await frameOf(page);
+  const headings = () => frame.locator('#ak-main-content h1');
+  await expect(headings()).toHaveText(['Live']);
+  const table = { type: 'table', id: 'grid', columns: ['Step'], rows: [['Build']] };
+  expect(await shown(page, add(sessionId, [table]))).toBe('patch');
+  const hero = { type: 'hero', id: 'intro', title: 'Release review' };
+  expect(await shown(page, apply(sessionId, [{ op: 'add', path: '/blocks/0', value: hero }]))).toBe(
+    'patch',
+  );
+  await expect(headings()).toHaveText(['Release review']);
+  expect(await keysIn(frame)).toEqual(['intro', 'a', 'grid']);
+  expect(await shown(page, apply(sessionId, [{ op: 'remove', path: '/blocks/@intro' }]))).toBe(
+    'patch',
+  );
+  await expect(headings()).toHaveText(['Live']);
+  // The title stays above the blocks it heads.
+  expect(
+    await frame.evaluate(() => document.getElementById('ak-main-content')?.children[0]?.className),
+  ).toBe('ak-page-title');
+});
+
 test('the reader keeps their place while blocks above them change', async ({ page }) => {
   await page.setViewportSize({ width: 1024, height: 700 });
   const { sessionId, previewUrl } = await start();

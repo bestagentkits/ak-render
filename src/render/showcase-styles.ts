@@ -168,6 +168,7 @@ ${KPI_FIT}
 .ak-kpi-grid:where([data-ak-wide]){grid-template-columns:repeat(auto-fit,minmax(min(100%,max(22rem,40%)),1fr))}
 ${KPI_PHONE_FIT}
 @media print{.ak-kpi-grid:where(:not([data-ak-wide])):has(> :nth-child(4):last-child),.ak-kpi-grid:where(:not([data-ak-wide])):has(> :nth-child(8):last-child){grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media print{.ak-kpi-card{break-inside:avoid}}
 .ak-kpi-delta{align-self:flex-start;display:inline-flex;align-items:center;gap:.35em;padding:.2em .65em;border-radius:999px;font-family:var(--ak-font-mono);font-size:.76rem;font-weight:600;color:color-mix(in srgb,var(--ak-verdict) 80%,var(--ak-color-text));background:color-mix(in srgb,var(--ak-verdict) 13%,transparent)}
 .ak-kpi-card[data-verdict="neutral"] .ak-kpi-delta{color:var(--ak-color-text-muted);background:color-mix(in srgb,var(--ak-color-text) 7%,transparent)}
 .ak-kpi-card > .ak-caption{color:var(--ak-color-text-muted);font-size:.82rem}

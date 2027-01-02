@@ -88,8 +88,11 @@ test('semantic layouts sit side by side on a wide screen and stack in reading or
   const order = () =>
     page.locator('.ak-sidebar-layout, .ak-main-aside, .ak-rail-layout').evaluateAll((layouts) =>
       layouts.map((layout) => {
+        // Where each column's content starts: a column that scrolls by itself
+        // has padding around it, taken back by a margin.
         const [first, second] = [...layout.children].map(
-          (child) => child.getBoundingClientRect().y,
+          (child) =>
+            child.getBoundingClientRect().y + Number.parseFloat(getComputedStyle(child).paddingTop),
         );
         if (first === undefined || second === undefined)
           return { sideBySide: false, firstAbove: false };
