@@ -241,6 +241,20 @@ test('a PNG export holds the whole of the dashboard side column', async ({ page 
   expect(seen.held).toEqual([]);
 });
 
+// Motion adds attributes to the panel's own tag; its wrap rules may not hang on it.
+test('code that moves in wraps in a PNG export and on paper', async ({ page }) => {
+  test.setTimeout(90_000);
+  const block = { ...FIGURES[0], motion: { preset: 'reveal-soft' } };
+  const html = compile({ version: 1, meta: { title: 'Moving' }, blocks: [block] } as never).html;
+  const seen = await shot(page, 'moving-code', html, undefined, 390);
+  expect(seen.code).toBe(1);
+  expect(seen.held).toEqual([]);
+  await page.emulateMedia({ media: 'print', reducedMotion: 'reduce' });
+  await page.setViewportSize({ width: 680, height: 900 });
+  await page.goto(`file://${workspace.write('moving-code-paper', html)}`, { waitUntil: 'load' });
+  expect((await page.evaluate(heldAtShot)).held).toEqual([]);
+});
+
 test('figures that already fit are captured as they read', async ({ page }) => {
   const spec = {
     version: 1,

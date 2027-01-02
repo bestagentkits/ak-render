@@ -30,8 +30,8 @@ export const HERO_MARKUP = 'ak-block ak-hero';
 // its lines of text may break anywhere and never widen the page.
 export const HERO_TEXT_CSS = '.ak-hero p{overflow-wrap:anywhere}';
 
-/** Closes the class of a code panel; its presence turns on `code-wrap`. */
-export const CODE_MARKUP = 'ak-code">';
+/** The head every code panel opens with; its presence turns on `code-wrap`. */
+export const CODE_MARKUP = 'class="ak-code-head"';
 
 // A code line scrolls sideways while the page is read. A picture of the whole
 // page and paper cannot be scrolled, so there the line wraps, and a numbered

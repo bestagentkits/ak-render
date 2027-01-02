@@ -17,6 +17,7 @@ const LITERALS = [
   'class="ak-stats" data-ak-fit',
   'data-ak-break="cite"',
   'data-ak-linked="digest"',
+  'class="ak-code-head"',
 ];
 
 // The first rule of each sheet those literals belong to.
@@ -34,6 +35,7 @@ const SHEETS = [
   '.ak-stats[data-ak-fit]{',
   '.ak-quote cite[data-ak-break]{',
   '.ak-digest[data-ak-linked="digest"]',
+  'html[data-ak-still] .ak-code pre{',
 ];
 
 const STATS = { type: 'stats', items: [{ label: 'Score', value: '60' }] };
@@ -86,6 +88,21 @@ describe('feature sheets chosen by markup', () => {
     // A unit wider than a narrow cell would be split there, so it needs them too.
     const wideUnit = { type: 'stats', items: [{ label: 'Reads', value: '3.1 times' }] };
     expect(css(compile(doc([wideUnit])).html)).toContain('.ak-stats[data-ak-fit]{');
+  });
+
+  it('give code its wrap rules however its tag is marked', () => {
+    const code = { type: 'code', language: 'ts', text: 'const a = 1;' };
+    const moved = { ...code, motion: { preset: 'reveal-soft' } };
+    for (const block of [code, moved]) {
+      expect(css(compile(doc([block])).html)).toContain('html[data-ak-still] .ak-code pre{');
+    }
+    const api = {
+      type: 'api-endpoint',
+      method: 'GET',
+      path: '/v1/runs',
+      request: { language: 'json', code: '{"ok":true}' },
+    };
+    expect(css(compile(doc([api])).html)).toContain('html[data-ak-still] .ak-code pre{');
   });
 
   it('compiles a story of plain or linked figures with no figure cards', () => {
