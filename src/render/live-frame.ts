@@ -214,12 +214,16 @@ export function withLiveKey(html: string, block: Omit<LiveFrameBlock, 'html'>): 
   );
 }
 
-const LIVE_STAMP = /data-ak-live-key="[^"]*" data-ak-live-hash="[a-z0-9]+"/gu;
+/** A stamp inside an opening tag, so page text that quotes one is left as written. */
+const LIVE_STAMP = /(<[a-zA-Z][^<>]*?\s)(data-ak-live-key="[^"]*" data-ak-live-hash="[a-z0-9]+")/gu;
 
 /** Replace the stamps named in `stamps`, each keyed by the stamp it replaces. */
 export function restamp(html: string, stamps: ReadonlyMap<string, string>): string {
   if (stamps.size === 0) return html;
-  return html.replace(LIVE_STAMP, (stamp) => stamps.get(stamp) ?? stamp);
+  return html.replace(
+    LIVE_STAMP,
+    (_match, tag: string, stamp: string) => `${tag}${stamps.get(stamp) ?? stamp}`,
+  );
 }
 
 /** Hash of a block's markup before any live attribute was added. */

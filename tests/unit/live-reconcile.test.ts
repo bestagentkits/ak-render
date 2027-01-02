@@ -101,14 +101,15 @@ describe('live frame parts', () => {
     expect(final.html).not.toContain('.ak-quote cite[data-ak-break]');
   });
 
+  const nav = {
+    type: 'publication-header',
+    id: 'top',
+    name: 'The Chronicle',
+    sections: [{ label: 'Models', href: '#models' }],
+  };
+  const section = { type: 'section', id: 'models', title: 'Models', blocks: [TEXT] };
+
   it('keep the manifest when a section that a link points at arrives', () => {
-    const nav = {
-      type: 'publication-header',
-      id: 'top',
-      name: 'The Chronicle',
-      sections: [{ label: 'Models', href: '#models' }],
-    };
-    const section = { type: 'section', id: 'models', title: 'Models', blocks: [TEXT] };
     const before = live([nav]).parts;
     const after = live([nav, section]);
     expect(after.parts.manifest).toBe(before.manifest);
@@ -118,10 +119,20 @@ describe('live frame parts', () => {
     const patch = livePatchPayload(after.parts, 2, held);
     expect(patch.blocks.top?.html).toContain('href="#ak-sec-models"');
     expect(after.page.html).toContain(patch.blocks.top?.html);
-    // The other way round, the section that stood there is sent with its mark.
+    // The other way round, a section that stood there is not replaced for the
+    // mark only paper reads. A frame loaded now has it.
     const alone = live([section]).parts;
     const linked = livePatchPayload(after.parts, 3, new Set(alone.blocks.map((b) => b.hash)));
-    expect(linked.blocks.models?.html).toMatch(/id="ak-sec-models" data-ak-linked/u);
+    expect(linked.blocks.models?.html).toBeUndefined();
+    expect(after.page.html).toMatch(/id="ak-sec-models" data-ak-linked/u);
+  });
+
+  it('leaves page text that quotes a stamp as written', () => {
+    // The stamp the header carries before its link has a target.
+    const early = live([nav]).parts.blocks[0]?.hash ?? '';
+    const quoted = `data-ak-live-key="top" data-ak-live-hash="${early}"`;
+    const { page } = live([nav, { type: 'text', id: 'note', text: quoted }, section]);
+    expect(page.html).toContain(`data-ak-live-hash="${early}"`);
   });
 
   it('keep the manifest when a first table or hero arrives', () => {

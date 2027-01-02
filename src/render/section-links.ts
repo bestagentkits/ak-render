@@ -39,9 +39,13 @@ function anchorCard(html: string, id: string, anchor: string): string {
 /**
  * A rewrite of rendered markup that points `#<block id>` links at their
  * targets. A name the page already carries as an element id, such as a
- * reference entry's `ref-1`, keeps its own target.
+ * reference entry's `ref-1`, keeps its own target. `marks: false` leaves out the
+ * mark on linked sections, which only the print stylesheet reads.
  */
-export function sectionLinker(ir: IrDocument, page: string): (html: string) => string {
+export function sectionLinker(
+  ir: IrDocument,
+  page: string,
+): (html: string, options?: { marks: boolean }) => string {
   const taken = new Set(Array.from(page.matchAll(ELEMENT_ID), (match) => match[1] ?? ''));
   const linked = new Set(Array.from(page.matchAll(FRAGMENT_LINK), (match) => match[2] ?? ''));
   const targets = new Map<string, string>();
@@ -66,14 +70,17 @@ export function sectionLinker(ir: IrDocument, page: string): (html: string) => s
   }
   for (const id of targets.keys()) if (taken.has(id) || !linked.has(id)) targets.delete(id);
   if (targets.size === 0 && cards.length === 0 && marked.size === 0) return (html) => html;
-  return (html) =>
-    cards.reduce(
-      (out, card) => anchorCard(out, card.id, card.anchor),
-      html
-        .replace(FRAGMENT_LINK, (whole, head: string, id: string) => {
-          const target = targets.get(id);
-          return target === undefined ? whole : `${head}${target}`;
-        })
-        .replace(SECTION_ID, (tag, id: string) => (marked.has(id) ? `${tag} data-ak-linked` : tag)),
-    );
+  return (html, options) => {
+    const pointed = html.replace(FRAGMENT_LINK, (whole, head: string, id: string) => {
+      const target = targets.get(id);
+      return target === undefined ? whole : `${head}${target}`;
+    });
+    const boxed =
+      options?.marks === false
+        ? pointed
+        : pointed.replace(SECTION_ID, (tag, id: string) =>
+            marked.has(id) ? `${tag} data-ak-linked` : tag,
+          );
+    return cards.reduce((out, card) => anchorCard(out, card.id, card.anchor), boxed);
+  };
 }

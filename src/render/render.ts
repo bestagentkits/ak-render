@@ -580,12 +580,13 @@ function renderBody(
   // the `<main>` landmark and the h1 fallback.
   const markup = renderNode(rootNode, context);
   const linked = sectionLinker(ir, markup);
-  // Linking can change a block whose source did not change: a link whose section
-  // has arrived, or the mark on that section. A live frame patches by hash, so
-  // each block is hashed as it stands on the page.
+  // Linking can change a block whose source did not change, such as a link whose
+  // section has arrived. A live frame patches by hash, so each block is hashed as
+  // it stands on the page. The mark only paper reads is left out: a section that
+  // gains a link is not worth replacing in an open frame.
   const stamps = new Map<string, string>();
   const hashed = blocks.map((block) => {
-    const hash = blockHash(linked(written.get(block.key) ?? ''));
+    const hash = blockHash(linked(written.get(block.key) ?? '', { marks: false }));
     stamps.set(liveStamp(block.key, block.hash), liveStamp(block.key, hash));
     return { ...block, hash };
   });
