@@ -88,8 +88,8 @@ Release mechanics and the compatibility contract live in
 - A headline link of a plain `digest-list` takes a tap over the first 44px of
   its item on screens up to 768px, and no word moves; the text past that can
   still be selected. An item shorter than that, such as a bare headline, grows
-  to it, so a list of bare headlines stands taller on phones. Only pages with
-  such a link change bytes. (#548)
+  to it, so a list of bare headlines stands taller on phones; on paper it does
+  not. Only pages with such a link change bytes. (#548)
 - Timeline dates on `paper-ink` and `data-console` slides read clearly over the
   patterned stage: they take the accent mixed toward the text colour. Only deck
   output in those two themes changes bytes. (#549)

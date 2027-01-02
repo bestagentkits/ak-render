@@ -1,10 +1,13 @@
+import { readFileSync } from 'node:fs';
 import { expect, type Page, test } from '@playwright/test';
+import { parse } from 'yaml';
 import { compile } from '../../src/render/render.js';
 import { browserWorkspace } from './browser-workspace.js';
 
 /**
  * A headline link of a plain digest list on a phone: at least 44px of it answers
  * a tap, no two links share any of that, and the words stay where they were.
+ * Nothing is tapped on paper, which is narrow too and keeps its own rows.
  */
 
 const workspace = browserWorkspace('digest-targets');
@@ -127,3 +130,35 @@ for (const width of [320, 390, 768]) {
     });
   });
 }
+
+test('on paper the rows of an issue box stand as high as their words ask', async ({ page }) => {
+  const annotated = parse(
+    readFileSync(new URL('../../fixtures/pages/news-annotated.yaml', import.meta.url), 'utf8'),
+  );
+  const target = workspace.write('issue-box', compile(annotated as never).html);
+  // The width of an A4 sheet inside the exporter's margins.
+  await page.setViewportSize({ width: 672, height: 900 });
+  await page.emulateMedia({ media: 'print' });
+  await page.goto(`file://${target}`, { waitUntil: 'load' });
+  const rows = await page.$$eval('.ak-digest[data-ak-linked] .ak-digest-item', (items) =>
+    items.map((item) => {
+      const box = item.getBoundingClientRect();
+      const title = item.querySelector('.ak-digest-title-line') as Element;
+      const words = title.getBoundingClientRect();
+      return { height: box.height, above: words.top - box.top, below: box.bottom - words.bottom };
+    }),
+  );
+  expect(rows).toHaveLength(3);
+  for (const row of rows) {
+    expect(row.height).toBeGreaterThanOrEqual(36.5);
+    expect(row.height).toBeLessThanOrEqual(39.5);
+    expect(Math.abs(row.above - row.below)).toBeLessThanOrEqual(2);
+  }
+
+  // A phone still has its 44px.
+  await page.emulateMedia({ media: 'screen' });
+  await page.setViewportSize({ width: 375, height: 800 });
+  const found = await targets(page);
+  expect(found).toHaveLength(3);
+  for (const link of found) expect(link.height, link.text ?? '').toBeGreaterThanOrEqual(44);
+});
