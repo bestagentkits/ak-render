@@ -34,12 +34,37 @@ const FIGURES = [
       { title: ITEMS[2], start: 'Q4' },
     ],
   },
+  {
+    type: 'table',
+    columns: ['Component', 'Previous release', 'This release', 'Difference'],
+    rows: [
+      ['Snapshot runtime', '412 ms', '181 ms', '-56%'],
+      ['Pool prewarming', '38,000 requests', '61,500 requests', '+62%'],
+    ],
+  },
+  {
+    type: 'data-table',
+    title: 'Rollout',
+    data: [
+      { step: 'Snapshot runtime', owner: 'platform-runtime', hours: 12, state: 'In review' },
+      { step: 'Pool prewarming', owner: 'capacity-planning', hours: 30, state: 'Blocked' },
+    ],
+    columns: [
+      { key: 'step', label: 'Step' },
+      { key: 'owner', label: 'Accountable team' },
+      { key: 'hours', label: 'Estimated hours', type: 'number' },
+      { key: 'state', label: 'Current state' },
+    ],
+  },
 ];
+/** The tables one copy of the figures holds. */
+const TABLES = 2;
 
 const lead = [{ type: 'story', title: 'A release changes how short functions start' }];
 
 /** Narrow columns of each kind, and the figures the page holds in them. */
 const COLUMNS = {
+  'in the main column': { figures: 1, blocks: FIGURES },
   'in and beside a rail': {
     figures: 2,
     blocks: [{ type: 'editorial-layout', rail: FIGURES, lead, aside: FIGURES }],
@@ -70,8 +95,20 @@ const heldAtShot = () => {
       held.push(`${box.tagName} ${box.className}: ${across} across, ${down} down`);
     }
   }
+  // A title is whole when it lies inside the window and the rail that holds it.
+  const outside = [...document.querySelectorAll<HTMLElement>('.ak-roadmap-item-title')]
+    .filter((title) => title.getClientRects().length > 0)
+    .filter((title) => {
+      const box = title.getBoundingClientRect();
+      const rail = title.closest('.ak-rail')?.getBoundingClientRect();
+      const left = Math.max(0, rail?.left ?? 0);
+      const right = Math.min(document.documentElement.clientWidth, rail?.right ?? Infinity);
+      return box.left < left - 0.5 || box.right > right + 0.5;
+    })
+    .map((title) => title.textContent);
   return {
     held,
+    outside,
     page: document.documentElement.scrollWidth - document.documentElement.clientWidth,
     roadmaps: [...document.querySelectorAll('.ak-roadmap-block')].map((block) =>
       [
@@ -83,11 +120,13 @@ const heldAtShot = () => {
         .map((title) => title.textContent),
     ),
     code: document.querySelectorAll('.ak-code pre').length,
+    tables: document.querySelectorAll('.ak-table-wrap table').length,
     contents: document.querySelectorAll('.ak-toc a').length,
   };
 };
 
-async function shot(page: Page, name: string, html: string, baseDir?: string) {
+/** The state of the page the exporter's picture is taken from. */
+async function shot(page: Page, name: string, html: string, baseDir?: string, width?: number) {
   const out = join(workspace.dir(), `${name}.png`);
   const shots = await atEveryShot(page, heldAtShot, () =>
     exportPage({
@@ -96,6 +135,7 @@ async function shot(page: Page, name: string, html: string, baseDir?: string) {
       out,
       scale: 1,
       ...(baseDir === undefined ? {} : { baseDir }),
+      ...(width === undefined ? {} : { viewport: { width, height: 900 } }),
     }),
   );
   const [first] = shots;
@@ -105,23 +145,80 @@ async function shot(page: Page, name: string, html: string, baseDir?: string) {
 
 for (const preset of ['newspaper', 'executive-report']) {
   for (const [where, { figures, blocks }] of Object.entries(COLUMNS)) {
-    test(`a PNG export holds all of a code block and a roadmap ${where} (${preset})`, async ({
-      page,
-    }) => {
-      test.setTimeout(90_000);
-      const spec = { version: 1, meta: { title: 'Narrow' }, theme: { preset }, blocks };
-      const seen = await shot(
+    // A phone, a tablet and the width an export takes when none is asked for.
+    for (const width of [390, 768, 1440]) {
+      test(`a PNG export holds all of each figure ${where} at ${width}px (${preset})`, async ({
         page,
-        `${preset}-${blocks.length}-${where.length}`,
-        compile(spec as never).html,
-      );
-      expect(seen.held).toEqual([]);
-      expect(seen.page).toBe(0);
-      expect(seen.code).toBe(figures);
-      expect(seen.roadmaps).toHaveLength(figures);
-      for (const titles of seen.roadmaps) expect(titles).toEqual(ITEMS);
-    });
+      }) => {
+        test.setTimeout(90_000);
+        const spec = { version: 1, meta: { title: 'Narrow' }, theme: { preset }, blocks };
+        const seen = await shot(
+          page,
+          `${preset}-${blocks.length}-${where.length}-${width}`,
+          compile(spec as never).html,
+          undefined,
+          width,
+        );
+        expect(seen.held).toEqual([]);
+        expect(seen.outside).toEqual([]);
+        expect(seen.page).toBe(0);
+        expect(seen.code).toBe(figures);
+        expect(seen.tables).toBe(figures * TABLES);
+        expect(seen.roadmaps).toHaveLength(figures);
+        for (const titles of seen.roadmaps) expect(titles).toEqual(ITEMS);
+      });
+    }
   }
+}
+
+test('while the page is read, a rail strip and a wide table still scroll', async ({ page }) => {
+  const spec = {
+    version: 1,
+    meta: { title: 'Read' },
+    blocks: [
+      { type: 'rail-layout', rail: FIGURES, blocks: [{ type: 'text', text: 'Main.' }] },
+      FIGURES[2],
+    ],
+  };
+  await page.setViewportSize({ width: 390, height: 900 });
+  await page.goto(`file://${workspace.write('read', compile(spec as never).html)}`, {
+    waitUntil: 'load',
+  });
+  for (const selector of ['.ak-rail', '.ak-main > .ak-block > .ak-table-wrap']) {
+    const box = await page.$eval(selector, (node) => ({
+      overflow: getComputedStyle(node).overflowX,
+      hidden: node.scrollWidth - node.clientWidth,
+    }));
+    expect(box.overflow, selector).toBe('auto');
+    expect(box.hidden, selector).toBeGreaterThan(1);
+  }
+});
+
+// Paper cannot be scrolled either, whether the exporter prints it or a reader does.
+for (const preset of ['newspaper', 'editorial', 'product-studio']) {
+  test(`on paper long code lines and tables stay in their columns (${preset})`, async ({
+    page,
+  }) => {
+    const spec = {
+      version: 1,
+      meta: { title: 'Paper' },
+      theme: { preset },
+      blocks: [] as unknown[],
+    };
+    for (const { blocks } of Object.values(COLUMNS)) spec.blocks.push(...blocks);
+    const figures = Object.values(COLUMNS).reduce((sum, column) => sum + column.figures, 0);
+    await page.emulateMedia({ media: 'print', reducedMotion: 'reduce' });
+    // The width of an A4 sheet inside the exporter's margins.
+    await page.setViewportSize({ width: 680, height: 900 });
+    const target = workspace.write(`paper-${preset}`, compile(spec as never).html);
+    await page.goto(`file://${target}`, { waitUntil: 'load' });
+    await page.evaluate(() => document.fonts.ready.then(() => undefined));
+    const seen = await page.evaluate(heldAtShot);
+    expect(seen.code).toBe(figures);
+    expect(seen.tables).toBe(figures * TABLES);
+    expect(seen.held).toEqual([]);
+    expect(seen.page).toBe(0);
+  });
 }
 
 test('a PNG export holds the whole of a long table of contents', async ({ page }) => {
@@ -144,11 +241,14 @@ test('a PNG export holds the whole of the dashboard side column', async ({ page 
   expect(seen.held).toEqual([]);
 });
 
-test('code and a roadmap that already fit are captured as they read', async ({ page }) => {
+test('figures that already fit are captured as they read', async ({ page }) => {
   const spec = {
     version: 1,
     meta: { title: 'Fits' },
-    blocks: [{ type: 'code', language: 'ts', text: 'const a = 1;\n\nreturn a;' }, FIGURES[1]],
+    blocks: [
+      { type: 'code', language: 'ts', text: 'const a = 1;\n\nreturn a;' },
+      ...FIGURES.slice(1),
+    ],
   };
   const html = compile(spec as never).html;
   const still = withStillMark(html);

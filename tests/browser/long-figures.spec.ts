@@ -198,6 +198,27 @@ for (const preset of themePresetNames()) {
   });
 }
 
+// A worded value that stayed at the theme's size would stand over the figures.
+for (const preset of [undefined, 'newspaper']) {
+  test(`the figures and the worded values of a list share a size (${preset ?? 'default'})`, async ({
+    page,
+  }) => {
+    const values = ['$1,250,000,000', '12 500 000,00 €', '47 min', 'light + dark'];
+    await open(page, `mixed-${preset ?? 'default'}`, row(values, preset), 1440);
+    for (const [media, width] of [
+      ['screen', 1440],
+      ['print', 680],
+    ] as const) {
+      await page.emulateMedia({ media });
+      await page.setViewportSize({ width, height: 900 });
+      const found = await page.$$eval('.ak-stat dd', (figures) =>
+        figures.map((figure) => getComputedStyle(figure).fontSize),
+      );
+      expect(found, `on ${media} at ${width}px`).toEqual(found.map(() => found[0]));
+    }
+  });
+}
+
 // Each of these places the list at the width of its content, where a fitted
 // cell has no width unless it names one.
 const FITTED = {

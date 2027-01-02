@@ -89,6 +89,7 @@ import {
 import { BASE_CSS, FEATURE_CSS } from './styles.js';
 import { inverseSurfaceCss, usesInverseSurface } from './surface-styles.js';
 import { SYNTAX_TOKEN_MARKUP } from './syntax-highlight.js';
+import { TABLE_MARKUP } from './table-fit.js';
 import { verifyDocument, verifyIr } from './verify.js';
 
 /** Capabilities the page displays from a remote origin: `img-src` and `media-src`. */
@@ -257,6 +258,7 @@ const FEATURE_ORDER: readonly RuntimeFeature[] = [
   'stat-fit',
   'quote-break',
   'code-wrap',
+  'table-fit',
   'hero-text',
 ];
 
@@ -847,6 +849,7 @@ export function compile(spec: unknown, options: RenderOptions = {}): CompileResu
     [STAT_FIT_MARKUP, 'stat-fit'],
     [QUOTE_BREAK_MARKUP, 'quote-break'],
     [CODE_MARKUP, 'code-wrap'],
+    [TABLE_MARKUP, 'table-fit'],
     [HERO_MARKUP, 'hero-text'],
   ];
   for (const [markup, feature] of marked) {

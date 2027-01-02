@@ -34,10 +34,12 @@ export const HERO_TEXT_CSS = '.ak-hero p{overflow-wrap:anywhere}';
 export const CODE_MARKUP = 'ak-code">';
 
 // A code line scrolls sideways while the page is read. A picture of the whole
-// page cannot be scrolled, so there the line wraps, and a numbered line wraps
-// clear of the numbers.
-const STILL_CODE = `html[${STILL_MARK}] .ak-code pre`;
-export const CODE_WRAP_CSS = `@media screen{${STILL_CODE}{white-space:pre-wrap;overflow-wrap:anywhere}${STILL_CODE}:has(.ak-line~.ak-line) .ak-line{display:inline-block;width:100%;padding-inline-start:3.6em;text-indent:-3.6em;vertical-align:top}${STILL_CODE} .ak-line::before{text-indent:0}}`;
+// page and paper cannot be scrolled, so there the line wraps, and a numbered
+// line wraps clear of the numbers.
+const wrapped = (pre: string): string =>
+  `${pre}{white-space:pre-wrap;overflow-wrap:anywhere}${pre}:has(.ak-line~.ak-line) .ak-line{display:inline-block;width:100%;padding-inline-start:3.6em;text-indent:-3.6em;vertical-align:top}${pre} .ak-line::before{text-indent:0}`;
+// Printed from the page, paper carries no still mark; a slide has no `.ak-main`.
+export const CODE_WRAP_CSS = `@media screen{${wrapped(`html[${STILL_MARK}] .ak-code pre`)}}@media print{${wrapped('.ak-main .ak-code pre')}}`;
 
 /** Widths are counted in quarters of an em of the figure's own size. */
 const QUARTER = 4;
@@ -59,9 +61,9 @@ const SIZES: readonly number[] = [
   ...Array.from({ length: 8 }, (_, index) => 68 + index * 4),
 ];
 /**
- * Up to this width the figures of one list share the size of the longest, so
- * none reads as ranked above another; one very long value would otherwise make
- * all of them unreadable.
+ * Up to this width the values of one list, worded ones such as "light + dark"
+ * included, share the size of the widest, so none reads as ranked above another;
+ * one very long value would otherwise make all of them unreadable.
  */
 const SHARED = 34;
 /** Past this width a figure needs a wider column than the list usually gives. */
@@ -111,15 +113,15 @@ export const joinDigitGroups = (value: string): string =>
   value.replace(/(?<!\d)\d{1,3}(?: \d{3})+(?!\d)/gu, (number) => number.replaceAll(' ', '\u00a0'));
 
 interface Value {
-  /** Quarters of an em the widest unbreakable run takes. */
-  reach: number;
-  /** `reach` when the value has a word to fit, otherwise 0. */
+  /**
+   * Quarters of an em the widest unbreakable run takes, or 0 when the value has
+   * no word to fit.
+   */
   size: number;
   /** Wider than a cell holds at any width of the page, not just in a narrow one. */
   long: boolean;
   /** A run too long to shrink: it is broken where it must be. */
   broken: boolean;
-  figure: boolean;
 }
 
 function measure(value: string, widths: FaceWidths | undefined): Value {
@@ -134,8 +136,8 @@ function measure(value: string, widths: FaceWidths | undefined): Value {
   const long = Math.max(0, ...decisive.map(quarters)) > LONG;
   const held = runs.every((run) => ems(run) <= HELD);
   const broken = widest > (SIZES.at(-1) as number) || (!figure && longerThan(value, WORD_MAX));
-  const reach = broken ? 0 : (SIZES.find((step) => step >= widest) as number);
-  return { reach, size: long || !held ? reach : 0, long, broken, figure };
+  const fitted = !broken && (long || !held);
+  return { size: fitted ? (SIZES.find((step) => step >= widest) as number) : 0, long, broken };
 }
 
 export interface StatFit {
@@ -150,15 +152,12 @@ export function statFit(
   widths?: FaceWidths,
 ): StatFit {
   const values = items.map((item) => measure(item.value, widths));
-  const shared = Math.max(
-    0,
-    ...values.map((entry) => (entry.figure && entry.size <= SHARED ? entry.size : 0)),
+  const shared = Math.max(0, ...values.map((entry) => (entry.size <= SHARED ? entry.size : 0)));
+  // A value broken where it must be keeps the theme's size, as does every value
+  // of a list with nothing to fit; one past the shared limit keeps its own.
+  const sizes = values.map((entry) =>
+    entry.broken ? 0 : entry.size > SHARED || shared === 0 ? entry.size : shared,
   );
-  const sizes = values.map((entry) => {
-    if (entry.broken) return 0;
-    if (!entry.figure || entry.size > SHARED || shared === 0) return entry.size;
-    return Math.max(shared, entry.reach);
-  });
   const long =
     values.some((entry) => entry.long || entry.broken) ||
     items.some((item) => longerThan(item.label, LABEL_WORD));

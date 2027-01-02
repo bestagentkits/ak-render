@@ -24,7 +24,7 @@
 
 import type { IrNode } from '../../ir.js';
 import type { FeatureModule } from '../../registry/block-module.js';
-import { OFF_SLIDE, WHEN_READ } from '../../render/style-units.js';
+import { OFF_SLIDE, STILL_MARK, WHEN_READ } from '../../render/style-units.js';
 
 export const LAYOUT_OPTIONS_FEATURE = 'layout-options';
 export const LAYOUT_TRACKS_FEATURE = 'layout-tracks';
@@ -137,6 +137,8 @@ const LAYOUT_TRACKS_CSS = [
 /** Children of a layout region, directly or inside a `visibleWhen` wrapper. */
 const regionChildren = (region: string) => `${region} > *,${region} > [data-ak-when] > *`;
 
+const STILL_RAIL = `html[${STILL_MARK}] .ak-rail`;
+
 const SEMANTIC_LAYOUT_CSS = [
   '.ak-sidebar-layout,.ak-main-aside,.ak-rail-layout{display:grid;gap:calc(var(--ak-space-unit) * 3);grid-template-columns:minmax(0,1fr)}',
   '.ak-layout-main,.ak-layout-side{min-width:0}',
@@ -150,6 +152,8 @@ const SEMANTIC_LAYOUT_CSS = [
     `.ak-rail{flex-direction:column;overflow-x:visible;padding-bottom:0}${regionChildren('.ak-rail')}{flex:none;max-width:none}.ak-rail .ak-toolbar{flex-direction:column;align-items:stretch}.ak-rail .ak-toolbar > a{margin-left:0}}`,
   '@media screen and (min-width:1024px) and (min-height:640px){.ak-main-aside > .ak-layout-side,.ak-rail-layout > .ak-rail{position:sticky;top:calc(var(--ak-space-unit) * 4);align-self:start}}',
   `@media print{.ak-sidebar-layout,.ak-main-aside,.ak-rail-layout{display:block}.ak-layout-side,.ak-rail{position:static;overflow:visible;flex-wrap:wrap;margin:var(--ak-gap) 0}}`,
+  // A picture of the whole page cannot be scrolled, so there the strip stacks.
+  `@media screen{${STILL_RAIL}{flex-direction:column;overflow-x:visible;padding-bottom:0}${regionChildren(STILL_RAIL)}{flex:none;max-width:none}}`,
 ].join('\n');
 
 const SIDE = ':is(.ak-main-aside > .ak-layout-side,.ak-rail-layout > .ak-rail)';

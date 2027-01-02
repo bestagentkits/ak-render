@@ -24,6 +24,7 @@ import { SIGNAL_CSS } from './signals.js';
 import { STAT_LINK_CSS } from './stat-link.js';
 import { STORY_CHART_CSS, STORY_EXHIBIT_CSS, STORY_KPI_CSS } from './story-exhibit-styles.js';
 import { disclosureSummary, STILL_MARK, TRANSITION } from './style-units.js';
+import { TABLE_FIT_CSS } from './table-fit.js';
 
 /**
  * Selectors for a block that follows a visible block across `visibleWhen`
@@ -96,6 +97,7 @@ dialog.ak-dialog > p{color:var(--ak-color-text-muted)}
   'stat-fit': STAT_FIT_CSS,
   'quote-break': QUOTE_BREAK_CSS,
   'code-wrap': CODE_WRAP_CSS,
+  'table-fit': TABLE_FIT_CSS,
   'hero-text': HERO_TEXT_CSS,
 
   filter: `.ak-search{display:flex;flex-direction:column;gap:.5em;max-width:420px}

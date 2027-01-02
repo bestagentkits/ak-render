@@ -103,6 +103,7 @@ export const CORE_RUNTIME_FEATURES = [
   'stat-fit',
   'quote-break',
   'code-wrap',
+  'table-fit',
   'hero-text',
 ] as const;
 

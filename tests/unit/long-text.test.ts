@@ -63,6 +63,23 @@ describe('fitting long figures', () => {
     expect(fitted('$1,250,000', '3.1 times').list).toMatch(/^ data-ak-fit /u);
   });
 
+  it('sets every value of a list at one size, worded ones too', () => {
+    const grouped = joinDigitGroups('12 500 000,00 €');
+    const mixed = fitted('$1,250,000,000', grouped, '47 min', 'light + dark').values.map(size);
+    expect(mixed[0]).toBeGreaterThan(20);
+    expect(mixed).toEqual(mixed.map(() => mixed[0]));
+    // A long worded value sets the size of short figures in turn.
+    const [word, figure] = fitted('Recommended', '60').values.map(size);
+    expect(word).toBeGreaterThan(20);
+    expect(figure).toBe(word);
+    // A value past the shared limit keeps its own size, so the rest stay readable.
+    const [wide, first, second] = fitted('Internationalisation', '$1,250,000', '60').values.map(
+      size,
+    );
+    expect(first).toBe(second);
+    expect(wide).toBeGreaterThan(first as number);
+  });
+
   it('uses the widths of a bundled face only when both schemes head with it', () => {
     expect(fraunces).toBeDefined();
     expect(face('AK Fraunces, serif', 'AK Geist, sans-serif')).toBeUndefined();

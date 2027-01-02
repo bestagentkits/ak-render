@@ -103,16 +103,21 @@ Release mechanics and the compatibility contract live in
   window and scrolls by itself, and stands at full height in print and in PNG
   export. A short column sticks as before. Only pages with one of these two
   blocks change bytes. (#554)
-- A PNG export of a whole page no longer cuts off code, roadmaps or a long
-  contents list. In the picture long code lines wrap, a roadmap takes the width
-  it has (in a side column, one with three or more periods is listed by period),
-  and the contents list stands at full height. Reading the page is unchanged.
-  Pages with code, a roadmap or a contents list change bytes. (#555)
+- A PNG export of a whole page no longer cuts off code, roadmaps, wide tables
+  or a long contents list. In the picture long code lines wrap, a roadmap takes
+  the width it has (in a side column, one with three or more periods is listed
+  by period), the strip of a narrow `rail-layout` stacks, a table takes the
+  width of its column (on a phone and in narrow columns its columns share that
+  width in smaller type), and the contents list stands at full height. Long code
+  lines and tables also stay in their columns on paper. Reading the page is
+  unchanged. Pages with code, a table, a roadmap, a contents list or a
+  `sidebar-layout`, `main-aside` or `rail-layout` change bytes. (#555)
 - A hero with a very long word in its eyebrow or description no longer scrolls a
   phone page sideways or loses the end of the word. A short phrase in a stats
   value, such as "light + dark", now wraps only at its spaces: where a narrow
-  cell would split a word, the figure is set slightly smaller. Pages with a hero,
-  or with a stats value that has such a word, change bytes. (#556)
+  cell would split a word, the figure is set slightly smaller. The values of
+  such a list, worded ones included, are set at one size. Pages with a hero, or
+  with a stats value that has such a word, change bytes. (#556)
 - A `timeline-3d` block no longer makes its page scroll sideways on a 320px
   screen (#543).
 - Pages with `lang: vi` no longer show English compiler labels in data tables,
