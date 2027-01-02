@@ -157,7 +157,9 @@ Release mechanics and the compatibility contract live in
   give a value left out.
   Names written in Japanese, Chinese, Korean or full-width letters get the room
   those take, so they are not drawn over one another, and a long one is
-  shortened to the room there is. Pages with a chart change bytes.
+  shortened to the room there is. On a wide screen a funnel shows as many of
+  them as its name column holds, and starts its longest bar a little further
+  along. Pages with a chart change bytes.
 - On paper a section title, with the rule over it, and a roadmap period name
   stay on the sheet of what follows them. The columns of a `newspaper` front
   page follow one another on a portrait sheet. A diagram shown as a list starts

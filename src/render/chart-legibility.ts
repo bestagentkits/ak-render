@@ -9,7 +9,7 @@
  */
 
 import { CARTESIAN } from './chart-scales.js';
-import { wideCount } from './chart-svg-parts.js';
+import { ADVANCE, wideCount } from './chart-svg-parts.js';
 
 /** Kinds whose marks carry a label above or inside them on an x axis. */
 const LABELLED: readonly string[] = ['bar', 'line', 'area'];
@@ -17,8 +17,6 @@ const FITTABLE: readonly string[] = [...LABELLED, 'stacked-bar'];
 
 const MAX_SHOWN = 16;
 const MAX_TICK_CHARS = 6;
-/** Advance of one mono character, in viewBox units per unit of font size. */
-const ADVANCE = 0.6;
 const WIDE_SIZE = 12;
 /** How far down a sheet moves a figure set under its point; CHART_CSS sets the same figure. */
 export const SHEET_UNDER = 34;

@@ -693,3 +693,94 @@ test('on a phone points on one spot share one figure', async ({ page }) => {
   expect(written.filter((entry) => entry.includes('"18M"'))).toHaveLength(1);
   expect(written.filter((entry, at) => written.indexOf(entry) !== at)).toEqual([]);
 });
+
+const DISTRICTS = [
+  '東京都心部の総売上高額',
+  '大阪府北部の総売上高額',
+  '名古屋市内の総売上高額',
+  '福岡県全域の総売上高額',
+  '札幌市近郊の総売上高額',
+  '仙台市周辺の総売上高額',
+  '広島市中央の総売上高額',
+  '京都市東部の総売上高額',
+];
+const STAGES = [
+  '無料トライアル登録者の総数',
+  'ウェブサイト訪問者の総数',
+  '有料プラン契約者数',
+  '年間契約への更新と継続利用者の合計の人数',
+];
+const districts = (count: number, length = 11) => ({
+  type: 'chart',
+  kind: 'bar',
+  title: `${count} names of ${length}`,
+  labels: DISTRICTS.slice(0, count).map((name) => name.slice(0, length)),
+  series: [{ label: '売上', values: DISTRICTS.slice(0, count).map((_, at) => 412 - at * 20) }],
+});
+
+test('long Japanese names keep apart on a wide screen, and are whole where they fit', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1200, height: 900 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.setContent(
+    compile({
+      version: 1,
+      meta: { title: 'Districts', locale: 'ja' },
+      theme: { preset: 'swiss-clean' },
+      blocks: [
+        districts(6),
+        districts(7),
+        districts(8),
+        districts(8, 9),
+        {
+          type: 'chart',
+          kind: 'funnel',
+          title: 'Stages',
+          labels: STAGES,
+          series: [{ label: '人数', values: [412, 392, 372, 352] }],
+        },
+      ],
+    } as never).html,
+  );
+  await page.evaluate(() => document.fonts.ready.then(() => undefined));
+  const drawn = await page.evaluate(() =>
+    [...document.querySelectorAll('.ak-chart')].map((chart) => {
+      const drawing = [...chart.querySelectorAll<SVGSVGElement>('.ak-chart-canvas > svg')].find(
+        (svg) => getComputedStyle(svg).display !== 'none',
+      ) as SVGSVGElement;
+      const words = [...drawing.querySelectorAll('text')]
+        .filter((text) => Number(getComputedStyle(text).opacity) >= 0.5)
+        .map((text) => ({ said: text.textContent ?? '', box: text.getBoundingClientRect() }));
+      const over = words.flatMap((a, at) =>
+        words
+          .slice(at + 1)
+          .filter(
+            (b) =>
+              Math.min(a.box.right, b.box.right) - Math.max(a.box.left, b.box.left) > 1 &&
+              Math.min(a.box.bottom, b.box.bottom) - Math.max(a.box.top, b.box.top) > 1,
+          )
+          .map((b) => `${a.said} over ${b.said}`),
+      );
+      const rows = [...drawing.querySelectorAll('.ak-chart-label--row')].map((label, at) => ({
+        said: label.textContent ?? '',
+        // A name keeps a little air before its own bar.
+        onBar:
+          label.getBoundingClientRect().right + 4 >
+          (drawing.querySelectorAll('.ak-chart-bar')[at]?.getBoundingClientRect().left ?? 0),
+      }));
+      return {
+        over,
+        names: words.map((word) => word.said).filter((said) => said.includes('の')),
+        rows,
+      };
+    }),
+  );
+  expect(drawn.flatMap((chart) => chart.over)).toEqual([]);
+  // Six have the room to be written out.
+  expect(drawn[0]?.names).toEqual(DISTRICTS.slice(0, 6));
+  const rows = drawn[4]?.rows ?? [];
+  expect(rows.map((row) => row.onBar)).toEqual([false, false, false, false]);
+  expect(rows.slice(0, 3).map((row) => row.said)).toEqual(STAGES.slice(0, 3));
+  expect(rows[3]?.said.endsWith('…')).toBe(true);
+});

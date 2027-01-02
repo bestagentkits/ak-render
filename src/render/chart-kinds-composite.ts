@@ -8,7 +8,7 @@
 import { type CompactStage, compactFunnel, compactHeatmap } from './chart-compact.js';
 import { toneClass } from './chart-highlight.js';
 import { type Frame, numberFormatter, RADIAL, round, SPARK, WIDTH } from './chart-scales.js';
-import { clipText, textValueLabel } from './chart-svg-parts.js';
+import { clipText, MONO_WIDE, textValueLabel, wideCount } from './chart-svg-parts.js';
 import { categoryLegend, seriesSummary } from './chart-text.js';
 import type { ChartInput, EncodedChart, KindRender } from './chart-types.js';
 import {
@@ -186,7 +186,8 @@ export function funnelChart(input: ChartInput, encoded: EncodedChart): KindRende
   const values = input.labels.map((_, index) => input.series[0]?.values[index] ?? 0);
   const max = Math.max(...values, 0);
   const first = values[0] ?? 0;
-  const left = 168;
+  // Full-width names fill their column to the last unit; the longest bar starts further along.
+  const left = input.labels.some((label) => wideCount(label) > 0) ? 180 : 168;
   const right = WIDTH - 150;
   const centre = (left + right) / 2;
   const parts: string[] = [];
@@ -207,7 +208,7 @@ export function funnelChart(input: ChartInput, encoded: EncodedChart): KindRende
     stages.push({ label, value, figure: `${format(value)}${rate}`, title, tone });
     parts.push(
       `<text class="ak-chart-label ak-chart-label--row" x="0" y="${y + 21}" text-anchor="start">${escapeText(
-        clipText(label, 22),
+        clipText(label, 22, MONO_WIDE),
       )}</text>`,
       `<rect class="ak-chart-bar ${tone}" tabindex="0" x="${round(centre - width / 2)}" y="${y}" width="${round(
         width,
