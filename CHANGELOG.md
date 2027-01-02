@@ -113,7 +113,8 @@ Release mechanics and the compatibility contract live in
   whole, then sits tighter, then takes smaller type, never under 12px, and only
   then stacks each row into a card of labelled values, titled by its first cell,
   with the values two across where they fit. A figure or date that would be set
-  on two lines is held whole from the start. A board wraps its columns, and a flow that does not fit in a
+  on two lines is held whole from the start. A status pill in a measured table
+  is never set smaller than it reads unfitted, or than at a tighter step. A board wraps its columns, and a flow that does not fit in a
   row, or whose edge labels would lie over its nodes, runs top to bottom. Also
   in the picture, long code lines wrap, including in a block with `motion`, a
   roadmap takes the width it has (in a side column, one with three or more
@@ -141,7 +142,12 @@ Release mechanics and the compatibility contract live in
   no longer scrolls sideways with it. Only pages with such a chart or a
   `rail-layout` change bytes.
 - A chart 560px to 685px wide on a page, as in `main-aside` at 768px or on a
-  printed sheet, uses its narrow drawing, so its lettering is 9px or larger. The
+  printed sheet, has lettering of 9px or larger. From 620px, as on a sheet, a
+  chart with axes, rows or cells draws across its canvas with larger labels and
+  the figures that fit, where that keeps its names apart and says no less than
+  the narrow drawing; elsewhere it uses the narrow drawing. Where a page shows
+  a narrow drawing in a canvas wider than it, it now starts in line with the
+  title instead of standing centred (a ring stays centred). The
   `minimal` chart recipe of `data-console` and `executive-report` no longer sets
   labels smaller than the other themes. A value label of the slim drawing is
   left out where another point would stand as close to it as its own; the point
@@ -149,8 +155,14 @@ Release mechanics and the compatibility contract live in
 - On paper a section title and a roadmap period name stay on the sheet of what
   follows them, and so does a story headline of a `newspaper` front page on a
   portrait sheet, whose columns follow one another there. A diagram shown as a
-  list starts on the sheet of its title. Only pages with a section title, a
-  roadmap, a diagram or a broadsheet front page change bytes.
+  list starts on the sheet of its title. A tab panel title printed with its
+  panels stays on the sheet of its panel. Only pages with a section title, a
+  roadmap, a diagram, tabs or a broadsheet front page change bytes.
+- On paper a chart is held whole, so its title is never left at the foot of a
+  sheet with the drawing on the next, and no sheet ends in an empty part of a
+  chart. This can move more to the next sheet, so on a page with a chart an
+  accordion item is held whole too and the footer line stands closer, which
+  keeps it from taking a sheet to itself. Pages with a chart change bytes.
 - A live preview patches the first table, code panel, hero, long figure or long
   attribution of a page, and a chart moved into a column, into the frame in place
   instead of reloading it. A live frame carries those sheets, and the copy button
