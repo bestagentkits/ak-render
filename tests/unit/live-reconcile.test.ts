@@ -101,6 +101,17 @@ describe('live frame parts', () => {
     expect(final.html).not.toContain('.ak-quote cite[data-ak-break]');
   });
 
+  it('keep the manifest when a section that a link points at arrives', () => {
+    const nav = {
+      type: 'publication-header',
+      id: 'top',
+      name: 'The Chronicle',
+      sections: [{ label: 'Models', href: '#models' }],
+    };
+    const section = { type: 'section', id: 'models', title: 'Models', blocks: [TEXT] };
+    expect(live([nav, section]).parts.manifest).toBe(live([nav]).parts.manifest);
+  });
+
   it('keep the manifest when a first table or hero arrives', () => {
     const table = { type: 'table', id: 'grid', columns: ['Step'], rows: [['Build']] };
     const plain = live([TEXT]).parts.manifest;

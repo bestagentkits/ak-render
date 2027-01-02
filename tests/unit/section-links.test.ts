@@ -34,6 +34,18 @@ describe('in-page links to sections', () => {
     expect(html).toContain('href="#archive"');
   });
 
+  it('marks the sections a link points at, and no other', () => {
+    const { html } = compile(`${SPEC}  - type: section
+    id: quiet
+    title: Quiet
+    blocks:
+      - type: text
+        text: Nothing links here.
+`);
+    expect(html).toMatch(/<section [^>]*id="ak-sec-models" data-ak-linked>/u);
+    expect(html).toMatch(/<section [^>]*id="ak-sec-quiet">/u);
+  });
+
   it('leaves a citation anchor alone when a section shares its name', () => {
     const { html } = compile(`version: 1
 meta:

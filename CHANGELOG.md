@@ -186,6 +186,8 @@ Release mechanics and the compatibility contract live in
   code or terminal panel of under twenty lines, is not cut for it, and a header
   stays with what it opens. Long code, lists and tables run over as before.
   Every page changes bytes; decks do not for this.
+- On paper a night band stays inside the sheet, so a link to its section works
+  in the PDF.
 - On paper a table keeps its header with its first row and does not cut a row,
   and a sortable data table that runs on shows its column names again at the top
   of each sheet instead of an empty band. A figure card of `stats` or `kpi` is

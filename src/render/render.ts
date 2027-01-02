@@ -79,7 +79,7 @@ import { hasOutline, renderOutline } from './outline.js';
 import { screenOnlyDarkScheme } from './print-scheme.js';
 import { recipeCss } from './recipe-styles.js';
 import { buildRuntime, needsLiveRegion } from './runtime.js';
-import { linkedSections, sectionLinker } from './section-links.js';
+import { sectionLinker } from './section-links.js';
 import { SIGNAL_MARKUP } from './signals.js';
 import { STAT_HOLD_MARKUP } from './stat-hold.js';
 import { STAT_LINK_MARKUP } from './stat-link.js';
@@ -328,10 +328,9 @@ function buildCss(
   motionUsed: ReadonlySet<string>,
   live: boolean,
   titled: boolean,
-  linked: readonly string[],
 ): string {
   const banded = usesInverseSurface(ir.nodes);
-  const sheets = [BASE_CSS, colophonPrintCss(banded, linked)];
+  const sheets = [BASE_CSS, colophonPrintCss(banded)];
   if (titled) sheets.push(SECTION_PRINT_CSS);
   for (const feature of FEATURE_ORDER) {
     if (!features.has(feature)) continue;
@@ -946,7 +945,6 @@ export function compile(spec: unknown, options: RenderOptions = {}): CompileResu
           live,
           // A later revision of a live frame may add its first title.
           live || body.includes(SECTION_HEAD_MARKUP),
-          linkedSections(ir, body),
         ),
       ),
       editable ? `${EDITOR_CSS}\n${EDITOR_WIDGET_CSS}\n${HISTORY_CSS}` : '',

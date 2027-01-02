@@ -702,7 +702,7 @@ test('a night band that ends a page with charts keeps its ground on paper', asyn
 });
 
 // A PDF names a destination for each linked element that has a box on paper.
-const linkedThrice = (chart: boolean) =>
+const linkedThrice = ({ chart = false, night = false } = {}) =>
   compile({
     version: 1,
     meta: { title: 'Linked' },
@@ -716,6 +716,7 @@ const linkedThrice = (chart: boolean) =>
         type: 'section',
         id,
         title: `Part ${id}`,
+        ...(night && id === 'second' ? { surface: 'inverse' } : {}),
         blocks: [paragraph(at, 12), ...(chart && id === 'third' ? [bars('Start time')] : [])],
       })),
     ],
@@ -723,20 +724,52 @@ const linkedThrice = (chart: boolean) =>
 
 const LINKED: readonly (readonly [string, () => string])[] = [
   ['a front page', () => fromFile('fixtures/pages/newspaper-frontpage.yaml')],
-  ['three sections', () => linkedThrice(false)],
-  ['three sections and a chart', () => linkedThrice(true)],
+  ['three sections', () => linkedThrice()],
+  ['three sections and a chart', () => linkedThrice({ chart: true })],
+  ['three sections with a night band', () => linkedThrice({ night: true })],
 ];
 
+/** The sheet, from 1, that each section destination of a PDF points at. */
+function destinations(file: string): Map<string, number> {
+  const pdf = readFileSync(file, 'latin1');
+  const objects = new Map(
+    Array.from(pdf.matchAll(/(\d+) 0 obj\n([\s\S]*?)endobj/g), (m) => [m[1] ?? '', m[2] ?? '']),
+  );
+  // The page tree lists the sheets in order, nested when there are many.
+  const leaves = (id: string): string[] => {
+    const kids = objects.get(id)?.match(/\/Kids \[([^\]]*)\]/)?.[1];
+    return kids === undefined
+      ? [id]
+      : Array.from(kids.matchAll(/(\d+) 0 R/g), (m) => leaves(m[1] ?? '')).flat();
+  };
+  const root = [...objects].find(
+    ([, body]) => /\/Type \/Pages\b/.test(body) && !body.includes('/Parent'),
+  );
+  const order = leaves(root?.[0] ?? '');
+  return new Map(
+    Array.from(pdf.matchAll(/\/(ak-sec-[\w-]+) \[(\d+) 0 R/g), (m) => [
+      m[1] ?? '',
+      order.indexOf(m[2] ?? '') + 1,
+    ]),
+  );
+}
+
 for (const [at, [name, html]] of LINKED.entries()) {
-  test(`every section link of ${name} has a destination in the PDF`, async () => {
+  test(`every section link of ${name} leads to its section in the PDF`, async () => {
+    test.skip(!hasPoppler, 'needs pdftotext');
     test.setTimeout(90_000);
     const page = html();
     const out = join(workspace.dir(), `linked-${at}.pdf`);
     await exportPage({ html: page, format: 'pdf', out, baseDir: pagesDir });
-    const pdf = readFileSync(out, 'latin1');
+    const pages = sheets(out).map((lines) => lines.join(''));
+    const found = destinations(out);
     const linked = [...new Set(Array.from(page.matchAll(/href="#(ak-sec-[^"]+)"/g), (m) => m[1]))];
     expect(linked.length).toBeGreaterThan(1);
-    expect(linked.filter((anchor) => !pdf.includes(`/${anchor} [`))).toEqual([]);
+    const astray = linked.filter((anchor = '') => {
+      const title = page.match(new RegExp(`id="${anchor}"[\\s\\S]*?<h2[^>]*>([^<]+)<`))?.[1] ?? '';
+      return title === '' || !pages[(found.get(anchor) ?? 0) - 1]?.includes(key(title));
+    });
+    expect(astray).toEqual([]);
   });
 }
 

@@ -77,10 +77,9 @@ const OPENS = [
  * it is not cut. A long listing or table still runs over: held whole, it would
  * leave the sheet before it empty.
  */
-export function colophonPrintCss(banded: boolean, linked: readonly string[]): string {
-  const targets = linked.map((anchor) => `#${anchor}`).join(',');
-  // `:where` keeps the exclusion from outweighing any other rule.
-  const plain = `${banded ? ':not([data-surface])' : ''}${targets && `:not(:where(${targets}))`}`;
+export function colophonPrintCss(banded: boolean): string {
+  // The linker marks a section that a link on the page points at.
+  const plain = `:not([data-ak-linked])${banded ? ':not([data-surface])' : ''}`;
   return `@media print{.ak-shell>.ak-colophon{margin-top:var(--ak-gap);break-before:avoid}
 ${LAST}:is(${WHOLE}),${LAST} :is(${WHOLE}){break-inside:avoid}
 ${LAST} :is(${OPENS}){break-after:avoid}}
