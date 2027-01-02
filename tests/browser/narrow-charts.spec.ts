@@ -291,3 +291,149 @@ for (const preset of ['newspaper', 'swiss-clean']) {
     expect(found).toEqual([]);
   });
 }
+
+// A sheet of paper is a little narrower than the wide drawing's own type needs.
+const SHEET = 672;
+
+/** How the sheet lays each chart out: what it draws, where, and what it says. */
+const drawings = () =>
+  [...document.querySelectorAll<HTMLElement>('.ak-chart')].map((chart) => {
+    const canvas = chart.querySelector('.ak-chart-canvas') as HTMLElement;
+    const drawing = [...canvas.querySelectorAll<SVGSVGElement>(':scope > svg')].find(
+      (svg) => getComputedStyle(svg).display !== 'none',
+    ) as SVGSVGElement;
+    const box = drawing.getBoundingClientRect();
+    const title = (chart.querySelector('figcaption') as HTMLElement).getBoundingClientRect();
+    return {
+      title: chart.querySelector('figcaption')?.textContent ?? '',
+      kind: chart.dataset.akKind ?? '',
+      wide: !drawing.classList.contains('ak-chart-compact'),
+      indent: Math.round(box.left - title.left),
+      fill: box.width / canvas.getBoundingClientRect().width,
+      said: [...drawing.querySelectorAll('text')]
+        .filter((text) => Number(getComputedStyle(text).opacity) >= 0.5)
+        .map((text) => text.textContent ?? ''),
+    };
+  });
+
+/** The same chart page as a sheet draws it, with what is wrong in its lettering. */
+async function onSheet(page: Page, spec: unknown) {
+  await page.setViewportSize({ width: SHEET, height: 900 });
+  await page.emulateMedia({ media: 'print' });
+  // A second page written over the first would keep the first one's policy.
+  await page.goto('about:blank');
+  await page.setContent(compile(spec as never).html);
+  await page.evaluate(() => document.fonts.ready.then(() => undefined));
+  return { charts: await page.evaluate(drawings), faults: await faults(page) };
+}
+
+const values = (chart: Block): string[] =>
+  (chart.series as { values: number[] }[]).flatMap((series) =>
+    series.values.map((value) => String(value)),
+  );
+
+for (const preset of ['newspaper', 'swiss-clean', 'executive-report']) {
+  test(`axis charts are drawn across the sheet with their figures (${preset})`, async ({
+    page,
+  }) => {
+    const { charts, faults } = await onSheet(page, FRONT(preset));
+    expect(faults).toEqual([]);
+    expect(charts.length).toBeGreaterThan(0);
+    for (const chart of charts) {
+      expect(chart.wide, chart.title).toBe(true);
+      expect(chart.fill, chart.title).toBeGreaterThanOrEqual(0.85);
+      const source = chart.kind === 'bar' ? BY_STEP : MONTHLY;
+      expect(
+        values(source).filter((value) => !chart.said.includes(value)),
+        chart.title,
+      ).toEqual([]);
+    }
+  });
+}
+
+// Thirty-two bars stand too close for a figure over each.
+const CROWDED = {
+  type: 'chart',
+  kind: 'bar',
+  title: 'Crowded bars',
+  labels: Array.from({ length: 8 }, (_, at) => `Snapshot runtime ${at + 1}`),
+  series: ['North', 'South', 'East', 'West'].map((label, series) => ({
+    label,
+    values: Array.from({ length: 8 }, (_, at) => 412 + at * 37 + series * 11),
+  })),
+};
+
+test('a chart too crowded for the sheet keeps its narrow drawing, in line with its title', async ({
+  page,
+}) => {
+  const { charts, faults } = await onSheet(page, {
+    version: 1,
+    meta: { title: 'Crowded' },
+    blocks: [CROWDED],
+  });
+  expect(faults).toEqual([]);
+  const [chart] = charts;
+  expect(chart?.wide).toBe(false);
+  expect(Math.abs(chart?.indent ?? 99)).toBeLessThanOrEqual(8);
+  expect(values(CROWDED).filter((value) => !chart?.said.includes(value))).toEqual([]);
+});
+
+test('every kind of chart is lettered to be read on a sheet, and none is set adrift', async ({
+  page,
+}) => {
+  for (const preset of ['newspaper', 'swiss-clean', 'terminal-mono']) {
+    const { charts, faults } = await onSheet(page, { ...SHOWCASE, theme: { preset } });
+    expect(faults, preset).toEqual([]);
+    const adrift = charts.filter(
+      (chart) =>
+        !['donut', 'gauge', 'pie'].includes(chart.kind) &&
+        Math.abs(chart.indent) > 8 &&
+        chart.fill < 0.85,
+    );
+    expect(
+      adrift.map((chart) => chart.title),
+      preset,
+    ).toEqual([]);
+    const across = charts.filter((chart) =>
+      ['bar', 'line', 'area', 'stacked-bar', 'stacked-bar-100', 'histogram', 'waterfall'].includes(
+        chart.kind,
+      ),
+    );
+    expect(
+      across.filter((chart) => !chart.wide).map((chart) => chart.title),
+      preset,
+    ).toEqual([]);
+  }
+});
+
+// A figure set under the axis line reads as one of the axis's own ticks.
+const sunk = () =>
+  [
+    ...document.querySelectorAll<HTMLElement>(
+      '.ak-chart:is([data-ak-kind="line"],[data-ak-kind="area"],[data-ak-kind="scatter"])',
+    ),
+  ].flatMap((chart) => {
+    const drawing = [...chart.querySelectorAll<SVGSVGElement>('.ak-chart-canvas>svg')].find(
+      (svg) => getComputedStyle(svg).display !== 'none',
+    ) as SVGSVGElement;
+    const floor = Math.max(
+      ...[...drawing.querySelectorAll('.ak-chart-axis, .ak-chart-grid')].map(
+        (line) => line.getBoundingClientRect().bottom,
+      ),
+    );
+    return (
+      [...drawing.querySelectorAll('.ak-chart-value')]
+        .filter((text) => Number(getComputedStyle(text).opacity) >= 0.5)
+        // The glyph box reaches under the baseline by its descent, about a fifth of it.
+        .filter((text) => {
+          const box = text.getBoundingClientRect();
+          return box.bottom - box.height * 0.2 > floor;
+        })
+        .map((text) => `${chart.querySelector('figcaption')?.textContent}: ${text.textContent}`)
+    );
+  });
+
+test('no figure on a sheet is set under the axis line', async ({ page }) => {
+  await onSheet(page, SHOWCASE);
+  expect(await page.evaluate(sunk)).toEqual([]);
+});

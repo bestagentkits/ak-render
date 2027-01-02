@@ -25,7 +25,7 @@ import { compactLines } from './chart-compact-plot.js';
 import { COMPACT_MAX_BARS, compactRows, type RowOverlays } from './chart-compact-rows.js';
 import { renderEncodedChart } from './chart-figure-encoded.js';
 import { textClass, toneClass, withHighlightNote } from './chart-highlight.js';
-import { chartHints, chartViewBox } from './chart-legibility.js';
+import { chartHints, chartViewBox, sheetDrawing } from './chart-legibility.js';
 import {
   bandCentre,
   CARTESIAN,
@@ -535,21 +535,25 @@ export function renderChart(input: ChartInput): string {
   const ariaLabel = input.title === undefined ? summary : `${input.title}. ${summary}`;
   const caption =
     input.title === undefined ? '' : `<figcaption>${escapeText(input.title)}</figcaption>`;
+  const viewBox = chartViewBox(body, frame.width, frame.height);
+  const sheet =
+    narrow === undefined ? undefined : sheetDrawing(input.kind, body, viewBox, narrow.body);
 
   return [
     `<figure class="ak-chart"${renderAttributes({
       'data-ak-kind': input.kind,
       ...chartHints(input.kind, input.series.length, body, frame.width, false),
       'data-ak-compact': narrow === undefined ? undefined : 'on',
+      'data-ak-sheet': sheet === undefined ? undefined : 'on',
       'data-ak-highlight': input.highlight?.mode,
     })}>`,
     caption,
-    `<div class="ak-chart-canvas"><svg viewBox="${chartViewBox(body, frame.width, frame.height)}" role="img"${renderAttributes(
+    `<div class="ak-chart-canvas"><svg viewBox="${sheet?.viewBox ?? viewBox}" role="img"${renderAttributes(
       {
         'aria-label': ariaLabel,
         'data-ak-chart': input.id,
       },
-    )}><title>${escapeText(input.title ?? chrome('Chart'))}</title>${body}</svg>${narrowSvgs(
+    )}><title>${escapeText(input.title ?? chrome('Chart'))}</title>${sheet?.body ?? body}</svg>${narrowSvgs(
       narrow,
       slim,
       { 'aria-label': ariaLabel },

@@ -21,7 +21,7 @@ export const TABS_CSS = `.ak-tabs [role="tablist"]{display:inline-flex;flex-wrap
 .ak-tabs:not([data-ak-tabs-ready])>[role="tabpanel"]+[role="tabpanel"]{margin-top:calc(var(--ak-space-unit) * 2.5)}
 .ak-tabs[data-ak-tabs-ready]>[role="tabpanel"]>.ak-tab-panel-title{display:none}
 @media (max-width:768px){.ak-tabs [role="tab"]{min-height:44px}}
-@media print{.ak-tabs>[role="tablist"]{display:none!important}.ak-tabs>[role="tabpanel"][hidden]{display:block!important}.ak-tabs>[role="tabpanel"]+[role="tabpanel"]{margin-top:calc(var(--ak-space-unit) * 2.5)}.ak-tabs>[role="tabpanel"]>.ak-tab-panel-title{display:block!important}}`;
+@media print{.ak-tabs>[role="tablist"]{display:none!important}.ak-tabs>[role="tabpanel"][hidden]{display:block!important}.ak-tabs>[role="tabpanel"]+[role="tabpanel"]{margin-top:calc(var(--ak-space-unit) * 2.5)}.ak-tabs>[role="tabpanel"]>.ak-tab-panel-title{display:block!important;break-after:avoid}}`;
 
 export const ACCORDION_CSS = `.ak-accordion{display:flex;flex-direction:column;gap:calc(var(--ak-space-unit) * 1)}
 .ak-accordion>details{background:var(--ak-fill);border:var(--ak-border-width) solid var(--ak-color-border);border-radius:var(--ak-radius-medium);${TRANSITION}}

@@ -5,6 +5,9 @@ import {
   PHONE_TICK_LIFT,
   ROOM_STEP,
   ROOM_STEPS,
+  SHEET_CHART_FONT,
+  SHEET_CHART_ROOM,
+  SHEET_UNDER,
 } from '../../render/chart-legibility.js';
 import { scrollEdges } from '../../render/derived-variables.js';
 import { disclosureSummary, TRANSITION } from '../../render/style-units.js';
@@ -22,10 +25,29 @@ const PHONE_ROOM = (['start', 'end'] as const)
   )
   .join('\n');
 
+// The wide drawing on a sheet of paper, which is where a canvas this wide is.
+const SHEET = '.ak-main .ak-chart[data-ak-sheet]';
+const SHEET_WIDE = `${SHEET} .ak-chart-canvas>svg:not(.ak-chart-compact)`;
+
+const SHEET_CSS = `@container ak-chart (max-width:685px) and (min-width:${SHEET_CHART_ROOM}px){${SHEET_WIDE}{display:block}
+${SHEET}[data-ak-compact] .ak-chart-canvas>svg.ak-chart-compact{display:none}
+${SHEET_WIDE} :is(.ak-chart-label:not(.ak-chart-label--row),.ak-chart-axis-title,.ak-chart-marker-label,.ak-chart-note-number,.ak-chart-value){font-size:${SHEET_CHART_FONT}px}
+${SHEET_WIDE} .ak-chart-value{opacity:0}
+${SHEET_WIDE} .ak-chart-value[data-ak-sheet]{opacity:1;paint-order:stroke;stroke:var(--ak-color-surface);stroke-width:3px;stroke-linejoin:round}
+${SHEET_WIDE} .ak-chart-value[data-ak-sheet="under"]{translate:0 ${SHEET_UNDER}px}
+${SHEET_WIDE} :is(.ak-chart-bar,.ak-chart-point,.ak-chart-heat):is(:hover,:focus-visible)+.ak-chart-value{opacity:1}}`;
+
 /**
  * On a page, between 560 and 685px of canvas the wide drawing's 800 units would
- * print labels under 9px, so the narrow drawing stays there too; a slide has no
- * `.ak-main` and keeps its own.
+ * print 10.5px labels under 9px. From `SHEET_CHART_ROOM` it takes larger labels
+ * where they fit (`sheetDrawing`); otherwise the narrow drawing stays,
+ * and like its bars and plots it starts at the title's edge, a ring staying
+ * centred. A slide has no `.ak-main` and keeps its own.
+ *
+ * On paper a chart is held whole, which pushes what follows it along, so on a
+ * page with charts an accordion item is held too, and the colophon stands
+ * closer so that it is not left a sheet to itself. The accordion is named by
+ * attribute, since a class selector is what tells that its sheet was emitted.
  */
 export const CHART_CSS = `.ak-chart{display:flex;flex-direction:column;gap:calc(var(--ak-space-unit) * 2);background:var(--ak-fill);border:var(--ak-border-width) solid var(--ak-color-border);border-radius:var(--ak-radius-medium);padding:calc(var(--ak-space-unit) * 3);box-shadow:var(--ak-elevation-card);--ak-c0:var(--ak-color-accent);--ak-c1:var(--ak-color-info);--ak-c2:var(--ak-color-success);--ak-c3:var(--ak-color-warning);--ak-c4:var(--ak-color-danger);--ak-c5:var(--ak-color-text-muted)}
 @supports (color:oklch(from red l c h)){.ak-chart{--ak-c1:oklch(from var(--ak-color-accent) l max(c,.1) calc(h + 210));--ak-c2:oklch(from var(--ak-color-accent) l max(c,.1) calc(h + 120));--ak-c3:oklch(from var(--ak-color-accent) l max(c,.1) calc(h + 60));--ak-c4:oklch(from var(--ak-color-accent) l max(c,.1) calc(h + 290));--ak-c5:oklch(from var(--ak-color-accent) l max(c,.1) calc(h + 165))}}
@@ -92,6 +114,7 @@ html .ak-chart[data-ak-compact] .ak-chart-compact .ak-chart-cell-label{font-size
 .ak-chart[data-ak-compact] .ak-chart-canvas>svg.ak-chart-compact{display:block;min-width:0;max-width:420px;margin-inline:auto}}
 @container ak-chart (max-width:685px) and (not (max-width:559px)){.ak-main .ak-chart .ak-chart-canvas>svg:not(.ak-chart-compact){display:none}
 .ak-main .ak-chart[data-ak-compact] .ak-chart-canvas>svg.ak-chart-compact:not(.ak-chart-slim){display:block;min-width:0;max-width:420px;margin-inline:auto}}
+.ak-main .ak-chart[data-ak-compact]:not([data-ak-kind="donut"],[data-ak-kind="gauge"]) .ak-chart-canvas>svg.ak-chart-compact{margin-inline:0 auto}
 @media screen and (max-width:560px){@container ak-chart (max-width:559px){.ak-chart[data-ak-fit="labels"] .ak-chart-canvas>svg:not(.ak-chart-compact){display:block}
 .ak-chart[data-ak-fit="labels"] .ak-chart-canvas>svg.ak-chart-compact{display:none}}}
 .ak-chart .ak-chart-axis-title{fill:var(--ak-color-text-muted);font-family:var(--ak-font-mono);font-size:10.5px;letter-spacing:.06em;text-transform:uppercase}
@@ -123,6 +146,7 @@ html .ak-chart[data-ak-compact] .ak-chart-compact .ak-chart-cell-label{font-size
 .ak-chart-note-at{color:var(--ak-color-text-muted);font-family:var(--ak-font-mono);font-size:.8em;font-variant-numeric:tabular-nums}
 .ak-chart .ak-chart-area--wash{opacity:.55}
 .ak-chart[data-ak-labels] .ak-chart-canvas>svg:not(.ak-chart-compact) .ak-chart-value{opacity:1;paint-order:stroke;stroke:var(--ak-color-surface);stroke-width:3px;stroke-linejoin:round}
+${SHEET_CSS}
 @media (max-width:768px){.ak-chart-canvas{--ak-fill:transparent}
 ${scrollEdges('.ak-chart-canvas')}}
 @media (max-width:560px){.ak-chart[data-ak-fit] .ak-chart-canvas{padding-top:18px;padding-bottom:14px;background:none;animation:none}
@@ -136,4 +160,8 @@ html .ak-chart[data-ak-fit][data-ak-kind] .ak-chart-canvas>svg:not(.ak-chart-com
 .ak-chart[data-ak-fit] :is(.ak-chart-bar,.ak-chart-point):is(:hover,:focus-visible) + .ak-chart-value{opacity:1}
 .ak-chart[data-ak-fit]:is([data-ak-room-start],[data-ak-room-end]) .ak-chart-canvas>svg:not(.ak-chart-compact){box-sizing:border-box;overflow:visible}
 ${PHONE_ROOM}}
-@media print{html .ak-chart[data-ak-kind] .ak-chart-canvas svg{min-width:0}}`;
+@media print{html .ak-chart[data-ak-kind] .ak-chart-canvas svg{min-width:0}
+.ak-chart{break-inside:avoid}
+.ak-chart figcaption{break-after:avoid}
+[class~="ak-accordion"]>details{break-inside:avoid}
+.ak-shell>.ak-colophon{margin-top:var(--ak-gap);break-before:avoid}}`;
