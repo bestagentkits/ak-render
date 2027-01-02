@@ -15,7 +15,7 @@ import { gaugeChart, treemapChart } from './chart-kinds-gauge-treemap.js';
 import { histogramChart, waterfallChart } from './chart-kinds-histogram-waterfall.js';
 import { chartHints, chartViewBox, sheetDrawing } from './chart-legibility.js';
 import { annotationLayer, annotationList, markerLayer, overlaySummary } from './chart-overlays.js';
-import { numberFormatter, safeId } from './chart-scales.js';
+import { numberFormatter, safeId, WIDTH } from './chart-scales.js';
 import { renderLegend, renderTable, seriesTable } from './chart-text.js';
 import type { ChartInput, EncodedChart, KindRender } from './chart-types.js';
 import { narrowSvgs } from './charts.js';
@@ -88,7 +88,13 @@ export function renderEncodedChart(input: ChartInput, encoded: EncodedChart): st
     input.slim && drawn.compact !== undefined
       ? drawKind({ ...input, compactWidth: SLIM_WIDTH }, encoded).compact
       : undefined;
-  const compact = narrowSvgs(drawn.compact, slim, { 'aria-labelledby': labelledBy });
+  // A sheet is too narrow for a treemap's wide drawing, which also leaves its small parts
+  // unnamed, so there it takes the narrow layout at the wide drawing's width.
+  const paper =
+    input.kind === 'treemap'
+      ? drawKind({ ...input, compactWidth: WIDTH }, encoded).compact
+      : undefined;
+  const compact = narrowSvgs(drawn.compact, slim, { 'aria-labelledby': labelledBy }, paper);
   const viewBox = chartViewBox(drawn.body, drawn.viewBox.width, drawn.viewBox.height);
   const sheet =
     drawn.compact === undefined

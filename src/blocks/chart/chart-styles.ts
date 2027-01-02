@@ -37,7 +37,9 @@ ${SHEET_WIDE} .ak-chart-value{opacity:0}
 ${SHEET_WIDE} .ak-chart-value[data-ak-sheet]{opacity:1;paint-order:stroke;stroke:var(--ak-color-surface);stroke-width:3px;stroke-linejoin:round}
 ${SHEET_WIDE} .ak-chart-value[data-ak-sheet="under"]{translate:0 ${SHEET_UNDER}px}
 ${SHEET_WIDE} .ak-chart-value[data-ak-sheet="beside"]{text-anchor:start;translate:${SHEET_BESIDE.x}px ${SHEET_BESIDE.y}px}
-${SHEET_WIDE} :is(.ak-chart-bar,.ak-chart-point,.ak-chart-heat):is(:hover,:focus-visible)+.ak-chart-value{opacity:1}}`;
+${SHEET_WIDE} :is(.ak-chart-bar,.ak-chart-point,.ak-chart-heat):is(:hover,:focus-visible)+.ak-chart-value{opacity:1}
+.ak-main .ak-chart[data-ak-kind="treemap"][data-ak-compact] .ak-chart-canvas>svg:not(.ak-chart-paper){display:none}
+.ak-main .ak-chart[data-ak-kind="treemap"][data-ak-compact] .ak-chart-canvas>svg.ak-chart-paper{display:block;min-width:0}}`;
 
 /**
  * On a page, between 560 and 685px of canvas the wide drawing's 800 units would
@@ -50,8 +52,9 @@ ${SHEET_WIDE} :is(.ak-chart-bar,.ak-chart-point,.ak-chart-heat):is(:hover,:focus
  * page with charts an accordion item's title is held to what follows, and the
  * colophon stands closer and keeps the last block with it. A sheet breaks
  * early for that only between siblings, so below the outline's width `.ak-main`
- * gives up its box. The accordion is named by attribute, since a class selector
- * is what tells that its sheet was emitted.
+ * gives up its box, and so does a section the page ends in, which hands its
+ * margin to its first child. The accordion is named by attribute, since a class
+ * selector is what tells that its sheet was emitted.
  */
 export const CHART_CSS = `.ak-chart{display:flex;flex-direction:column;gap:calc(var(--ak-space-unit) * 2);background:var(--ak-fill);border:var(--ak-border-width) solid var(--ak-color-border);border-radius:var(--ak-radius-medium);padding:calc(var(--ak-space-unit) * 3);box-shadow:var(--ak-elevation-card);--ak-c0:var(--ak-color-accent);--ak-c1:var(--ak-color-info);--ak-c2:var(--ak-color-success);--ak-c3:var(--ak-color-warning);--ak-c4:var(--ak-color-danger);--ak-c5:var(--ak-color-text-muted)}
 @supports (color:oklch(from red l c h)){.ak-chart{--ak-c1:oklch(from var(--ak-color-accent) l max(c,.1) calc(h + 210));--ak-c2:oklch(from var(--ak-color-accent) l max(c,.1) calc(h + 120));--ak-c3:oklch(from var(--ak-color-accent) l max(c,.1) calc(h + 60));--ak-c4:oklch(from var(--ak-color-accent) l max(c,.1) calc(h + 290));--ak-c5:oklch(from var(--ak-color-accent) l max(c,.1) calc(h + 165))}}
@@ -101,15 +104,15 @@ ${disclosureSummary('.ak-details')}
 .ak-chart:is([data-ak-kind="scatter"],[data-ak-kind="histogram"],[data-ak-kind="stacked-bar"],[data-ak-kind="stacked-bar-100"],[data-ak-kind="waterfall"],[data-ak-kind="heatmap"],[data-ak-kind="funnel"],[data-ak-kind="treemap"]) .ak-chart-canvas svg{min-width:560px}
 .ak-chart[data-ak-kind="gauge"] svg{max-height:320px}
 .ak-chart[data-ak-compact] .ak-chart-canvas{container:ak-chart/inline-size}
-.ak-chart .ak-chart-canvas>.ak-chart-compact{display:none}
-html .ak-chart[data-ak-compact] .ak-chart-compact .ak-chart-label{font-size:13.5px}
-html .ak-chart[data-ak-compact] .ak-chart-compact .ak-chart-label--row{font-size:14px}
+.ak-chart .ak-chart-canvas>:is(.ak-chart-compact,.ak-chart-paper){display:none}
+html .ak-chart[data-ak-compact] :is(.ak-chart-compact,.ak-chart-paper) .ak-chart-label{font-size:13.5px}
+html .ak-chart[data-ak-compact] :is(.ak-chart-compact,.ak-chart-paper) .ak-chart-label--row{font-size:14px}
 html .ak-chart[data-ak-compact] .ak-chart-compact .ak-chart-value{font-size:13px}
 html .ak-chart[data-ak-compact] .ak-chart-compact .ak-chart-total{font-size:36px}
 html .ak-chart[data-ak-compact] .ak-chart-compact .ak-chart-total--long{font-size:30px}
 html .ak-chart[data-ak-compact] .ak-chart-compact .ak-chart-total--longest{font-size:20px}
-html .ak-chart[data-ak-compact] .ak-chart-compact :is(.ak-chart-axis-title,.ak-chart-marker-label,.ak-chart-value--shown,.ak-chart-cell-value){font-size:13.5px}
-html .ak-chart[data-ak-compact] .ak-chart-compact .ak-chart-cell-label{font-size:14px}
+html .ak-chart[data-ak-compact] :is(.ak-chart-compact,.ak-chart-paper) :is(.ak-chart-axis-title,.ak-chart-marker-label,.ak-chart-value--shown,.ak-chart-cell-value){font-size:13.5px}
+html .ak-chart[data-ak-compact] :is(.ak-chart-compact,.ak-chart-paper) .ak-chart-cell-label{font-size:14px}
 .ak-chart .ak-chart-compact .ak-chart-value--shown{opacity:1}
 .ak-chart .ak-chart-compact .ak-chart-area{fill:var(--ak-series,var(--ak-c0));fill-opacity:.16}
 .ak-chart .ak-chart-dot{fill:var(--ak-series,var(--ak-c0))}
@@ -169,4 +172,5 @@ ${PHONE_ROOM}}
 .ak-chart figcaption{break-after:avoid}
 [class~="ak-accordion"]>details>summary{break-after:avoid}
 .ak-shell>.ak-colophon{margin-top:var(--ak-gap);break-before:avoid}}
-@media print and (max-width:1279px){.ak-shell>.ak-main{display:contents}}`;
+@media print and (max-width:1279px){.ak-shell>.ak-main,.ak-main>.ak-section:last-child:not([hidden]){display:contents}
+.ak-main>.ak-section:last-child>:first-child{margin-top:inherit}}`;

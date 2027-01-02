@@ -137,10 +137,11 @@ function wideTableFindings(markup: string, locate: BlockLocator): UiFinding[] {
 
 function longChartLabelFindings(markup: string, locate: BlockLocator): UiFinding[] {
   const longest = new Map<string, { label: string; count: number; at: number }>();
-  // The narrow drawing repeats the wide one's labels; count each label once.
+  // The other drawings repeat the wide one's labels; count each label once.
   // Blanked in place, so every offset still locates its block.
-  const drawn = markup.replace(/<svg class="ak-chart-compact[^"]*"[\s\S]*?<\/svg>/gu, (svg) =>
-    ' '.repeat(svg.length),
+  const drawn = markup.replace(
+    /<svg class="ak-chart-(?:compact|paper)[^"]*"[\s\S]*?<\/svg>/gu,
+    (svg) => ' '.repeat(svg.length),
   );
   for (const match of drawn.matchAll(
     /<text class="ak-chart-label[^"<>]*"[^<>]*>([^<]*)<\/text>/gu,

@@ -784,3 +784,87 @@ test('long Japanese names keep apart on a wide screen, and are whole where they 
   expect(rows.slice(0, 3).map((row) => row.said)).toEqual(STAGES.slice(0, 3));
   expect(rows[3]?.said.endsWith('…')).toBe(true);
 });
+
+// The last parts are too small to hold their own names.
+const MODULES = [
+  'Fonts',
+  'Render',
+  'Charts',
+  'Runtime',
+  'Themes',
+  'Data',
+  'Registry',
+  'Diagnostics',
+];
+const treemap = (labels: readonly string[]) => ({
+  version: 1,
+  meta: { title: 'Bytes', locale: 'ja' },
+  blocks: [
+    {
+      type: 'chart',
+      kind: 'treemap',
+      title: 'Bytes by module',
+      labels,
+      series: [{ label: 'kB', values: [64, 48.2, 31.4, 22.8, 17.6, 12.1, 9.8, 4.3] }],
+    },
+  ],
+});
+
+/** Words written in a treemap part that do not stay inside it. */
+const overflowing = () =>
+  [...document.querySelectorAll<SVGSVGElement>('.ak-chart-canvas>svg')]
+    .filter((svg) => getComputedStyle(svg).display !== 'none')
+    .flatMap((svg) => {
+      const cells = [...svg.querySelectorAll('.ak-chart-cell')].map((cell) =>
+        cell.getBoundingClientRect(),
+      );
+      return [...svg.querySelectorAll('.ak-chart-cell-label,.ak-chart-cell-value')]
+        .filter((text) => {
+          const box = text.getBoundingClientRect();
+          return !cells.some(
+            (cell) =>
+              box.left >= cell.left - 1 &&
+              box.right <= cell.right + 1 &&
+              box.top >= cell.top - 1 &&
+              box.bottom <= cell.bottom + 1,
+          );
+        })
+        .map((text) => text.textContent ?? '');
+    });
+
+for (const preset of ['newspaper', 'swiss-clean']) {
+  test(`a treemap is drawn across the sheet with every part named (${preset})`, async ({
+    page,
+  }) => {
+    const { charts, faults } = await onSheet(page, { ...treemap(MODULES), theme: { preset } });
+    expect(faults).toEqual([]);
+    expect(await page.evaluate(overflowing)).toEqual([]);
+    const [chart] = charts;
+    expect(chart?.fill).toBeGreaterThanOrEqual(0.85);
+    expect(MODULES.filter((name) => !chart?.said.includes(name))).toEqual([]);
+  });
+}
+
+// Wide characters take more of a part than their count says.
+const AREAS = [
+  '東京都心部の総売上高の推移',
+  '大阪府北部の総売上高の推移',
+  '名古屋市内の総売上高の推移',
+  '福岡県全域の総売上高の推移',
+  '札幌市近郊の総売上高の推移',
+  '仙台市周辺の総売上高の推移',
+  '広島市中央の総売上高の推移',
+  '京都市東部の総売上高の推移',
+];
+
+test('Japanese names in a treemap stay inside their parts on a phone and on a sheet', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 375, height: 900 });
+  await page.setContent(compile(treemap(AREAS) as never).html);
+  await page.evaluate(() => document.fonts.ready.then(() => undefined));
+  expect(await faults(page)).toEqual([]);
+  expect(await page.evaluate(overflowing)).toEqual([]);
+  await onSheet(page, treemap(AREAS));
+  expect(await page.evaluate(overflowing)).toEqual([]);
+});

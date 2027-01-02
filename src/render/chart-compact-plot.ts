@@ -30,6 +30,7 @@ import {
   boundedGridAndTicks,
   clipText,
   columns,
+  MONO_WIDE,
   type NumberFormatter,
   numericXTicks,
   rectPath,
@@ -384,9 +385,9 @@ export function compactTreemap(
   rects.forEach((rect, index) => {
     const slice = slices[index] as CompactSlice;
     const tone = slice.tone;
+    const across = (text: string) => columns(text.normalize('NFC'), MONO_WIDE) * CHAR;
     const fits =
-      rect.height >= 46 &&
-      rect.width - 14 >= Math.max(slice.label.length * CHAR, slice.figure.length * CHAR);
+      rect.height >= 46 && rect.width - 14 >= Math.max(across(slice.label), across(slice.figure));
     if (slice.value > 0) {
       cells.push(
         `<path class="ak-chart-cell ${tone}" tabindex="0" d="${rectPath(

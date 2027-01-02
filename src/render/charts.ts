@@ -506,17 +506,21 @@ function narrowBody(input: ChartInput): CompactDrawing | undefined {
   }
 }
 
+/** The drawings beside the wide one, in the order `narrowSvgs` takes them. */
+const DRAWING_CLASSES = ['ak-chart-compact', 'ak-chart-compact ak-chart-slim', 'ak-chart-paper'];
+
 /** The narrow drawing of a figure and, for a very narrow column, the slim one. */
 export function narrowSvgs(
   narrow: CompactDrawing | undefined,
   slim: CompactDrawing | undefined,
   names: Record<string, string>,
+  paper?: CompactDrawing,
 ): string {
-  return [narrow, slim]
+  return [narrow, slim, paper]
     .map((drawing, index) =>
       drawing === undefined
         ? ''
-        : `<svg class="ak-chart-compact${index === 0 ? '' : ' ak-chart-slim'}" viewBox="0 0 ${drawing.viewBox.width} ${drawing.viewBox.height}" role="img"${renderAttributes(names)}>${drawing.body}</svg>`,
+        : `<svg class="${DRAWING_CLASSES[index]}" viewBox="0 0 ${drawing.viewBox.width} ${drawing.viewBox.height}" role="img"${renderAttributes(names)}>${drawing.body}</svg>`,
     )
     .join('');
 }

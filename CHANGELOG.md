@@ -145,7 +145,9 @@ Release mechanics and the compatibility contract live in
   printed sheet, has lettering of 9px or larger. From 620px, as on a sheet, a
   chart with axes, rows or cells draws across its canvas with larger labels and
   the figures that fit, where that keeps its names apart and says no less than
-  the narrow drawing; elsewhere it uses the narrow drawing. Where a page shows
+  the narrow drawing; elsewhere it uses the narrow drawing. A treemap there
+  draws its narrow layout across the full width, so its small parts are named
+  too. Where a page shows
   a narrow drawing in a canvas wider than it, it now starts in line with the
   title instead of standing centred (a ring stays centred). The
   `minimal` chart recipe of `data-console` and `executive-report` no longer sets
@@ -175,7 +177,8 @@ Release mechanics and the compatibility contract live in
   chart. This can move more to the next sheet, so on a page with a chart an
   accordion item's title stays with what follows it, and the footer line stands
   closer and takes the end of the last block with it instead of a sheet to
-  itself. Pages with a chart change bytes.
+  itself, also where the page ends in a section. Pages with a chart change
+  bytes.
 - On paper a table keeps its header with its first row and does not cut a row,
   and a sortable data table that runs on shows its column names again at the top
   of each sheet instead of an empty band. A figure card of `stats` or `kpi` is
