@@ -379,3 +379,49 @@ test('a fitted figure still counts up and settles on the authored value', async 
   await expect(value.locator('[aria-hidden="true"]')).toHaveCount(0);
   await expect(value).toHaveText('1,250,000');
 });
+
+// A currency or percent sign belongs to its number: a line never parts them.
+for (const preset of themePresetNames()) {
+  test(`a sign stays on the line of its number (${preset})`, async ({ page }) => {
+    const signed = ['12 500 000,00 €', '€ 1 250 000', '62 %', '$1,250,000,000'];
+    await open(page, `signed-${preset}`, row(signed, preset), 320);
+    for (const [media, widths] of [
+      ['screen', [320, 390, 560, 700, 768, 1024, 1440]],
+      // The width of an A4 sheet inside the exporter's margins.
+      ['print', [673]],
+    ] as const) {
+      await page.emulateMedia({ media, reducedMotion: 'reduce' });
+      for (const width of widths) {
+        await page.setViewportSize({ width, height: 900 });
+        const found = await page.$$eval('.ak-stat dd', async (figures) => {
+          await document.fonts.ready;
+          return figures.map((figure) => {
+            const range = document.createRange();
+            range.selectNodeContents(figure);
+            const cell = (figure.closest('.ak-stat') as Element).getBoundingClientRect();
+            const rects = [...range.getClientRects()];
+            return {
+              text: figure.textContent,
+              size: parseFloat(getComputedStyle(figure).fontSize),
+              lines: new Set(rects.map((rect) => Math.round(rect.bottom))).size,
+              inside: rects.every(
+                (rect) => rect.left >= cell.left - 0.5 && rect.right <= cell.right + 0.5,
+              ),
+            };
+          });
+        });
+        for (const figure of found) {
+          const at = `${figure.text} on ${media} at ${width}px`;
+          expect(figure.lines, at).toBe(1);
+          expect(figure.inside, `${at} stays in its cell`).toBe(true);
+        }
+        // Fitted together, so no figure reads as ranked above another. Grid
+        // tracks differ by a hundredth of a pixel, and the sizes with them.
+        const sizes = found.map((figure) => figure.size);
+        expect(Math.max(...sizes) - Math.min(...sizes), `${media} ${width}px`).toBeLessThan(0.1);
+        expect(await clipped(page), `clipped at ${width}px`).toBeLessThanOrEqual(0);
+        expect(await sideways(page), `sideways scroll at ${width}px`).toBeLessThanOrEqual(0);
+      }
+    }
+  });
+}

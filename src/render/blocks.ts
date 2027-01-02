@@ -46,7 +46,7 @@ import {
   renderAttributes,
 } from './escape.js';
 import { headingWidths } from './figure-widths.js';
-import { breaksAttribution, joinDigitGroups, QUOTE_BREAK_MARKUP, statFit } from './long-text.js';
+import { breaksAttribution, joinFigureParts, QUOTE_BREAK_MARKUP, statFit } from './long-text.js';
 import type { RenderContext } from './render-context.js';
 import { actionLinks, browserShot, SHOWCASE_RENDERERS } from './showcase-blocks.js';
 import { linkedFigure } from './stat-link.js';
@@ -425,7 +425,7 @@ const RENDERERS: Record<string, Renderer> = {
     // A story sizes its own figures, and they already keep to one line there.
     const inStory = node.parentId !== null && context.byId(node.parentId)?.type === 'story';
     const values = items.map((item) =>
-      inStory ? str(item.value) : joinDigitGroups(str(item.value)),
+      inStory ? str(item.value) : joinFigureParts(str(item.value)),
     );
     const fit = inStory
       ? undefined

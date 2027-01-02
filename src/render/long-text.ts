@@ -106,11 +106,16 @@ const longerThan = (text: string, limit: number): boolean =>
   words(text).some((word) => [...word].length > limit);
 
 /**
- * Holds the digit groups of a spaced number such as "1 250 000" together, so a
- * line breaks between the words around it and never inside it.
+ * Holds together what reads as one figure, so a line breaks between the words
+ * around it and never inside it: the digit groups of a spaced number such as
+ * "1 250 000", and a currency or percent sign with its number, on either side.
+ * A sign that already closes a number does not also open the next one.
  */
-export const joinDigitGroups = (value: string): string =>
-  value.replace(/(?<!\d)\d{1,3}(?: \d{3})+(?!\d)/gu, (number) => number.replaceAll(' ', '\u00a0'));
+export const joinFigureParts = (value: string): string =>
+  value
+    .replace(/(?<!\d)\d{1,3}(?: \d{3})+(?!\d)/gu, (number) => number.replaceAll(' ', '\u00a0'))
+    .replace(/(?<=\d) (?=[\p{Sc}%‰‱])/gu, '\u00a0')
+    .replace(/(?<!\d[ \u00a0]?[\p{Sc}%‰‱]?)(?<=[\p{Sc}%‰‱]) (?=[-+−]?\d)/gu, '\u00a0');
 
 interface Value {
   /**

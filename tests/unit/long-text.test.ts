@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { headingWidths } from '../../src/render/figure-widths.js';
-import { joinDigitGroups, statFit } from '../../src/render/long-text.js';
+import { joinFigureParts, statFit } from '../../src/render/long-text.js';
 
 const face = (light: string, dark = light) =>
   headingWidths({ light: { 'font-heading': light }, dark: { 'font-heading': dark } } as never);
@@ -27,15 +27,33 @@ describe('fitting long figures', () => {
   });
 
   it('joins the digit groups of a spaced number and nothing else', () => {
-    expect(joinDigitGroups('1 250 000')).toBe('1\u00a0250\u00a0000');
-    expect(joinDigitGroups('1 200 of 1 500 checks')).toBe('1\u00a0200 of 1\u00a0500 checks');
+    expect(joinFigureParts('1 250 000')).toBe('1\u00a0250\u00a0000');
+    expect(joinFigureParts('1 200 of 1 500 checks')).toBe('1\u00a0200 of 1\u00a0500 checks');
     for (const plain of ['Q3 2026', 'In 2026 150 joined', '12 of 14', '3 1000', '47 min']) {
-      expect(joinDigitGroups(plain)).toBe(plain);
+      expect(joinFigureParts(plain)).toBe(plain);
+    }
+  });
+
+  it('holds a currency or percent sign with its number', () => {
+    const held: Record<string, string> = {
+      '12 500 000,00 €': '12\u00a0500\u00a0000,00\u00a0€',
+      '€ 1 250 000': '€\u00a01\u00a0250\u00a0000',
+      '62 %': '62\u00a0%',
+      '% 62': '%\u00a062',
+      'from $ 5 to $ -8': 'from $\u00a05 to $\u00a0-8',
+      '4 ‰ of 5 €': '4\u00a0‰ of 5\u00a0€',
+      // A sign that already closes a number does not also open the next.
+      '5 € 10': '5\u00a0€ 10',
+      '50 % 62': '50\u00a0% 62',
+      'Save $ today': 'Save $ today',
+    };
+    for (const [value, joined] of Object.entries(held)) {
+      expect(joinFigureParts(value), value).toBe(joined);
     }
   });
 
   it('sizes a phrase that holds a spaced number by its widest part', () => {
-    const phrase = joinDigitGroups('1 200 of 1 500 checks passed');
+    const phrase = joinFigureParts('1 200 of 1 500 checks passed');
     const widest = Math.max(...phrase.split(' ').map((part) => size(fitted(part).values[0] ?? '')));
     expect(size(fitted(phrase).values[0] as string)).toBe(widest);
     // The phrase as one line would be several times as wide.
@@ -64,7 +82,7 @@ describe('fitting long figures', () => {
   });
 
   it('sets every value of a list at one size, worded ones too', () => {
-    const grouped = joinDigitGroups('12 500 000,00 €');
+    const grouped = joinFigureParts('12 500 000,00 €');
     const mixed = fitted('$1,250,000,000', grouped, '47 min', 'light + dark').values.map(size);
     expect(mixed[0]).toBeGreaterThan(20);
     expect(mixed).toEqual(mixed.map(() => mixed[0]));
