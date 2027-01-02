@@ -4,7 +4,7 @@
   "contract": "draft",
   "subject": {
     "kind": "html-page",
-    "artifactDigest": "sha256:47c97697067b16fa6992ea821c9195ad7441ae41a395687071bc2ae199dad8f3",
+    "artifactDigest": "sha256:3aeec9bf3d7f534dd3bc7a19088ba10c954b21188fd56e09a03d223e92aad4b0",
     "specDigest": "sha256:926fdd416a46d1b4ebc39b48ac158db8105f4ac166dbdb02aebf235b9759d68e",
     "input": "spec",
     "compiler": {
@@ -85,5 +85,5 @@
   },
   "issuedAt": null,
   "ttlSeconds": null,
-  "digest": "sha256:c4d065784f635734f4a64bf1983fc501417ffcbf645a090b68a6158c43ce054f"
+  "digest": "sha256:4f3a321509b31dbe5e258fc68644c2443dc6f3421f527e267098ebf4ab070e07"
 }
