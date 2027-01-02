@@ -35,7 +35,8 @@ import { STAT_FIGURE, STAT_FIGURE_PHONE } from './style-units.js';
 const TRANSITION = 'transition:var(--ak-transition)';
 
 /** On paper a section title stays with what follows it; only a page with one carries the rule. */
-export const SECTION_PRINT_CSS = '@media print{.ak-section-head{break-after:avoid}}';
+export const SECTION_PRINT_CSS =
+  '@media print{.ak-section-head{break-after:avoid;break-inside:avoid}}';
 export const SECTION_HEAD_MARKUP = 'class="ak-section-head"';
 
 export const BASE_CSS = `*,*::before,*::after{box-sizing:border-box}

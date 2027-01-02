@@ -156,12 +156,12 @@ Release mechanics and the compatibility contract live in
   Names written in Japanese, Chinese, Korean or full-width letters get the room
   those take, so they are not drawn over one another, and a long one is
   shortened to the room there is. Pages with a chart change bytes.
-- On paper a section title and a roadmap period name stay on the sheet of what
-  follows them, and so does a story headline of a `newspaper` front page on a
-  portrait sheet, whose columns follow one another there. A diagram shown as a
-  list starts on the sheet of its title. A tab panel title printed with its
-  panels stays on the sheet of its panel. Only pages with a section title, a
-  roadmap, a diagram, tabs or a broadsheet front page change bytes.
+- On paper a section title, with the rule over it, and a roadmap period name
+  stay on the sheet of what follows them. The columns of a `newspaper` front
+  page follow one another on a portrait sheet. A diagram shown as a list starts
+  on the sheet of its title. A tab panel title printed with its panels stays on
+  the sheet of its panel. Only pages with a section title, a roadmap, a
+  diagram, tabs or a broadsheet front page change bytes.
 - On paper a chart is held whole, so its title is never left at the foot of a
   sheet with the drawing on the next, and no sheet ends in an empty part of a
   chart. This can move more to the next sheet, so on a page with a chart an

@@ -1,6 +1,6 @@
 import { execFileSync, spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { readdirSync, readFileSync } from 'node:fs';
+import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test } from '@playwright/test';
 import { parse } from 'yaml';
@@ -421,3 +421,82 @@ for (const file of [
     expect(unnamed).toEqual([]);
   });
 }
+
+/** For each sheet, how many separate bands of it are painted in the marker colour. */
+function bands(file: string, prefix: string): number[] {
+  execFileSync('pdftoppm', ['-r', '30', file, prefix]);
+  return readdirSync(dirname(prefix))
+    .filter((name) => name.startsWith(`${basename(prefix)}-`) && name.endsWith('.ppm'))
+    .sort((a, b) => a.localeCompare(b, 'en', { numeric: true }))
+    .map((name) => {
+      const image = readFileSync(join(dirname(prefix), name));
+      // A binary PPM: three header lines, then three bytes to a pixel.
+      let at = 0;
+      const header: string[] = [''];
+      for (; header.length < 4; at += 1) {
+        if (image[at] === 10) header.push('');
+        else header[header.length - 1] += String.fromCharCode(image[at] ?? 0);
+      }
+      const width = Number(header[1]?.split(' ')[0]);
+      let found = 0;
+      let inside = false;
+      for (; at < image.length; at += width * 3) {
+        let painted = false;
+        for (let x = at; x < at + width * 3 && !painted; x += 3) {
+          const [red = 0, green = 0, blue = 0] = image.subarray(x, x + 3);
+          painted = red > 230 && green < 40 && blue > 230;
+        }
+        if (painted && !inside) found += 1;
+        inside = painted;
+      }
+      return found;
+    });
+}
+
+const REPORTS = ['en', 'vi'].map(
+  (locale) => `fixtures/editorial-rubric/corpus/${locale}-report-table-chart.yaml`,
+);
+const PRESETS = [undefined, 'crimson-press', 'swiss-clean', 'newspaper', 'executive-report'];
+
+test('a section rule is never torn from its title', async () => {
+  test.skip(!hasPoppler, 'needs pdftotext');
+  test.setTimeout(180_000);
+  const torn: string[] = [];
+  for (const [at, file] of REPORTS.entries()) {
+    for (const preset of PRESETS) {
+      const spec = parse(readFileSync(join(root, file), 'utf8'));
+      if (preset !== undefined) spec.theme = { preset };
+      const titles = (spec.blocks as { type: string; title?: string }[]).flatMap((block) =>
+        ['section', 'references'].includes(block.type) && block.title !== undefined
+          ? [key(block.title)]
+          : [],
+      );
+      expect(titles.length).toBeGreaterThan(0);
+      // Painting the head's own box shows on which sheets any of it is drawn.
+      const html = compile(spec as never).html.replace(
+        '</style>',
+        '.ak-main > .ak-block > .ak-section-head{background:#f0f!important}</style>',
+      );
+      const name = `rule-${at}-${preset ?? 'own'}`;
+      const out = join(workspace.dir(), `${name}.pdf`);
+      await exportPage({ html, format: 'pdf', out, baseDir: pagesDir });
+      const text = execFileSync('pdftotext', ['-raw', out, '-'], { encoding: 'utf8' }).split('\f');
+      const drawn = bands(out, join(workspace.dir(), name));
+      expect(
+        drawn.reduce((sum, count) => sum + count, 0),
+        name,
+      ).toBeGreaterThanOrEqual(titles.length);
+      for (const [sheet, count] of drawn.entries()) {
+        const lines = (text[sheet] ?? '').split('\n').map(key);
+        // A theme may number its sections before the title.
+        const named = titles.filter((title) =>
+          lines.some((entry) => entry.replace(/^\d+/u, '') === title),
+        );
+        if (count > named.length) {
+          torn.push(`${file} (${preset ?? 'own'}): sheet ${sheet + 1} has a rule and no title`);
+        }
+      }
+    }
+  }
+  expect(torn).toEqual([]);
+});
