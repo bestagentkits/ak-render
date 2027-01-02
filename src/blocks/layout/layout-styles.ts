@@ -151,7 +151,9 @@ const SEMANTIC_LAYOUT_CSS = [
   '@media (min-width:769px){.ak-sidebar-layout{grid-template-columns:minmax(12rem,1fr) minmax(0,3fr)}.ak-sidebar-layout[data-side="end"]{grid-template-columns:minmax(0,3fr) minmax(12rem,1fr)}.ak-main-aside{grid-template-columns:minmax(0,2fr) minmax(14rem,1fr)}.ak-rail-layout{grid-template-columns:minmax(9rem,13rem) minmax(0,1fr)}' +
     `.ak-rail{flex-direction:column;overflow-x:visible;padding-bottom:0}${regionChildren('.ak-rail')}{flex:none;max-width:none}.ak-rail .ak-toolbar{flex-direction:column;align-items:stretch}.ak-rail .ak-toolbar > a{margin-left:0}}`,
   '@media screen and (min-width:1024px) and (min-height:640px){.ak-main-aside > .ak-layout-side,.ak-rail-layout > .ak-rail{position:sticky;top:calc(var(--ak-space-unit) * 4);align-self:start}}',
-  `@media print{.ak-sidebar-layout,.ak-main-aside,.ak-rail-layout{display:block}.ak-layout-side,.ak-rail{position:static;overflow:visible;flex-wrap:wrap;margin:var(--ak-gap) 0}}`,
+  // On paper the columns follow one another as blocks: a flex column is laid over
+  // itself where a page ends, and a strip would shrink each block to its text.
+  `@media print{.ak-sidebar-layout,.ak-main-aside,.ak-rail-layout,.ak-layout-side,.ak-rail{display:block}.ak-layout-side,.ak-rail{position:static;overflow:visible;margin:var(--ak-gap) 0}.ak-layout-side > * + *,.ak-rail > * + *{margin-top:var(--ak-gap)}${regionChildren('.ak-rail')}{max-width:none}.ak-rail > a,.ak-rail > [data-ak-when] > a{display:flex}:is(.ak-layout-side,.ak-rail) :is(figure,.ak-callout,.ak-alert){break-inside:avoid}}`,
   // A picture of the whole page cannot be scrolled, so there the strip stacks.
   `@media screen{${STILL_RAIL}{flex-direction:column;overflow-x:visible;padding-bottom:0}${regionChildren(STILL_RAIL)}{flex:none;max-width:none}}`,
 ].join('\n');
