@@ -46,7 +46,13 @@ import {
   renderAttributes,
 } from './escape.js';
 import { headingWidths } from './figure-widths.js';
-import { breaksAttribution, joinFigureParts, QUOTE_BREAK_MARKUP, statFit } from './long-text.js';
+import {
+  breaksAttribution,
+  holdFigures,
+  joinFigureParts,
+  QUOTE_BREAK_MARKUP,
+  statFit,
+} from './long-text.js';
 import type { RenderContext } from './render-context.js';
 import { actionLinks, browserShot, SHOWCASE_RENDERERS } from './showcase-blocks.js';
 import { linkedFigure } from './stat-link.js';
@@ -564,7 +570,7 @@ const RENDERERS: Record<string, Renderer> = {
     const body = rows
       .map((row) => {
         const cells = (Array.isArray(row) ? row : [])
-          .map((cell, index) => `<td${align(index)}>${inlineHtml(cell)}</td>`)
+          .map((cell, index) => `<td${align(index)}>${holdFigures(inlineHtml(cell))}</td>`)
           .join('');
         return `<tr>${cells}</tr>`;
       })

@@ -117,6 +117,24 @@ export const joinFigureParts = (value: string): string =>
     .replace(/(?<=\d) (?=[\p{Sc}%‰‱])/gu, '\u00a0')
     .replace(/(?<!\d[ \u00a0]?[\p{Sc}%‰‱]?)(?<=[\p{Sc}%‰‱]) (?=[-+−]?\d)/gu, '\u00a0');
 
+// Tags and code spans of rendered prose, which stay as they are written.
+const AS_WRITTEN = /(<code>[\s\S]*?<\/code>|<[^>]*>)/u;
+const ISO_DATE = /(?<![\w-])\d{4}-\d{2}-\d{2}(?![\w-])/gu;
+
+/**
+ * Holds the figures and ISO dates of a table cell's rendered prose to one line:
+ * a column is then never narrower than one, and no line breaks inside it.
+ */
+export const holdFigures = (html: string): string =>
+  html
+    .split(AS_WRITTEN)
+    .map((part, index) =>
+      index % 2 === 1
+        ? part
+        : joinFigureParts(part).replace(ISO_DATE, '<span class="ak-whole">$&</span>'),
+    )
+    .join('');
+
 interface Value {
   /**
    * Quarters of an em the widest unbreakable run takes, or 0 when the value has

@@ -5,9 +5,13 @@
  *
  * 0. fits as it reads, and is left alone
  * 1. gives up its minimum width
- * 2. wraps at spaces, its figures and dates held whole
+ * 2. wraps at spaces
  * 3. sits tighter
- * 4. stacks each row into a card of labelled values
+ * 4. sits smaller, its text still 12px or more
+ * 5. stacks each row into a card of labelled values
+ *
+ * From level 2 on, figures and dates are held whole. Below it they are held as
+ * soon as one of them is set on two lines, and the table measured again.
  *
  * A flow that does not fit in a row runs top to bottom, and a board that does not
  * fit wraps its columns. Screen and paper are
@@ -50,24 +54,46 @@ export function fitStill(marks: readonly [string, string], levels: number, css: 
     box.scrollWidth - box.clientWidth > 1 ||
     box.getBoundingClientRect().right > page.clientWidth + 1;
 
-  // Holds a figure to one line: its spaced digit groups and signs, a date or a
-  // range that a line could break at a hyphen, and the whole of a cell short
-  // enough to be one figure, such as a date or a number with its unit.
-  const hold = (table: Element): void => {
+  const textsOf = (table: Element): Text[] => {
     const walker = document.createTreeWalker(table, NodeFilter.SHOW_TEXT);
     const texts: Text[] = [];
     for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
-      texts.push(node as Text);
+      if (node.parentElement?.style.whiteSpace !== 'nowrap') texts.push(node as Text);
     }
-    for (const text of texts) {
-      if (text.parentElement?.style.whiteSpace === 'nowrap') continue;
+    return texts;
+  };
+
+  // A text with its spaced digit groups and signs joined. Only spaces change, so
+  // it is as long as it was.
+  const joinedOf = (data: string): string =>
+    data
+      .replace(/(?<=\d) (?=\d{3}(?!\d))/gu, '\u00a0')
+      .replace(/(?<=\d) (?=[\p{Sc}%‰])/gu, '\u00a0')
+      .replace(/(?<=\p{Sc}) (?=\d)/gu, '\u00a0');
+
+  // Whether a figure or a date is itself set on more than one line. A number
+  // whose unit takes the next line is not parted by that.
+  const parted = (table: Element): boolean =>
+    textsOf(table).some((text) => {
+      for (const match of joinedOf(text.data).matchAll(/[^\t\n\f\r ]*\d[^\t\n\f\r ]*/gu)) {
+        if (match[0].length > 24) continue;
+        const range = document.createRange();
+        range.setStart(text, match.index);
+        range.setEnd(text, match.index + match[0].length);
+        const lines = [...range.getClientRects()].filter((rect) => rect.width > 0);
+        if (new Set(lines.map((rect) => Math.round(rect.top))).size > 1) return true;
+      }
+      return false;
+    });
+
+  // Holds a figure to one line: what `joinedOf` joins, a date or a range that a
+  // line could break at a hyphen, and the whole of a cell short enough to be one
+  // figure, such as a date or a number with its unit.
+  const hold = (table: Element): void => {
+    for (const text of textsOf(table)) {
       const cell = text.parentElement?.closest('th,td')?.textContent?.trim() ?? '';
       const figure = cell.length <= 14 && /\d/u.test(cell);
-      const joined = text.data
-        .replace(/(?<=\d) (?=\d{3}(?!\d))/gu, '\u00a0')
-        .replace(/(?<=\d) (?=[\p{Sc}%‰])/gu, '\u00a0')
-        .replace(/(?<=\p{Sc}) (?=\d)/gu, '\u00a0')
-        .replace(figure ? /(?<=\S) (?=\S)/gu : /(?!)/gu, '\u00a0');
+      const joined = joinedOf(text.data).replace(figure ? /(?<=\S) (?=\S)/gu : /(?!)/gu, '\u00a0');
       if (joined !== text.data) text.data = joined;
       const parts = joined.split(/([^\t\n\f\r ]*\d[^\t\n\f\r ]*)/u);
       if (!parts.some((part, index) => index % 2 === 1 && /[-–/]/u.test(part))) continue;
@@ -93,6 +119,11 @@ export function fitStill(marks: readonly [string, string], levels: number, css: 
       for (const cell of row.cells) {
         const name = cell.getAttribute('data-label') ?? heads[column] ?? '';
         cell.setAttribute('data-ak-label', name);
+        // A value of many words, or of one long one, takes the card's width.
+        const value = cell.textContent?.trim() ?? '';
+        if (value.length > 40 || /[^ \t\n\f\r]{17}/u.test(value)) {
+          cell.setAttribute('data-ak-long', '');
+        }
         column += cell.colSpan;
       }
     }
@@ -102,10 +133,14 @@ export function fitStill(marks: readonly [string, string], levels: number, css: 
     const table = wrap.querySelector('table');
     // A closed panel has no size to fit to, and is not in the picture.
     if (table === null || wrap.clientWidth === 0) continue;
+    let held = false;
     for (let level = 0; level <= levels; level += 1) {
-      if (level === 2) hold(table);
       if (level === levels) label(table);
       wrap.setAttribute(mark, String(level));
+      if (!held && (level >= 2 || parted(table))) {
+        hold(table);
+        held = true;
+      }
       if (!over(wrap)) break;
     }
   }

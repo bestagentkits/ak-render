@@ -18,7 +18,10 @@ export const TABLE_MARKUP = 'class="ak-table-wrap';
 export const TABLE_MARKS = [STILL_FIT, PAPER_FIT] as const;
 
 /** The last level, at which each row stacks into a card of labelled values. */
-export const TABLE_LEVELS = 4;
+export const TABLE_LEVELS = 5;
+
+// The level before the last, at which a table a little too wide sits smaller.
+const COMPACT = TABLE_LEVELS - 1;
 
 // Columns narrower than the page on a window that is not a phone's. Each stands
 // beside another only from the window width it is listed with.
@@ -41,6 +44,17 @@ const tightened = (wrap: string): string =>
     `${wrap} .ak-badge{gap:.3em;padding-inline:.4em;font-size:.6rem}`,
     `${wrap} .ak-dt-sort-icon{display:none}`,
     `${wrap} :is(meter,svg){max-width:100%}`,
+  ].join('');
+
+// The last step before rows stack: smaller type, with no cell's text under 12px.
+// Its selector outranks `tightened`'s, whose sizes it takes back.
+const compacted = (wrap: string): string =>
+  [
+    `${wrap} table{font-size:max(.75rem,.8em)}`,
+    `${wrap} :is(.ak-badge,.ak-bench-pct,.ak-bench-better){font-size:.75rem}`,
+    `${wrap} code{font-size:max(.75rem,.86em)}`,
+    // A right-aligned figure needs the extra room only where words start beside it.
+    `${wrap} tr>.ak-num:has(+:not(.ak-num)){padding-inline-end:.75rem}`,
   ].join('');
 
 // The fallback where nothing was measured: wrap at spaces.
@@ -68,6 +82,8 @@ function levels(page: string, mark: string): string {
   const wraps = at(0, 1);
   const tight = at(0, 1, 2);
   const card = only(TABLE_LEVELS);
+  // A row with no header of its own is titled by its first cell.
+  const title = `${card} tr:not(:has(>th))>td:first-child`;
   const body = `${card} :is(tbody,tfoot)`;
   const row = `${body} tr:not([hidden],[data-ak-dt-miss])`;
   return [
@@ -80,15 +96,18 @@ function levels(page: string, mark: string): string {
     `${tight} thead tr>th{font-size:.69rem;letter-spacing:0}`,
     `${only(3)} tr>.ak-num:not(:last-child){padding-inline-end:1rem}`,
     `${tight} meter{width:3em}${tight} .ak-dt-spark{width:3.5em}`,
+    compacted(`${only(COMPACT)}[${mark}]`),
     `${card}{position:relative;overflow:visible}`,
     `${card} table,${body},${body} tr>*{display:block;width:auto;min-width:0}`,
     `${card} thead{position:absolute;width:1px;height:1px;margin:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}`,
-    `${row}{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,11rem),1fr));gap:${UNIT(1)} ${UNIT(2)};padding:${UNIT(1.5)} ${UNIT(2)};border-bottom:var(--ak-border-width) solid var(--ak-color-border)}`,
+    `${row}{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,8rem),1fr));gap:${UNIT(1)} ${UNIT(2)};padding:${UNIT(1.5)} ${UNIT(2)};border-bottom:var(--ak-border-width) solid var(--ak-color-border)}`,
     `${card} table > :last-child tr:last-child{border-bottom:0}`,
     `${cells(card)}{padding:0;border:0!important;text-align:left;overflow-wrap:break-word;box-shadow:none!important}`,
-    `${card} tr>th[scope="row"]{grid-column:1/-1;font-family:var(--ak-font-heading)}`,
+    `${card} tr>th[scope="row"],${title}{grid-column:1/-1;font-family:var(--ak-font-heading)}`,
+    `${title}{font-size:1.05em;font-weight:600}`,
+    `${card} tr>td[data-ak-long]{grid-column:1/-1}`,
     `${card} tr>td::before{content:attr(data-ak-label);display:block;max-width:none;margin-bottom:.2em;text-align:left;font-family:var(--ak-font-mono);font-size:.69rem;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--ak-color-text-muted)}`,
-    `${card} tr>td[data-ak-label=""]::before{display:none}`,
+    `${card} tr>td[data-ak-label=""]::before,${title}::before{display:none}`,
   ].join('');
 }
 
@@ -112,6 +131,8 @@ const SCREEN = `html[${STILL_MARK}] .ak-main`;
 const PAPER = 'html:root .ak-main';
 
 export const TABLE_FIT_CSS = [
+  // A date is read as one thing, so a column is never narrower than it.
+  '.ak-table-wrap .ak-whole{white-space:nowrap}',
   `@media screen{${fallback('screen', SCREEN, STILL_FIT)}}`,
   `@media print{${fallback('print', PAPER, PAPER_FIT)}}`,
 ].join('');

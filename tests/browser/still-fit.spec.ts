@@ -1,3 +1,4 @@
+import { execFileSync, spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -388,4 +389,187 @@ test('a picture taken without the exporter in the loop is fitted by the page its
   const seen = await page.evaluate(splitWords);
   expect(seen.split.filter((word) => /\d/u.test(word))).toEqual([]);
   expect(seen.hidden).toBeLessThanOrEqual(1);
+});
+
+const TOTALS = {
+  type: 'table',
+  title: 'Yearly totals',
+  columns: ['Service', 'Region', 'Requests', 'Cost', 'Revenue', 'Margin', 'Owner'],
+  rows: [
+    [
+      'Snapshot runtime',
+      'Europe west',
+      '1 250 000',
+      '2 480 000',
+      '3 905 000',
+      '1 425 000',
+      'Platform team',
+    ],
+    ['Pool prewarming', 'Asia south', '980 000', '1 060 000', '2 210 000', '1 150 000', 'Delivery'],
+  ],
+};
+
+for (const preset of ['editorial', 'newspaper', 'executive-report', 'swiss-clean']) {
+  test(`spaced figures stay on one line in a fitted table (${preset})`, async ({ page }) => {
+    test.setTimeout(90_000);
+    const html = compile(page_([TOTALS], preset) as never).html;
+    for (const [format, width] of [
+      ['png', 768],
+      ['pdf', PAPER],
+    ] as const) {
+      const seen = await captured(page, `totals-${preset}`, html, wideTables, width, format);
+      expect(seen.broken, format).toEqual([]);
+      expect(Math.max(...seen.hidden), format).toBeLessThanOrEqual(1);
+    }
+    // The page as it is read parts no figure either.
+    await page.setViewportSize({ width: PAPER, height: 900 });
+    await page.emulateMedia({ media: 'screen', reducedMotion: 'reduce' });
+    await page.goto(`file://${workspace.write(`totals-read-${preset}`, html)}`, {
+      waitUntil: 'load',
+    });
+    await page.evaluate(() => document.fonts.ready.then(() => undefined));
+    expect((await page.evaluate(wideTables)).broken).toEqual([]);
+  });
+}
+
+const REASON =
+  'The pool was warmed before the second pass, so the first pass is left out of this count and only the settled runs are compared.';
+const CHANGES = {
+  type: 'table',
+  title: 'Changes',
+  columns: ['Change', 'Reason', 'Recorded', 'Impact', 'Follow up', 'Owner'],
+  rows: [
+    ['Snapshot runtime rollout to every region', REASON, '2026-11-03', REASON, REASON, 'Platform'],
+    ['Pool prewarming in the busiest region', REASON, '2026-11-17', REASON, REASON, 'Delivery'],
+  ],
+};
+
+for (const preset of ['terminal-mono', 'blueprint']) {
+  test(`a date stays whole in a table that fits its column (${preset})`, async ({ page }) => {
+    const html = compile(page_([CHANGES], preset) as never).html;
+    const seen = await captured(page, `changes-${preset}`, html, splitWords, 1440);
+    expect(seen.split.filter((word) => /\d/u.test(word))).toEqual([]);
+    expect(seen.hidden).toBeLessThanOrEqual(1);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.emulateMedia({ media: 'screen', reducedMotion: 'reduce' });
+    await page.goto(`file://${workspace.write(`changes-read-${preset}`, html)}`, {
+      waitUntil: 'load',
+    });
+    await page.evaluate(() => document.fonts.ready.then(() => undefined));
+    expect((await page.evaluate(splitWords)).split.filter((word) => /\d/u.test(word))).toEqual([]);
+  });
+}
+
+/** The shape of the first table, the size of its words and what it split. */
+const firstTable = () => {
+  const wrap = document.querySelector('.ak-table-wrap') as HTMLElement;
+  const sized = (selector: string) =>
+    Math.min(
+      ...[...wrap.querySelectorAll(selector)]
+        .filter((node) => [...node.childNodes].some((child) => child.textContent?.trim()))
+        .map((node) => Number.parseFloat(getComputedStyle(node).fontSize)),
+    );
+  const split: string[] = [];
+  for (const cell of wrap.querySelectorAll('th,td')) {
+    const walker = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+      for (const match of (node.textContent ?? '').matchAll(/[^\t\n\f\r ]*\d[^\t\n\f\r ]*/gu)) {
+        const range = document.createRange();
+        range.setStart(node, match.index);
+        range.setEnd(node, match.index + match[0].length);
+        const tops = new Set(
+          [...range.getClientRects()]
+            .filter((rect) => rect.width > 0)
+            .map((rect) => Math.round(rect.top)),
+        );
+        if (tops.size > 1) split.push(match[0]);
+      }
+    }
+  }
+  return {
+    row: getComputedStyle(wrap.querySelector('tbody tr') as Element).display,
+    hidden: wrap.scrollWidth - wrap.clientWidth,
+    body: sized('tbody :is(td,th), tbody :is(td,th) *'),
+    head: sized('thead th'),
+    split,
+  };
+};
+
+test('a table a little wider than the sheet sits smaller rather than stacking', async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  const html = compile(readFileSync(`${pagesDir}/data-tables.yaml`, 'utf8')).html;
+  const seen = await captured(page, 'runs', html, firstTable, PAPER, 'pdf', pagesDir);
+  expect(seen.row).toBe('table-row');
+  expect(seen.hidden).toBeLessThanOrEqual(1);
+  expect(seen.body).toBeGreaterThanOrEqual(12);
+  expect(seen.head).toBeGreaterThanOrEqual(11);
+  expect(seen.split).toEqual([]);
+  if (spawnSync('pdfinfo', ['-v']).error === undefined) {
+    const info = execFileSync('pdfinfo', [join(workspace.dir(), 'runs.pdf')], {
+      encoding: 'utf8',
+    });
+    expect(Number(/^Pages:\s+(\d+)/mu.exec(info)?.[1])).toBeLessThanOrEqual(5);
+  }
+});
+
+test('a table far wider than the sheet still stacks', async ({ page }) => {
+  const columns = Array.from({ length: 12 }, (_, at) => `Throughput ${at + 1}`);
+  const rows = [columns.map(() => '61,500 requests')];
+  const html = compile(page_([{ type: 'table', columns, rows }]) as never).html;
+  const seen = await captured(page, 'far-wider', html, firstTable, PAPER, 'pdf');
+  expect(seen.row).toBe('grid');
+  expect(seen.hidden).toBeLessThanOrEqual(1);
+});
+
+const SERVICES = {
+  type: 'table',
+  title: 'Services',
+  columns: ['Service', 'Region', 'Requests', 'Errors', 'Cost', 'Owner'],
+  rows: [
+    ['Snapshot runtime', 'Frankfurt', '1 250 000', '0.02%', '2 480 USD', 'Infrastructure'],
+    ['Pool prewarming', 'Singapore', '980 000', '0.11%', '1 060 USD', 'Observability'],
+  ],
+};
+
+/** How each stacked card sets its first cell and the pairs under it. */
+const cards = () =>
+  [...document.querySelectorAll('.ak-table-wrap tbody tr')].map((row) => {
+    const [title, ...rest] = [...row.children] as HTMLElement[];
+    const look = (cell: Element) => {
+      const style = getComputedStyle(cell);
+      return Number(style.fontWeight) + Number.parseFloat(style.fontSize) * 100;
+    };
+    const box = row.getBoundingClientRect();
+    const inner =
+      box.width -
+      Number.parseFloat(getComputedStyle(row).paddingLeft) -
+      Number.parseFloat(getComputedStyle(row).paddingRight);
+    return {
+      display: getComputedStyle(row).display,
+      spans: (title as HTMLElement).getBoundingClientRect().width >= inner - 1,
+      heavier: look(title as Element) > Math.max(...rest.map(look)),
+      columns: new Set(rest.map((cell) => Math.round(cell.getBoundingClientRect().left))).size,
+      values: rest.length,
+    };
+  });
+
+test('a phone card is titled by its first cell and stands its pairs two across', async ({
+  page,
+}) => {
+  const html = compile(page_([SERVICES]) as never).html;
+  const seen = await captured(page, 'cards', html, cards, 390);
+  expect(seen).toEqual(
+    Array.from({ length: 2 }, () => ({
+      display: 'grid',
+      spans: true,
+      heavier: true,
+      columns: 2,
+      values: 5,
+    })),
+  );
+  const words = await captured(page, 'cards-words', html, splitWords, 390);
+  expect(words.split).toEqual([]);
+  expect(words.hidden).toBeLessThanOrEqual(1);
 });
