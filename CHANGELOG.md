@@ -149,9 +149,13 @@ Release mechanics and the compatibility contract live in
   a narrow drawing in a canvas wider than it, it now starts in line with the
   title instead of standing centred (a ring stays centred). The
   `minimal` chart recipe of `data-console` and `executive-report` no longer sets
-  labels smaller than the other themes. A value label of the slim drawing is
-  left out where another point would stand as close to it as its own; the point
-  and the table still give the value. Pages with a chart change bytes.
+  labels smaller than the other themes. A value label of a line, area or scatter
+  chart, on a sheet or in a narrow or slim drawing, is shown only where it
+  stands plainly nearest its own point; a sheet may set it under the point, or
+  beside a scatter dot. The point and the table still give a value left out.
+  Names written in Japanese, Chinese, Korean or full-width letters get the room
+  those take, so they are not drawn over one another, and a long one is
+  shortened to the room there is. Pages with a chart change bytes.
 - On paper a section title and a roadmap period name stay on the sheet of what
   follows them, and so does a story headline of a `newspaper` front page on a
   portrait sheet, whose columns follow one another there. A diagram shown as a
@@ -161,8 +165,14 @@ Release mechanics and the compatibility contract live in
 - On paper a chart is held whole, so its title is never left at the foot of a
   sheet with the drawing on the next, and no sheet ends in an empty part of a
   chart. This can move more to the next sheet, so on a page with a chart an
-  accordion item is held whole too and the footer line stands closer, which
-  keeps it from taking a sheet to itself. Pages with a chart change bytes.
+  accordion item's title stays with what follows it, and the footer line stands
+  closer and takes the end of the last block with it instead of a sheet to
+  itself. Pages with a chart change bytes.
+- On paper a table keeps its header with its first row and does not cut a row,
+  and a sortable data table that runs on shows its column names again at the top
+  of each sheet instead of an empty band. A figure card of `stats` or `kpi` is
+  not cut in two, and a `stats` list of up to twelve figures is held whole.
+  Pages with a table, `stats` or `kpi` change bytes.
 - A live preview patches the first table, code panel, hero, long figure or long
   attribution of a page, and a chart moved into a column, into the frame in place
   instead of reloading it. A live frame carries those sheets, and the copy button
