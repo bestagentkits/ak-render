@@ -82,7 +82,9 @@ Release mechanics and the compatibility contract live in
   list sits in a rail or an aligned stack. A long word with no place to break in
   a stats label, a stats value, a `quote` attribution or a `newspaper` callout
   or alert no longer makes the page scroll sideways. Only pages holding text
-  that long, and `newspaper` pages, change bytes. (#547)
+  that long, and `newspaper` pages, change bytes. A currency or percent sign
+  written apart from its number, as in `12 500 000,00 €` or `62 %`, stays on
+  the number's line. (#547)
 - A headline link of a plain `digest-list` takes a tap over the first 44px of
   its item on screens up to 768px, and no word moves; the text past that can
   still be selected. An item shorter than that, such as a bare headline, grows
@@ -103,15 +105,39 @@ Release mechanics and the compatibility contract live in
   window and scrolls by itself, and stands at full height in print and in PNG
   export. A short column sticks as before. Only pages with one of these two
   blocks change bytes. (#554)
-- A PNG export of a whole page no longer cuts off code, roadmaps, wide tables
-  or a long contents list. In the picture long code lines wrap, a roadmap takes
-  the width it has (in a side column, one with three or more periods is listed
-  by period), the strip of a narrow `rail-layout` stacks, a table takes the
-  width of its column (on a phone and in narrow columns its columns share that
-  width in smaller type), and the contents list stands at full height. Long code
-  lines and tables also stay in their columns on paper. Reading the page is
-  unchanged. Pages with code, a table, a roadmap, a contents list or a
-  `sidebar-layout`, `main-aside` or `rail-layout` change bytes. (#555)
+- A PNG export of a whole page no longer cuts off code, roadmaps, tables,
+  kanban boards, diagram flows or a long contents list. Before a PNG or local
+  PDF export, and before `audit-ui` evidence, each table, board and flow is
+  measured, and one that fits is captured as it reads. A table that does not
+  gives up its minimum width, then wraps at spaces with figures and dates held
+  whole, then sits tighter, and only then stacks each row into a card of
+  labelled values. A board wraps its columns, and a flow that does not fit in a
+  row, or whose edge labels would lie over its nodes, runs top to bottom. Also
+  in the picture, long code lines wrap, including in a block with `motion`, a
+  roadmap takes the width it has (in a side column, one with three or more
+  periods is listed by period), the strip of a narrow `rail-layout` stacks and
+  the contents list stands at full height. The layout rules for a measured
+  table or board come with the exporter, not with the page. A table nothing
+  measured, printed from a browser or exported to PDF by the cloud service,
+  wraps, and in a narrow column or with many columns shares the width evenly.
+  Reading the page is unchanged. Pages with code, a table, a roadmap, a
+  contents list or a `sidebar-layout`, `main-aside` or `rail-layout` change
+  bytes. (#555)
+- On paper, long code lines and tables stay in their columns, and the blocks of
+  a side column or a rail follow one another at the full width of the sheet,
+  none laid over another where a page ends, with a figure or callout there kept
+  on one page. Pages with a `sidebar-layout`, `main-aside` or `rail-layout`
+  change bytes. (#555)
+- A chart in a column of a layout (the rail of `rail-layout`, the side of
+  `main-aside` or `sidebar-layout`, the rail, secondary or aside of
+  `editorial-layout`, or a `grid` or `bento` of several columns) also carries a
+  slim drawing, used under 267px, so its lettering is 9px or larger where it
+  was as small as 5px. In the strip of a narrow `rail-layout` such a chart is at least
+  18rem wide, or 85% of a narrower strip. Only pages with such a chart change
+  bytes.
+- A live preview patches the first table, code panel, hero, long figure or long
+  attribution of a page into the frame in place instead of reloading it. A live
+  frame carries those sheets from the start.
 - A hero with a very long word in its eyebrow or description no longer scrolls a
   phone page sideways or loses the end of the word. A short phrase in a stats
   value, such as "light + dark", now wraps only at its spaces: where a narrow

@@ -408,7 +408,9 @@ that cannot install Node or need a URL to hand someone.
 tools. `render`, `compose` and `publish` write the HTML to disk
 and returns only a summary, so the page never enters the agent's context.
 `export` writes PNG, PDF or (deck) PPTX with a local browser, and `show: true`
-returns the picture, so the agent can look at its page.
+returns the picture, so the agent can look at its page. A picture or a sheet
+cannot be scrolled, so the export measures a page's tables, boards and flows and
+lays out differently only the ones that do not fit.
 
 ```json
 {
