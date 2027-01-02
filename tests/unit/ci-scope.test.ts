@@ -73,6 +73,7 @@ describe('ci-scope', () => {
       package: true,
     });
     expect(scope(['.github/workflows/release.yml']).browser).toBe(false);
+    expect(scope(['.github/workflows/browser-tests.yml']).browser).toBe(true);
   });
 
   it('runs the compile comparison only for compile-path and benchmark changes', () => {
