@@ -87,6 +87,7 @@ export const CORE_LIFECYCLES: Readonly<Record<CoreRuntimeFeature, LiveLifecycle>
   'chart-highlight': 'static',
   'stat-link': 'static',
   'stat-fit': 'static',
+  'stat-hold': 'static',
   'quote-break': 'static',
   'code-wrap': 'static',
   'table-fit': 'static',

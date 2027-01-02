@@ -12,7 +12,9 @@ import { browserWorkspace } from './browser-workspace.js';
 /**
  * A sheet of paper ends where it ends. A chart goes to the next one whole, so
  * its title never stays behind, and the title of a printed tab panel or
- * accordion item goes with what it holds.
+ * accordion item goes with what it holds. The page's last line stays with what
+ * it closes, no table or figure card is left as an empty part at a sheet's
+ * foot, and a table that runs on says what its columns hold again.
  */
 
 const workspace = browserWorkspace('paper-page-breaks');
@@ -23,6 +25,14 @@ const hasPoppler = spawnSync('pdftotext', ['-v']).error === undefined;
 /** Width and height of an A4 sheet inside the exporter's margins, in CSS pixels. */
 const PAPER = 673;
 const SHEET = 986;
+
+/** Every page's colophon says what compiled it. */
+const COMPILER = '@bestagentkits/render';
+
+const paragraph = (at: number, sentences: number) => ({
+  type: 'text',
+  text: `Paragraph ${at + 1}. ${'The renderer walks the tree and writes each block in turn. '.repeat(sentences)}`,
+});
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const bars = (title: string) => ({
@@ -108,6 +118,37 @@ const front = (preset: string) => ({
   ],
 });
 
+/** A report whose sources come to the foot of a sheet. */
+const sources = (paragraphs: number, items: number) => ({
+  version: 1,
+  meta: { title: 'Tail' },
+  blocks: [
+    {
+      type: 'chart',
+      kind: 'bar',
+      title: 'Before the sources',
+      labels: ['a', 'b', 'c'],
+      series: [{ label: 'x', values: [1, 2, 3] }],
+    },
+    ...Array.from({ length: paragraphs }, (_, at) => paragraph(at, 3)),
+    {
+      type: 'section',
+      title: 'Sources',
+      blocks: [
+        {
+          type: 'references',
+          items: Array.from({ length: items }, (_, at) => ({
+            id: `s${at}`,
+            title: `Source ${at + 1}`,
+            source: 'Desk',
+            year: 2026,
+          })),
+        },
+      ],
+    },
+  ],
+});
+
 const SPECS: readonly (readonly [string, () => unknown])[] = [
   ...[
     'fixtures/pages/charts-v2.yaml',
@@ -116,20 +157,26 @@ const SPECS: readonly (readonly [string, () => unknown])[] = [
     'fixtures/pages/all-components.yaml',
     'src/recipes/page-recipes/benchmark-report.yaml',
     'src/recipes/page-recipes/research-report.yaml',
+    'fixtures/editorial-rubric/corpus/vi-report-table-chart.yaml',
   ].map((file) => [file, () => parse(readFileSync(join(root, file), 'utf8'))] as const),
   ['a newspaper front page', () => front('newspaper')],
+  ['a report ending in three sources', () => sources(14, 3)],
+  ['a report ending in one source', () => sources(16, 1)],
   ['a swiss-clean front page', () => front('swiss-clean')],
 ];
 
 const titles = () => ({
-  charts: [...document.querySelectorAll('.ak-main .ak-chart > figcaption')].map(
-    (node) => node.textContent ?? '',
-  ),
+  charts: [...document.querySelectorAll('.ak-main .ak-chart > figcaption')].map((node) => ({
+    title: node.textContent ?? '',
+    // The card's last line, in the page's language.
+    data: node.parentElement?.querySelector('summary')?.textContent ?? '',
+  })),
   panels: [
     ...document.querySelectorAll(
       '.ak-main :is(.ak-tab-panel-title, .ak-accordion > details > summary)',
     ),
   ].map((node) => node.textContent ?? ''),
+  colophon: document.querySelector('.ak-colophon')?.textContent ?? '',
 });
 
 // Spacing and case differ between the page and the text read back from a sheet.
@@ -159,10 +206,10 @@ for (const [at, [name, spec]] of SPECS.entries()) {
     );
     const split: string[] = [];
     let cursor = 0;
-    for (const title of on?.charts ?? []) {
+    for (const { title, data } of on?.charts ?? []) {
       const start = lines.findIndex((l, i) => i >= cursor && l.text.includes(key(title)));
       // A chart's card ends at its data table's summary.
-      const end = lines.findIndex((l, i) => i > start && l.text.includes('chartdatatable'));
+      const end = lines.findIndex((l, i) => i > start && l.text.includes(key(data)));
       expect(start, title).toBeGreaterThanOrEqual(0);
       expect(end, title).toBeGreaterThan(start);
       if (lines[start]?.sheet !== lines[end]?.sheet) {
@@ -177,7 +224,11 @@ for (const [at, [name, spec]] of SPECS.entries()) {
     }
     // Charts held whole move what follows them; the colophon still ends a sheet
     // of content and is never left one to itself.
-    if (pages.at(-1)?.[0]?.includes('generatedby')) split.push('the last sheet is the colophon');
+    const colophon = key(on?.colophon ?? '');
+    expect(colophon).toContain(COMPILER);
+    if (colophon.includes(pages.at(-1)?.join('') ?? '')) {
+      split.push('the last sheet is the colophon');
+    }
     expect(on?.charts.length).toBeGreaterThan(0);
     expect(split).toEqual([]);
 
@@ -193,5 +244,180 @@ for (const [at, [name, spec]] of SPECS.entries()) {
       })),
     );
     expect(cards.filter((card) => card.inside !== 'avoid' || card.height > SHEET)).toEqual([]);
+  });
+}
+
+/** The sheets of a page as the exporter prints it. */
+async function printed(html: string, name: string): Promise<string[][]> {
+  const out = join(workspace.dir(), `${name}.pdf`);
+  await exportPage({ html, format: 'pdf', out, baseDir: pagesDir });
+  return sheets(out);
+}
+
+const fromFile = (file: string) =>
+  compile(parse(readFileSync(join(root, file), 'utf8')) as never).html;
+
+/** Sheets that hold `head` without `first`, which has to follow it. */
+/** The sheets that hold `head` and none of the things it heads. */
+const parted = (pages: readonly string[][], head: string, ...headed: readonly string[]) =>
+  pages.flatMap((lines, at) => {
+    const text = lines.join('');
+    return text.includes(key(head)) && !headed.some((part) => text.includes(key(part)))
+      ? [`"${head}" without "${headed[0]}" on sheet ${at + 1}`]
+      : [];
+  });
+
+test('an item of an accordion is not held whole, only its title to what follows', async () => {
+  test.skip(!hasPoppler, 'needs pdftotext');
+  const titles = [1, 2, 3].map((at) => `Question number ${at}`);
+  const html = compile({
+    version: 1,
+    meta: { title: 'Questions' },
+    blocks: [
+      {
+        type: 'chart',
+        kind: 'bar',
+        title: 'Small chart',
+        labels: ['a', 'b', 'c'],
+        series: [{ label: 'x', values: [1, 2, 3] }],
+      },
+      ...Array.from({ length: 4 }, (_, at) => paragraph(at, 6)),
+      {
+        type: 'accordion',
+        items: titles.map((title) => ({
+          title,
+          blocks: Array.from({ length: 12 }, (_, at) => paragraph(at, 6)),
+        })),
+      },
+    ],
+  } as never).html;
+  const pages = await printed(html, 'questions');
+  // Items held whole took a sheet each and left the one before them empty.
+  expect(pages.length).toBeLessThanOrEqual(7);
+  const full = Math.max(...pages.map((lines) => lines.length));
+  expect(pages.slice(0, -1).filter((lines) => lines.length < full / 2)).toEqual([]);
+  expect(pages.filter((lines) => titles.map(key).includes(lines.at(-1) ?? ''))).toEqual([]);
+});
+
+const service = (count: number) => ({
+  type: 'stats',
+  title: 'Availability',
+  items: Array.from({ length: count }, (_, at) => ({
+    label: `Service ${at + 1}`,
+    value: at === 0 ? '99.97%' : `99.${at}%`,
+  })),
+});
+
+const HELD: readonly (readonly [string, unknown, string, string])[] = [
+  [
+    'a table',
+    {
+      type: 'table',
+      title: 'Scenario summary',
+      columns: ['Scenario', 'Probability'],
+      rows: [
+        ['Bear', '25%'],
+        ['Base', '50%'],
+        ['Bull', '25%'],
+      ],
+    },
+    'Scenario summary',
+    'Bear',
+  ],
+  ['three figures', service(3), 'Availability', '99.97%'],
+  ['thirty figures', service(30), 'Availability', '99.97%'],
+  [
+    'two indicators',
+    {
+      type: 'kpi',
+      title: 'Totals',
+      items: [
+        { label: 'Requests', value: '402k', delta: '+6.4%', trend: 'up' },
+        { label: 'Errors', value: '0.14%' },
+      ],
+    },
+    'Totals',
+    '402k',
+  ],
+];
+
+// Lead-ins that bring each block to the foot of the first or the second sheet.
+const FOOT = [13, 14, 32];
+
+for (const [name, block, head, first] of HELD) {
+  test(`no empty part of ${name} is left at the foot of a sheet`, async () => {
+    test.skip(!hasPoppler, 'needs pdftotext');
+    test.setTimeout(90_000);
+    const found: string[] = [];
+    for (const lead of FOOT) {
+      const blocks = Array.from({ length: lead }, (_, at) => ({
+        type: 'text',
+        text: `Filler line ${at + 1}.`,
+      }));
+      const html = compile({
+        version: 1,
+        meta: { title: 'Holds' },
+        blocks: [...blocks, block],
+      } as never).html;
+      const pages = await printed(html, `held-${lead}`);
+      found.push(...parted(pages, head, first).map((fault) => `${lead} lines: ${fault}`));
+    }
+    expect(found).toEqual([]);
+  });
+}
+
+test('the reports keep their table headers and figure cards with what they head', async () => {
+  test.skip(!hasPoppler, 'needs pdftotext');
+  const investment = await printed(
+    fromFile('fixtures/compose/investment-report.spec.yaml'),
+    'investment',
+  );
+  // The table runs over, and each sheet its header is on holds one of its rows.
+  expect(
+    parted(investment, 'Probability', 'Europe slips a year', 'Base50%', 'Second 3PL rollout'),
+  ).toEqual([]);
+  const dashboard = await printed(fromFile('fixtures/pages/complex-dashboard.yaml'), 'complex');
+  expect(parted(dashboard, 'Availability, week 39', '99.97%')).toEqual([]);
+});
+
+const tables = () =>
+  [...document.querySelectorAll('.ak-data-table table')].map((table) => ({
+    columns: [...table.querySelectorAll('thead th')].map((cell) => cell.textContent ?? ''),
+    rows: [...table.querySelectorAll('tbody tr')].map((row) =>
+      [...row.children]
+        .slice(0, 3)
+        .map((cell) => cell.textContent ?? '')
+        .join(''),
+    ),
+  }));
+
+for (const file of [
+  'fixtures/pages/data-tables.yaml',
+  'src/recipes/page-recipes/benchmark-report.yaml',
+]) {
+  test(`a data table that runs on names its columns again in ${file}`, async ({ page }) => {
+    test.skip(!hasPoppler, 'needs pdftotext');
+    const html = fromFile(file);
+    const out = join(workspace.dir(), 'running.pdf');
+    const [on] = await atEveryPrint(page, tables, () =>
+      exportPage({ html, format: 'pdf', out, baseDir: pagesDir }),
+    );
+    const pages = sheets(out).map((lines) => lines.join(''));
+    const unnamed: string[] = [];
+    let running = 0;
+    for (const table of on ?? []) {
+      const columns = key(table.columns.join(''));
+      const holding = pages.flatMap((text, at) =>
+        table.rows.some((row) => text.includes(key(row))) ? [at] : [],
+      );
+      if (holding.length > 1) running += 1;
+      unnamed.push(
+        ...holding
+          .filter((at) => !(pages[at] ?? '').includes(columns))
+          .map((at) => `${columns} missing on sheet ${at + 1}`),
+      );
+    }
+    expect(running).toBeGreaterThan(0);
+    expect(unnamed).toEqual([]);
   });
 }

@@ -81,6 +81,7 @@ import { recipeCss } from './recipe-styles.js';
 import { buildRuntime, needsLiveRegion } from './runtime.js';
 import { sectionLinker } from './section-links.js';
 import { SIGNAL_MARKUP } from './signals.js';
+import { STAT_HOLD_MARKUP } from './stat-hold.js';
 import { STAT_LINK_MARKUP } from './stat-link.js';
 import {
   STORY_CHART_MARKUP,
@@ -257,6 +258,7 @@ const FEATURE_ORDER: readonly RuntimeFeature[] = [
   'chart-highlight',
   'stat-link',
   'stat-fit',
+  'stat-hold',
   'quote-break',
   'code-wrap',
   'table-fit',
@@ -269,6 +271,7 @@ const FEATURE_ORDER: readonly RuntimeFeature[] = [
  */
 const LATE_FEATURES: readonly RuntimeFeature[] = [
   'stat-fit',
+  'stat-hold',
   'quote-break',
   'code-wrap',
   'table-fit',
@@ -865,6 +868,7 @@ export function compile(spec: unknown, options: RenderOptions = {}): CompileResu
     [HIGHLIGHT_MARKUP, 'chart-highlight'],
     [STAT_LINK_MARKUP, 'stat-link'],
     [STAT_FIT_MARKUP, 'stat-fit'],
+    [STAT_HOLD_MARKUP, 'stat-hold'],
     [QUOTE_BREAK_MARKUP, 'quote-break'],
     [CODE_MARKUP, 'code-wrap'],
     [TABLE_MARKUP, 'table-fit'],

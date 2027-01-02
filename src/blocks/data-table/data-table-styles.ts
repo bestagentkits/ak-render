@@ -84,9 +84,11 @@ ${ROOT} .ak-dt-search input{min-height:44px}}`;
 // stacked cards that frame is a second box, so it has to lose.
 const UNFRAMED = `@media screen and (max-width:560px){${ROOT} .ak-table-wrap{border:0!important;border-radius:0!important;box-shadow:none!important;background:none!important}}`;
 
-const NARROW = `@media (max-width:768px) and (min-width:561px){${ROOT}[data-ak-table-ready] thead th{padding-top:0;padding-bottom:0}${ROOT} .ak-dt-sort{min-height:44px}${ROOT} .ak-dt-search input{min-height:44px}}`;
+const NARROW = `@media screen and (max-width:768px) and (min-width:561px){${ROOT}[data-ak-table-ready] thead th{padding-top:0;padding-bottom:0}${ROOT} .ak-dt-sort{min-height:44px}${ROOT} .ak-dt-search input{min-height:44px}}`;
 
-const PRINT = `@media print{${ROOT} .ak-dt-tools,${ROOT} .ak-dt-empty,${ROOT} .ak-dt-sort-icon{display:none!important}${ROOT} tbody tr[data-ak-dt-miss]{display:table-row!important}${ROOT} thead th{position:static!important}${ROOT} tbody tr{break-inside:avoid}}`;
+// A button is set as one box, which a heading repeated on a later sheet leaves
+// blank, so on paper its text stands in the cell itself.
+const PRINT = `@media print{${ROOT} .ak-dt-tools,${ROOT} .ak-dt-empty,${ROOT} .ak-dt-sort-icon{display:none!important}${ROOT} tbody tr[data-ak-dt-miss]{display:table-row!important}${ROOT} thead th{position:static!important}${ROOT} thead .ak-dt-sort{display:contents}${ROOT} tbody tr{break-inside:avoid}}`;
 
 // The rollup total sits in <tfoot>, outside sorting and filtering, set off by a heavier rule.
 const TOTAL = `${ROOT} tfoot tr > *{font-weight:600}

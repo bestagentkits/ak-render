@@ -138,6 +138,8 @@ export const TABLE_FIT_CSS = [
   '.ak-table-wrap .ak-whole{white-space:nowrap}',
   `@media screen{${fallback('screen', SCREEN, STILL_FIT)}}`,
   `@media print{${fallback('print', PAPER, PAPER_FIT)}}`,
+  // No row is cut, and a header is never the last thing on a sheet.
+  '@media print{.ak-table-wrap thead{break-after:avoid}.ak-table-wrap tbody tr{break-inside:avoid}.ak-table-wrap tbody tr:first-child{break-before:avoid}}',
 ].join('');
 
 /** The layout of each recorded level, which the exporter adds to a page it fits. */

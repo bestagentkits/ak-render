@@ -101,6 +101,7 @@ export const CORE_RUNTIME_FEATURES = [
   'chart-highlight',
   'stat-link',
   'stat-fit',
+  'stat-hold',
   'quote-break',
   'code-wrap',
   'table-fit',

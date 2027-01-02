@@ -33,6 +33,7 @@ const SHEETS = [
   '.ak-bs-rail',
   '.ak-digest[data-ak-digest="highlights"]',
   '.ak-stats[data-ak-fit]{',
+  '.ak-stats:not(:has(>:nth-child(13))){',
   '.ak-quote cite[data-ak-break]{',
   '.ak-digest[data-ak-linked="digest"]',
   'html[data-ak-still] .ak-code pre{',
