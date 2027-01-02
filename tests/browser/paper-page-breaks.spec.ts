@@ -701,6 +701,53 @@ test('a night band that ends a page with charts keeps its ground on paper', asyn
   expect(band.ground).toContain('gradient');
 });
 
+/** Seventeen figures too long for a third of a sheet, under a hero. */
+const longFigures = () =>
+  compile({
+    version: 1,
+    meta: { title: 'Wide' },
+    theme: { preset: 'executive-report' },
+    blocks: [
+      { type: 'hero', title: 'List of figures' },
+      {
+        type: 'stats',
+        items: Array.from({ length: 17 }, (_, at) => ({
+          label: `Figure ${at + 1}`,
+          value: `$${(1_000_000 + at * 37_137).toLocaleString('en-US')} million`,
+        })),
+      },
+    ],
+  } as never).html;
+
+// Pages without a chart, each with the most sheets its content needs.
+const FOOTED: readonly (readonly [string, () => string, number])[] = [
+  ['a morning digest', () => fromFile('fixtures/editorial-rubric/corpus/vi-briefs-digest.yaml'), 1],
+  [
+    'an investment summary',
+    () => fromFile('fixtures/compose/investment-report-summary.spec.yaml'),
+    2,
+  ],
+  ['an annotated news page', () => fromFile('fixtures/pages/news-annotated.yaml'), 3],
+  ['seventeen long figures', longFigures, 2],
+];
+
+for (const [name, html, most] of FOOTED) {
+  test(`the footer of ${name} takes no sheet to itself`, async ({ page }) => {
+    test.skip(!hasPoppler, 'needs pdftotext');
+    test.setTimeout(90_000);
+    const out = join(workspace.dir(), 'footed.pdf');
+    const [colophon = ''] = await atEveryPrint(
+      page,
+      () => document.querySelector('.ak-colophon')?.textContent ?? '',
+      () => exportPage({ html: html(), format: 'pdf', out, baseDir: pagesDir }),
+    );
+    const pages = sheets(out);
+    expect(key(colophon)).toContain(COMPILER);
+    expect(key(colophon)).not.toContain(pages.at(-1)?.join('') ?? '');
+    expect(pages.length).toBeLessThanOrEqual(most);
+  });
+}
+
 /** How many figures stand in each row of a slide, and how far they pass its body area. */
 const slideFigures = () => {
   const frame = document.querySelector('.ak-obj-block') as HTMLElement;
@@ -752,3 +799,183 @@ test('a slide keeps a long list of figures in its screen columns on paper', asyn
     expect(paper.past, `${count} figures`).toBeLessThanOrEqual(1);
   }
 });
+
+/** A page of filler lines that ends in `block`. */
+const endingIn = (lead: number, block: unknown) =>
+  compile({
+    version: 1,
+    meta: { title: 'Ends' },
+    blocks: [
+      ...Array.from({ length: lead }, (_, at) => ({
+        type: 'text',
+        text: `Filler line ${at + 1}.`,
+      })),
+      ...[block].flat(),
+    ],
+  } as never).html;
+
+// Each block, two things in it that belong on one sheet, and a number of filler
+// lines that brings its end to a sheet's foot; two either side are tried too.
+const ENDS: readonly (readonly [string, unknown, string, string, number])[] = [
+  [
+    'a closing call to action',
+    {
+      type: 'cta',
+      title: 'Start this week',
+      text: 'One command, one file.',
+      actions: [
+        { label: 'Get started', href: 'signup' },
+        { label: 'Read the manual', href: 'docs' },
+      ],
+    },
+    'Start this week',
+    'Read the manual',
+    9,
+  ],
+  [
+    'a card',
+    {
+      type: 'card',
+      title: 'The challenge',
+      text: 'The renderer walks the tree.\n\nIt writes each block in turn.',
+    },
+    'The challenge',
+    'It writes each block in turn.',
+    13,
+  ],
+  [
+    'a callout',
+    { type: 'callout', tone: 'info', title: 'Out of scope', text: 'Hosting is left out.' },
+    'Out of scope',
+    'Hosting is left out.',
+    13,
+  ],
+  [
+    'an alert',
+    {
+      type: 'alert',
+      tone: 'warning',
+      title: 'The network is denied',
+      text: 'Remote media becomes a poster and a link, which is why neither block below is a player.',
+    },
+    'The network is denied',
+    'neither block below is a player.',
+    13,
+  ],
+  [
+    'a short block of code',
+    {
+      type: 'code',
+      language: 'yaml',
+      title: 'A block of the spec',
+      text: '- type: text\n  text: declarative only\n',
+    },
+    'A block of the spec',
+    'declarative only',
+    13,
+  ],
+  [
+    'a video and its caption',
+    {
+      type: 'video',
+      title: 'Compiler walkthrough',
+      poster: 'assets/demo-poster.svg',
+      caption: 'This is a poster and a link.',
+      src: 'https://media.example.com/walkthrough.mp4',
+      fallback: {
+        description: 'The pipeline and the artifact.',
+        linkText: 'Open the recording',
+        url: 'https://media.example.com/walkthrough',
+      },
+    },
+    'Compiler walkthrough',
+    'This is a poster and a link.',
+    8,
+  ],
+  [
+    'a month of events',
+    {
+      type: 'calendar',
+      month: '2026-10',
+      events: [{ date: '2026-10-30', title: 'Retrospective' }],
+    },
+    'October 2026',
+    'Retrospective',
+    5,
+  ],
+  [
+    'the last step',
+    {
+      type: 'steps',
+      title: 'Request flow',
+      items: [
+        { title: 'Gateway authenticates', text: 'The edge checks the key.' },
+        { title: 'Orders API validates', text: 'The body is read once.' },
+        { title: 'Event bus fans out', text: 'Every consumer gets a copy.' },
+      ],
+    },
+    'Event bus fans out',
+    'Every consumer gets a copy.',
+    9,
+  ],
+  [
+    'a hero',
+    {
+      type: 'hero',
+      eyebrow: 'Architecture review',
+      title: 'What the design supports',
+      description: 'The problem and the constraints.',
+    },
+    'Architecture review',
+    'The problem and the constraints.',
+    11,
+  ],
+  [
+    'the title of a short digest',
+    {
+      type: 'digest-list',
+      title: 'Coming up',
+      items: [{ date: '2026-01-01', title: 'The first item', text: 'One line about it.' }],
+    },
+    'Coming up',
+    'One line about it.',
+    13,
+  ],
+  [
+    'a search field',
+    { type: 'search', id: 'find', label: 'Find a block', placeholder: 'Type a name' },
+    'Find a block',
+    'Type a name',
+    14,
+  ],
+  [
+    'a callout before a closed dialog',
+    [
+      { type: 'callout', tone: 'info', title: 'Out of scope', text: 'Hosting is left out.' },
+      { type: 'dialog', id: 'more', title: 'More', ariaLabel: 'More', text: 'Nothing else.' },
+    ],
+    'Out of scope',
+    'Hosting is left out.',
+    13,
+  ],
+];
+
+for (const [at, [name, block, first, last, turn]] of ENDS.entries()) {
+  test(`${name} at the end of a page stays on one sheet with the footer`, async () => {
+    test.skip(!hasPoppler, 'needs pdftotext');
+    test.setTimeout(120_000);
+    const found: string[] = [];
+    for (const lead of [turn - 2, turn - 1, turn, turn + 1, turn + 2]) {
+      const pages = await printed(endingIn(lead, block), `ends-${at}-${lead}`);
+      const sheet = (text: string) =>
+        pages.findIndex((lines) => lines.join('').includes(key(text))) + 1;
+      if (sheet(first) !== sheet(last) || sheet(first) === 0) {
+        found.push(`${lead} lines: sheets ${sheet(first)} and ${sheet(last)}`);
+      }
+      if (pages.at(-1)?.every((line) => line.includes(key(COMPILER)))) {
+        found.push(`${lead} lines: the footer has the last sheet to itself`);
+      }
+    }
+    expect(found).toEqual([]);
+  });
+}

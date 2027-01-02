@@ -175,10 +175,15 @@ Release mechanics and the compatibility contract live in
 - On paper a chart is held whole, so its title is never left at the foot of a
   sheet with the drawing on the next, and no sheet ends in an empty part of a
   chart. This can move more to the next sheet, so on a page with a chart an
-  accordion item's title stays with what follows it, and the footer line stands
-  closer and takes the end of the last block with it instead of a sheet to
-  itself, also where the page ends in a section. Pages with a chart change
+  accordion item's title stays with what follows it. Pages with a chart change
   bytes.
+- On paper the footer line of a page stands closer and takes the end of the
+  last block with it instead of a sheet to itself, also where the page ends in
+  a section. What reads as one thing in that block, such as a card, a callout,
+  a call to action, a figure with its caption, a calendar, a list item or a
+  code or terminal panel of under twenty lines, is not cut for it, and a header
+  stays with what it opens. Long code, lists and tables run over as before.
+  Every page changes bytes; decks do not for this.
 - On paper a table keeps its header with its first row and does not cut a row,
   and a sortable data table that runs on shows its column names again at the top
   of each sheet instead of an empty band. A figure card of `stats` or `kpi` is

@@ -88,7 +88,13 @@ import {
   STORY_EXHIBIT_MARKUP,
   STORY_KPI_ATTRIBUTE,
 } from './story-exhibit-styles.js';
-import { BASE_CSS, FEATURE_CSS, SECTION_HEAD_MARKUP, SECTION_PRINT_CSS } from './styles.js';
+import {
+  BASE_CSS,
+  colophonPrintCss,
+  FEATURE_CSS,
+  SECTION_HEAD_MARKUP,
+  SECTION_PRINT_CSS,
+} from './styles.js';
 import { inverseSurfaceCss, usesInverseSurface } from './surface-styles.js';
 import { SYNTAX_TOKEN_MARKUP } from './syntax-highlight.js';
 import { TABLE_MARKUP } from './table-fit.js';
@@ -323,7 +329,8 @@ function buildCss(
   live: boolean,
   titled: boolean,
 ): string {
-  const sheets = [BASE_CSS];
+  const banded = usesInverseSurface(ir.nodes);
+  const sheets = [BASE_CSS, colophonPrintCss(banded)];
   if (titled) sheets.push(SECTION_PRINT_CSS);
   for (const feature of FEATURE_ORDER) {
     if (!features.has(feature)) continue;
@@ -346,7 +353,7 @@ function buildCss(
   if (live) sheets.push(LIVE_MOTION_CSS, LIVE_MEDIA_CSS);
   sheets.push(theme.css);
   // The night band redeclares colour tokens, so it must follow the theme sheet.
-  if (usesInverseSurface(ir.nodes)) sheets.push(inverseSurfaceCss(theme));
+  if (banded) sheets.push(inverseSurfaceCss(theme));
   sheets.push(PRINT_STILL_CSS);
   // See `motion.ts` for what each effective motion state keeps.
   return applyMotionPolicy(sheets.join('\n'), motionPolicyOf(theme.motionPolicy));

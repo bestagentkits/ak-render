@@ -118,7 +118,8 @@ async function onPaper(page: Page, name: string, spec: unknown): Promise<void> {
 test('on paper the blocks of a rail take the width of the sheet', async ({ page }) => {
   await onPaper(page, 'rail', RAIL);
   const seen = await page.evaluate(() => {
-    const sheet = document.querySelector('.ak-main')?.clientWidth ?? 0;
+    // The main column gives up its box on paper; the shell around it has no padding there.
+    const sheet = document.querySelector('.ak-shell')?.clientWidth ?? 0;
     return {
       widths: [...document.querySelectorAll('.ak-rail > *')].map((block) =>
         Math.round(sheet - block.getBoundingClientRect().width),

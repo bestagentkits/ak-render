@@ -49,13 +49,9 @@ ${SHEET_WIDE} :is(.ak-chart-bar,.ak-chart-point,.ak-chart-heat):is(:hover,:focus
  * centred. A slide has no `.ak-main` and keeps its own.
  *
  * On paper a chart is held whole, which pushes what follows it along, so on a
- * page with charts an accordion item's title is held to what follows, and the
- * colophon stands closer and keeps the last block with it. A sheet breaks
- * early for that only between siblings, so below the outline's width `.ak-main`
- * gives up its box, and so does a section the page ends in, which hands its
- * margin to its first child; a night band keeps its box, which is its ground.
- * The accordion is named by attribute, since a class selector is what tells
- * that its sheet was emitted.
+ * page with charts an accordion item's title is held to what follows. The
+ * accordion is named by attribute, since a class selector is what tells that
+ * its sheet was emitted.
  */
 export const CHART_CSS = `.ak-chart{display:flex;flex-direction:column;gap:calc(var(--ak-space-unit) * 2);background:var(--ak-fill);border:var(--ak-border-width) solid var(--ak-color-border);border-radius:var(--ak-radius-medium);padding:calc(var(--ak-space-unit) * 3);box-shadow:var(--ak-elevation-card);--ak-c0:var(--ak-color-accent);--ak-c1:var(--ak-color-info);--ak-c2:var(--ak-color-success);--ak-c3:var(--ak-color-warning);--ak-c4:var(--ak-color-danger);--ak-c5:var(--ak-color-text-muted)}
 @supports (color:oklch(from red l c h)){.ak-chart{--ak-c1:oklch(from var(--ak-color-accent) l max(c,.1) calc(h + 210));--ak-c2:oklch(from var(--ak-color-accent) l max(c,.1) calc(h + 120));--ak-c3:oklch(from var(--ak-color-accent) l max(c,.1) calc(h + 60));--ak-c4:oklch(from var(--ak-color-accent) l max(c,.1) calc(h + 290));--ak-c5:oklch(from var(--ak-color-accent) l max(c,.1) calc(h + 165))}}
@@ -171,7 +167,4 @@ ${PHONE_ROOM}}
 @media print{html .ak-chart[data-ak-kind] .ak-chart-canvas svg{min-width:0}
 .ak-chart{break-inside:avoid}
 .ak-chart figcaption{break-after:avoid}
-[class~="ak-accordion"]>details>summary{break-after:avoid}
-.ak-shell>.ak-colophon{margin-top:var(--ak-gap);break-before:avoid}}
-@media print and (max-width:1279px){.ak-shell>.ak-main,.ak-main>.ak-section:last-child:not([hidden],[data-surface]){display:contents}
-.ak-main>.ak-section:last-child:not([data-surface])>:first-child{margin-top:inherit}}`;
+[class~="ak-accordion"]>details>summary{break-after:avoid}}`;

@@ -39,6 +39,52 @@ export const SECTION_PRINT_CSS =
   '@media print{.ak-section-head{break-after:avoid;break-inside:avoid}}';
 export const SECTION_HEAD_MARKUP = 'class="ak-section-head"';
 
+/** Nothing the page shows follows it: a closed dialog takes no room. */
+const ENDS = ':not(:has(~:not(dialog)))';
+/** The page's last block. A block is named by attribute, not to pass for one the page uses. */
+const LAST = `.ak-main>:not(dialog)${ENDS}`;
+
+/** A listing this short is read as one thing. */
+const short = (block: string, line: string) =>
+  `[class~="ak-${block}"]:not(:has([class~="ak-${line}"]:nth-child(20)))`;
+
+/** What reads as one thing on paper: a card, a note, a figure, a month, an item. */
+const WHOLE = [
+  ...['cta', 'card', 'callout', 'alert', 'quote', 'calendar', 'hero', 'masthead', 'search'].map(
+    (b) => `[class~="ak-${b}"]`,
+  ),
+  'figure:not([class~="ak-terminal"])',
+  short('code', 'line'),
+  short('terminal', 'term-line'),
+  'li:not(:has(li))',
+].join(',');
+
+/** What opens something and is nothing by itself. */
+const OPENS = [
+  'h2,h3,h4,header,summary',
+  ...['code-head', 'terminal-bar', 'log-head'].map((p) => `[class~="ak-${p}"]`),
+].join(',');
+
+/**
+ * Every page ends in the colophon, and what is held whole above it can push it
+ * to a sheet of its own. On paper it stands closer and keeps the last block
+ * with it. A sheet breaks early for that only between siblings, so below the
+ * outline's width `.ak-main` gives up its box, and so does a section the page
+ * ends in, which hands its margin to its first child. On a page with a night
+ * band, a section on it keeps its box, which is its ground. Keeping the last
+ * block with the footer cuts that block, so what reads as one thing in it is
+ * not cut. A long listing or table still runs over: held whole, it would leave
+ * the sheet before it empty.
+ */
+export function colophonPrintCss(banded: boolean): string {
+  const plain = banded ? ':not([data-surface])' : '';
+  return `@media print{.ak-shell>.ak-colophon{margin-top:var(--ak-gap);break-before:avoid}
+${LAST}:is(${WHOLE}),${LAST} :is(${WHOLE}){break-inside:avoid}
+${LAST} :is(${OPENS}){break-after:avoid}}
+@media print and (max-width:1279px){.ak-shell>.ak-main,.ak-main>.ak-section${ENDS}:not([hidden])${plain}{display:contents}
+.ak-main>.ak-section${ENDS}${plain}>:first-child{margin-top:inherit}}`;
+}
+
 export const BASE_CSS = `*,*::before,*::after{box-sizing:border-box}
 :root{--ak-gap:calc(var(--ak-space-unit) * 3);--ak-transition:color var(--ak-motion-duration) var(--ak-motion-easing),background-color var(--ak-motion-duration) var(--ak-motion-easing),border-color var(--ak-motion-duration) var(--ak-motion-easing),box-shadow var(--ak-motion-duration) var(--ak-motion-easing),transform var(--ak-motion-duration) var(--ak-motion-easing),opacity var(--ak-motion-duration) var(--ak-motion-easing),text-decoration-color var(--ak-motion-duration) var(--ak-motion-easing);${TINT};${RING};--ak-fill:var(--ak-color-surface);accent-color:var(--ak-color-accent)}
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){${DARK_FILL}}}
