@@ -249,9 +249,9 @@ test('a first table and a first hero patch in place, and the page title makes wa
   const table = { type: 'table', id: 'grid', columns: ['Step'], rows: [['Build']] };
   expect(await shown(page, add(sessionId, [table]))).toBe('patch');
   const hero = { type: 'hero', id: 'intro', title: 'Release review' };
-  expect(
-    await shown(page, apply(sessionId, [{ op: 'add', path: '/blocks/0', value: hero }])),
-  ).toBe('patch');
+  expect(await shown(page, apply(sessionId, [{ op: 'add', path: '/blocks/0', value: hero }]))).toBe(
+    'patch',
+  );
   await expect(headings()).toHaveText(['Release review']);
   expect(await keysIn(frame)).toEqual(['intro', 'a', 'grid']);
   expect(await shown(page, apply(sessionId, [{ op: 'remove', path: '/blocks/@intro' }]))).toBe(

@@ -71,7 +71,10 @@ const COLUMNS = {
           title: 'Aside two',
           labels: MONTHS,
           series: [
-            { label: 'Requests', values: [120, 132, 101, 134, 190, 230, 210, 240, 260, 300, 330, 360] },
+            {
+              label: 'Requests',
+              values: [120, 132, 101, 134, 190, 230, 210, 240, 260, 300, 330, 360],
+            },
           ],
         },
         FLOW('Aside two flow'),
