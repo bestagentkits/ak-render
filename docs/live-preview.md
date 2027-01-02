@@ -252,9 +252,11 @@ unchecked.
    and the outline are separate regions. Everything else (head, CSP, stylesheet
    with its font subsets and feature sheets, runtime, theme attributes) hashes
    into the frame's **manifest**, recorded on its root element. A live frame
-   carries the style sheets that a later revision can come to need (long
-   figures and attributions, code, tables, hero text), so the first such block
-   patches in place.
+   carries what a later revision can come to need without loading anything else
+   (the sheets of long figures and attributions, code and its highlighting,
+   tables, hero text and the slim drawing of a chart moved into a column, the
+   copy button of a code panel and the announcer region), so the first such
+   block patches in place.
 2. **Fetch.** After a commit's events, the shell asks `GET …/patch` with the
    viewer's marks and the hashes its frame already holds (`have`, at most 256);
    the answer carries markup only for blocks it does not hold.

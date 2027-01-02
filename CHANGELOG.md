@@ -110,8 +110,10 @@ Release mechanics and the compatibility contract live in
   PDF export, and before `audit-ui` evidence, each table, board and flow is
   measured, and one that fits is captured as it reads. A table that does not
   gives up its minimum width, then wraps at spaces with figures and dates held
-  whole, then sits tighter, and only then stacks each row into a card of
-  labelled values. A board wraps its columns, and a flow that does not fit in a
+  whole, then sits tighter, then takes smaller type, never under 12px, and only
+  then stacks each row into a card of labelled values, titled by its first cell,
+  with the values two across where they fit. A figure or date that would be set
+  on two lines is held whole from the start. A board wraps its columns, and a flow that does not fit in a
   row, or whose edge labels would lie over its nodes, runs top to bottom. Also
   in the picture, long code lines wrap, including in a block with `motion`, a
   roadmap takes the width it has (in a side column, one with three or more
@@ -120,9 +122,11 @@ Release mechanics and the compatibility contract live in
   table or board come with the exporter, not with the page. A table nothing
   measured, printed from a browser or exported to PDF by the cloud service,
   wraps, and in a narrow column or with many columns shares the width evenly.
-  Reading the page is unchanged. Pages with code, a table, a roadmap, a
-  contents list or a `sidebar-layout`, `main-aside` or `rail-layout` change
-  bytes. (#555)
+  Pages with code, a table, a roadmap, a contents list or a `sidebar-layout`,
+  `main-aside` or `rail-layout` change bytes. (#555)
+- A cell of a plain `table` keeps a figure with spaced digit groups, such as
+  `1 250 000`, and an ISO date such as `2026-01-31` on one line, read or
+  exported. Pages with such a cell change bytes. (#555)
 - On paper, long code lines and tables stay in their columns, and the blocks of
   a side column or a rail follow one another at the full width of the sheet,
   none laid over another where a page ends, with a figure or callout there kept
@@ -133,11 +137,24 @@ Release mechanics and the compatibility contract live in
   `editorial-layout`, or a `grid` or `bento` of several columns) also carries a
   slim drawing, used under 267px, so its lettering is 9px or larger where it
   was as small as 5px. In the strip of a narrow `rail-layout` such a chart is at least
-  18rem wide, or 85% of a narrower strip. Only pages with such a chart change
-  bytes.
+  18rem wide, or 85% of a narrower strip. The strip scrolls by itself: the page
+  no longer scrolls sideways with it. Only pages with such a chart or a
+  `rail-layout` change bytes.
+- A chart 560px to 685px wide on a page, as in `main-aside` at 768px or on a
+  printed sheet, uses its narrow drawing, so its lettering is 9px or larger. The
+  `minimal` chart recipe of `data-console` and `executive-report` no longer sets
+  labels smaller than the other themes. A value label of the slim drawing is
+  left out where another point would stand as close to it as its own; the point
+  and the table still give the value. Pages with a chart change bytes.
+- On paper a section title and a roadmap period name stay on the sheet of what
+  follows them, and so does a story headline of a `newspaper` front page on a
+  portrait sheet, whose columns follow one another there. A diagram shown as a
+  list starts on the sheet of its title. Only pages with a section title, a
+  roadmap, a diagram or a broadsheet front page change bytes.
 - A live preview patches the first table, code panel, hero, long figure or long
-  attribution of a page into the frame in place instead of reloading it. A live
-  frame carries those sheets from the start.
+  attribution of a page, and a chart moved into a column, into the frame in place
+  instead of reloading it. A live frame carries those sheets, and the copy button
+  of code panels, from the start.
 - A hero with a very long word in its eyebrow or description no longer scrolls a
   phone page sideways or loses the end of the word. A short phrase in a stats
   value, such as "light + dark", now wraps only at its spaces: where a narrow
