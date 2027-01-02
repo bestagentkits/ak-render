@@ -225,7 +225,8 @@ export const RECIPE_CSS: Readonly<
     ],
   },
   charts: {
-    // Only the baseline stays; labels drop weight, never contrast.
+    // Only the baseline stays; labels drop weight, never contrast or size: a smaller label
+    // would be under 9px on the widest sheet that still gets the wide drawing.
     minimal: [
       {
         feature: 'chart',
@@ -239,7 +240,7 @@ export const RECIPE_CSS: Readonly<
           scoped(
             CHARTS_MINIMAL,
             '.ak-chart .ak-chart-label',
-            'font-size:10px;font-weight:400;letter-spacing:.02em',
+            'font-weight:400;letter-spacing:.02em',
           ),
         ].join('\n'),
       },

@@ -144,7 +144,9 @@ const SEMANTIC_LAYOUT_CSS = [
   '.ak-layout-main,.ak-layout-side{min-width:0}',
   `${regionChildren('.ak-layout-side')}{margin-top:0}`,
   '.ak-layout-side{display:flex;flex-direction:column;gap:var(--ak-gap)}',
-  '.ak-rail{display:flex;gap:var(--ak-space-unit);overflow-x:auto;padding-bottom:var(--ak-space-unit)}',
+  // Positioned, so that what a block in the strip sets apart from the flow, such
+  // as its summary for assistive technology, scrolls with it and not the page.
+  '.ak-rail{position:relative;display:flex;gap:var(--ak-space-unit);overflow-x:auto;padding-bottom:var(--ak-space-unit)}',
   `${regionChildren('.ak-rail')}{flex:0 0 auto;max-width:85%;margin-top:0}`,
   `.ak-rail > a,.ak-rail > [data-ak-when] > a{display:inline-flex;align-items:center;min-height:44px;padding:0 .85em;border-radius:var(--ak-radius-small);color:var(--ak-color-text);text-decoration:none;font-weight:550}`,
   `.ak-rail > a:hover,.ak-rail > [data-ak-when] > a:hover{background:var(--ak-tint)}`,

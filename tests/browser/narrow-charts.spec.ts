@@ -1,12 +1,18 @@
 import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { expect, type Page, test } from '@playwright/test';
 import { parse } from 'yaml';
+import { exportPage } from '../../src/export/page-export.js';
 import { compile } from '../../src/render/render.js';
+import { atEveryPrint, atEveryShot } from './at-every-shot.js';
+import { browserWorkspace } from './browser-workspace.js';
 
 /**
  * A chart in a narrow column of a layout is drawn for that column: its labels
  * stay large enough to read, none is cut and none is laid over another.
  */
+
+const workspace = browserWorkspace('narrow-charts');
 
 const SHOWCASE = parse(readFileSync('fixtures/pages/charts-v2.yaml', 'utf8'));
 
@@ -86,49 +92,47 @@ const groups = (size: number): Block[][] =>
   );
 
 /** What is wrong with the chart lettering on the page, in CSS pixels. */
-const faults = (page: Page) =>
-  page.evaluate(() => {
-    const found: string[] = [];
-    for (const chart of document.querySelectorAll<HTMLElement>('.ak-chart')) {
-      const canvas = chart.querySelector<HTMLElement>('.ak-chart-canvas');
-      if (canvas === null) continue;
-      const width = Math.round(canvas.getBoundingClientRect().width);
-      // A wider canvas holds the full-page drawing, as a chart outside a column does.
-      if (width >= 560) continue;
-      const name = `${chart.querySelector('figcaption')?.textContent} in ${width}px`;
-      if (canvas.scrollWidth - canvas.clientWidth > 1) {
-        found.push(`${name}: ${canvas.scrollWidth - canvas.clientWidth}px out of view`);
-      }
-      const edge = chart.getBoundingClientRect();
-      const words = [...canvas.querySelectorAll<SVGTextElement>('svg text')].flatMap((text) => {
-        const svg = text.ownerSVGElement;
-        if (svg === null || getComputedStyle(svg).display === 'none') return [];
-        if (Number(getComputedStyle(text).opacity) < 0.5) return [];
-        const box = text.getBoundingClientRect();
-        if (box.width === 0) return [];
-        const size =
-          Number.parseFloat(getComputedStyle(text).fontSize) * (text.getScreenCTM()?.a ?? 0);
-        return [{ box, size, said: text.textContent ?? '' }];
-      });
-      for (const { box, size, said } of words) {
-        if (size < 9) found.push(`${name}: "${said}" at ${size.toFixed(1)}px`);
-        if (box.left < edge.left - 1 || box.right > edge.right + 1)
-          found.push(`${name}: "${said}" cut`);
-      }
-      words.forEach((first, at) => {
-        for (const second of words.slice(at + 1)) {
-          const across =
-            Math.min(first.box.right, second.box.right) - Math.max(first.box.left, second.box.left);
-          const down =
-            Math.min(first.box.bottom, second.box.bottom) - Math.max(first.box.top, second.box.top);
-          if (across > 1 && down > first.box.height * 0.3) {
-            found.push(`${name}: "${first.said}" over "${second.said}"`);
-          }
-        }
-      });
+const lettering = () => {
+  const found: string[] = [];
+  for (const chart of document.querySelectorAll<HTMLElement>('.ak-chart')) {
+    const canvas = chart.querySelector<HTMLElement>('.ak-chart-canvas');
+    if (canvas === null) continue;
+    const width = Math.round(canvas.getBoundingClientRect().width);
+    const name = `${chart.querySelector('figcaption')?.textContent} in ${width}px`;
+    if (canvas.scrollWidth - canvas.clientWidth > 1) {
+      found.push(`${name}: ${canvas.scrollWidth - canvas.clientWidth}px out of view`);
     }
-    return found;
-  });
+    const edge = chart.getBoundingClientRect();
+    const words = [...canvas.querySelectorAll<SVGTextElement>('svg text')].flatMap((text) => {
+      const svg = text.ownerSVGElement;
+      if (svg === null || getComputedStyle(svg).display === 'none') return [];
+      if (Number(getComputedStyle(text).opacity) < 0.5) return [];
+      const box = text.getBoundingClientRect();
+      if (box.width === 0) return [];
+      const size =
+        Number.parseFloat(getComputedStyle(text).fontSize) * (text.getScreenCTM()?.a ?? 0);
+      return [{ box, size, said: text.textContent ?? '' }];
+    });
+    for (const { box, size, said } of words) {
+      if (size < 9) found.push(`${name}: "${said}" at ${size.toFixed(1)}px`);
+      if (box.left < edge.left - 1 || box.right > edge.right + 1)
+        found.push(`${name}: "${said}" cut`);
+    }
+    words.forEach((first, at) => {
+      for (const second of words.slice(at + 1)) {
+        const across =
+          Math.min(first.box.right, second.box.right) - Math.max(first.box.left, second.box.left);
+        const down =
+          Math.min(first.box.bottom, second.box.bottom) - Math.max(first.box.top, second.box.top);
+        if (across > 1 && down > first.box.height * 0.3) {
+          found.push(`${name}: "${first.said}" over "${second.said}"`);
+        }
+      }
+    });
+  }
+  return found;
+};
+const faults = (page: Page) => page.evaluate(lettering);
 
 for (const [column, layout] of Object.entries(LAYOUTS)) {
   test(`chart lettering is readable in a ${column}`, async ({ browser }) => {
@@ -171,3 +175,119 @@ test('chart lettering is readable in a grid of four', async ({ browser }) => {
   }
   expect(found).toEqual([]);
 });
+
+test('a strip of charts scrolls by itself, never the page', async ({ browser }) => {
+  const over: string[] = [];
+  for (const count of [3, 4, 5]) {
+    const page = await browser.newPage();
+    await page.setContent(
+      compile({
+        ...SHOWCASE,
+        meta: { title: 'Chart strip' },
+        blocks: [{ type: 'rail-layout', rail: CHARTS.slice(0, count), blocks: [TEXT] }],
+      }).html,
+    );
+    for (const width of [390, 768]) {
+      await page.setViewportSize({ width, height: 900 });
+      const extra = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+      if (extra > 0) over.push(`${count} charts at ${width}px: ${extra}px`);
+    }
+    await page.close();
+  }
+  expect(over).toEqual([]);
+});
+
+const MONTHLY = CHARTS.find((chart) => chart.title === 'Requests by month') as Block;
+const BY_STEP = CHARTS.find((chart) => chart.title === 'Cold start by step') as Block;
+
+// Bar and line charts in every kind of column, and one in the lead of a front page.
+const FRONT = (preset: string) => ({
+  version: 1,
+  meta: { title: 'Charts in narrow columns' },
+  theme: { preset },
+  blocks: [
+    {
+      type: 'editorial-layout',
+      rail: [{ ...BY_STEP, title: 'Rail bars' }],
+      lead: [
+        { type: 'story', title: 'Lead story' },
+        { ...MONTHLY, title: 'Lead line' },
+      ],
+      aside: [{ ...MONTHLY, title: 'Aside line' }],
+    },
+    {
+      type: 'rail-layout',
+      rail: [{ ...BY_STEP, title: 'Side bars' }],
+      blocks: [TEXT, { ...MONTHLY, title: 'Main line' }],
+    },
+    { type: 'main-aside', aside: [{ ...MONTHLY, title: 'Aside two' }], blocks: [TEXT] },
+  ],
+});
+
+/** Labels of the slim line drawing that sit as near to another point as to their own. */
+const misplaced = () => {
+  const centre = (node: Element) => {
+    const box = node.getBoundingClientRect();
+    return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  };
+  let seen = 0;
+  const found = [...document.querySelectorAll('.ak-chart svg.ak-chart-slim')]
+    .filter((svg) => getComputedStyle(svg).display !== 'none')
+    .flatMap((svg) => {
+      const points = [...svg.querySelectorAll('.ak-chart-point')];
+      return [...svg.querySelectorAll('.ak-chart-point + .ak-chart-value--shown')].flatMap(
+        (label) => {
+          seen += 1;
+          const own = label.previousElementSibling as Element;
+          const at = centre(label);
+          const away = (point: Element) =>
+            Math.hypot(centre(point).x - at.x, centre(point).y - at.y);
+          const next = Math.min(...points.filter((point) => point !== own).map(away));
+          return away(own) + 8 <= next
+            ? []
+            : [`${label.textContent}: ${away(own).toFixed(0)}px away, ${next.toFixed(0)}px`];
+        },
+      );
+    });
+  return { seen, found };
+};
+
+/** The state of the page the exporter's picture or sheet is taken from. */
+async function captured<T>(
+  page: Page,
+  html: string,
+  probe: () => T,
+  format: 'png' | 'pdf',
+  width: number,
+): Promise<T> {
+  const take = format === 'png' ? atEveryShot : atEveryPrint;
+  const out = join(workspace.dir(), `front-${format}-${width}.${format}`);
+  const [first] = await take(page, probe, () =>
+    exportPage({ html, format, out, scale: 1, viewport: { width, height: 900 } }),
+  );
+  if (first === undefined) throw new Error('the export took nothing');
+  return first;
+}
+
+for (const preset of ['newspaper', 'swiss-clean']) {
+  test(`chart lettering is readable in pictures and on paper (${preset})`, async ({ page }) => {
+    test.setTimeout(90_000);
+    const html = compile(FRONT(preset) as never).html;
+    const found: string[] = [];
+    let labels = 0;
+    for (const [format, width] of [
+      ['png', 1024],
+      ['png', 1440],
+      ['pdf', 672],
+    ] as const) {
+      const wrong = await captured(page, html, lettering, format, width);
+      found.push(...wrong.map((fault) => `${format} ${width}: ${fault}`));
+      if (format === 'pdf') continue;
+      const points = await captured(page, html, misplaced, format, width);
+      labels += points.seen;
+      found.push(...points.found.map((fault) => `${format} ${width}: ${fault}`));
+    }
+    expect(labels).toBeGreaterThan(0);
+    expect(found).toEqual([]);
+  });
+}

@@ -8,6 +8,7 @@ import {
   COMPACT_WIDTH,
   type CompactDrawing,
   rowHeading,
+  SLIM_WIDTH,
   TEXT_LINE,
   TITLE_CHAR,
   wrapText,
@@ -38,6 +39,8 @@ import { escapeText } from './escape.js';
 // Overestimates of one character at the narrow sizes.
 const CHAR = 8.4;
 const VALUE_CHAR = 8.4;
+/** How much nearer its own point than any other a figure of the slim drawing stands. */
+const OWN_LEAD = 8;
 /** Height of the plot itself; titles and marker labels add to the drawing. */
 const LINE_PLOT = 180;
 const SCATTER_PLOT = 250;
@@ -178,10 +181,18 @@ interface Mark {
   tone: string;
 }
 
+/** Whether a figure centred at (x, y) could be read as another point's. */
+const astray = (x: number, y: number, own: Mark, marks: readonly Mark[]): boolean => {
+  const reach = Math.hypot(x - own.cx, y - own.cy) + OWN_LEAD;
+  return marks.some((mark) => mark !== own && Math.hypot(x - mark.cx, y - mark.cy) < reach);
+};
+
 /**
  * Points with their figures. A figure is left on screen when it fits above or
  * below its point clear of every point and figure already there; `first` names
- * the marks that get the room before the others.
+ * the marks that get the room before the others. The slim drawing sets its
+ * points so close that a figure moved in from an edge can sit by a neighbour,
+ * so there it must also stand plainly nearest its own.
  */
 function points(marks: readonly Mark[], first: readonly number[], frame: Frame): string {
   const taken: Box[] = marks.map((mark) => ({
@@ -201,6 +212,8 @@ function points(marks: readonly Mark[], first: readonly number[], frame: Frame):
       const box = { left: x - width / 2, right: x + width / 2, top: y - 11, bottom: y + 3 };
       const inside = box.top >= 0 && box.bottom <= frame.height - frame.bottom + 4;
       if (!inside || taken.some((other) => meets(box, other))) continue;
+      // The figure's middle stands about four units above its baseline.
+      if (frame.width === SLIM_WIDTH && astray(x, y - 4, mark, marks)) continue;
       taken.push(box);
       labels[index] = { x, y: round(y) };
       break;

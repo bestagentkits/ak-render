@@ -22,6 +22,11 @@ const PHONE_ROOM = (['start', 'end'] as const)
   )
   .join('\n');
 
+/**
+ * On a page, between 560 and 685px of canvas the wide drawing's 800 units would
+ * print labels under 9px, so the narrow drawing stays there too; a slide has no
+ * `.ak-main` and keeps its own.
+ */
 export const CHART_CSS = `.ak-chart{display:flex;flex-direction:column;gap:calc(var(--ak-space-unit) * 2);background:var(--ak-fill);border:var(--ak-border-width) solid var(--ak-color-border);border-radius:var(--ak-radius-medium);padding:calc(var(--ak-space-unit) * 3);box-shadow:var(--ak-elevation-card);--ak-c0:var(--ak-color-accent);--ak-c1:var(--ak-color-info);--ak-c2:var(--ak-color-success);--ak-c3:var(--ak-color-warning);--ak-c4:var(--ak-color-danger);--ak-c5:var(--ak-color-text-muted)}
 @supports (color:oklch(from red l c h)){.ak-chart{--ak-c1:oklch(from var(--ak-color-accent) l max(c,.1) calc(h + 210));--ak-c2:oklch(from var(--ak-color-accent) l max(c,.1) calc(h + 120));--ak-c3:oklch(from var(--ak-color-accent) l max(c,.1) calc(h + 60));--ak-c4:oklch(from var(--ak-color-accent) l max(c,.1) calc(h + 290));--ak-c5:oklch(from var(--ak-color-accent) l max(c,.1) calc(h + 165))}}
 .ak-chart svg{display:block;width:100%;height:auto;overflow:visible}
@@ -85,6 +90,8 @@ html .ak-chart[data-ak-compact] .ak-chart-compact .ak-chart-cell-label{font-size
 @media screen and (max-width:360px){.ak-chart[data-ak-compact]{padding-inline:calc(var(--ak-space-unit) * 2)}}
 @container ak-chart (max-width:559px){.ak-chart .ak-chart-canvas>svg:not(.ak-chart-compact){display:none}
 .ak-chart[data-ak-compact] .ak-chart-canvas>svg.ak-chart-compact{display:block;min-width:0;max-width:420px;margin-inline:auto}}
+@container ak-chart (max-width:685px) and (not (max-width:559px)){.ak-main .ak-chart .ak-chart-canvas>svg:not(.ak-chart-compact){display:none}
+.ak-main .ak-chart[data-ak-compact] .ak-chart-canvas>svg.ak-chart-compact:not(.ak-chart-slim){display:block;min-width:0;max-width:420px;margin-inline:auto}}
 @media screen and (max-width:560px){@container ak-chart (max-width:559px){.ak-chart[data-ak-fit="labels"] .ak-chart-canvas>svg:not(.ak-chart-compact){display:block}
 .ak-chart[data-ak-fit="labels"] .ak-chart-canvas>svg.ak-chart-compact{display:none}}}
 .ak-chart .ak-chart-axis-title{fill:var(--ak-color-text-muted);font-family:var(--ak-font-mono);font-size:10.5px;letter-spacing:.06em;text-transform:uppercase}
