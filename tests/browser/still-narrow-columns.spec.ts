@@ -245,6 +245,63 @@ test('a PNG export holds the whole of the dashboard side column', async ({ page 
   expect(seen.held).toEqual([]);
 });
 
+const BOARD = {
+  type: 'kanban',
+  columns: [
+    { id: 'todo', title: 'To do' },
+    { id: 'doing', title: 'In progress' },
+    { id: 'review', title: 'In review' },
+    { id: 'done', title: 'Done' },
+  ],
+  cards: [
+    { title: 'Guard pool.max in production config', column: 'todo', owner: 'Platform' },
+    { title: 'Alert on the pool wait queue', column: 'doing', owner: 'SRE' },
+    { title: 'Peak-load stage in canary', column: 'review', owner: 'Release' },
+    { title: 'Restore pool.max to 64', column: 'done', owner: 'Payments' },
+  ],
+};
+
+/** For each board, how far it and its columns reach past what is in the picture. */
+const boardsHidden = () =>
+  [...document.querySelectorAll<HTMLElement>('.ak-kanban')].map((board) => {
+    const edge = board.getBoundingClientRect().right;
+    return Math.max(
+      board.scrollWidth - board.clientWidth,
+      ...[...board.querySelectorAll('.ak-kanban-col')].map((column) =>
+        Math.round(column.getBoundingClientRect().right - edge),
+      ),
+    );
+  });
+
+test('a PNG export holds every column of a kanban board', async ({ page }) => {
+  test.setTimeout(90_000);
+  const report = compile(readFileSync(`${pagesDir}/incident-report.yaml`, 'utf8')).html;
+  const beside = compile({
+    version: 1,
+    meta: { title: 'Board' },
+    blocks: [{ type: 'main-aside', aside: [BOARD], blocks: [{ type: 'text', text: 'Main.' }] }],
+  } as never).html;
+  for (const [name, html, width] of [
+    ['report-phone', report, 390],
+    ['report-tablet', report, 768],
+    ['beside', beside, 1440],
+  ] as const) {
+    const out = join(workspace.dir(), `${name}.png`);
+    const [hidden] = await atEveryShot(page, boardsHidden, () =>
+      exportPage({
+        html,
+        format: 'png',
+        out,
+        scale: 1,
+        viewport: { width, height: 900 },
+        baseDir: pagesDir,
+      }),
+    );
+    expect(hidden?.length, name).toBeGreaterThan(0);
+    expect(Math.max(...(hidden ?? [])), name).toBeLessThanOrEqual(1);
+  }
+});
+
 // Motion adds attributes to the panel's own tag; its wrap rules may not hang on it.
 test('code that moves in wraps in a PNG export and on paper', async ({ page }) => {
   test.setTimeout(90_000);
@@ -266,6 +323,7 @@ test('figures that already fit are captured as they read', async ({ page }) => {
     blocks: [
       { type: 'code', language: 'ts', text: 'const a = 1;\n\nreturn a;' },
       ...FIGURES.slice(1),
+      BOARD,
       // Short columns beside one of long text, which fits at its own widths.
       {
         type: 'data-table',

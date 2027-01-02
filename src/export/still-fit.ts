@@ -9,7 +9,8 @@
  * 3. sits tighter
  * 4. stacks each row into a card of labelled values
  *
- * A flow that does not fit in a row runs top to bottom. Screen and paper are
+ * A flow that does not fit in a row runs top to bottom, and a board that does not
+ * fit wraps its columns. Screen and paper are
  * marked apart, so a measure taken on one never lays out the other.
  */
 
@@ -94,6 +95,11 @@ export function fitStill(marks: readonly [string, string], levels: number): void
     }
   }
 
+  // A board wraps its columns; paper wraps them by its own rules.
+  for (const board of main.querySelectorAll('.ak-kanban')) {
+    if (board.clientWidth > 0 && over(board)) board.setAttribute(mark, '1');
+  }
+
   for (const flow of main.querySelectorAll<HTMLElement>('.ak-flow:not(.ak-flow-tall)')) {
     if (flow.closest('.ak-widget') !== null || flow.clientWidth === 0) continue;
     if (getComputedStyle(flow).flexDirection === 'column') continue;
@@ -119,7 +125,7 @@ export const stillFitScript = (): string =>
 
 /** True when the page holds something the fit can act on. */
 export const needsStillFit = (html: string): boolean =>
-  /class="(?:[^"]* )?ak-(?:table-wrap|flow)[" ]/u.test(html);
+  /class="(?:[^"]* )?ak-(?:table-wrap|flow|kanban)[" ]/u.test(html);
 
 /** The width an A4 sheet leaves between the exporter's side margins, in CSS pixels. */
 export const PAPER_WIDTH = 672;
