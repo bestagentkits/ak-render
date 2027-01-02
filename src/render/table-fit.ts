@@ -36,22 +36,24 @@ const CARDS = ':is(.ak-data-table,.ak-bench)';
 // `tr>` outranks the sheets that hold a cell of a table to one line.
 const cells = (wrap: string): string => `${wrap} tr>:is(th,td)`;
 
-// The parts that give a table its width, once it has to sit tighter.
-const tightened = (wrap: string): string =>
+// The parts that give a table its width, once it has to sit tighter. `pill` is
+// the size of a status badge: a reader scans that column, so where the fit was
+// measured it is no smaller than at the tighter step that follows.
+const tightened = (wrap: string, pill: string): string =>
   [
     `${wrap} table{font-size:.875em}`,
     `${cells(wrap)}{padding-inline:calc(var(--ak-space-unit) * .5)}`,
-    `${wrap} .ak-badge{gap:.3em;padding-inline:.4em;font-size:.6rem}`,
+    `${wrap} .ak-badge{gap:.3em;padding-inline:.4em;font-size:${pill}}`,
     `${wrap} .ak-dt-sort-icon{display:none}`,
     `${wrap} :is(meter,svg){max-width:100%}`,
   ].join('');
 
 // The last step before rows stack: smaller type, with no cell's text under 12px.
-// Its selector outranks `tightened`'s, whose sizes it takes back.
+// Its selector outranks `tightened`'s, whose table size it takes back.
 const compacted = (wrap: string): string =>
   [
     `${wrap} table{font-size:max(.75rem,.8em)}`,
-    `${wrap} :is(.ak-badge,.ak-bench-pct,.ak-bench-better){font-size:.75rem}`,
+    `${wrap} :is(.ak-bench-pct,.ak-bench-better){font-size:.75rem}`,
     `${wrap} code{font-size:max(.75rem,.86em)}`,
     // A right-aligned figure needs the extra room only where words start beside it.
     `${wrap} tr>.ak-num:has(+:not(.ak-num)){padding-inline-end:.75rem}`,
@@ -66,7 +68,8 @@ const wrapped = (wrap: string): string =>
 // names the rows, as a file path does, takes more.
 const squeezed = (wrap: string): string =>
   [
-    tightened(wrap),
+    // Nothing was measured here, so a badge gives way as much as it can.
+    tightened(wrap, '.6rem'),
     `${wrap} table{table-layout:fixed}`,
     `${wrap} table:has(tbody th[scope="row"]>code) thead th:first-child{width:38%}`,
     `${cells(wrap)}{overflow-wrap:anywhere}`,
@@ -91,7 +94,7 @@ function levels(page: string, mark: string): string {
     // Words and figures stay whole; only the spaces between them break.
     `${cells(wraps)},${cells(wraps)} *{white-space:normal;overflow-wrap:normal}`,
     `${wraps} .ak-dt-progress{flex-wrap:wrap}`,
-    tightened(tight),
+    tightened(tight, '.75rem'),
     // The heading stays at 11px or more, and a figure apart from the next column.
     `${tight} thead tr>th{font-size:.69rem;letter-spacing:0}`,
     `${only(3)} tr>.ak-num:not(:last-child){padding-inline-end:1rem}`,

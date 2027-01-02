@@ -3,9 +3,12 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, type Page, test } from '@playwright/test';
+import { parse } from 'yaml';
 import { browserRunBody } from '../../src/export/cloud-export.js';
 import { exportPage } from '../../src/export/page-export.js';
+import { STILL_FIT_CSS } from '../../src/export/still-fit.js';
 import { compile } from '../../src/render/render.js';
+import { STILL_FIT, STILL_MARK } from '../../src/render/style-units.js';
 import { atEveryPrint, atEveryShot } from './at-every-shot.js';
 import { browserWorkspace } from './browser-workspace.js';
 
@@ -572,4 +575,95 @@ test('a phone card is titled by its first cell and stands its pairs two across',
   const words = await captured(page, 'cards-words', html, splitWords, 390);
   expect(words.split).toEqual([]);
   expect(words.hidden).toBeLessThanOrEqual(1);
+});
+
+// Status pills of the first table: a column a reader scans, so a pill is never
+// set smaller than it is read, and never smaller at a gentler step than at a
+// tighter one.
+const pills = () => {
+  const wrap = document.querySelector('.ak-table-wrap') as HTMLElement;
+  return {
+    row: getComputedStyle(wrap.querySelector('tbody tr') as Element).display,
+    hidden: wrap.scrollWidth - wrap.clientWidth,
+    sizes: [...wrap.querySelectorAll('td .ak-badge')].map((pill) =>
+      Number.parseFloat(getComputedStyle(pill).fontSize),
+    ),
+  };
+};
+
+const runs = (preset: string | undefined) => {
+  const spec = parse(readFileSync(`${pagesDir}/data-tables.yaml`, 'utf8'));
+  if (preset === undefined) delete spec.theme;
+  else spec.theme = { preset };
+  return compile(spec).html;
+};
+
+const SURFACES: readonly (readonly ['png' | 'pdf', number])[] = [
+  ['png', 768],
+  ['png', 1024],
+  ['pdf', PAPER],
+];
+
+for (const preset of [undefined, 'newspaper', 'terminal-mono', 'swiss-clean', 'executive-report']) {
+  test(`status pills stay at their read size in a fitted table (${preset ?? 'default'})`, async ({
+    page,
+  }) => {
+    test.setTimeout(90_000);
+    const html = runs(preset);
+    const surfaces =
+      preset === 'terminal-mono' ? [...SURFACES, ['png', 700] as const] : [...SURFACES];
+    for (const [format, width] of surfaces) {
+      const name = `pills-${preset ?? 'default'}-${width}`;
+      const seen = await captured(page, name, html, pills, width, format, pagesDir);
+      expect(seen.sizes.length, `${format} ${width}`).toBeGreaterThan(0);
+      expect(Math.min(...seen.sizes), `${format} ${width}`).toBeGreaterThanOrEqual(11.5);
+      expect(seen.hidden, `${format} ${width}`).toBeLessThanOrEqual(1);
+    }
+  });
+}
+
+test('the runs table keeps its rows at 768px, with pills no smaller than beside it', async ({
+  page,
+}) => {
+  const seen = await captured(page, 'pills-rows', runs('swiss-clean'), pills, 768, 'png', pagesDir);
+  expect(seen.row).toBe('table-row');
+  expect(seen.hidden).toBe(0);
+  expect(Math.min(...seen.sizes)).toBeGreaterThanOrEqual(11);
+});
+
+test('no step of the fit sets a pill under its read size or the next tighter step', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 768, height: 900 });
+  await page.goto(`file://${workspace.write('pill-steps', runs('swiss-clean'))}`, {
+    waitUntil: 'load',
+  });
+  const smallest: number[] = [];
+  for (const level of [0, 1, 2, 3, 4, 5]) {
+    smallest.push(
+      await page.evaluate(
+        ([level, mark, still, css]) => {
+          document.documentElement.setAttribute(still as string, '');
+          const sheet = new CSSStyleSheet();
+          sheet.replaceSync(css as string);
+          document.adoptedStyleSheets = [sheet];
+          const wrap = document.querySelector('.ak-table-wrap') as HTMLElement;
+          wrap.setAttribute(mark as string, String(level));
+          return Math.min(
+            ...[...wrap.querySelectorAll('td .ak-badge')].map((pill) =>
+              Number.parseFloat(getComputedStyle(pill).fontSize),
+            ),
+          );
+        },
+        [level, STILL_FIT, STILL_MARK, STILL_FIT_CSS] as const,
+      ),
+    );
+  }
+  // Steps 0 to 2 leave the pill as it is read. The steps that give it a size
+  // of their own never go under that, nor under the next tighter step.
+  const [read, , , tight, compact, cards] = smallest as [number, number, number, ...number[]];
+  expect(read).toBeGreaterThanOrEqual(11.5);
+  expect(tight).toBeGreaterThanOrEqual(compact as number);
+  expect(compact).toBeGreaterThanOrEqual(cards as number);
+  expect(cards).toBeGreaterThanOrEqual(read);
 });
