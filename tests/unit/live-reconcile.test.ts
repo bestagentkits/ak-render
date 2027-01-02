@@ -109,7 +109,19 @@ describe('live frame parts', () => {
       sections: [{ label: 'Models', href: '#models' }],
     };
     const section = { type: 'section', id: 'models', title: 'Models', blocks: [TEXT] };
-    expect(live([nav, section]).parts.manifest).toBe(live([nav]).parts.manifest);
+    const before = live([nav]).parts;
+    const after = live([nav, section]);
+    expect(after.parts.manifest).toBe(before.manifest);
+    // The header was already on the page, and its link now has a target, so a
+    // frame that holds the old one is sent the new one.
+    const held = new Set(before.blocks.map((block) => block.hash));
+    const patch = livePatchPayload(after.parts, 2, held);
+    expect(patch.blocks.top?.html).toContain('href="#ak-sec-models"');
+    expect(after.page.html).toContain(patch.blocks.top?.html);
+    // The other way round, the section that stood there is sent with its mark.
+    const alone = live([section]).parts;
+    const linked = livePatchPayload(after.parts, 3, new Set(alone.blocks.map((b) => b.hash)));
+    expect(linked.blocks.models?.html).toMatch(/id="ak-sec-models" data-ak-linked/u);
   });
 
   it('keep the manifest when a first table or hero arrives', () => {

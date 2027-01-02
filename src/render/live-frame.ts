@@ -200,13 +200,26 @@ export function liveBlockKeys(spec: unknown, ir: IrDocument): string[] {
 
 const OPENING_TAG = /^(\s*<[a-zA-Z][\w-]*)([^>]*)>/u;
 
+/** The two attributes a frame patches a block by. */
+export function liveStamp(key: string, hash: string): string {
+  return `data-ak-live-key="${escapeAttribute(key)}" data-ak-live-hash="${hash}"`;
+}
+
 /** Key a top-level block's outer element (its `visibleWhen` wrapper, if any). */
 export function withLiveKey(html: string, block: Omit<LiveFrameBlock, 'html'>): string {
   return html.replace(
     OPENING_TAG,
     (_match, open: string, rest: string) =>
-      `${open}${rest} data-ak-live-key="${escapeAttribute(block.key)}" data-ak-live-hash="${block.hash}" data-ak-live-life="${block.life}">`,
+      `${open}${rest} ${liveStamp(block.key, block.hash)} data-ak-live-life="${block.life}">`,
   );
+}
+
+const LIVE_STAMP = /data-ak-live-key="[^"]*" data-ak-live-hash="[a-z0-9]+"/gu;
+
+/** Replace the stamps named in `stamps`, each keyed by the stamp it replaces. */
+export function restamp(html: string, stamps: ReadonlyMap<string, string>): string {
+  if (stamps.size === 0) return html;
+  return html.replace(LIVE_STAMP, (stamp) => stamps.get(stamp) ?? stamp);
 }
 
 /** Hash of a block's markup before any live attribute was added. */

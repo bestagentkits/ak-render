@@ -69,6 +69,8 @@ import {
   type LiveFrameParts,
   liveBlockKeys,
   liveManifest,
+  liveStamp,
+  restamp,
   withLiveKey,
   withLiveManifest,
 } from './live-frame.js';
@@ -518,6 +520,8 @@ function renderBody(
   const liveKeys = renderOptions.liveKeys;
   const rootNode = byId.get(ir.rootId);
   const blocks: LiveFrameBlock[] = [];
+  /** Each live block's markup before any live attribute, by key. */
+  const written = new Map<string, string>();
   let topList: string | undefined;
   const renderList = (ids: readonly string[]): string => {
     const top = liveKeys !== undefined && topList === undefined && ids === rootNode?.children;
@@ -528,6 +532,7 @@ function renderBody(
         let meta: Omit<LiveFrameBlock, 'html'> | undefined;
         const keyed = top
           ? (plain: string) => {
+              written.set(liveKeys[index] ?? child.id, plain);
               meta = {
                 key: liveKeys[index] ?? child.id,
                 hash: blockHash(plain),
@@ -575,7 +580,17 @@ function renderBody(
   // the `<main>` landmark and the h1 fallback.
   const markup = renderNode(rootNode, context);
   const linked = sectionLinker(ir, markup);
-  const page = linked(markup);
+  // Linking can change a block whose source did not change: a link whose section
+  // has arrived, or the mark on that section. A live frame patches by hash, so
+  // each block is hashed as it stands on the page.
+  const stamps = new Map<string, string>();
+  const hashed = blocks.map((block) => {
+    const hash = blockHash(linked(written.get(block.key) ?? ''));
+    stamps.set(liveStamp(block.key, block.hash), liveStamp(block.key, hash));
+    return { ...block, hash };
+  });
+  const settle = (html: string): string => restamp(linked(html), stamps);
+  const page = settle(markup);
   const sprite = renderIconSprite(icons);
   return {
     body: `${page}${sprite}`,
@@ -585,10 +600,10 @@ function renderBody(
       ? {}
       : {
           live: {
-            blocks: blocks.map((block) => ({ ...block, html: linked(block.html) })),
+            blocks: hashed.map((block) => ({ ...block, html: settle(block.html) })),
             sprite,
             title: pageTitleMarkup(ir),
-            list: linked(topList ?? ''),
+            list: settle(topList ?? ''),
           },
         }),
   };
