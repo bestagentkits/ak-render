@@ -673,3 +673,29 @@ for (const [name, count, tail] of LISTS) {
     expect(Math.max(...widths) - Math.min(...widths)).toBeLessThanOrEqual(1);
   });
 }
+
+test('a night band that ends a page with charts keeps its ground on paper', async ({ page }) => {
+  const html = compile({
+    version: 1,
+    meta: { title: 'Band' },
+    blocks: [
+      paragraph(0, 2),
+      {
+        type: 'section',
+        title: 'After dark',
+        surface: 'inverse',
+        blocks: [bars('Start time'), paragraph(1, 2)],
+      },
+    ],
+  } as never).html;
+  await page.setViewportSize({ width: PAPER, height: 900 });
+  await page.emulateMedia({ media: 'print' });
+  await page.goto(`file://${workspace.write('band', html)}`, { waitUntil: 'load' });
+  const band = await page.locator('.ak-section').evaluate((section) => ({
+    height: section.getBoundingClientRect().height,
+    ground: getComputedStyle(section).backgroundImage,
+  }));
+  // The band's own text is light, so its ground has to be painted behind it.
+  expect(band.height).toBeGreaterThan(0);
+  expect(band.ground).toContain('gradient');
+});
