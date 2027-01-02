@@ -1,11 +1,14 @@
+import { OFF_SLIDE } from './style-units.js';
+
 /** Every stat list opens with this. */
 export const STAT_HOLD_MARKUP = 'class="ak-stats"';
 
 // Twelve figures are at most four rows on a sheet, which can be moved whole.
 const SHORT = '.ak-stats:not(:has(>:nth-child(13)))';
 // A longer list has to run over. A sheet does not keep a title with the first row
-// of a grid, so on paper the list is set as wrapping rows.
-const LONG = '.ak-stats:has(>:nth-child(13))';
+// of a grid, so on paper the list is set as wrapping rows. A slide never runs
+// over, and keeps the columns its layout gave it.
+const LONG = `.ak-stats:has(>:nth-child(13))${OFF_SLIDE}`;
 
 /**
  * A grid's columns of `cell`, as the share of the list one cell takes: as many

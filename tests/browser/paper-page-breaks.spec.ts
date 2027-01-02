@@ -4,6 +4,7 @@ import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test } from '@playwright/test';
 import { parse } from 'yaml';
+import { compileDeck } from '../../src/deck/html/compile.js';
 import { exportPage } from '../../src/export/page-export.js';
 import { compile } from '../../src/render/render.js';
 import { atEveryPrint } from './at-every-shot.js';
@@ -698,4 +699,56 @@ test('a night band that ends a page with charts keeps its ground on paper', asyn
   // The band's own text is light, so its ground has to be painted behind it.
   expect(band.height).toBeGreaterThan(0);
   expect(band.ground).toContain('gradient');
+});
+
+/** How many figures stand in each row of a slide, and how far they pass its body area. */
+const slideFigures = () => {
+  const frame = document.querySelector('.ak-obj-block') as HTMLElement;
+  const cards = [...frame.querySelectorAll('.ak-stat')].map((card) => card.getBoundingClientRect());
+  const tops = [...new Set(cards.map((card) => Math.round(card.top)))];
+  return {
+    rows: tops.map((top) => cards.filter((card) => Math.round(card.top) === top).length),
+    past: Math.max(...cards.map((card) => card.bottom)) - frame.getBoundingClientRect().bottom,
+  };
+};
+
+// A slide never runs over sheets, so paper draws the columns the screen has.
+test('a slide keeps a long list of figures in its screen columns on paper', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  for (const count of [13, 14, 15, 18, 20]) {
+    const html = compileDeck({
+      kind: 'deck',
+      version: 1,
+      meta: { title: 'Figures' },
+      theme: 'swiss-clean',
+      slides: [
+        {
+          id: 's',
+          layout: 'title-content',
+          objects: [
+            { id: 't', type: 'text', slot: 'title', text: 'Service levels' },
+            {
+              id: 'b',
+              type: 'block',
+              slot: 'body',
+              block: {
+                type: 'stats',
+                items: Array.from({ length: count }, (_, at) => ({
+                  label: `Service ${at + 1}`,
+                  value: `${at + 10}.5%`,
+                })),
+              },
+            },
+          ],
+        },
+      ],
+    } as never).html;
+    await page.emulateMedia({ media: 'screen', reducedMotion: 'reduce' });
+    await page.goto(`file://${workspace.write(`slide-${count}`, html)}`, { waitUntil: 'load' });
+    const screen = await page.evaluate(slideFigures);
+    await page.emulateMedia({ media: 'print' });
+    const paper = await page.evaluate(slideFigures);
+    expect(paper.rows, `${count} figures`).toEqual(screen.rows);
+    expect(paper.past, `${count} figures`).toBeLessThanOrEqual(1);
+  }
 });
