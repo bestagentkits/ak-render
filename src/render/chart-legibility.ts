@@ -9,6 +9,7 @@
  */
 
 import { CARTESIAN } from './chart-scales.js';
+import { wideCount } from './chart-svg-parts.js';
 
 /** Kinds whose marks carry a label above or inside them on an x axis. */
 const LABELLED: readonly string[] = ['bar', 'line', 'area'];
@@ -21,6 +22,8 @@ const ADVANCE = 0.6;
 const WIDE_SIZE = 12;
 /** How far down a sheet moves a figure set under its point; CHART_CSS sets the same figure. */
 export const SHEET_UNDER = 34;
+/** Where a sheet starts a figure set beside its dot, from the spot above it; CHART_CSS likewise. */
+export const SHEET_BESIDE = { x: 10, y: 16 };
 /** The type size of a wide drawing where a sheet shows it; CHART_CSS sets the same figure. */
 export const SHEET_CHART_FONT = 12;
 /** The narrowest canvas, in CSS pixels, that shows the wide drawing on a sheet. */
@@ -58,6 +61,16 @@ interface Text {
   chars: number;
 }
 
+/**
+ * The width of a label in mono characters: its length, with each wide character
+ * counted as the em it takes.
+ */
+function advances(said: string): number {
+  // An entity is one glyph.
+  const glyphs = said.replace(/&[#\w]+;/g, '_');
+  return [...glyphs].length + wideCount(glyphs) * (1 / ADVANCE - 1);
+}
+
 function texts(body: string, className: string, anchor: string): Text[] {
   const pattern = new RegExp(
     `<text class="${className}(?: ak-chart-value--halo)?" x="([-\\d.]+)" y="([-\\d.]+)" text-anchor="${anchor}"[^>]*>([^<]*)</text>`,
@@ -66,8 +79,7 @@ function texts(body: string, className: string, anchor: string): Text[] {
   return [...body.matchAll(pattern)].map((match) => ({
     x: Number(match[1]),
     y: Number(match[2]),
-    // An entity is one glyph.
-    chars: [...(match[3] ?? '').replace(/&[#\w]+;/g, '_')].length,
+    chars: advances(match[3] ?? ''),
   }));
 }
 
@@ -198,6 +210,29 @@ const POINT = /<circle class="ak-chart-point[^"]*"[^>]*? cx="([-\d.]+)" cy="([-\
 const LEVEL =
   /<line class="ak-chart-(?:axis|grid)" x1="[-\d.]+" y1="([-\d.]+)" x2="[-\d.]+" y2="\1"/g;
 
+/**
+ * How much nearer its own point than any other a figure stands, in drawing
+ * units, where marks are close for its type: a sheet and a slim column.
+ */
+const OWN_LEAD = 8;
+
+interface Spot {
+  x: number;
+  y: number;
+}
+
+/** Whether a figure whose middle is (x, y) could be read as the figure of another point. */
+export const astray = (
+  x: number,
+  y: number,
+  own: Spot,
+  others: readonly Spot[],
+  lead = OWN_LEAD,
+): boolean => {
+  const reach = Math.hypot(x - own.x, y - own.y) + lead;
+  return others.some((other) => Math.hypot(x - other.x, y - other.y) < reach);
+};
+
 /** The room a round mark takes: a figure may come into the corners round it. */
 const round = (match: RegExpMatchArray, radius: number): Box => ({
   left: Number(match[1]) - radius,
@@ -212,7 +247,7 @@ function room(match: RegExpMatchArray): Box {
   const size = /label--row|cell-label/.test(className) ? ROW_SIZE : SHEET_CHART_FONT;
   // An axis title is set in spaced capitals.
   const advance = className.includes('axis-title') ? ADVANCE * 1.1 : ADVANCE;
-  const width = [...said.replace(/&[#\w]+;/g, '_')].length * size * advance;
+  const width = advances(said) * size * advance;
   const left = Number(x) - (anchor === 'middle' ? width / 2 : anchor === 'end' ? width : 0);
   // Names side by side along an axis stand a clear gap apart, or they read as one line.
   const air = anchor === 'middle' && className.startsWith('ak-chart-label') ? size / 2 - 1 : 0;
@@ -235,7 +270,9 @@ export interface SheetDrawing {
  * A wide drawing as a sheet letters it; none when the larger type would collide
  * or no longer print at 9px, or would say less than the narrow drawing. A
  * sampled kind gives its ends and extremes the room first, keeps its figures
- * off every point and may set one under its point, never under the axis.
+ * off every point and plainly nearest its own, and may set one under its point
+ * (or beside a dot that no line runs through), never under the axis. Points
+ * drawn on one another share one figure.
  * `overlays` are the markers and notes drawn over it.
  */
 export function sheetDrawing(
@@ -258,7 +295,10 @@ export function sheetDrawing(
     if (!inside(box) || taken.some((other) => meets(box, other))) return undefined;
     taken.push(box);
   }
-  if (sampled) taken.push(...[...body.matchAll(POINT)].map((point) => round(point, 7)));
+  const marks = sampled ? [...body.matchAll(POINT)] : [];
+  taken.push(...marks.map((mark) => round(mark, 7)));
+  // A point chart writes each point's figure right after it.
+  const points = marks.map((mark) => ({ x: Number(mark[1]), y: Number(mark[2]) }));
   const values = words.filter(isValue);
   const heights = values.map((value) => Number(value[3]));
   const first = sampled
@@ -270,22 +310,50 @@ export function sheetDrawing(
       ]
     : [];
   const shown = new Map<number, string>();
+  /** Points that a figure already shown speaks for. */
+  let shared = 0;
+  const together = (a: number, b: number) =>
+    points[a] !== undefined && points[a].x === points[b]?.x && points[a].y === points[b]?.y;
   const free = (box: Box) => inside(box) && !taken.some((other) => meets(box, other));
+  const strays = (box: Box, at: number) => {
+    const own = points[at];
+    if (own === undefined) return false;
+    const others = points.filter((_, other) => !together(other, at));
+    return astray((box.left + box.right) / 2, (box.top + box.bottom) / 2, own, others);
+  };
   // Under the lowest line across, a figure would read as a tick of the axis.
   const floor = Math.max(...[...body.matchAll(LEVEL)].map((line) => Number(line[1])));
   for (const at of new Set([...first, ...values.keys()])) {
     const value = values[at];
     if (value === undefined) continue;
+    if ([...shown.keys()].some((other) => together(other, at) && values[other]?.[5] === value[5])) {
+      shared += 1;
+      continue;
+    }
     const above = room(value);
     const under = { ...above, top: above.top + SHEET_UNDER, bottom: above.bottom + SHEET_UNDER };
-    const below = sampled && under.bottom <= floor && free(under);
-    const box = free(above) ? above : below ? under : undefined;
-    if (box !== undefined) {
-      taken.push(box);
-      shown.set(at, box === above ? 'on' : 'under');
+    const left = Number(value[2]) + SHEET_BESIDE.x;
+    const beside = {
+      left,
+      right: left + above.right - above.left,
+      top: above.top + SHEET_BESIDE.y,
+      bottom: above.bottom + SHEET_BESIDE.y,
+    };
+    const fits = (box: Box) => free(box) && !strays(box, at);
+    const spot = (
+      [
+        ['on', above, true],
+        ['under', under, sampled && under.bottom <= floor],
+        ['beside', beside, kind === 'scatter' && beside.bottom <= floor],
+      ] as const
+    ).find(([, box, open]) => open && fits(box));
+    if (spot !== undefined) {
+      taken.push(spot[1]);
+      shown.set(at, spot[0]);
     } else if (!sampled) return undefined;
   }
-  if (shown.size < (narrow.match(/ak-chart-value--shown/g)?.length ?? 0)) return undefined;
+  const narrowSays = narrow.match(/ak-chart-value--shown/g)?.length ?? 0;
+  if (shown.size + shared < narrowSays) return undefined;
   const start = Math.max(0, Math.ceil(x - 2 - Math.min(...taken.map((box) => box.left))));
   const end = Math.max(0, Math.ceil(Math.max(...taken.map((box) => box.right)) - x - width - 2));
   if (width + start + end > SHEET_VIEW) return undefined;

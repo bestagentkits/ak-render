@@ -14,6 +14,7 @@ import {
   wrapText,
 } from './chart-compact.js';
 import { type ChartHighlight, isNamed, toneClass } from './chart-highlight.js';
+import { astray } from './chart-legibility.js';
 import { annotationLayer } from './chart-overlays.js';
 import {
   clampTo,
@@ -28,6 +29,7 @@ import {
 import {
   boundedGridAndTicks,
   clipText,
+  columns,
   type NumberFormatter,
   numericXTicks,
   rectPath,
@@ -39,8 +41,8 @@ import { escapeText } from './escape.js';
 // Overestimates of one character at the narrow sizes.
 const CHAR = 8.4;
 const VALUE_CHAR = 8.4;
-/** How much nearer its own point than any other a figure of the slim drawing stands. */
-const OWN_LEAD = 8;
+/** The lead a figure of the usual narrow drawing has over every other point. */
+const NARROW_LEAD = 5;
 /** Height of the plot itself; titles and marker labels add to the drawing. */
 const LINE_PLOT = 180;
 const SCATTER_PLOT = 250;
@@ -152,7 +154,7 @@ const within = (x: number, width: number, across: number, from = 0): number =>
 function categories(labels: readonly string[], frame: Frame): string {
   const placed = labels.map((label, index) => {
     const text = clipText(label, CATEGORY_CHARS);
-    const width = text.length * CHAR;
+    const width = columns(text) * CHAR;
     const x = within(pointX(index, labels.length, frame), width, frame.width);
     return { text, x, left: x - width / 2, right: x + width / 2 };
   });
@@ -181,18 +183,12 @@ interface Mark {
   tone: string;
 }
 
-/** Whether a figure centred at (x, y) could be read as another point's. */
-const astray = (x: number, y: number, own: Mark, marks: readonly Mark[]): boolean => {
-  const reach = Math.hypot(x - own.cx, y - own.cy) + OWN_LEAD;
-  return marks.some((mark) => mark !== own && Math.hypot(x - mark.cx, y - mark.cy) < reach);
-};
-
 /**
  * Points with their figures. A figure is left on screen when it fits above or
- * below its point clear of every point and figure already there; `first` names
- * the marks that get the room before the others. The slim drawing sets its
- * points so close that a figure moved in from an edge can sit by a neighbour,
- * so there it must also stand plainly nearest its own.
+ * below its point clear of every point and figure already there, and stands
+ * plainly nearest its own point; `first` names the marks that get the room
+ * before the others. The slim drawing sets its points so close that it asks for
+ * more of a lead, even over a point drawn on the same spot.
  */
 function points(marks: readonly Mark[], first: readonly number[], frame: Frame): string {
   const taken: Box[] = marks.map((mark) => ({
@@ -202,6 +198,12 @@ function points(marks: readonly Mark[], first: readonly number[], frame: Frame):
     bottom: mark.cy + 5,
   }));
   const labels: ({ x: number; y: number } | undefined)[] = [];
+  const spot = (mark: Mark) => ({ x: mark.cx, y: mark.cy });
+  const slim = frame.width === SLIM_WIDTH;
+  const others = (own: Mark) =>
+    marks
+      .filter((mark) => (slim ? mark !== own : mark.cx !== own.cx || mark.cy !== own.cy))
+      .map(spot);
   const order = [...new Set([...first, ...marks.map((_, index) => index)])];
   for (const index of order) {
     const mark = marks[index];
@@ -213,7 +215,8 @@ function points(marks: readonly Mark[], first: readonly number[], frame: Frame):
       const inside = box.top >= 0 && box.bottom <= frame.height - frame.bottom + 4;
       if (!inside || taken.some((other) => meets(box, other))) continue;
       // The figure's middle stands about four units above its baseline.
-      if (frame.width === SLIM_WIDTH && astray(x, y - 4, mark, marks)) continue;
+      const lead = slim ? undefined : NARROW_LEAD;
+      if (astray(x, y - 4, spot(mark), others(mark), lead)) continue;
       taken.push(box);
       labels[index] = { x, y: round(y) };
       break;

@@ -5,6 +5,7 @@ import {
   PHONE_TICK_LIFT,
   ROOM_STEP,
   ROOM_STEPS,
+  SHEET_BESIDE,
   SHEET_CHART_FONT,
   SHEET_CHART_ROOM,
   SHEET_UNDER,
@@ -35,6 +36,7 @@ ${SHEET_WIDE} :is(.ak-chart-label:not(.ak-chart-label--row),.ak-chart-axis-title
 ${SHEET_WIDE} .ak-chart-value{opacity:0}
 ${SHEET_WIDE} .ak-chart-value[data-ak-sheet]{opacity:1;paint-order:stroke;stroke:var(--ak-color-surface);stroke-width:3px;stroke-linejoin:round}
 ${SHEET_WIDE} .ak-chart-value[data-ak-sheet="under"]{translate:0 ${SHEET_UNDER}px}
+${SHEET_WIDE} .ak-chart-value[data-ak-sheet="beside"]{text-anchor:start;translate:${SHEET_BESIDE.x}px ${SHEET_BESIDE.y}px}
 ${SHEET_WIDE} :is(.ak-chart-bar,.ak-chart-point,.ak-chart-heat):is(:hover,:focus-visible)+.ak-chart-value{opacity:1}}`;
 
 /**

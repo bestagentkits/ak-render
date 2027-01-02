@@ -21,6 +21,16 @@ import { escapeText } from './escape.js';
 
 export type NumberFormatter = (value: number) => string;
 
+/** Han, kana, Hangul and full-width forms, which are about as wide as their type size. */
+const WIDE_CHARACTER =
+  /[\u1100-\u115f\u2e80-\u303e\u3041-\u33ff\u3400-\u4dbf\u4e00-\u9fff\ua000-\ua4cf\ua960-\ua97f\uac00-\ud7a3\uf900-\ufaff\ufe10-\ufe19\ufe30-\ufe6f\uff00-\uff60\uffe0-\uffe6\u{20000}-\u{3fffd}]/gu;
+
+/** How many of a text's characters are wide. */
+export const wideCount = (text: string): number => text.match(WIDE_CHARACTER)?.length ?? 0;
+
+/** The narrow faces' room for a text: its length, with each wide character counted twice. */
+export const columns = (text: string): number => text.length + wideCount(text);
+
 /** Horizontal gridlines with value ticks; the zero line reads as the axis. */
 export function gridAndTicks(
   bounds: TickBounds,
@@ -248,11 +258,12 @@ export function plotFor(
   };
 }
 
-/** Shorten text to `max` characters with an ellipsis, cut between whole graphemes. */
+/** Shorten text to `max` columns with an ellipsis, cut between whole graphemes. */
 export function clipText(text: string, max: number): string {
   // Measured composed, so decomposed Vietnamese is not cut for its marks.
   const whole = text.normalize('NFC');
-  if (whole.length <= max) return text;
-  const end = snapOffset(graphemeBoundaries(whole), Math.max(1, max - 1));
-  return `${whole.slice(0, end)}…`;
+  if (columns(whole) <= max) return text;
+  let end = Math.max(1, max - 1);
+  while (end > 1 && columns(whole.slice(0, end)) > max - 1) end -= 1;
+  return `${whole.slice(0, snapOffset(graphemeBoundaries(whole), end))}…`;
 }

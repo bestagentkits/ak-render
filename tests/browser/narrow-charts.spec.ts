@@ -437,3 +437,196 @@ test('no figure on a sheet is set under the axis line', async ({ page }) => {
   await onSheet(page, SHOWCASE);
   expect(await page.evaluate(sunk)).toEqual([]);
 });
+
+// A Han, kana or Hangul character takes about its type size, twice a Latin letter's.
+const REGIONS = [
+  '東京都心部の総売上高額',
+  '大阪府北部の総売上高額',
+  '名古屋市内の総売上高額',
+  '福岡県全域の総売上高額',
+  '札幌市近郊の総売上高額',
+  '仙台市周辺の総売上高額',
+];
+const byRegion = (kind: string) => ({
+  type: 'chart',
+  kind,
+  title: `Sales by region, ${kind}`,
+  labels: REGIONS,
+  series: [
+    { label: '前年', values: [412, 380, 295, 210, 540, 620] },
+    { label: '今年', values: [212, 180, 195, 110, 240, 320] },
+  ],
+});
+const BY_QUARTER = {
+  type: 'chart',
+  kind: 'line',
+  title: 'Revenue by quarter',
+  labels: [
+    '第一季度营业收入总额',
+    '第二季度营业收入总额',
+    '第三季度营业收入总额',
+    '第四季度营业收入总额',
+    '下一年度营业收入预测',
+  ],
+  series: [{ label: '收入', values: [412, 380, 295, 210, 540] }],
+};
+
+/** Lettering that reaches past its own canvas. */
+const spilt = () =>
+  [...document.querySelectorAll<HTMLElement>('.ak-chart')].flatMap((chart) => {
+    const canvas = chart.querySelector('.ak-chart-canvas') as HTMLElement;
+    const edge = canvas.getBoundingClientRect();
+    return [...canvas.querySelectorAll<SVGTextElement>(':scope > svg text')]
+      .filter((text) => Number(getComputedStyle(text).opacity) >= 0.5)
+      .filter((text) => {
+        const box = text.getBoundingClientRect();
+        return box.width > 0 && (box.left < edge.left - 1 || box.right > edge.right + 1);
+      })
+      .map((text) => `${chart.querySelector('figcaption')?.textContent}: ${text.textContent}`);
+  });
+
+test('names in Japanese and Chinese get the room their wide characters take', async ({ page }) => {
+  const { faults } = await onSheet(page, {
+    version: 1,
+    meta: { title: 'Regions', locale: 'ja' },
+    blocks: [byRegion('bar'), byRegion('stacked-bar'), BY_QUARTER],
+  });
+  expect(faults).toEqual([]);
+  expect(await page.evaluate(spilt)).toEqual([]);
+});
+
+// Longer than a phone's row holds, though not by count of characters.
+const LONG_NAMES = {
+  type: 'chart',
+  kind: 'bar',
+  title: 'Work done',
+  labels: [
+    'バックエンド基盤の移行作業と負荷試験および性能検証の完了報告',
+    'フロントエンド画面の刷新作業と利用者向け説明資料の作成完了',
+  ],
+  series: [
+    { label: '前年', values: [82, 40] },
+    { label: '今年', values: [92, 64] },
+  ],
+};
+
+test('a long Japanese name is shortened to the room of a phone row', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 900 });
+  await page.setContent(
+    compile({ version: 1, meta: { title: 'Work', locale: 'ja' }, blocks: [LONG_NAMES] } as never)
+      .html,
+  );
+  await page.evaluate(() => document.fonts.ready.then(() => undefined));
+  expect(await faults(page)).toEqual([]);
+  expect(await page.evaluate(spilt)).toEqual([]);
+});
+
+// Three lines that run close: a figure over one point stands by another's.
+const CLOSE = {
+  version: 1,
+  meta: { title: 'Close lines' },
+  blocks: [
+    {
+      type: 'chart',
+      kind: 'line',
+      title: 'Forecasts that run together',
+      labels: ['2024', '2025', '2026', '2027', '2028'],
+      series: [
+        { label: 'Bear', values: [61, 63, 68, 66, 70] },
+        { label: 'Base', values: [58, 66, 65, 72, 69] },
+        { label: 'Bull', values: [64, 60, 72, 70, 77] },
+      ],
+    },
+  ],
+};
+
+const POINT_PAGES: readonly (readonly [string, unknown])[] = [
+  ...[
+    'fixtures/compose/investment-report.spec.yaml',
+    'fixtures/pages/charts-v2.yaml',
+    'fixtures/pages/complex-dashboard.yaml',
+    'src/recipes/page-recipes/research-report.yaml',
+  ].map((file) => [file, parse(readFileSync(file, 'utf8'))] as const),
+  ['three close lines', CLOSE],
+];
+
+/**
+ * Figures of a point chart that stand no clearer to their own point than to
+ * another one somewhere else, on canvases `min` to `max` wide, by `lead` pixels.
+ */
+const strayed = ({ min, max, lead }: { min: number; max: number; lead: number }) => {
+  const centre = (node: Element) => {
+    const box = node.getBoundingClientRect();
+    return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  };
+  const apart = (a: { x: number; y: number }, b: { x: number; y: number }) =>
+    Math.hypot(a.x - b.x, a.y - b.y);
+  let seen = 0;
+  const found = [
+    ...document.querySelectorAll<HTMLElement>(
+      '.ak-chart:is([data-ak-kind="line"],[data-ak-kind="area"],[data-ak-kind="scatter"])',
+    ),
+  ].flatMap((chart) => {
+    const canvas = chart.querySelector('.ak-chart-canvas') as HTMLElement;
+    const width = canvas.getBoundingClientRect().width;
+    if (width < min || width > max) return [];
+    const drawing = [...canvas.querySelectorAll<SVGSVGElement>(':scope > svg')].find(
+      (svg) => getComputedStyle(svg).display !== 'none',
+    ) as SVGSVGElement;
+    const points = [...drawing.querySelectorAll('.ak-chart-point')].map(centre);
+    return [...drawing.querySelectorAll('.ak-chart-point + .ak-chart-value')]
+      .filter((label) => Number(getComputedStyle(label).opacity) >= 0.5)
+      .flatMap((label) => {
+        seen += 1;
+        const own = centre(label.previousElementSibling as Element);
+        const at = centre(label);
+        const next = Math.min(
+          ...points.filter((point) => apart(point, own) > 1).map((point) => apart(point, at)),
+        );
+        return apart(own, at) + lead <= next
+          ? []
+          : [
+              `${chart.querySelector('figcaption')?.textContent} ${Math.round(width)}px: ` +
+                `"${label.textContent}" ${apart(own, at).toFixed(0)}px from its point, ` +
+                `${next.toFixed(0)}px from another`,
+            ];
+      });
+  });
+  return { seen, found };
+};
+
+for (const [name, spec] of POINT_PAGES) {
+  test(`every figure on a sheet stands by its own point in ${name}`, async ({ page }) => {
+    const found: string[] = [];
+    let seen = 0;
+    await page.emulateMedia({ media: 'print' });
+    await page.setViewportSize({ width: SHEET, height: 900 });
+    await page.setContent(compile(spec as never).html);
+    await page.evaluate(() => document.fonts.ready.then(() => undefined));
+    for (const [media, width] of [
+      ['print', SHEET],
+      ['screen', 690],
+      ['screen', 720],
+      ['screen', 750],
+    ] as const) {
+      await page.emulateMedia({ media });
+      await page.setViewportSize({ width, height: 900 });
+      const at = await page.evaluate(strayed, { min: 620, max: 685, lead: 5 });
+      seen += at.seen;
+      found.push(...at.found.map((fault) => `${media} ${width}: ${fault}`));
+    }
+    expect(seen).toBeGreaterThan(0);
+    expect(found).toEqual([]);
+  });
+}
+
+for (const [name, spec] of POINT_PAGES) {
+  test(`every figure on a phone stands by its own point in ${name}`, async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 900 });
+    await page.setContent(compile(spec as never).html);
+    await page.evaluate(() => document.fonts.ready.then(() => undefined));
+    const at = await page.evaluate(strayed, { min: 0, max: 560, lead: 3 });
+    expect(at.seen).toBeGreaterThan(0);
+    expect(at.found).toEqual([]);
+  });
+}
