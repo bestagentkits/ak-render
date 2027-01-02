@@ -101,6 +101,18 @@ describe('live frame parts', () => {
     expect(final.html).not.toContain('.ak-quote cite[data-ak-break]');
   });
 
+  it('keep the manifest when a first table or hero arrives', () => {
+    const table = { type: 'table', id: 'grid', columns: ['Step'], rows: [['Build']] };
+    const plain = live([TEXT]).parts.manifest;
+    expect(live([TEXT, table]).parts.manifest).toBe(plain);
+    expect(live([TEXT, HERO]).parts.manifest).toBe(plain);
+    // A final page still carries only what its own blocks need.
+    const final = compile({ ...BASE, blocks: [TEXT] }).html;
+    expect(final).not.toContain('.ak-table-wrap table{min-width:0}');
+    expect(final).not.toContain('.ak-hero p{overflow-wrap');
+    expect(final).not.toContain('html[data-ak-still] .ak-code pre{');
+  });
+
   it('classify every scripted feature as mounted or remounted', () => {
     const scripted = DEFAULT_REGISTRY.features.filter((feature) => feature.script !== undefined);
     for (const feature of scripted) {

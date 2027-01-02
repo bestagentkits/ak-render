@@ -51,7 +51,7 @@ import { loadTheme, type ResolvedTheme, resolveTheme } from '../theme/load-theme
 import type { PresetEntry } from '../theme/presets.js';
 import { builtinThemeCatalog, type ThemeCatalog } from '../theme/theme-catalog.js';
 import { ANNOTATION_MARKUP } from './annotations.js';
-import { type RenderContext, renderNode } from './blocks.js';
+import { pageTitleMarkup, type RenderContext, renderNode } from './blocks.js';
 import { holdsMarkup } from './body-markup.js';
 import { HIGHLIGHT_MARKUP } from './chart-highlight.js';
 import { localizeChromeRuntime } from './chrome-runtime.js';
@@ -255,6 +255,15 @@ const FEATURE_ORDER: readonly RuntimeFeature[] = [
   'signal',
   'chart-highlight',
   'stat-link',
+  'stat-fit',
+  'quote-break',
+  'code-wrap',
+  'table-fit',
+  'hero-text',
+];
+
+/** Style-only sheets a later revision of a page can come to need. */
+const LATE_FEATURES: readonly RuntimeFeature[] = [
   'stat-fit',
   'quote-break',
   'code-wrap',
@@ -560,6 +569,7 @@ function renderBody(
           live: {
             blocks: blocks.map((block) => ({ ...block, html: linked(block.html) })),
             sprite,
+            title: pageTitleMarkup(ir),
             list: linked(topList ?? ''),
           },
         }),
@@ -855,12 +865,11 @@ export function compile(spec: unknown, options: RenderOptions = {}): CompileResu
   for (const [markup, feature] of marked) {
     if (holdsMarkup(body, markup)) features.add(feature);
   }
-  // The length of a text turns these two on, and a revision can change it. A
-  // live frame carries both from the start, so such a change patches in place;
-  // their rules only reach the attributes long text gets.
+  // A revision can turn any of these on: a text that grew too long, or the first
+  // code panel, table or hero. A live frame carries them from the start, so such
+  // a change patches in place; their rules only reach the blocks that need them.
   if (live) {
-    features.add('stat-fit');
-    features.add('quote-break');
+    for (const feature of LATE_FEATURES) features.add(feature);
   }
   // A block group's own sheet for one variant or slot is found the same way.
   for (const feature of registry.features) {
@@ -997,12 +1006,14 @@ export function compile(spec: unknown, options: RenderOptions = {}): CompileResu
   if (liveBody !== undefined) {
     const outline = renderOutline(ir);
     const manifest = liveManifest(assembled.html, {
-      list: liveBody.list,
+      // The title stands right before the list, and comes and goes with a hero.
+      list: `${liveBody.title}${liveBody.list}`,
       sprite: liveBody.sprite,
       outline,
     });
     assembled.html = withLiveManifest(assembled.html, manifest);
-    livePartsResult = { manifest, blocks: liveBody.blocks, sprite: liveBody.sprite, outline };
+    const { blocks, sprite, title } = liveBody;
+    livePartsResult = { manifest, blocks, sprite, outline, title };
   }
   const { hash, bytes } = stage('compile.hash', () => ({
     hash: stableHash(assembled.html),

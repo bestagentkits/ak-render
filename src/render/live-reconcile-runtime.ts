@@ -498,6 +498,10 @@ function liveApply(patch) {
     cursor = el;
   });
   var shell = q('.ak-shell');
+  // The title heads the list while no block does.
+  var heading = main.querySelector(':scope > .ak-page-title');
+  if (heading) main.removeChild(heading);
+  if (patch.title) main.insertAdjacentHTML('afterbegin', patch.title);
   liveRegion('.ak-icon-sprite', patch.sprite, main);
   if (typeof patch.outline === 'string') {
     var nav = liveRegion('.ak-toc', patch.outline, main);

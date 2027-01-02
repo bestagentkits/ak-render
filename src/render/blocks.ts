@@ -3,7 +3,7 @@ import { runDiagramAdapter } from '../diagram/adapter.js';
 import { readDiagramGraph } from '../diagram/semantic-graph.js';
 import type { IconSize } from '../icons/icon-packs.js';
 import { renderIcon } from '../icons/icon-render.js';
-import type { IrNode } from '../ir.js';
+import type { IrDocument, IrNode } from '../ir.js';
 import { isPlainObject, type JsonValue } from '../json.js';
 import {
   DIAGRAM_MOTION_RECIPES,
@@ -183,27 +183,28 @@ function itemIcon(
   });
 }
 
+/**
+ * The heading the document title gives a page no block heads. Every page needs
+ * exactly one h1: a hero, a publication header or a level-1 heading provides it.
+ */
+export function pageTitleMarkup(ir: IrDocument): string {
+  const headed = ir.nodes.some(
+    (node) =>
+      node.type === 'hero' ||
+      node.type === 'publication-header' ||
+      (node.type === 'heading' && numberProp(node, 'level', 2) === 1),
+  );
+  return headed ? '' : `<h1 class="ak-page-title">${escapeText(ir.meta.title)}</h1>`;
+}
+
 const RENDERERS: Record<string, Renderer> = {
   ...SHOWCASE_RENDERERS,
-  page: (node, context) => {
-    // Every page needs exactly one h1. A hero (or an explicit level-1 heading)
-    // provides it; otherwise the document title does, so a page without a hero
-    // is still correctly structured.
-    const hasH1 = context.ir.nodes.some(
-      (candidate) =>
-        candidate.type === 'hero' ||
-        candidate.type === 'publication-header' ||
-        (candidate.type === 'heading' && numberProp(candidate, 'level', 2) === 1),
-    );
-    const title = hasH1
-      ? ''
-      : `<h1 class="ak-page-title">${escapeText(context.ir.meta.title)}</h1>`;
-    return element(
+  page: (node, context) =>
+    element(
       'main',
       { class: 'ak-main', id: 'ak-main-content', 'aria-label': context.ir.meta.title },
-      `${title}${context.renderChildren(node)}`,
-    );
-  },
+      `${pageTitleMarkup(context.ir)}${context.renderChildren(node)}`,
+    ),
 
   section: (node, context) =>
     element(

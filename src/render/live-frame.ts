@@ -9,7 +9,7 @@
  * - each top-level block, keyed like live events (author `id`, or `#<index>`),
  *   with a hash of its compiled markup and the lifecycle its widgets need;
  * - the page-level regions that may change between revisions without touching
- *   any asset: the icon sprite and the outline navigation;
+ *   any asset: the page title, the icon sprite and the outline navigation;
  * - a manifest: the hash of everything else in the document (head, CSP,
  *   stylesheet, fonts, runtime, theme attributes, page frame). Two frames with
  *   the same manifest load the same assets, so swapping blocks between them is
@@ -127,6 +127,8 @@ export interface LiveFrameParts {
   sprite: string;
   /** The outline navigation, or '' when the page is too short for one. */
   outline: string;
+  /** The page title heading, or '' when a block heads the page. */
+  title: string;
 }
 
 /** Every feature a node and its nested blocks declare. */
@@ -213,7 +215,8 @@ export function blockHash(html: string): string {
 
 /**
  * The frame's manifest: its document with every reconcilable region cut out.
- * `list` is the exact top-level block list the page renderer emitted.
+ * `list` is the page title heading, if any, and the top-level block list, as the
+ * page renderer emitted them.
  */
 export function liveManifest(
   html: string,
