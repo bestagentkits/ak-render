@@ -21,6 +21,7 @@ import { checkChart } from './chart-check.js';
 import { CHART_ENCODING_PROPS, SERIES_PROP } from './chart-encoding-schema.js';
 import { CHART_KINDS } from './chart-kinds.js';
 import { buildChartInput } from './chart-model.js';
+import { inNarrowColumn, NARROW_ATTRIBUTE } from './chart-narrow.js';
 
 /**
  * Warn when a series carries a different number of values than there are
@@ -85,11 +86,12 @@ export const chartBlock: BlockModule = {
   }),
   render: (node, context) => {
     const input = buildChartInput(node, numberMarks(context.ir.meta.locale));
-    // A story column can be too narrow for the usual narrow drawing.
+    // A story or a layout column can be too narrow for the usual narrow drawing.
     const inStory = context.byId(node.parentId ?? '')?.type === 'story';
-    return `<div${renderAttributes(nodeAttributes(node, { class: 'ak-block' }))}>${renderChart(
-      inStory ? { ...input, slim: true } : input,
-    )}</div>`;
+    const beside = !inStory && inNarrowColumn(node, context);
+    return `<div${renderAttributes(
+      nodeAttributes(node, { class: 'ak-block', [NARROW_ATTRIBUTE]: beside ? 'on' : undefined }),
+    )}>${renderChart(inStory || beside ? { ...input, slim: true } : input)}</div>`;
   },
   check(node, { bag }) {
     checkSeriesLengths(node, bag);
