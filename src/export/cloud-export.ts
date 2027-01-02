@@ -109,7 +109,7 @@ export function browserRunBody(
   const budget = waitBudget(settings.timeoutMs);
   const scenes = hasScenes(html);
   const body: Record<string, unknown> = {
-    html: withExportReadyScript(html, budget),
+    html: withExportReadyScript(html, budget, format),
     viewport: {
       ...(settings.viewport ?? { width: 1440, height: 900 }),
       deviceScaleFactor: settings.scale ?? 2,

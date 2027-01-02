@@ -1,14 +1,23 @@
 /**
  * Tables on a surface that cannot be scrolled. A table wider than its column
  * scrolls sideways while the page is read; a picture of the whole page and paper
- * cannot, so there it gives up its minimum width and wraps. A page without a
- * table carries none of the rules.
+ * cannot. There an exporter measures each table and records how far it has to
+ * give way (see `fitStill`), and the rules below lay out that level. A surface
+ * nothing measured, such as paper printed by a reader, takes the fallback: wrap,
+ * and in a narrow column or with many columns, share the width evenly. A page
+ * without a table carries none of the rules.
  */
 
-import { STILL_MARK } from './style-units.js';
+import { PAPER_FIT, STILL_FIT, STILL_MARK, UNIT } from './style-units.js';
 
 /** Opens the frame of every table; its presence turns on `table-fit`. */
 export const TABLE_MARKUP = 'class="ak-table-wrap';
+
+/** Where the exporter records a table's level: on screen, then on paper. */
+export const TABLE_MARKS = [STILL_FIT, PAPER_FIT] as const;
+
+/** The last level, at which each row stacks into a card of labelled values. */
+export const TABLE_LEVELS = 4;
 
 // Columns narrower than the page on a window that is not a phone's. Each stands
 // beside another only from the window width it is listed with.
@@ -23,35 +32,83 @@ const CARDS = ':is(.ak-data-table,.ak-bench)';
 // `tr>` outranks the sheets that hold a cell of a table to one line.
 const cells = (wrap: string): string => `${wrap} tr>:is(th,td)`;
 
-const wrapped = (wrap: string): string =>
-  `${wrap} table{min-width:0}${cells(wrap)},${cells(wrap)} *{white-space:normal}`;
-
-// Where wrapping at spaces is not enough, the columns share the width evenly in
-// smaller type, so that a word is split only where a whole column cannot hold
-// it. A column of code that names the rows, as a file path does, takes more.
-const squeezed = (wrap: string): string =>
+// The parts that give a table its width, once it has to sit tighter.
+const tightened = (wrap: string): string =>
   [
-    `${wrap} table{table-layout:fixed;font-size:.875em}`,
-    `${wrap} table:has(tbody th[scope="row"]>code) thead th:first-child{width:38%}`,
-    `${cells(wrap)}{padding-inline:calc(var(--ak-space-unit) * .5);overflow-wrap:anywhere}`,
-    `${wrap} thead tr>th{font-size:.6rem;letter-spacing:0}`,
+    `${wrap} table{font-size:.875em}`,
+    `${cells(wrap)}{padding-inline:calc(var(--ak-space-unit) * .5)}`,
     `${wrap} .ak-badge{gap:.3em;padding-inline:.4em;font-size:.6rem}`,
     `${wrap} .ak-dt-sort-icon{display:none}`,
-    `${wrap} .ak-dt-progress{flex-wrap:wrap}`,
     `${wrap} :is(meter,svg){max-width:100%}`,
   ].join('');
 
-function rules(media: string, page: string): string {
-  const wrap = `${page} .ak-table-wrap`;
+// The fallback where nothing was measured: wrap at spaces.
+const wrapped = (wrap: string): string =>
+  `${wrap} table{min-width:0}${cells(wrap)},${cells(wrap)} *{white-space:normal}`;
+
+// And where that is not enough, the columns share the width evenly, so that a
+// word is split only where a whole column cannot hold it. A column of code that
+// names the rows, as a file path does, takes more.
+const squeezed = (wrap: string): string =>
+  [
+    tightened(wrap),
+    `${wrap} table{table-layout:fixed}`,
+    `${wrap} table:has(tbody th[scope="row"]>code) thead th:first-child{width:38%}`,
+    `${cells(wrap)}{overflow-wrap:anywhere}`,
+    `${wrap} thead tr>th{font-size:.6rem;letter-spacing:0}`,
+    `${wrap} .ak-dt-progress{flex-wrap:wrap}`,
+  ].join('');
+
+// What each level the exporter records lays out.
+function levels(page: string, mark: string): string {
+  const at = (...not: number[]): string =>
+    `${page} .ak-table-wrap[${mark}]:not(${not.map((level) => `[${mark}="${level}"]`).join(',')})`;
+  const only = (level: number): string => `${page} .ak-table-wrap[${mark}="${level}"]`;
+  const wraps = at(0, 1);
+  const tight = at(0, 1, 2);
+  const card = only(TABLE_LEVELS);
+  const body = `${card} :is(tbody,tfoot)`;
+  const row = `${body} tr:not([hidden],[data-ak-dt-miss])`;
   return [
-    `@media ${media}{${wrapped(wrap)}}`,
-    `@media ${media} and (max-width:560px){${squeezed(`${wrap}:not(${CARDS} *)`)}}`,
+    `${at(0)} table{min-width:0}`,
+    // Words and figures stay whole; only the spaces between them break.
+    `${cells(wraps)},${cells(wraps)} *{white-space:normal;overflow-wrap:normal}`,
+    `${wraps} .ak-dt-progress{flex-wrap:wrap}`,
+    tightened(tight),
+    // The heading stays at 11px or more, and a figure apart from the next column.
+    `${tight} thead tr>th{font-size:.69rem;letter-spacing:0}`,
+    `${only(3)} tr>.ak-num:not(:last-child){padding-inline-end:1rem}`,
+    `${tight} meter{width:3em}${tight} .ak-dt-spark{width:3.5em}`,
+    `${card}{position:relative;overflow:visible}`,
+    `${card} table,${body},${body} tr>*{display:block;width:auto;min-width:0}`,
+    `${card} thead{position:absolute;width:1px;height:1px;margin:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}`,
+    `${row}{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,11rem),1fr));gap:${UNIT(1)} ${UNIT(2)};padding:${UNIT(1.5)} ${UNIT(2)};border-bottom:var(--ak-border-width) solid var(--ak-color-border)}`,
+    `${card} table > :last-child tr:last-child{border-bottom:0}`,
+    `${cells(card)}{padding:0;border:0!important;text-align:left;overflow-wrap:break-word;box-shadow:none!important}`,
+    `${card} tr>th[scope="row"]{grid-column:1/-1;font-family:var(--ak-font-heading)}`,
+    `${card} tr>td::before{content:attr(data-ak-label);display:block;max-width:none;margin-bottom:.2em;text-align:left;font-family:var(--ak-font-mono);font-size:.69rem;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--ak-color-text-muted)}`,
+    `${card} tr>td[data-ak-label=""]::before{display:none}`,
+  ].join('');
+}
+
+function rules(media: string, page: string, mark: string): string {
+  const unmeasured = `.ak-table-wrap:not([${mark}])`;
+  const wrap = `${page} ${unmeasured}`;
+  return [
+    levels(page, mark),
+    wrapped(wrap),
+    `@media (max-width:560px){${squeezed(`${wrap}:not(${CARDS} *)`)}}`,
     ...NARROW_COLUMNS.map(
       ([width, column]) =>
-        `@media ${media} and (min-width:${width}px){${squeezed(`${page} ${column} .ak-table-wrap`)}}`,
+        `@media (min-width:${width}px){${squeezed(`${page} ${column} ${unmeasured}`)}}`,
     ),
+    // Seven columns or more do not fit a sheet of paper at their own widths.
+    media === 'print' ? squeezed(`${wrap}:has(thead tr>:nth-child(7))`) : '',
   ].join('');
 }
 
 // Printed from the page, paper carries no still mark; a slide has no `.ak-main`.
-export const TABLE_FIT_CSS = `${rules('screen', `html[${STILL_MARK}] .ak-main`)}${rules('print', 'html:root .ak-main')}`;
+export const TABLE_FIT_CSS = [
+  `@media screen{${rules('screen', `html[${STILL_MARK}] .ak-main`, STILL_FIT)}}`,
+  `@media print{${rules('print', 'html:root .ak-main', PAPER_FIT)}}`,
+].join('');

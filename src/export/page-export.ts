@@ -42,6 +42,7 @@ import {
 } from './export-ready.js';
 import { PngStitcher, readPngTile, type StitchIo } from './png-stitch.js';
 import { guardSignals, type SignalGuard } from './signal-guard.js';
+import { type FitPage, needsStillFit, PAPER_WIDTH, settleStillFit } from './still-fit.js';
 
 export {
   EXPORT_FORMATS,
@@ -89,6 +90,8 @@ interface ExportPage {
   route(url: string, handler: (route: RouteLike) => Promise<void>): Promise<void>;
   goto(url: string, options: { waitUntil: string; timeout: number }): Promise<unknown>;
   evaluate<R>(fn: () => R | Promise<R>): Promise<R>;
+  setViewportSize(size: { width: number; height: number }): Promise<void>;
+  emulateMedia(options: { media: 'print' }): Promise<void>;
   waitForFunction(
     fn: () => boolean,
     arg: undefined,
@@ -399,6 +402,16 @@ async function exportToFile(options: ExportOptions, signals: SignalGuard): Promi
     }
     step = 'settling the diagrams';
     await settleDiagrams(page);
+    // A deck slide is fitted to its own frame, and holds nothing of a page's.
+    if (!options.deck && needsStillFit(html)) {
+      step = 'fitting tables and flows';
+      // A sheet of paper is narrower than the window, so it is measured as one.
+      if (options.format === 'pdf') {
+        await page.setViewportSize({ width: PAPER_WIDTH, height: 900 });
+        await page.emulateMedia({ media: 'print' });
+      }
+      await settleStillFit(page as unknown as FitPage);
+    }
     step = 'capturing';
     let written: { bytes: number; tiles: number };
     let deck: ExportReceipt['deck'];

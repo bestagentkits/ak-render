@@ -14,6 +14,7 @@
 import { mkdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve } from 'node:path';
 import { withStillMark } from '../export/export-ready.js';
+import { type FitPage, needsStillFit, settleStillFit } from '../export/still-fit.js';
 import type { IrDocument } from '../ir.js';
 import { findBrowser } from './browser-discovery.js';
 import { launchDiscovered } from './browser-launch.js';
@@ -531,6 +532,10 @@ export async function runBrowserAudit(input: BrowserAuditInput): Promise<Browser
       colorScheme: plan.scheme,
       reducedMotion: 'reduce',
     });
+    // Fitted as a PNG export is; a reader without scripts gets no such fit.
+    if (plan.mode !== 'no-js' && needsStillFit(still)) {
+      await settleStillFit(page as unknown as FitPage);
+    }
     return page;
   };
 

@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { expect, type Page, test } from '@playwright/test';
 import { withStillMark } from '../../src/export/export-ready.js';
 import { exportPage } from '../../src/export/page-export.js';
+import { stillFitScript } from '../../src/export/still-fit.js';
 import { compile } from '../../src/render/render.js';
 import { atEveryShot } from './at-every-shot.js';
 import { browserWorkspace } from './browser-workspace.js';
@@ -57,6 +58,9 @@ const FIGURES = [
     ],
   },
 ];
+const LONG_NOTE =
+  'The run was repeated after the pool was warmed, and the second pass is the one recorded here because the first included the time the region took to start its workers, which no reader should count.';
+
 /** The tables one copy of the figures holds. */
 const TABLES = 2;
 
@@ -262,6 +266,18 @@ test('figures that already fit are captured as they read', async ({ page }) => {
     blocks: [
       { type: 'code', language: 'ts', text: 'const a = 1;\n\nreturn a;' },
       ...FIGURES.slice(1),
+      // Short columns beside one of long text, which fits at its own widths.
+      {
+        type: 'data-table',
+        title: 'Runs',
+        data: [{ day: '2026-01-12', cost: '1 250 000 USD', hours: 12, note: LONG_NOTE }],
+        columns: [
+          { key: 'day', label: 'Date recorded', type: 'date' },
+          { key: 'cost', label: 'Yearly cost' },
+          { key: 'hours', label: 'Estimated hours', type: 'number' },
+          { key: 'note', label: 'Note' },
+        ],
+      },
     ],
   };
   const html = compile(spec as never).html;
@@ -276,6 +292,8 @@ test('figures that already fit are captured as they read', async ({ page }) => {
   ] as const) {
     await page.goto(`file://${workspace.write(`fits-${name}`, source)}`, { waitUntil: 'load' });
     await page.evaluate(() => document.fonts.ready.then(() => undefined));
+    // The exporter measures the marked page before it takes the picture.
+    if (name === 'still') await page.evaluate(stillFitScript());
     shots.push(await page.screenshot({ fullPage: true }));
   }
   const [read, captured] = shots as [Buffer, Buffer];

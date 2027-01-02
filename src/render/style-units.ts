@@ -38,6 +38,14 @@ export const STAT_HEADLINE_PHONE = 'calc(var(--ak-font-size-base) * 2.2)';
  */
 export const STILL_MARK = 'data-ak-still';
 
+/**
+ * Set by the exporter on a table or flow it has measured, on screen and on paper
+ * (see `fitStill`). What carries one is laid out by the level it records, and no
+ * longer by the rules for a surface nothing measured.
+ */
+export const STILL_FIT = 'data-ak-still-fit';
+export const PAPER_FIT = 'data-ak-paper-fit';
+
 /** Scopes a rule to a page that is read, not captured whole. Adds no specificity. */
 export const WHEN_READ = `:where(html:not([${STILL_MARK}]))`;
 
@@ -46,12 +54,13 @@ export const WHEN_READ = `:where(html:not([${STILL_MARK}]))`;
  * behind a sideways scroll. A chart is drawn at the width it has, as in print,
  * and a table wraps, whatever in a cell was held to one line included. The
  * tables that `squeezed` selects also give up cell padding, heading tracking and
- * the sort mark, for the columns where wrapping alone is not enough.
+ * the sort mark, for the columns where wrapping alone is not enough. A table the
+ * exporter has measured takes neither.
  */
 export function wholeInStill(scope: string, squeezed: string): string {
   const still = `html[${STILL_MARK}]`;
-  const cells = `${still} ${scope} .ak-table-wrap :is(th,td)`;
-  const tight = `${still} ${squeezed}`;
+  const cells = `${still} ${scope} .ak-table-wrap:not([${STILL_FIT}]) :is(th,td)`;
+  const tight = `${still} ${squeezed}:not([${STILL_FIT}] *)`;
   // Named by attribute: the chart feature is told by its class selector, and a
   // page without a chart must not seem to carry its sheet.
   const drawing = `${still} ${scope} [class~="ak-chart-canvas"]>svg`;
