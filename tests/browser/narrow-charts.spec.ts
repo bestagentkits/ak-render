@@ -540,6 +540,34 @@ const CLOSE = {
   ],
 };
 
+// Figures as long as these are wider than the room between their points.
+const LONG_FIGURES = {
+  version: 1,
+  meta: { title: 'Long figures' },
+  datasets: {
+    requests: [
+      [908, 80],
+      [12, 99],
+      [205, 64],
+      [428, 3],
+      [173, 76],
+      [754, 25],
+      [858, 81],
+    ].map(([latency, cost]) => ({ model: 'Sonnet', latency, cost })),
+  },
+  blocks: [
+    {
+      type: 'chart',
+      kind: 'scatter',
+      title: 'Latency against cost',
+      dataRef: 'requests',
+      x: { field: 'latency', label: 'Latency', format: 'duration' },
+      y: { field: 'cost', label: 'Cost', format: 'currency', currency: 'USD' },
+      series: { field: 'model' },
+    },
+  ],
+};
+
 const POINT_PAGES: readonly (readonly [string, unknown])[] = [
   ...[
     'fixtures/compose/investment-report.spec.yaml',
@@ -548,11 +576,14 @@ const POINT_PAGES: readonly (readonly [string, unknown])[] = [
     'src/recipes/page-recipes/research-report.yaml',
   ].map((file) => [file, parse(readFileSync(file, 'utf8'))] as const),
   ['three close lines', CLOSE],
+  ['a scatter of long figures', LONG_FIGURES],
 ];
 
 /**
  * Figures of a point chart that stand no clearer to their own point than to
  * another one somewhere else, on canvases `min` to `max` wide, by `lead` pixels.
+ * The figure is measured from its middle, and from the nearest edge of its box:
+ * a wide one can have its middle by one point and an end over another.
  */
 const strayed = ({ min, max, lead }: { min: number; max: number; lead: number }) => {
   const centre = (node: Element) => {
@@ -580,16 +611,28 @@ const strayed = ({ min, max, lead }: { min: number; max: number; lead: number })
         seen += 1;
         const own = centre(label.previousElementSibling as Element);
         const at = centre(label);
-        const next = Math.min(
-          ...points.filter((point) => apart(point, own) > 1).map((point) => apart(point, at)),
-        );
-        return apart(own, at) + lead <= next
-          ? []
-          : [
-              `${chart.querySelector('figcaption')?.textContent} ${Math.round(width)}px: ` +
-                `"${label.textContent}" ${apart(own, at).toFixed(0)}px from its point, ` +
-                `${next.toFixed(0)}px from another`,
-            ];
+        const elsewhere = points.filter((point) => apart(point, own) > 1);
+        const next = Math.min(...elsewhere.map((point) => apart(point, at)));
+        const box = label.getBoundingClientRect();
+        const toBox = (point: { x: number; y: number }) =>
+          Math.hypot(
+            Math.max(box.left - point.x, 0, point.x - box.right),
+            Math.max(box.top - point.y, 0, point.y - box.bottom),
+          );
+        const beside = Math.min(...elsewhere.map(toBox));
+        const name = `${chart.querySelector('figcaption')?.textContent} ${Math.round(width)}px: "${label.textContent}"`;
+        return [
+          ...(apart(own, at) + lead <= next
+            ? []
+            : [
+                `${name} ${apart(own, at).toFixed(0)}px from its point, ${next.toFixed(0)}px from another`,
+              ]),
+          ...(toBox(own) + 1 <= beside
+            ? []
+            : [
+                `${name} has its box ${toBox(own).toFixed(1)}px from its point, ${beside.toFixed(1)}px from another`,
+              ]),
+        ];
       });
   });
   return { seen, found };
@@ -630,3 +673,23 @@ for (const [name, spec] of POINT_PAGES) {
     expect(at.found).toEqual([]);
   });
 }
+
+test('on a phone points on one spot share one figure', async ({ page }) => {
+  const spec = parse(readFileSync('fixtures/compose/investment-report.spec.yaml', 'utf8'));
+  await page.setViewportSize({ width: 375, height: 900 });
+  await page.setContent(compile(spec).html);
+  await page.evaluate(() => document.fonts.ready.then(() => undefined));
+  const written = await page.evaluate(() =>
+    [...document.querySelectorAll<SVGTextElement>('.ak-chart-point + .ak-chart-value')]
+      .filter((label) => Number(getComputedStyle(label).opacity) >= 0.5)
+      .filter((label) => label.getBoundingClientRect().width > 0)
+      .map((label) => {
+        const point = label.previousElementSibling as Element;
+        const drawing = label.closest('.ak-chart')?.querySelector('figcaption')?.textContent;
+        return `${drawing}: "${label.textContent}" at ${point.getAttribute('cx')},${point.getAttribute('cy')}`;
+      }),
+  );
+  // The three scenarios start from one figure.
+  expect(written.filter((entry) => entry.includes('"18M"'))).toHaveLength(1);
+  expect(written.filter((entry, at) => written.indexOf(entry) !== at)).toEqual([]);
+});

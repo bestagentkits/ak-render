@@ -151,8 +151,10 @@ Release mechanics and the compatibility contract live in
   `minimal` chart recipe of `data-console` and `executive-report` no longer sets
   labels smaller than the other themes. A value label of a line, area or scatter
   chart, on a sheet or in a narrow or slim drawing, is shown only where it
-  stands plainly nearest its own point; a sheet may set it under the point, or
-  beside a scatter dot. The point and the table still give a value left out.
+  stands plainly nearest its own point, by its middle and by the edge of its
+  box; a sheet may set it under the point, or beside a scatter dot. Points on
+  one spot that say one thing share one figure. The point and the table still
+  give a value left out.
   Names written in Japanese, Chinese, Korean or full-width letters get the room
   those take, so they are not drawn over one another, and a long one is
   shortened to the room there is. Pages with a chart change bytes.

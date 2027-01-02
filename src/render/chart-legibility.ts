@@ -233,6 +233,25 @@ export const astray = (
   return others.some((other) => Math.hypot(x - other.x, y - other.y) < reach);
 };
 
+/** The lead the nearest edge of a figure's box has over every other point, in units. */
+const EDGE_LEAD = 2;
+
+/** How far a spot stands from a box, none at all inside it. */
+const away = (spot: Spot, box: Box): number =>
+  Math.hypot(
+    Math.max(box.left - spot.x, 0, spot.x - box.right),
+    Math.max(box.top - spot.y, 0, spot.y - box.bottom),
+  );
+
+/**
+ * Whether a figure's box comes as near another point as its own: a wide figure
+ * can have its middle by its own point and an end over another.
+ */
+export const reaches = (box: Box, own: Spot, others: readonly Spot[]): boolean => {
+  const near = away(own, box) + EDGE_LEAD;
+  return others.some((other) => away(other, box) < near);
+};
+
 /** The room a round mark takes: a figure may come into the corners round it. */
 const round = (match: RegExpMatchArray, radius: number): Box => ({
   left: Number(match[1]) - radius,
@@ -319,7 +338,10 @@ export function sheetDrawing(
     const own = points[at];
     if (own === undefined) return false;
     const others = points.filter((_, other) => !together(other, at));
-    return astray((box.left + box.right) / 2, (box.top + box.bottom) / 2, own, others);
+    return (
+      astray((box.left + box.right) / 2, (box.top + box.bottom) / 2, own, others) ||
+      reaches(box, own, others)
+    );
   };
   // Under the lowest line across, a figure would read as a tick of the axis.
   const floor = Math.max(...[...body.matchAll(LEVEL)].map((line) => Number(line[1])));

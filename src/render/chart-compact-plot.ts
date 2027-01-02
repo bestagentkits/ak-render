@@ -14,7 +14,7 @@ import {
   wrapText,
 } from './chart-compact.js';
 import { type ChartHighlight, isNamed, toneClass } from './chart-highlight.js';
-import { astray } from './chart-legibility.js';
+import { astray, reaches } from './chart-legibility.js';
 import { annotationLayer } from './chart-overlays.js';
 import {
   clampTo,
@@ -208,6 +208,15 @@ function points(marks: readonly Mark[], first: readonly number[], frame: Frame):
   for (const index of order) {
     const mark = marks[index];
     if (mark === undefined) continue;
+    // Points on one spot that say one thing share one figure, as on a sheet.
+    const said = marks.some(
+      (other, at) =>
+        labels[at] !== undefined &&
+        other.cx === mark.cx &&
+        other.cy === mark.cy &&
+        other.text === mark.text,
+    );
+    if (said) continue;
     const width = mark.text.length * VALUE_CHAR;
     const x = within(mark.cx, width, frame.width, frame.left);
     for (const y of [mark.cy - 10, mark.cy + 20]) {
@@ -216,7 +225,8 @@ function points(marks: readonly Mark[], first: readonly number[], frame: Frame):
       if (!inside || taken.some((other) => meets(box, other))) continue;
       // The figure's middle stands about four units above its baseline.
       const lead = slim ? undefined : NARROW_LEAD;
-      if (astray(x, y - 4, spot(mark), others(mark), lead)) continue;
+      const rivals = others(mark);
+      if (astray(x, y - 4, spot(mark), rivals, lead) || reaches(box, spot(mark), rivals)) continue;
       taken.push(box);
       labels[index] = { x, y: round(y) };
       break;
