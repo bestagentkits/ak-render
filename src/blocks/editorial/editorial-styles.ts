@@ -138,6 +138,9 @@ const BROADSHEET_CSS = [
   // A story in the narrow rail is set a step smaller, as a rail feature.
   `.ak-broadsheet[data-regions~="secondary"] .ak-bs-aside .ak-story[data-prominence="feature"] .ak-story-title{font-size:clamp(1.2rem,1.7vw,1.5rem)}`,
   `}`,
+  // One column on paper: as blocks, so a title that ends one column is kept with
+  // the next, which a grid or a flex column does not do where a sheet ends.
+  `@media print and (max-width:699px){.ak-broadsheet,.ak-bs-lead,.ak-bs-secondary,.ak-bs-aside{display:block}.ak-broadsheet>*+*{margin-top:${unit(3)}}.ak-broadsheet :is(.ak-bs-lead,.ak-bs-secondary,.ak-bs-aside)>*+*{margin-top:var(--ak-gap)}}`,
 ].join('\n');
 
 export const EDITORIAL_FEATURES: readonly FeatureModule[] = [

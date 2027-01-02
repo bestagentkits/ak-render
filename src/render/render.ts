@@ -86,7 +86,7 @@ import {
   STORY_EXHIBIT_MARKUP,
   STORY_KPI_ATTRIBUTE,
 } from './story-exhibit-styles.js';
-import { BASE_CSS, FEATURE_CSS } from './styles.js';
+import { BASE_CSS, FEATURE_CSS, SECTION_HEAD_MARKUP, SECTION_PRINT_CSS } from './styles.js';
 import { inverseSurfaceCss, usesInverseSurface } from './surface-styles.js';
 import { SYNTAX_TOKEN_MARKUP } from './syntax-highlight.js';
 import { TABLE_MARKUP } from './table-fit.js';
@@ -312,8 +312,10 @@ function buildCss(
   usesIcons: boolean,
   motionUsed: ReadonlySet<string>,
   live: boolean,
+  titled: boolean,
 ): string {
   const sheets = [BASE_CSS];
+  if (titled) sheets.push(SECTION_PRINT_CSS);
   for (const feature of FEATURE_ORDER) {
     if (!features.has(feature)) continue;
     const sheet = FEATURE_CSS[feature];
@@ -913,7 +915,19 @@ export function compile(spec: unknown, options: RenderOptions = {}): CompileResu
   const css = stage('compile.css', () =>
     [
       fonts,
-      paper(buildCss(features, moduleFeatures, resolved, ir, usesIcons, motionUsed, live)),
+      paper(
+        buildCss(
+          features,
+          moduleFeatures,
+          resolved,
+          ir,
+          usesIcons,
+          motionUsed,
+          live,
+          // A later revision of a live frame may add its first title.
+          live || body.includes(SECTION_HEAD_MARKUP),
+        ),
+      ),
       editable ? `${EDITOR_CSS}\n${EDITOR_WIDGET_CSS}\n${HISTORY_CSS}` : '',
     ]
       .filter((sheet) => sheet !== '')

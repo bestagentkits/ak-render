@@ -235,5 +235,5 @@ ${verticalFlow('.ak-flow-tall:not(.ak-widget *)')}
 @container ak-flow (max-width:45rem){${verticalFlow('.ak-flow')}}
 @container ak-flow (max-width:32rem){.ak-flow-map li{grid-template-columns:2rem minmax(0,1fr)}.ak-flow-map li:not([data-ak-cont]){padding-top:0}.ak-flow-map .ak-flow-from{grid-column:1 / -1;margin-bottom:.3rem}.ak-flow-map .ak-flow-link-label{grid-column:2;grid-row:2;justify-self:start;max-width:100%;margin-bottom:.25rem;left:0}.ak-flow-map .ak-flow-arrow{grid-column:1;grid-row:3;margin-left:.75rem}.ak-flow-map .ak-flow-to{grid-column:2;grid-row:3}.ak-flow-map [data-ak-cont] .ak-flow-arrow{margin-left:.75rem}.ak-flow-map .ak-flow-arrow::before{content:"";left:0;bottom:0}.ak-flow-map [data-ak-more] .ak-flow-arrow::after{content:"";left:0;top:0}.ak-flow-map [data-ak-cont] .ak-flow-link-label{left:0}.ak-flow-steps .ak-flow-link-label{flex-basis:100%;margin-left:2.6rem;padding-left:0}}
 @media (max-width:640px){${verticalFlow('.ak-widget .ak-flow')}}
-@media print{.ak-diagram-fallback{box-shadow:none}.ak-flow > li,.ak-flow-links li{break-inside:avoid}}`,
+@media print{.ak-diagram-fallback{box-shadow:none}.ak-flow > li,.ak-flow-links li{break-inside:avoid}.ak-diagram-fallback .ak-flow > li:first-child{break-before:avoid}}`,
 };

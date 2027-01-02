@@ -99,7 +99,7 @@ ${roadmapPlacement()}
 .ak-roadmap-period{margin:0 0 ${UNIT(1)};${MONO_LABEL};color:var(--ak-color-accent)}
 .ak-roadmap-agenda ul{list-style:none;margin:0 0 0 .3em;padding:0 0 0 ${UNIT(1.5)};border-left:2px solid color-mix(in srgb,var(--ak-color-accent) 30%,var(--ak-color-border));display:flex;flex-direction:column;gap:${UNIT(1)}}
 @media (max-width:560px){.ak-roadmap{display:none}.ak-roadmap-agenda{display:flex}}
-@media print{.ak-roadmap{display:none}.ak-roadmap-agenda{display:flex}.ak-roadmap-entry{break-inside:avoid}}
+@media print{.ak-roadmap{display:none}.ak-roadmap-agenda{display:flex}.ak-roadmap-period{break-after:avoid}.ak-roadmap-entry{break-inside:avoid}}
 ${ROADMAP_STILL_CSS}`;
 
 export const TEST_RESULTS_CSS = `.ak-tests{display:flex;flex-direction:column;gap:${UNIT(2)}}

@@ -34,6 +34,10 @@ import { STAT_FIGURE, STAT_FIGURE_PHONE } from './style-units.js';
  */
 const TRANSITION = 'transition:var(--ak-transition)';
 
+/** On paper a section title stays with what follows it; only a page with one carries the rule. */
+export const SECTION_PRINT_CSS = '@media print{.ak-section-head{break-after:avoid}}';
+export const SECTION_HEAD_MARKUP = 'class="ak-section-head"';
+
 export const BASE_CSS = `*,*::before,*::after{box-sizing:border-box}
 :root{--ak-gap:calc(var(--ak-space-unit) * 3);--ak-transition:color var(--ak-motion-duration) var(--ak-motion-easing),background-color var(--ak-motion-duration) var(--ak-motion-easing),border-color var(--ak-motion-duration) var(--ak-motion-easing),box-shadow var(--ak-motion-duration) var(--ak-motion-easing),transform var(--ak-motion-duration) var(--ak-motion-easing),opacity var(--ak-motion-duration) var(--ak-motion-easing),text-decoration-color var(--ak-motion-duration) var(--ak-motion-easing);${TINT};${RING};--ak-fill:var(--ak-color-surface);accent-color:var(--ak-color-accent)}
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){${DARK_FILL}}}
