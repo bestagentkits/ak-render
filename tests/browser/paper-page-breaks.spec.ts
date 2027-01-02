@@ -613,3 +613,63 @@ test('a printed story that ends in its source line is not held to what follows i
   }
   expect(ended.length).toBeGreaterThan(0);
 });
+
+/** Where each of `values` stands in a printed page: its sheet, its top and its left edge. */
+function places(file: string, values: readonly string[]) {
+  const xml = execFileSync('pdftotext', ['-bbox', file, '-'], { encoding: 'utf8' });
+  return xml
+    .split('<page ')
+    .flatMap((sheet, page) =>
+      [...sheet.matchAll(/xMin="([\d.]+)" yMin="([\d.]+)"[^>]*>([^<]*)<\/word>/gu)]
+        .filter((word) => values.includes(word[3] ?? ''))
+        .map((word) => ({ page, left: Number(word[1]), top: Number(word[2]) })),
+    );
+}
+
+const LISTS: readonly (readonly [string, number, (at: number) => string])[] = [
+  ['figures', 26, () => ''],
+  ['figures with a long one', 15, (at) => (at === 0 ? ' approximately-fourteen-million' : '')],
+];
+
+for (const [name, count, tail] of LISTS) {
+  test(`on paper the last row of a long list of ${name} keeps to its columns`, async ({ page }) => {
+    test.skip(!hasPoppler, 'needs pdftotext');
+    test.setTimeout(90_000);
+    const items = Array.from({ length: count }, (_, at) => ({
+      label: `Service ${at + 1}.`,
+      value: `${at + 100}v${tail(at)}`,
+    }));
+    const html = compile({
+      version: 1,
+      meta: { title: 'Figures' },
+      blocks: [{ type: 'stats', items }],
+    } as never).html;
+    const pages = await printed(html, `row-${count}`);
+    // No sheet cuts a figure from its name.
+    expect(items.flatMap((item) => split(pages, [item.label, item.value]))).toEqual([]);
+    const figures = places(
+      join(workspace.dir(), `row-${count}.pdf`),
+      items.map((_, at) => `${at + 100}v`),
+    );
+    expect(figures).toHaveLength(count);
+    const rows = [...new Set(figures.map(({ page, top }) => `${page}:${Math.round(top)}`))].map(
+      (row) => figures.filter(({ page, top }) => `${page}:${Math.round(top)}` === row),
+    );
+    const [above = [], last = []] = rows.slice(-2);
+    // A short last row, so a figure that grew into the room left would show.
+    expect(last.length).toBeLessThan(above.length);
+    const astray = last.filter(
+      (figure) => !above.some((other) => Math.abs(other.left - figure.left) <= 0.75),
+    );
+    expect(astray).toEqual([]);
+
+    // Nor is a figure of that row wider than the ones above it.
+    await page.setViewportSize({ width: PAPER, height: 900 });
+    await page.emulateMedia({ media: 'print' });
+    await page.goto(`file://${workspace.write(`row-${count}`, html)}`, { waitUntil: 'load' });
+    const widths = await page
+      .locator('.ak-stat')
+      .evaluateAll((cards) => cards.map((card) => card.getBoundingClientRect().width));
+    expect(Math.max(...widths) - Math.min(...widths)).toBeLessThanOrEqual(1);
+  });
+}

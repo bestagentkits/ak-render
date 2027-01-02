@@ -175,7 +175,8 @@ Release mechanics and the compatibility contract live in
 - On paper a table keeps its header with its first row and does not cut a row,
   and a sortable data table that runs on shows its column names again at the top
   of each sheet instead of an empty band. A figure card of `stats` or `kpi` is
-  not cut in two, and a `stats` list of up to twelve figures is held whole.
+  not cut in two, and a `stats` list of up to twelve figures is held whole. A
+  longer one runs over in the columns it has on screen, its last row included.
   Pages with a table, `stats` or `kpi` change bytes.
 - A live preview patches the first table, code panel, hero, long figure or long
   attribution of a page, and a chart moved into a column, into the frame in place
